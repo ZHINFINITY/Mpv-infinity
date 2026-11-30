@@ -852,7 +852,7 @@ class JellyfinClient(
               if (!deliveryUrl.isNullOrBlank()) {
                 if (deliveryUrl.startsWith("http")) deliveryUrl else "$base$deliveryUrl"
               } else {
-                "$base/Videos/$itemId/$mediaSourceId/Subtitles/$index/Stream.${subtitleDeliveryExtension(codec)}"
+                "$base/Videos/$itemId/$mediaSourceId/Subtitles/$index/Stream.$codec"
               }
 
             val finalUrl = if (subUrl.contains("?")) "$subUrl&api_key=$token" else "$subUrl?api_key=$token"
@@ -1294,18 +1294,3 @@ class JellyfinClient(
       }
     }
 }
-
-/**
- * File extension for Jellyfin's `Subtitles/{index}/Stream.{format}` route.
- *
- * Jellyfin transcodes every text subtitle stream to WebVTT whatever the requested format is, so a
- * source codec such as `subrip` comes back as WebVTT bytes under a misleading name. Clients that
- * derive the MIME type from the URL then parse WebVTT as SubRip and show nothing, so text streams
- * are requested as `vtt`; image subtitles keep their own codec.
- */
-internal fun subtitleDeliveryExtension(codec: String): String =
-  when (codec.lowercase()) {
-    "ass", "ssa" -> "ass"
-    "pgssub", "hdmv_pgs_subtitle", "dvdsub", "dvd_subtitle", "dvbsub", "dvb_subtitle" -> codec
-    else -> "vtt"
-  }
