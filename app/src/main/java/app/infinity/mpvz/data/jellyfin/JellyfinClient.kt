@@ -1294,3 +1294,19 @@ class JellyfinClient(
       }
     }
 }
+
+/**
+ * Format to ask Jellyfin for when a caller wants a specific container from the
+ * `Subtitles/{index}/Stream.{format}` route.
+ *
+ * Jellyfin transcodes text subtitle streams to WebVTT whatever format is requested, so a source
+ * codec such as `subrip` comes back as WebVTT bytes under a misleading name; callers that derive a
+ * MIME type from that name then parse WebVTT as SubRip and show nothing. Image subtitles keep
+ * their own codec because they cannot be converted.
+ */
+internal fun subtitleDeliveryExtension(codec: String): String =
+  when (codec.lowercase()) {
+    "ass", "ssa" -> "ass"
+    "pgssub", "hdmv_pgs_subtitle", "dvdsub", "dvd_subtitle", "dvbsub", "dvb_subtitle" -> codec
+    else -> "vtt"
+  }
