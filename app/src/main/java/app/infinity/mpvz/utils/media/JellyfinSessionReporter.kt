@@ -14,6 +14,7 @@ import app.infinity.mpvz.network.awaitResponseRetrying
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
@@ -30,9 +31,12 @@ class JellyfinSessionReporter(
   private val apiKey: String,
   private val playSessionId: String?,
   private val mediaSourceId: String?,
-  private val coroutineScope: CoroutineScope,
   private val httpClient: OkHttpClient = defaultHttpClient,
 ) {
+  // Stop reports are sent while the player Activity is being destroyed, when its lifecycleScope is
+  // already cancelled, so reports run on a scope that outlives the screen and still reach Jellyfin.
+  private val reportScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
   companion object {
     private const val TAG = "JellyfinSessionReporter"
 
@@ -49,7 +53,6 @@ class JellyfinSessionReporter(
 
     fun create(
       url: String,
-      coroutineScope: CoroutineScope,
       httpClient: OkHttpClient? = null,
     ): JellyfinSessionReporter? {
       try {
@@ -88,7 +91,6 @@ class JellyfinSessionReporter(
           apiKey = apiKey,
           playSessionId = playSessionId,
           mediaSourceId = mediaSourceId,
-          coroutineScope = coroutineScope,
           httpClient = httpClient ?: defaultHttpClient,
         )
       } catch (e: Exception) {
@@ -129,7 +131,7 @@ class JellyfinSessionReporter(
   )
 
   fun reportPlaybackStart(positionMs: Long) {
-    coroutineScope.launch(Dispatchers.IO) {
+    reportScope.launch {
       val urlString = "$baseUrl/Sessions/Playing?api_key=$apiKey"
       val info =
         PlaybackStartInfo(
@@ -147,7 +149,7 @@ class JellyfinSessionReporter(
     positionMs: Long,
     isPaused: Boolean,
   ) {
-    coroutineScope.launch(Dispatchers.IO) {
+    reportScope.launch {
       val urlString = "$baseUrl/Sessions/Playing/Progress?api_key=$apiKey"
       val info =
         PlaybackProgressInfo(
@@ -163,7 +165,7 @@ class JellyfinSessionReporter(
   }
 
   fun reportPlaybackStop(positionMs: Long) {
-    coroutineScope.launch(Dispatchers.IO) {
+    reportScope.launch {
       val urlString = "$baseUrl/Sessions/Playing/Stopped?api_key=$apiKey"
       val info =
         PlaybackStopInfo(

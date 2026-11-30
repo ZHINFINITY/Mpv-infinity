@@ -1177,9 +1177,10 @@ class NativeMedia3Engine internal constructor(
     val current = player.currentMediaItem ?: return false
     val localConfiguration = current.localConfiguration ?: return false
     val mimeType = when (subtitleExtension(uri)) {
-      "srt" -> "application/x-subrip"
-      "vtt" -> "text/vtt"
+      "srt", "subrip" -> "application/x-subrip"
+      "vtt", "webvtt" -> "text/vtt"
       "ass", "ssa" -> "text/x-ssa"
+      "ttml", "dfxp" -> "application/ttml+xml"
       else -> "text/plain"
     }
     val configuration = MediaItem.SubtitleConfiguration.Builder(uri)

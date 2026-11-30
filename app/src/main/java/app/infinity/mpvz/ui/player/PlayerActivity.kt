@@ -7077,7 +7077,7 @@ class PlayerActivity :
 
     reportJellyfinStop()
     currentUri?.toString()?.let { url ->
-      jellyfinSessionReporter = JellyfinSessionReporter.create(url, lifecycleScope, networkHttpClient)
+      jellyfinSessionReporter = JellyfinSessionReporter.create(url, networkHttpClient)
       jellyfinSessionReporter?.reportPlaybackStart((viewModel.pos ?: 0).toLong() * 1000L)
       startJellyfinProgressLoop()
     }
@@ -7616,7 +7616,7 @@ class PlayerActivity :
         while (isActive) {
           delay(10000) // Report progress every 10 seconds
           val reporter = jellyfinSessionReporter ?: continue
-          val currentPosMs = (viewModel.pos ?: 0).toLong() * 1000L
+          val currentPosMs = currentPlaybackPositionMs()
           val isPaused = viewModel.paused ?: false
           reporter.reportPlaybackProgress(currentPosMs, isPaused)
         }
@@ -7627,10 +7627,20 @@ class PlayerActivity :
     jellyfinProgressJob?.cancel()
     jellyfinProgressJob = null
     jellyfinSessionReporter?.let { reporter ->
-      val currentPosMs = (viewModel.pos ?: 0).toLong() * 1000L
-      reporter.reportPlaybackStop(currentPosMs)
+      reporter.reportPlaybackStop(currentPlaybackPositionMs())
       jellyfinSessionReporter = null
     }
+  }
+
+  /**
+   * Playback position of the active engine. `viewModel.pos` mirrors mpv's `time-pos`, which the
+   * native Media3 engine never publishes, so Jellyfin reports would always say 0 there.
+   */
+  private fun currentPlaybackPositionMs(): Long {
+    if (isNativeEngineActive()) {
+      nativeEngineOrNull()?.positionForPersistenceMs()?.let { return it }
+    }
+    return (viewModel.pos ?: 0).toLong() * 1000L
   }
 
   /**
