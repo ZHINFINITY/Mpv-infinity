@@ -603,6 +603,11 @@ class MediaPlaybackService :
       activeInstance?.playPreviousFromSession()
     }
 
+    /** Lets the foreground activity hand the end-of-track decision to the session that owns mpv. */
+    internal fun handleEndOfFileForForegroundOwner() {
+      activeInstance?.handleDetachedEndOfFile(calledByForegroundOwner = true)
+    }
+
     internal fun playQueueItemFromApp(index: Int): Boolean = activeInstance?.playQueueItemFromSession(index) == true
 
     private val _foregroundActive = MutableStateFlow(false)
@@ -2090,8 +2095,13 @@ class MediaPlaybackService :
     PlaybackSession.stop(clearQueue = false)
   }
 
-  private fun handleDetachedEndOfFile() {
-    if (activityForeground || PlaybackSession.state.value.surfaceAttached || !foregroundReady) return
+  private fun handleDetachedEndOfFile(calledByForegroundOwner: Boolean = false) {
+    if ((activityForeground && !calledByForegroundOwner) ||
+      PlaybackSession.state.value.surfaceAttached ||
+      !foregroundReady
+    ) {
+      return
+    }
     val queueState = PlaybackSession.queue.value
     val autoplay = if (notificationIsAudio) playerPreferences.autoplayNextAudio.get() else playerPreferences.autoplayNextVideo.get()
     when {

@@ -18,6 +18,7 @@ import app.infinity.mpvz.data.network.proxy.HlsStreamingProxy
 import app.infinity.mpvz.data.network.proxy.DirectLinkProxy
 import app.infinity.mpvz.data.network.proxy.NetworkStreamingProxy
 import app.infinity.mpvz.domain.network.NetworkPlaybackUri
+import app.infinity.mpvz.preferences.AdvancedPreferences
 import app.infinity.mpvz.preferences.DecoderPreferences
 import app.infinity.mpvz.preferences.MpvConfigOverridePolicy
 import app.infinity.mpvz.utils.media.BoundedProviderIo
@@ -753,6 +754,10 @@ object PlaybackSession : MPVLib.EventObserver {
       mutedForTeardown = true
     }
   }
+
+  // Read live so toggling it in Settings applies to the next stream, as other options do.
+  private fun enableHlsProxy(): Boolean =
+    runCatching { GlobalContext.get().get<AdvancedPreferences>().enableHlsProxy.get() }.getOrDefault(true)
 
   fun replaceQueue(
     items: List<PlaybackItem>,
@@ -2341,7 +2346,7 @@ object PlaybackSession : MPVLib.EventObserver {
       return ResolvedPlayable(uri, NetworkStreamRegistration(proxy = proxy, streamId = streamId))
     }
 
-    if (M3uPlaybackPolicy.shouldProxyHls(item.playableUri, item.mimeType)) {
+    if (M3uPlaybackPolicy.shouldProxyHls(item.playableUri, item.mimeType, enableHlsProxy())) {
       val hlsProxy = HlsStreamingProxy.getInstance()
       val streamId = "hls-${streamSequence.incrementAndGet()}"
       val userAgent = PlaybackHttpHeaders.userAgent(item.headers)
@@ -2411,7 +2416,7 @@ object PlaybackSession : MPVLib.EventObserver {
       return ResolvedPlayable(uri, NetworkStreamRegistration(proxy = proxy, streamId = streamId))
     }
 
-    if (M3uPlaybackPolicy.shouldProxyHls(item.playableUri, item.mimeType)) {
+    if (M3uPlaybackPolicy.shouldProxyHls(item.playableUri, item.mimeType, enableHlsProxy())) {
       val hlsProxy = HlsStreamingProxy.getInstance()
       val streamId = "hls-${streamSequence.incrementAndGet()}"
       val userAgent = PlaybackHttpHeaders.userAgent(item.headers)

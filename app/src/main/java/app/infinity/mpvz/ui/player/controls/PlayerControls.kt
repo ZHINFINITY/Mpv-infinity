@@ -1013,7 +1013,7 @@ fun PlayerControls(
               is PlayerUpdates.AspectRatio -> showAspectRatioOverlay
               is PlayerUpdates.VideoZoom -> showZoomLevelOverlay
               is PlayerUpdates.SubtitleZoom -> showZoomLevelOverlay
-              is PlayerUpdates.RepeatMode -> showActionFeedbackOverlay
+              is PlayerUpdates.RepeatMode -> showRepeatShuffleOverlay
               is PlayerUpdates.Shuffle -> showRepeatShuffleOverlay
               is PlayerUpdates.ShowText -> showActionFeedbackOverlay
               is PlayerUpdates.ProviderStatusText -> showProviderStatusOverlay
