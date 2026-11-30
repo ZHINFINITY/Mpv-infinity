@@ -775,6 +775,14 @@ class NativeMedia3Engine internal constructor(
       _subtitleCueText.value = cueGroup.cues
         .mapNotNull { it.text?.toString()?.trim()?.takeIf(String::isNotBlank) }
         .joinToString("\n")
+      if (BuildConfig.DEBUG && cueGroup.cues.isNotEmpty()) {
+        Log.i(
+          logTag,
+          "text cues=${cueGroup.cues.size} subtitleViewVisible=" +
+            (attachedView?.subtitleView?.visibility == View.VISIBLE) +
+            " overlayVisible=${subtitleOverlay?.visibility == View.VISIBLE}",
+        )
+      }
     }
     override fun onTimelineChanged(timeline: androidx.media3.common.Timeline, reason: Int) {
       val elapsed = preparationStartedAtMs.takeIf { it > 0L }?.let { SystemClock.elapsedRealtime() - it }
@@ -850,6 +858,12 @@ class NativeMedia3Engine internal constructor(
     attachedView = view
     subtitleOverlay = view.rootView.findViewById(R.id.media3_subtitle_overlay)
     view.subtitleView?.withAssSupport(assHandler)
+    // ass-media appends its ASS overlay view last, so it sits above Media3's own caption layout.
+    // Put the caption layout back on top: ASS draws on its own transparent surface, while text
+    // cues (WebVTT/SRT) are drawn by that caption layout and must not be covered by it.
+    view.subtitleView?.let { subtitleView ->
+      if (subtitleView.childCount > 1) subtitleView.getChildAt(0).bringToFront()
+    }
     ensureLibassRenderer()
     // SurfaceView is composed in a separate layer and can cover normal sibling Views. Mark it as
     // a media layer so the standalone libass bitmap remains visible above the video surface.
