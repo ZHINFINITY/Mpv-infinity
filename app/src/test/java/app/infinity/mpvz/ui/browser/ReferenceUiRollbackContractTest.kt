@@ -32,7 +32,7 @@ class ReferenceUiRollbackContractTest {
       // Mpv-infinity aspect-recovery follow-up: decoder changes can retry the remembered failed video track.
       // Local playback follow-up: suppress local-startup false buffering until the first frame while retaining remote cache stalls.
       // Native follow-up: loading-ahead does not show a buffering spinner while Media3 is playing.
-      "app/src/main/java/app/infinity/mpvz/ui/player/controls/PlayerControls.kt" to "abb8eae51dda0bb0bab5fb53f69a73d440c147f81e29c053272ca24bf7666fdf" /* Badge size and mpv named-color parser updates; translated overlay removed with the old cue translator */,
+      "app/src/main/java/app/infinity/mpvz/ui/player/controls/PlayerControls.kt" to "c5745ca27c32b1254dd71c9b5cfc0be72d4e1f3420a69933d630690fb91234a1" /* Badge size and mpv named-color parser updates; translated overlay removed with the old cue translator. Wiring: the repeat pill follows the repeat & shuffle overlay setting instead of the action-feedback one. */,
       // Owner follow-up: music uses its legacy visual rail while video retains the global-glass path.
       "app/src/main/java/app/infinity/mpvz/ui/player/controls/components/Seekbar.kt" to "5e3cbc03be3aa7b35f464e0ee313615192d8d1cdcfbc7e8a819b7a6c2331843c",
       // Build 1910: shared rimLight/thick-surface routing is intentionally owned by this stream.
