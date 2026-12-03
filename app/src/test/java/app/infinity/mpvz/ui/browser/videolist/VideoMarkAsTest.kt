@@ -17,10 +17,12 @@ class VideoMarkAsTest {
   }
 
   @Test
-  fun lastPlayedResetsStaleFinishedState() {
-    val result = playbackStateForMarkAs(state(lastPosition = 600, remaining = 0, watched = true), VideoMarkAs.LastPlayed, 600)
-    assertEquals(0, result.lastPosition)
-    assertEquals(600, result.timeRemaining)
+  fun lastPlayedKeepsResumePositionButClearsWatchedState() {
+    // "Last played" only marks recency; it must keep the resume position so the progress bar and
+    // "continue watching" still work, while dropping the stale finished flag.
+    val result = playbackStateForMarkAs(state(lastPosition = 300, remaining = 300, watched = true), VideoMarkAs.LastPlayed, 600)
+    assertEquals(300, result.lastPosition)
+    assertEquals(300, result.timeRemaining)
     assertFalse(result.hasBeenWatched)
   }
 

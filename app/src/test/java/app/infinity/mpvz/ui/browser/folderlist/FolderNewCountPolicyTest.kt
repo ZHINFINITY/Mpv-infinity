@@ -1,6 +1,7 @@
 package app.infinity.mpvz.ui.browser.folderlist
 
 import app.infinity.mpvz.database.entities.PlaybackStateEntity
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -47,8 +48,10 @@ class FolderNewCountPolicyTest {
   }
 
   @Test
-  fun watchedThresholdOverridesAnExplicitNewMark() {
-    assertFalse(
+  fun explicitNewMarkOutranksWatchedThreshold() {
+    // A manual "mark as new" is the user's latest intent and must survive a row the player had
+    // already saved past the watched threshold; otherwise the action silently did nothing.
+    assertTrue(
       isVideoCountedAsNew(
         playbackState = state(lastPosition = 570, timeRemaining = 30),
         durationSeconds = 600,
@@ -60,6 +63,29 @@ class FolderNewCountPolicyTest {
         explicitlyMarkedUnwatched = true,
         explicitlyMarkedWatched = false,
       ),
+    )
+  }
+
+  @Test
+  fun folderMarkAppliesToNestedFoldersAndDeeperMarkWins() {
+    val overrides =
+      FolderWatchedOverrides.decode(
+        FolderWatchedOverrides.encode(
+          mapOf(
+            "/storage/emulated/0/Movies" to true,
+            "/storage/emulated/0/Movies/Season 2" to false,
+          ),
+        ),
+      )
+
+    assertEquals(true, FolderWatchedOverrides.resolve(overrides, "/storage/emulated/0/Movies"))
+    assertEquals(true, FolderWatchedOverrides.resolve(overrides, "/storage/emulated/0/Movies/Season 1"))
+    assertEquals(false, FolderWatchedOverrides.resolve(overrides, "/storage/emulated/0/Movies/Season 2/Ep 1"))
+    assertEquals(false, FolderWatchedOverrides.resolve(overrides, "/storage/emulated/0/Movies/Season 2"))
+    assertEquals(null, FolderWatchedOverrides.resolve(overrides, "/storage/emulated/0/Shows"))
+    assertEquals(
+      "/storage/emulated/0/Movies/Season 2",
+      FolderWatchedOverrides.folderPathOf("/storage/emulated/0/Movies/Season 2/Ep 1.mkv"),
     )
   }
 

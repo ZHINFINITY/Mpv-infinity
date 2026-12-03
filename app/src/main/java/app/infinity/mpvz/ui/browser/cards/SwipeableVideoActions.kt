@@ -130,12 +130,7 @@ fun SwipeableVideoActions(
           contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
           width = actionWidth,
           progress = progress,
-          onClick =
-            if (currentOnMarkAs != null) {
-              { settle(0f) { currentOnWatchedChange(!currentIsWatched) } }
-            } else {
-              null
-            },
+          onClick = { settle(0f) { currentOnWatchedChange(!currentIsWatched) } },
         )
         if (currentOnMarkAs != null) {
           SwipePillAction(

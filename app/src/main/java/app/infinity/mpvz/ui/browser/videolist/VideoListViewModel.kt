@@ -20,6 +20,7 @@ import app.infinity.mpvz.domain.playbackstate.repository.PlaybackStateRepository
 import app.infinity.mpvz.domain.recentlyplayed.repository.RecentlyPlayedRepository
 import app.infinity.mpvz.repository.MediaFileRepository
 import app.infinity.mpvz.ui.browser.base.BaseBrowserViewModel
+import app.infinity.mpvz.ui.browser.folderlist.FolderWatchedOverrides
 import app.infinity.mpvz.ui.player.PlaybackIdentity
 import app.infinity.mpvz.ui.player.PlaybackStateSaveCoordinator
 import app.infinity.mpvz.ui.player.isPlaybackStateWatched
@@ -139,11 +140,16 @@ internal fun buildVideoWithPlaybackInfo(
       newLabelDays == 0 ||
       videoAgeMillis <= newLabelWindowMillis
   // Age controls eligibility for the NEW badge; it must never imply that a video was watched.
-  // A saved watched flag or threshold-reaching position takes precedence over a stale NEW override.
+  // A manual mark is the user's latest intent, so it outranks the row the player saved earlier:
+  // otherwise "mark as new/unwatched" was undone by the persisted hasBeenWatched/progress.
   val isWatched =
-    explicitlyMarkedWatched ||
-      isPlaybackStateWatched(playbackState, durationSeconds, watchedThreshold) ||
-      (!persistedUnwatched && folderMarkedWatched)
+    when {
+      explicitlyMarkedWatched -> true
+      explicitlyMarkedUnwatched -> false
+      else ->
+        isPlaybackStateWatched(playbackState, durationSeconds, watchedThreshold) ||
+          folderMarkedWatched
+    }
 
   return VideoWithPlaybackInfo(
     video = video,
@@ -165,26 +171,14 @@ class VideoListViewModel(
   private val appearancePreferences: app.infinity.mpvz.preferences.AppearancePreferences by inject()
   private val browserPreferences: app.infinity.mpvz.preferences.BrowserPreferences by inject()
 
-  private val folderMarkedUnwatched: Boolean
-    get() =
-      getApplication<Application>()
-        .getSharedPreferences("folder_watched_overrides", android.content.Context.MODE_PRIVATE)
-        .getStringSet("values", emptySet<String>())
-        ?.any { value ->
-          val split = value.split("\u001f", limit = 2)
-          split.size == 2 && split[0] == bucketId && split[1] == "0"
-        } == true
+  private val folderWatchedOverrides: Boolean?
+    get() = FolderWatchedOverrides.resolve(FolderWatchedOverrides.load(getApplication()), bucketId)
 
+  private val folderMarkedUnwatched: Boolean
+    get() = folderWatchedOverrides == false
 
   private val folderMarkedWatched: Boolean
-    get() =
-      getApplication<Application>()
-        .getSharedPreferences("folder_watched_overrides", android.content.Context.MODE_PRIVATE)
-        .getStringSet("values", emptySet<String>())
-        ?.any { value ->
-          val split = value.split("\u001f", limit = 2)
-          split.size == 2 && split[0] == bucketId && split[1] == "1"
-        } == true
+    get() = folderWatchedOverrides == true
 
   private fun explicitlyMarkedUnwatched(video: Video): Boolean =
     explicitVideoWatchedOverride(getApplication(), video.path) == false

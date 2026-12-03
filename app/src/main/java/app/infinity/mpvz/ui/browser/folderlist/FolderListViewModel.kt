@@ -113,23 +113,11 @@ class FolderListViewModel(
     }
   }
 
-  private fun loadFolderWatchedOverrides(): Map<String, Boolean> {
-    val stored =
-      getApplication<Application>()
-        .getSharedPreferences("folder_watched_overrides", android.content.Context.MODE_PRIVATE)
-        .getStringSet("values", emptySet<String>())
-        ?: emptySet<String>()
-    return stored.mapNotNull { value ->
-      val split = value.split("\u001f", limit = 2)
-      if (split.size == 2) split[0] to (split[1] == "1") else null
-    }.toMap()
-  }
+  private fun loadFolderWatchedOverrides(): Map<String, Boolean> =
+    FolderWatchedOverrides.load(getApplication())
 
   private fun saveFolderWatchedOverrides(values: Map<String, Boolean>) {
-    val encoded = values.map { (key, watched) -> key + "\u001f" + if (watched) "1" else "0" }.toSet()
-    getApplication<Application>()
-      .getSharedPreferences("folder_watched_overrides", android.content.Context.MODE_PRIVATE)
-      .edit().putStringSet("values", encoded).apply()
+    FolderWatchedOverrides.save(getApplication(), values)
   }
 
   init {
@@ -322,7 +310,8 @@ class FolderListViewModel(
                   app.infinity.mpvz.repository.MediaFileRepository
                     .getVideosInFolder(getApplication(), folder.bucketId)
 
-                val watchedOverride = folderWatchedOverrides.value[folder.bucketId]
+                val watchedOverride =
+                  FolderWatchedOverrides.resolve(folderWatchedOverrides.value, folder.bucketId)
                 val newCount =
                   videos.count { video ->
                     val playbackIdentifiers =
@@ -421,7 +410,7 @@ class FolderListViewModel(
 
   fun setFolderWatched(folder: VideoFolder, watched: Boolean) {
     newCountGeneration++
-    val updatedOverrides = folderWatchedOverrides.value + (folder.bucketId to watched)
+    val updatedOverrides = folderWatchedOverrides.value + (FolderWatchedOverrides.normalize(folder.bucketId) to watched)
     folderWatchedOverrides.value = updatedOverrides
     saveFolderWatchedOverrides(updatedOverrides)
     newCountJob?.cancel()
@@ -438,12 +427,13 @@ class FolderListViewModel(
       val videoOverrides =
         getApplication<Application>()
           .getSharedPreferences("video_watched_overrides", android.content.Context.MODE_PRIVATE)
+      // The folder mark itself already decides NEW/watched for every video under it (the video
+      // list resolves it through FolderWatchedOverrides.resolve), so only drop per-video NEW
+      // overrides. Writing one per video pinned stale state that outlived a later folder mark and
+      // left videos marked NEW (or watched) after the folder mark changed.
       val overrideValues = videoOverrides.getStringSet("values", emptySet())?.toMutableSet() ?: mutableSetOf()
       videos.forEach { video ->
         overrideValues.removeIf { it.startsWith("${video.path}\u001f") }
-        if (!watched) {
-          overrideValues.add("${video.path}\u001f0")
-        }
       }
       videoOverrides.edit().putStringSet("values", overrideValues).apply()
       videos.forEach { video ->
@@ -465,8 +455,10 @@ class FolderListViewModel(
             hasBeenWatched = false,
           )).copy(
             mediaTitle = identifier,
-            lastPosition = if (watched) 0 else durationSeconds,
-            timeRemaining = if (watched) 0 else durationSeconds,
+            // Marking a folder unwatched resets progress to the start; it must never leave the
+            // row looking finished (lastPosition == duration read back as watched by the player).
+            lastPosition = 0,
+            timeRemaining = durationSeconds,
             hasBeenWatched = watched,
           ),
         )

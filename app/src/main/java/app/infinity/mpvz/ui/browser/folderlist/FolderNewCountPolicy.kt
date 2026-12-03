@@ -25,9 +25,14 @@ internal fun isVideoCountedAsNew(
   explicitlyMarkedUnwatched: Boolean,
   explicitlyMarkedWatched: Boolean,
 ): Boolean {
+  // A manual mark outranks the persisted playback row, so marking a video/folder as new clears
+  // the watched state even when the player had already saved hasBeenWatched for it.
   val isWatched =
-    explicitlyMarkedWatched ||
-      isPlaybackStateWatched(playbackState, durationSeconds, watchedThreshold)
+    when {
+      explicitlyMarkedWatched -> true
+      explicitlyMarkedUnwatched -> false
+      else -> isPlaybackStateWatched(playbackState, durationSeconds, watchedThreshold)
+    }
   val isRecent =
     newLabelDays == 0 ||
       currentTimeMillis - videoDateModifiedSeconds * 1000L <= newLabelDays.toLong() * 24L * 60L * 60L * 1000L
