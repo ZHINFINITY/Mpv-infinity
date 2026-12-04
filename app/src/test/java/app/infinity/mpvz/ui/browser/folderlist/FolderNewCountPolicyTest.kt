@@ -151,6 +151,27 @@ class FolderNewCountPolicyTest {
     )
   }
 
+  @Test
+  fun noneKeepsTheVideoOutOfTheFolderNewCount() {
+    // A folder marked NEW does not re-tag a child marked None, whether or not it was played.
+    val unwatchedRow = state(lastPosition = 0, timeRemaining = 600)
+    assertFalse(
+      isVideoCountedAsNew(
+        playbackState = unwatchedRow,
+        durationSeconds = 600,
+        videoDateModifiedSeconds = 1_600_000_000L,
+        currentTimeMillis = 1_700_000_000_000L,
+        newLabelDays = 14,
+        watchedThreshold = 95,
+        folderWatchedOverride = false,
+        explicitlyMarkedUnwatched = false,
+        explicitlyMarkedWatched = false,
+        explicitlyMarkedNotNew = false,
+        forgotten = true,
+      ),
+    )
+  }
+
   private fun state(
     lastPosition: Int,
     timeRemaining: Int,

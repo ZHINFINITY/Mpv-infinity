@@ -41,6 +41,8 @@
   <string name="pref_appearance_category_player">Pemutar</string>
   <string name="pref_appearance_media_badges_title">Lencana Media</string>
   <string name="pref_appearance_media_badges_summary">Tampilkan lencana format transparan (sumber, resolusi, codec, audio) di bawah judul pemutar</string>
+  <string name="pref_appearance_auto_scroll_badges_title">Gulir otomatis lencana</string>
+  <string name="pref_appearance_auto_scroll_badges_summary">Gulir deretan lencana agar semua lencana terlihat; mati membuatnya diam sampai kamu geser</string>
   <string name="pref_appearance_category_file_browser">Peramban Berkas</string>
   <string name="pref_appearance_category_thumbnails">gambar mini</string>
   <string name="pref_appearance_show_unplayed_old_video_label_title">Tampilkan label untuk video baru yang belum diputar</string>

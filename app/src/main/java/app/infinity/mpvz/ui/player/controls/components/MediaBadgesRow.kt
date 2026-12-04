@@ -3,6 +3,8 @@
  */
 package app.infinity.mpvz.ui.player.controls.components
 
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
@@ -22,6 +24,8 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import app.infinity.mpvz.preferences.AppearancePreferences
 import app.infinity.mpvz.preferences.preference.collectAsState
 import app.infinity.mpvz.ui.player.NativeMediaMetadata
@@ -126,12 +130,34 @@ fun MediaBadgesRow(
   // title pill), so it scrolls horizontally instead of shrinking — one line,
   // full size, never cut off. A plain Row (no SubcomposeLayout) keeps the
   // intrinsic-measurement crash of the player controls ConstraintLayout away.
+  val badgeScroll = rememberScrollState()
+  val autoScrollBadges by preferences.autoScrollMediaBadges.collectAsState()
+  val badgeKey = remember(badges) { badges.joinToString("|") { it.id } }
+  // Auto-scroll walks the strip to its end and back so badges clipped by the
+  // title pill become visible without a swipe; off leaves it where the user left it.
+  LaunchedEffect(autoScrollBadges, badgeKey) {
+    if (!autoScrollBadges) {
+      badgeScroll.scrollTo(0)
+      return@LaunchedEffect
+    }
+    while (isActive) {
+      val end = badgeScroll.maxValue
+      if (end <= 0) {
+        delay(500)
+        continue
+      }
+      badgeScroll.animateScrollTo(end, tween(durationMillis = 3500, easing = LinearEasing))
+      delay(1200)
+      badgeScroll.animateScrollTo(0, tween(durationMillis = 2500, easing = LinearEasing))
+      delay(1200)
+    }
+  }
   Row(
     modifier =
       modifier
         .padding(start = 14.dp, top = 8.dp)
         .height(badgeHeight)
-        .horizontalScroll(rememberScrollState()),
+        .horizontalScroll(badgeScroll),
     horizontalArrangement = Arrangement.spacedBy(badgeGap),
     verticalAlignment = Alignment.CenterVertically,
   ) {

@@ -115,8 +115,9 @@ class ManualVideoWatchedOverrideTest {
   }
 
   @Test
-  fun noneForgetsTheVideoButKeepsAFoldedNewTag() {
-    // "None" drops the video's own badges and history; a folder marked NEW still shows through.
+  fun noneForgetsTheVideoEvenInsideAMarkedFolder() {
+    // "None" drops the video's own badges and history and outranks the folder's mark: a video
+    // marked None inside a NEW or Finished folder shows neither badge.
     val video = video(path = "/storage/movies/new.mkv", dateModified = 999_999L)
     setExplicitVideoMark(context, video.path, ExplicitVideoMark.Forgotten)
     val mark = explicitVideoMark(context, video.path)
@@ -140,11 +141,22 @@ class ManualVideoWatchedOverrideTest {
         folderMarkedUnwatched = true,
         forgotten = mark == ExplicitVideoMark.Forgotten,
       )
+    val forgottenInFinishedFolder =
+      buildVideoWithPlaybackInfo(
+        video = video,
+        playbackState = null,
+        currentTimeMillis = 1_000_000_000L,
+        newLabelDays = 7,
+        watchedThreshold = 95,
+        folderMarkedWatched = true,
+        forgotten = mark == ExplicitVideoMark.Forgotten,
+      )
 
     assertEquals(ExplicitVideoMark.Forgotten, mark)
     assertFalse(forgottenNoFolder.isOldAndUnplayed)
     assertFalse(forgottenNoFolder.isWatched)
-    assertTrue(forgottenInNewFolder.isOldAndUnplayed)
+    assertFalse(forgottenInNewFolder.isOldAndUnplayed)
+    assertFalse(forgottenInFinishedFolder.isWatched)
   }
 
   @Test

@@ -329,6 +329,7 @@ class FolderListViewModel(
                     val explicitlyUnwatched = "${video.path}\u001f0" in explicitVideoOverrides
                     val explicitlyWatched = "${video.path}\u001f1" in explicitVideoOverrides
                     val explicitlyNone = "${video.path}\u001f2" in explicitVideoOverrides
+                    val forgotten = "${video.path}\u001f3" in explicitVideoOverrides
                     isVideoCountedAsNew(
                       playbackState = playbackState,
                       durationSeconds = video.duration / 1000L,
@@ -340,6 +341,7 @@ class FolderListViewModel(
                       explicitlyMarkedUnwatched = explicitlyUnwatched,
                       explicitlyMarkedWatched = explicitlyWatched,
                       explicitlyMarkedNotNew = explicitlyNone,
+                      forgotten = forgotten,
                     )
                   }
 
@@ -436,12 +438,30 @@ class FolderListViewModel(
       // list resolves it through FolderWatchedOverrides.resolve), so only drop per-video NEW
       // overrides. Writing one per video pinned stale state that outlived a later folder mark and
       // left videos marked NEW (or watched) after the folder mark changed.
+      // "None" is the exception: it outranks the folder mark, so it survives and the video stays
+      // plain, with its reset playback row untouched.
       val overrideValues = videoOverrides.getStringSet("values", emptySet())?.toMutableSet() ?: mutableSetOf()
+      val forgottenPaths =
+        videos
+          .filter { video -> "${video.path}\u001f3" in overrideValues }
+          .mapTo(HashSet()) { it.path }
       videos.forEach { video ->
+        if (video.path in forgottenPaths) return@forEach
         overrideValues.removeIf { it.startsWith("${video.path}\u001f") }
       }
       videoOverrides.edit().putStringSet("values", overrideValues).apply()
+      if (forgottenPaths.isNotEmpty()) {
+        _foldersWithNewCount.value =
+          _foldersWithNewCount.value.map { entry ->
+            if (entry.folder.bucketId == folder.bucketId) {
+              entry.copy(newVideoCount = if (watched) 0 else (folder.videoCount - forgottenPaths.size).coerceAtLeast(0))
+            } else {
+              entry
+            }
+          }
+      }
       videos.forEach { video ->
+        if (video.path in forgottenPaths) return@forEach
         val durationSeconds = (video.duration / 1000L).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
         val identifier = PlaybackIdentity.forLocalPath(video.path)
         val existing = playbackStateRepository.getVideoDataByTitle(identifier)

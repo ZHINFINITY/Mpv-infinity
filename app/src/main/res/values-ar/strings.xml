@@ -41,6 +41,8 @@
   <string name="pref_appearance_category_player">المشغّل</string>
   <string name="pref_appearance_media_badges_title">الشارات</string>
   <string name="pref_appearance_media_badges_summary">عرض شارات شفافة للصيغة (المصدر، الدقة، الترميز، الصوت) أسفل عنوان المشغّل</string>
+  <string name="pref_appearance_auto_scroll_badges_title">تمرير الشارات تلقائيًا</string>
+  <string name="pref_appearance_auto_scroll_badges_summary">مرّر شريط الشارات لتظهر كل الشارات؛ عند الإيقاف يبقى ثابتًا حتى تسحبه</string>
   <string name="pref_appearance_category_file_browser">متصفح الملفات</string>
   <string name="pref_appearance_category_thumbnails">الصور المصغّرة</string>
   <string name="pref_appearance_show_unplayed_old_video_label_title">إظهار تسمية لمقاطع الفيديو الجديدة غير المشاهدة</string>

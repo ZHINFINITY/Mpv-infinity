@@ -41,6 +41,8 @@
   <string name="pref_appearance_category_player">پخش‌کننده</string>
   <string name="pref_appearance_media_badges_title">نشان‌های رسانه</string>
   <string name="pref_appearance_media_badges_summary">نمایش نشان‌های شفاف فرمت (منبع، رزولوشن، کدک، صدا) زیر عنوان پخش‌کننده</string>
+  <string name="pref_appearance_auto_scroll_badges_title">پیمایش خودکار نشان‌ها</string>
+  <string name="pref_appearance_auto_scroll_badges_summary">نوار نشان‌ها را بپیمای تا همهٔ نشان‌ها دیده شوند؛ در حالت خاموش ثابت می‌ماند تا بکشید</string>
   <string name="pref_appearance_category_file_browser">File Browser</string>
   <string name="pref_appearance_category_thumbnails">Thumbnails</string>
   <string name="pref_appearance_show_unplayed_old_video_label_title">برچسب های جدید برای فیلم های بدون پخش</string>
