@@ -117,6 +117,7 @@ import app.infinity.mpvz.repository.MediaFileRepository
 import app.infinity.mpvz.ui.browser.playlist.ALL_VIDEOS_PLAYLIST_ID
 import app.infinity.mpvz.ui.browser.playlist.buildAllVideosPlaylistEntity
 import app.infinity.mpvz.ui.browser.playlist.isAllVideosPlaylist
+import app.infinity.mpvz.ui.browser.videolist.clearExplicitVideoMark
 import app.infinity.mpvz.ui.cast.CastMediaSnapshot
 import app.infinity.mpvz.ui.cast.CastPlaybackController
 import app.infinity.mpvz.ui.player.controls.PlayerControls
@@ -8219,6 +8220,12 @@ class PlayerActivity :
         launchSource = launchSource,
         aliases = currentStreamHistoryAliases(),
       )
+
+      // A manual mark is a one-shot hint: once the video actually plays, progress and file age
+      // decide the badge again instead of a stale New/Finished/None mark overriding forever.
+      if (java.io.File(filePath).isAbsolute) {
+        clearExplicitVideoMark(applicationContext, filePath)
+      }
 
       Log.d(TAG, "Saved recently played: $filePath")
       Log.d(TAG, "  - fileName: $resolvedFileName")

@@ -20,7 +20,9 @@ import app.infinity.mpvz.preferences.BrowserPreferences
 import app.infinity.mpvz.repository.MediaFileRepository
 import app.infinity.mpvz.ui.browser.base.BaseBrowserViewModel
 import app.infinity.mpvz.ui.browser.folderlist.FolderWatchedOverrides
+import app.infinity.mpvz.ui.browser.videolist.ExplicitVideoMark
 import app.infinity.mpvz.ui.browser.videolist.buildVideoWithPlaybackInfo
+import app.infinity.mpvz.ui.browser.videolist.explicitVideoMark
 import app.infinity.mpvz.ui.browser.videolist.explicitVideoWatchedOverride
 import app.infinity.mpvz.ui.browser.videolist.setExplicitVideoWatchedOverride
 import app.infinity.mpvz.ui.browser.videolist.videoPlaybackIdentifiers
@@ -656,6 +658,7 @@ class FileSystemBrowserViewModel(
     videoFiles.forEach { videoFile ->
       val video = videoFile.video
       val manualOverride = explicitVideoWatchedOverride(getApplication(), video.path)
+      val manualMark = explicitVideoMark(getApplication(), video.path)
       val folderOverride =
         FolderWatchedOverrides.folderPathOf(video.path)?.let { folderPath ->
           FolderWatchedOverrides.resolve(folderOverrides, folderPath)
@@ -671,6 +674,7 @@ class FileSystemBrowserViewModel(
           folderMarkedWatched = folderOverride == true,
           explicitlyMarkedUnwatched = manualOverride == false,
           explicitlyMarkedWatched = manualOverride == true,
+          explicitlyMarkedNone = manualMark == ExplicitVideoMark.None,
         )
 
       videoState.progressPercentage?.let { playbackMap[video.id] = it }

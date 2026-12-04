@@ -87,6 +87,42 @@ class ManualVideoWatchedOverrideTest {
     assertFalse(status.isOldAndUnplayed)
   }
 
+  @Test
+  fun markAsNoneClearsTheNewBadgeInsteadOfMarkingTheVideoNew() {
+    // Regression: Mark as → None used to behave exactly like New, so the video reappeared as NEW.
+    val video = video(path = "/storage/movies/recent.mkv", dateModified = 999_999L)
+    setExplicitVideoWatchedOverride(context, video.path, watched = false)
+    clearExplicitVideoMark(context, video.path)
+
+    val override = explicitVideoWatchedOverride(context, video.path)
+    val status =
+      buildVideoWithPlaybackInfo(
+        video = video,
+        playbackState = null,
+        currentTimeMillis = 1_000_000_000L,
+        newLabelDays = 7,
+        watchedThreshold = 95,
+        explicitlyMarkedUnwatched = override == false,
+        explicitlyMarkedWatched = override == true,
+        explicitlyMarkedNone = true,
+      )
+
+    assertEquals(null, override)
+    assertFalse(status.isOldAndUnplayed)
+    assertFalse(status.isWatched)
+  }
+
+  @Test
+  fun clearedManualMarkLetsProgressAndAgeDecideTheBadgeAgain() {
+    val video = video(path = "/storage/movies/recent.mkv", dateModified = 999_999L)
+    setExplicitVideoWatchedOverride(context, video.path, watched = true)
+    assertTrue(explicitVideoWatchedOverride(context, video.path) == true)
+
+    clearExplicitVideoMark(context, video.path)
+    assertEquals(null, explicitVideoMark(context, video.path))
+    assertEquals(null, explicitVideoWatchedOverride(context, video.path))
+  }
+
   private fun video(path: String, dateModified: Long) =
     Video(
       id = path.hashCode().toLong(),

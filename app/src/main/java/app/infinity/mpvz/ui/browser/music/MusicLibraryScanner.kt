@@ -13,6 +13,7 @@ import android.graphics.BitmapFactory
 import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.Build
+import android.os.Environment
 import android.provider.MediaStore
 import android.util.Log
 import kotlinx.coroutines.Dispatchers
@@ -27,6 +28,9 @@ object MusicLibraryScanner {
 
   private const val MIN_UNTAGGED_AUDIO_BYTES = 262_144L
   private const val CACHE_TTL_MILLIS = 2 * 60 * 1000L
+  private const val MAX_FALLBACK_FILES = 20_000
+  private val AUDIO_EXTENSIONS =
+    setOf("mp3", "m4a", "m4b", "aac", "flac", "ogg", "oga", "opus", "wav", "wma", "alac", "ape", "mka", "dsf", "dff", "aiff")
 
   @Volatile private var cachedSongs: List<MusicSong>? = null
   @Volatile private var cachedAtMillis: Long = 0L
@@ -145,9 +149,79 @@ object MusicLibraryScanner {
       Log.e(TAG, "Error scanning songs from MediaStore", e)
     }
 
+    // MediaStore skips audio under .nomedia folders, in some subfolders and in fresh copies before
+    // its indexer catches up; walking the music folders finds those songs without a reboot.
+    runCatching { songs += scanUntrackedAudioFiles(context, seenPaths) }
+      .onFailure { Log.w(TAG, "Unable to scan folders for unindexed audio", it) }
+
     cachedSongs = songs
     cachedAtMillis = System.currentTimeMillis()
     songs
+  }
+
+  /**
+   * Songs MediaStore never indexed (hidden/.nomedia folders, freshly copied files) read directly
+   * from the public music folders, recursively, so subfolder libraries still show up.
+   */
+  private fun scanUntrackedAudioFiles(context: Context, knownPaths: Set<String>): List<MusicSong> {
+    val roots =
+      buildList {
+        add(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MUSIC))
+        add(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS))
+        context.getExternalFilesDirs(null).filterNotNull().forEach { dir ->
+          dir.parentFile?.parentFile?.parentFile?.parentFile?.let { add(File(it, "Music")) }
+        }
+      }.distinct()
+    val found = mutableListOf<MusicSong>()
+    var inspected = 0
+    for (root in roots) {
+      if (!root.isDirectory) continue
+      root.walkTopDown()
+        .onEnter { dir -> !dir.name.equals("Android", ignoreCase = true) }
+        .take(MAX_FALLBACK_FILES)
+        .forEach { file ->
+          if (inspected >= MAX_FALLBACK_FILES) return@forEach
+          inspected++
+          if (!file.isFile || !file.canRead()) return@forEach
+          if (file.extension.lowercase() !in AUDIO_EXTENSIONS) return@forEach
+          val path = file.absolutePath
+          if (path in knownPaths) return@forEach
+          if (file.length() < MIN_UNTAGGED_AUDIO_BYTES) return@forEach
+          songsFromFile(file)?.let(found::add)
+        }
+    }
+    return found
+  }
+
+  private fun songsFromFile(file: File): MusicSong? {
+    val retriever = MediaMetadataRetriever()
+    return try {
+      retriever.setDataSource(file.absolutePath)
+      val duration = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
+      if (duration in 1..999) return null
+      MusicSong(
+        id = file.absolutePath.hashCode().toLong(),
+        title = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_TITLE)
+          ?.takeIf { it.isNotBlank() } ?: file.nameWithoutExtension,
+        artist = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ARTIST)
+          ?.takeIf { it.isNotBlank() && it != "<unknown>" } ?: "Unknown Artist",
+        album = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUM)
+          ?.takeIf { it.isNotBlank() && it != "<unknown>" } ?: "Unknown Album",
+        albumId = 0L,
+        durationMs = duration,
+        path = file.absolutePath,
+        uri = Uri.fromFile(file),
+        dateAdded = file.lastModified() / 1000L,
+        trackNumber = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_CD_TRACK_NUMBER)?.toIntOrNull() ?: 0,
+        year = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_YEAR)?.toIntOrNull() ?: 0,
+        size = file.length(),
+      )
+    } catch (error: Exception) {
+      Log.w(TAG, "Unable to read audio metadata for ${file.absolutePath}", error)
+      null
+    } finally {
+      runCatching { retriever.release() }
+    }
   }
 
   /** Audio content URIs for every mounted external volume; the primary volume only is not enough. */

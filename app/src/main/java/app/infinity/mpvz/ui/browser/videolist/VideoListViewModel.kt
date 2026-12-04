@@ -91,30 +91,69 @@ internal fun videoPlaybackIdentifiers(video: Video): Set<String> =
     add(video.displayName)
   }
 
-internal fun explicitVideoWatchedOverride(context: Context, videoPath: String): Boolean? {
+/** A manual "Mark as" choice. [None] removes every badge without forcing NEW. */
+internal enum class ExplicitVideoMark {
+  New,
+  Watched,
+  None,
+}
+
+internal fun explicitVideoMark(context: Context, videoPath: String): ExplicitVideoMark? {
   val prefix = "$videoPath\u001f"
   val stored =
     context.getSharedPreferences("video_watched_overrides", Context.MODE_PRIVATE)
       .getStringSet("values", emptySet())
       .orEmpty()
   return when {
-    "${prefix}0" in stored -> false
-    "${prefix}1" in stored -> true
+    "${prefix}0" in stored -> ExplicitVideoMark.New
+    "${prefix}1" in stored -> ExplicitVideoMark.Watched
+    "${prefix}2" in stored -> ExplicitVideoMark.None
     else -> null
   }
 }
 
+internal fun explicitVideoWatchedOverride(context: Context, videoPath: String): Boolean? =
+  when (explicitVideoMark(context, videoPath)) {
+    ExplicitVideoMark.New -> false
+    ExplicitVideoMark.Watched -> true
+    ExplicitVideoMark.None, null -> null
+  }
+
 private val explicitVideoWatchedOverridesLock = Any()
 
-internal fun setExplicitVideoWatchedOverride(context: Context, videoPath: String, watched: Boolean?) {
+private fun setExplicitVideoMark(context: Context, videoPath: String, mark: ExplicitVideoMark?) {
   val prefix = "$videoPath\u001f"
   val preferences = context.getSharedPreferences("video_watched_overrides", Context.MODE_PRIVATE)
   synchronized(explicitVideoWatchedOverridesLock) {
     val values = preferences.getStringSet("values", emptySet())?.toMutableSet() ?: mutableSetOf()
     values.removeIf { it.startsWith(prefix) }
-    if (watched != null) values += "$prefix${if (watched) 1 else 0}"
+    val encoded =
+      when (mark) {
+        ExplicitVideoMark.New -> "0"
+        ExplicitVideoMark.Watched -> "1"
+        ExplicitVideoMark.None -> "2"
+        null -> null
+      }
+    if (encoded != null) values += "$prefix$encoded"
     preferences.edit().putStringSet("values", values).apply()
   }
+}
+
+internal fun setExplicitVideoWatchedOverride(context: Context, videoPath: String, watched: Boolean?) {
+  setExplicitVideoMark(
+    context,
+    videoPath,
+    when (watched) {
+      true -> ExplicitVideoMark.Watched
+      false -> ExplicitVideoMark.New
+      null -> null
+    },
+  )
+}
+
+/** Clears every manual mark, so playback progress and file age decide the badge again. */
+internal fun clearExplicitVideoMark(context: Context, videoPath: String) {
+  setExplicitVideoMark(context, videoPath, null)
 }
 
 internal fun buildVideoWithPlaybackInfo(
@@ -127,18 +166,22 @@ internal fun buildVideoWithPlaybackInfo(
   folderMarkedWatched: Boolean = false,
   explicitlyMarkedUnwatched: Boolean = false,
   explicitlyMarkedWatched: Boolean = false,
+  explicitlyMarkedNone: Boolean = false,
 ): VideoWithPlaybackInfo {
   val durationSeconds = video.duration / 1000L
-  // Only an explicit child override can force NEW: a reset playback row alone (including Mark as
-  // None) stays age-governed, while an explicit manual NEW survives an old file or watched folder.
+  // Only an explicit child override can force NEW: a reset playback row alone stays
+  // age-governed, while an explicit manual NEW survives an old file or watched folder.
   val persistedUnwatched = explicitlyMarkedUnwatched
   val newLabelWindowMillis = newLabelDays.toLong() * 24L * 60L * 60L * 1000L
   val videoAgeMillis = currentTimeMillis - video.dateModified * 1000L
+  // "Mark as None" removes the mark instead of re-marking the video as new, so it suppresses the
+  // age-derived NEW badge too.
   val isWithinNewLabelWindow =
-    folderMarkedUnwatched ||
-      persistedUnwatched ||
-      newLabelDays == 0 ||
-      videoAgeMillis <= newLabelWindowMillis
+    !explicitlyMarkedNone &&
+      (folderMarkedUnwatched ||
+        persistedUnwatched ||
+        newLabelDays == 0 ||
+        videoAgeMillis <= newLabelWindowMillis)
   // Age controls eligibility for the NEW badge; it must never imply that a video was watched.
   // A manual mark is the user's latest intent, so it outranks the row the player saved earlier:
   // otherwise "mark as new/unwatched" was undone by the persisted hasBeenWatched/progress.
@@ -146,6 +189,7 @@ internal fun buildVideoWithPlaybackInfo(
     when {
       explicitlyMarkedWatched -> true
       explicitlyMarkedUnwatched -> false
+      explicitlyMarkedNone -> false
       else ->
         isPlaybackStateWatched(playbackState, durationSeconds, watchedThreshold) ||
           folderMarkedWatched
@@ -185,6 +229,9 @@ class VideoListViewModel(
 
   private fun explicitlyMarkedWatched(video: Video): Boolean =
     explicitVideoWatchedOverride(getApplication(), video.path) == true
+
+  private fun explicitlyMarkedNone(video: Video): Boolean =
+    explicitVideoMark(getApplication(), video.path) == ExplicitVideoMark.None
   // Using MediaFileRepository singleton directly
 
   private val _videos = MutableStateFlow<List<Video>>(emptyList())
@@ -424,7 +471,7 @@ class VideoListViewModel(
       }
     val videosWithInfo =
       videos.map { video ->
-        val manualOverride = explicitVideoWatchedOverride(getApplication(), video.path)
+        val manualMark = explicitVideoMark(getApplication(), video.path)
         buildVideoWithPlaybackInfo(
           video = video,
           playbackState = videoPlaybackIdentifiers(video).firstNotNullOfOrNull(playbackByIdentifier::get),
@@ -433,8 +480,9 @@ class VideoListViewModel(
           watchedThreshold = watchedThreshold,
           folderMarkedUnwatched = folderMarkedUnwatched,
           folderMarkedWatched = folderMarkedWatched,
-          explicitlyMarkedUnwatched = manualOverride == false,
-          explicitlyMarkedWatched = manualOverride == true,
+          explicitlyMarkedUnwatched = manualMark == ExplicitVideoMark.New,
+          explicitlyMarkedWatched = manualMark == ExplicitVideoMark.Watched,
+          explicitlyMarkedNone = manualMark == ExplicitVideoMark.None,
         )
       }
     _videosWithPlaybackInfo.value = videosWithInfo
@@ -446,7 +494,12 @@ class VideoListViewModel(
       return
     }
 
-    val index = playbackIndexByIdentifier[mediaIdentifier] ?: return
+    val index =
+      playbackIndexByIdentifier[mediaIdentifier]
+        ?: _videos.value.indexOfFirst { video ->
+          videoPlaybackIdentifiers(video).any { it == mediaIdentifier }
+        }
+    if (index < 0) return
     val videos = _videos.value
     val video = videos.getOrNull(index) ?: return
     val currentItems = _videosWithPlaybackInfo.value
@@ -455,7 +508,7 @@ class VideoListViewModel(
       return
     }
 
-    val manualOverride = explicitVideoWatchedOverride(getApplication(), video.path)
+    val manualMark = explicitVideoMark(getApplication(), video.path)
     val updatedItem =
       buildVideoWithPlaybackInfo(
         video = video,
@@ -465,8 +518,9 @@ class VideoListViewModel(
         watchedThreshold = browserPreferences.watchedThreshold.get(),
         folderMarkedUnwatched = folderMarkedUnwatched,
         folderMarkedWatched = folderMarkedWatched,
-        explicitlyMarkedUnwatched = manualOverride == false,
-        explicitlyMarkedWatched = manualOverride == true,
+        explicitlyMarkedUnwatched = manualMark == ExplicitVideoMark.New,
+        explicitlyMarkedWatched = manualMark == ExplicitVideoMark.Watched,
+        explicitlyMarkedNone = manualMark == ExplicitVideoMark.None,
       )
     if (currentItems[index] == updatedItem) return
 
@@ -512,6 +566,8 @@ class VideoListViewModel(
           ),
         )
         PlaybackStateEvents.notifyChanged(canonicalIdentifier)
+        // A swipe is the newest manual intent, so it replaces any earlier Mark as override.
+        clearExplicitVideoMark(getApplication(), video.path)
         // Folder badges aggregate child playback state. Invalidate that aggregate immediately
         // so a child swipe updates the parent folder without requiring navigation or a second swipe.
         MediaLibraryEvents.notifyChanged()
@@ -525,23 +581,26 @@ class VideoListViewModel(
   /** Applies the local VideoListScreen-only Mark as action. */
   fun markAs(video: Video, markAs: VideoMarkAs) {
     val canonicalIdentifier = canonicalPlaybackIdentifier(video)
+    val durationSeconds = (video.duration / 1000L).coerceIn(0L, Int.MAX_VALUE.toLong()).toInt()
+    // Paint the new state at once; the database write below only confirms it.
+    applyOptimisticMark(video, markAs, durationSeconds)
     // Sequence at the user action, so an already-captured older player snapshot cannot undo it.
     val sequence = PlaybackStateSaveCoordinator.nextSequence()
     viewModelScope.launch(Dispatchers.IO) {
-      val durationSeconds = (video.duration / 1000L).coerceIn(0L, Int.MAX_VALUE.toLong()).toInt()
       runCatching {
         val committed = PlaybackStateSaveCoordinator.persistIfNewest(canonicalIdentifier, sequence) {
           val current = findPlaybackState(video) ?: emptyPlaybackState(video, durationSeconds)
           playbackStateRepository.upsert(
             playbackStateForMarkAs(current, markAs, durationSeconds).copy(mediaTitle = canonicalIdentifier),
           )
-          setExplicitVideoWatchedOverride(
+          setExplicitVideoMark(
             getApplication(),
             video.path,
             when (markAs) {
-              VideoMarkAs.New -> false
-              VideoMarkAs.Finished -> true
-              VideoMarkAs.LastPlayed, VideoMarkAs.None -> null
+              VideoMarkAs.New -> ExplicitVideoMark.New
+              VideoMarkAs.Finished -> ExplicitVideoMark.Watched
+              // "None" clears the badge; "Last played" is carried by the recently-played entry only.
+              VideoMarkAs.None, VideoMarkAs.LastPlayed -> ExplicitVideoMark.None
             },
           )
         }
@@ -571,12 +630,46 @@ class VideoListViewModel(
           PlaybackStateEvents.notifyChanged(canonicalIdentifier)
         }
         MediaLibraryEvents.notifyChanged()
-        loadPlaybackInfo(_videos.value)
+        updatePlaybackInfo(canonicalIdentifier)
       }.onFailure { error ->
         Log.e(tag, "Failed to mark ${video.displayName} as $markAs", error)
         loadPlaybackInfo(_videos.value)
       }
     }
+  }
+
+  private fun applyOptimisticMark(video: Video, markAs: VideoMarkAs, durationSeconds: Int) {
+    val items = _videosWithPlaybackInfo.value
+    val index = items.indexOfFirst { it.video.path == video.path }
+    if (index < 0) return
+    val current = items[index]
+    val updated =
+      when (markAs) {
+        VideoMarkAs.New ->
+          current.copy(
+            timeRemaining = durationSeconds.toLong(),
+            progressPercentage = null,
+            isOldAndUnplayed = true,
+            isWatched = false,
+          )
+        VideoMarkAs.Finished ->
+          current.copy(
+            timeRemaining = 0L,
+            progressPercentage = null,
+            isOldAndUnplayed = false,
+            isWatched = true,
+          )
+        VideoMarkAs.None ->
+          current.copy(
+            timeRemaining = durationSeconds.toLong(),
+            progressPercentage = null,
+            isOldAndUnplayed = false,
+            isWatched = false,
+          )
+        VideoMarkAs.LastPlayed -> current.copy(isOldAndUnplayed = false)
+      }
+    if (updated == current) return
+    _videosWithPlaybackInfo.value = items.toMutableList().apply { this[index] = updated }
   }
 
   private fun emptyPlaybackState(

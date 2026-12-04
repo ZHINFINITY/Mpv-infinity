@@ -88,3 +88,20 @@ class SeekbarGlassContractTest {
     assertEquals(2, Regex("glassEnabled = liquidGlassSurfaces").findAll(tracks).count())
   }
 }
+
+class MediaBadgesResolutionTierTest {
+  @Test
+  fun letterboxedCodedHeightUsesTheWidthTier() {
+    // mpv reports the cropped display height; 3840x1600 must still match a 4K badge.
+    assertEquals(2160, standardResolutionTier(1600, 3840))
+    assertEquals(1080, standardResolutionTier(800, 1920))
+  }
+
+  @Test
+  fun standardHeightsKeepTheirTierAndPortraitFallbacksUseWidth() {
+    assertEquals(2160, standardResolutionTier(2160, 3840))
+    assertEquals(1080, standardResolutionTier(1080, 1920))
+    assertEquals(576, standardResolutionTier(576, 1024))
+    assertEquals(null, standardResolutionTier(null, null))
+  }
+}
