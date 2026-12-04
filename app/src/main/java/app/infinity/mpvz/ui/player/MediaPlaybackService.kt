@@ -771,9 +771,14 @@ class MediaPlaybackService :
   @Volatile
   private var mediaDurationSeconds: Double = 0.0
   // mpv reports one end of a track twice (eof-reached, then the natural END_FILE), and both
-  // must not advance the queue. Set when an end is acted on, cleared when the media restarts.
+  // must not advance the queue. Each end is consumed once per loaded file: the generation bumps
+  // on FILE_LOADED, and a stale END_FILE captured under the previous one is ignored.
   @Volatile
-  private var endOfFileHandled: Boolean = false
+  private var mediaGeneration: Long = 0L
+  @Volatile
+  private var endHandledGeneration: Long = -1L
+  @Volatile
+  private var endHandledPosition: Double = 0.0
   @Volatile
   private var mediaDurationIdentity: MediaSessionItemIdentity? = null
   @Volatile
@@ -2129,8 +2134,9 @@ class MediaPlaybackService :
     // eof-reached observer demands a position at (or within a couple of seconds of) the known
     // duration. A natural END_FILE is the real end by definition, so it skips that rule.
     if (!naturalEnd && (mediaDurationSeconds <= 0.0 || currentPositionSeconds < mediaDurationSeconds - 2.0)) return
-    if (endOfFileHandled) return
-    endOfFileHandled = true
+    if (endHandledGeneration == mediaGeneration) return
+    endHandledGeneration = mediaGeneration
+    endHandledPosition = currentPositionSeconds
     val queueState = PlaybackSession.queue.value
     val autoplay = if (notificationIsAudio) playerPreferences.autoplayNextAudio.get() else playerPreferences.autoplayNextVideo.get()
     when {
@@ -2876,10 +2882,10 @@ class MediaPlaybackService :
       "time-pos" -> {
         if (!isCurrentMediaPropertyCallback(callbackIdentity)) return
         currentPositionSeconds = value.takeIf { it.isFinite() && it >= 0.0 } ?: 0.0
-        // Playback moved back inside the track (repeat-one restart or a new file), so the next
-        // end of file is a fresh end and must be acted on.
-        if (mediaDurationSeconds <= 0.0 || currentPositionSeconds < mediaDurationSeconds * 0.9) {
-          endOfFileHandled = false
+        // Playback moved back before where the last end was consumed (repeat-one restart or a
+        // backward seek), so the next end of file is a fresh end and must be acted on.
+        if (endHandledGeneration == mediaGeneration && currentPositionSeconds < endHandledPosition - 1.0) {
+          endHandledGeneration = -1L
         }
         val currentTime = SystemClock.elapsedRealtime()
         val updateInterval =
@@ -2938,13 +2944,19 @@ class MediaPlaybackService :
     }
 
     if (eventId == MPVLib.MpvEvent.MPV_EVENT_FILE_LOADED) {
-      endOfFileHandled = false
+      mediaGeneration++
       return
     }
 
     if (eventId == MPVLib.MpvEvent.MPV_EVENT_END_FILE) {
       if (PlaybackSession.isNaturalEndFile(data)) {
-        serviceScope.launch { handleDetachedEndOfFile(naturalEnd = true) }
+        // eof-reached handles the same end first; if a new file has loaded by the time this
+        // deferred call runs, the END_FILE belongs to the file that already advanced.
+        val generation = mediaGeneration
+        serviceScope.launch {
+          if (generation != mediaGeneration) return@launch
+          handleDetachedEndOfFile(naturalEnd = true)
+        }
       }
 
       // The current file has finished (or been quit). Release the static
