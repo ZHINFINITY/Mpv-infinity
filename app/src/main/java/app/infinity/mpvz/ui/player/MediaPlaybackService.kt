@@ -2116,6 +2116,10 @@ class MediaPlaybackService :
     ) {
       return
     }
+    // A dropped network stream can drain the demuxer and flip eof-reached mid-file, so the
+    // eof-reached observer demands a position at (or within a couple of seconds of) the known
+    // duration. A foreground-owner delegation skips that check, so apply the same rule here.
+    if (mediaDurationSeconds <= 0.0 || currentPositionSeconds < mediaDurationSeconds - 2.0) return
     val queueState = PlaybackSession.queue.value
     val autoplay = if (notificationIsAudio) playerPreferences.autoplayNextAudio.get() else playerPreferences.autoplayNextVideo.get()
     when {

@@ -6728,8 +6728,12 @@ class PlayerActivity :
     if (isAdvancingAtEof) return
     if (isBackgroundPlaybackSessionActive) {
       // The detached session holds mpv, so it must run the repeat/autoplay decision; loading the
-      // next item from here would fight its owner. It skips this while the activity is in front.
-      MediaPlaybackService.handleEndOfFileForForegroundOwner()
+      // next item from here would fight its owner. It suppresses its own eof-reached observer
+      // while an activity is in front, so delegate only in that window — otherwise the service
+      // observer handles the same EOF and the queue would advance twice, skipping an item.
+      if (MediaPlaybackService.activityForeground) {
+        MediaPlaybackService.handleEndOfFileForForegroundOwner()
+      }
       return
     }
     if (!MediaPlaybackService.activityForeground) return
