@@ -2109,17 +2109,22 @@ class MediaPlaybackService :
     PlaybackSession.stop(clearQueue = false)
   }
 
-  private fun handleDetachedEndOfFile(calledByForegroundOwner: Boolean = false) {
+  private fun handleDetachedEndOfFile(
+    calledByForegroundOwner: Boolean = false,
+    naturalEnd: Boolean = false,
+  ) {
+    // A foreground-owner delegation comes from a visible activity (PiP included), where the
+    // surface stays attached; only an unattended session needs the detached-surface handoff.
     if ((activityForeground && !calledByForegroundOwner) ||
-      PlaybackSession.state.value.surfaceAttached ||
+      (PlaybackSession.state.value.surfaceAttached && !calledByForegroundOwner) ||
       !foregroundReady
     ) {
       return
     }
     // A dropped network stream can drain the demuxer and flip eof-reached mid-file, so the
     // eof-reached observer demands a position at (or within a couple of seconds of) the known
-    // duration. A foreground-owner delegation skips that check, so apply the same rule here.
-    if (mediaDurationSeconds <= 0.0 || currentPositionSeconds < mediaDurationSeconds - 2.0) return
+    // duration. A natural END_FILE is the real end by definition, so it skips that rule.
+    if (!naturalEnd && (mediaDurationSeconds <= 0.0 || currentPositionSeconds < mediaDurationSeconds - 2.0)) return
     val queueState = PlaybackSession.queue.value
     val autoplay = if (notificationIsAudio) playerPreferences.autoplayNextAudio.get() else playerPreferences.autoplayNextVideo.get()
     when {
@@ -2130,7 +2135,13 @@ class MediaPlaybackService :
       autoplay || queueState.repeatMode == RepeatMode.ALL -> {
         if (!playNextFromSession()) stopPlaybackAndService()
       }
-      else -> stopPlaybackAndService()
+      else -> {
+        // The activity's own EOF path keeps the ended item and the queue unless auto-close is
+        // on, so a delegated foreground EOF must not clear them just because nothing follows.
+        if (!calledByForegroundOwner || playerPreferences.closeAfterReachingEndOfVideo.get()) {
+          stopPlaybackAndService()
+        }
+      }
     }
   }
 
@@ -2911,7 +2922,7 @@ class MediaPlaybackService :
 
     if (eventId == MPVLib.MpvEvent.MPV_EVENT_END_FILE) {
       if (PlaybackSession.isNaturalEndFile(data)) {
-        serviceScope.launch { handleDetachedEndOfFile() }
+        serviceScope.launch { handleDetachedEndOfFile(naturalEnd = true) }
       }
 
       // The current file has finished (or been quit). Release the static

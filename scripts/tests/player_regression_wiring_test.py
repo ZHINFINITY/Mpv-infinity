@@ -131,7 +131,10 @@ class PlayerRegressionWiringTest(unittest.TestCase):
         activity = source('ui/player/PlayerActivity.kt')
         self.assertIn('internal fun handleEndOfFileForForegroundOwner()', service)
         self.assertIn('activeInstance?.handleDetachedEndOfFile(calledByForegroundOwner = true)', service)
-        self.assertIn('private fun handleDetachedEndOfFile(calledByForegroundOwner: Boolean = false)', service)
+        self.assertIn('private fun handleDetachedEndOfFile(', service)
+        self.assertIn('calledByForegroundOwner: Boolean = false', service)
+        self.assertIn('naturalEnd: Boolean = false', service)
+        self.assertIn('handleDetachedEndOfFile(naturalEnd = true)', service)
         self.assertIn('(activityForeground && !calledByForegroundOwner)', service)
         handler = activity.split('private fun handleEndOfFile(', 1)[1]
         self.assertIn('MediaPlaybackService.handleEndOfFileForForegroundOwner()', handler)
