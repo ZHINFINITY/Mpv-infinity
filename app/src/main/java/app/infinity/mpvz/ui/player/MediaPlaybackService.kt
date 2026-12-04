@@ -603,6 +603,11 @@ class MediaPlaybackService :
       activeInstance?.playPreviousFromSession()
     }
 
+    /** Lets the foreground activity hand the end-of-track decision to the session that owns mpv. */
+    internal fun handleEndOfFileForForegroundOwner() {
+      activeInstance?.handleDetachedEndOfFile(calledByForegroundOwner = true)
+    }
+
     internal fun playQueueItemFromApp(index: Int): Boolean = activeInstance?.playQueueItemFromSession(index) == true
 
     private val _foregroundActive = MutableStateFlow(false)
@@ -1558,7 +1563,10 @@ class MediaPlaybackService :
   ) {
     favoriteStateJob?.cancel()
     val expectedIdentifier = item.stableId
-    val favoritePath = item.originalUri.ifBlank { item.playableUri }
+    // Must match the key the toggles and the in-app heart write: library items carry their own
+    // favorite path, and the raw media URI never receives the favorite row.
+    val favoritePath = item.favoritePath?.takeIf { it.isNotBlank() }
+      ?: item.originalUri.ifBlank { item.playableUri }
     val isAudio = resolveNotificationIsAudio(item, notificationIsAudio)
     if (favoritePath.isBlank()) {
       if (isCurrentFavorite) {
@@ -1591,11 +1599,22 @@ class MediaPlaybackService :
       ?: item.originalUri.ifBlank { item.playableUri }
     val favoriteName = item.title?.takeIf { it.isNotBlank() } ?: mediaTitle
     val isAudio = resolveNotificationIsAudio(item, notificationIsAudio)
+    val identity = MediaSessionItemIdentity(item.stableId, item.originalUri)
+    val expectedGeneration = mediaIdentityTracker.generation()
     favoriteActionJob =
       serviceScope.launch {
         runCatching {
           withContext(Dispatchers.IO) {
             playlistRepository.toggleFavorite(favoritePath, favoriteName, isAudio)
+          }
+        }.onSuccess { favorite ->
+          // Paint the heart from the write itself; the observer below is a live mirror, not the
+          // only path that may update the icon.
+          if (mediaIdentityTracker.isCurrent(identity, expectedGeneration) &&
+            isCurrentFavorite != favorite
+          ) {
+            isCurrentFavorite = favorite
+            refreshTransportControls()
           }
         }.onFailure { error ->
           Log.e(TAG, "Failed to toggle favorite from notification", error)
@@ -2090,8 +2109,13 @@ class MediaPlaybackService :
     PlaybackSession.stop(clearQueue = false)
   }
 
-  private fun handleDetachedEndOfFile() {
-    if (activityForeground || PlaybackSession.state.value.surfaceAttached || !foregroundReady) return
+  private fun handleDetachedEndOfFile(calledByForegroundOwner: Boolean = false) {
+    if ((activityForeground && !calledByForegroundOwner) ||
+      PlaybackSession.state.value.surfaceAttached ||
+      !foregroundReady
+    ) {
+      return
+    }
     val queueState = PlaybackSession.queue.value
     val autoplay = if (notificationIsAudio) playerPreferences.autoplayNextAudio.get() else playerPreferences.autoplayNextVideo.get()
     when {

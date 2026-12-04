@@ -114,6 +114,29 @@ class PlayerRegressionWiringTest(unittest.TestCase):
         )
         self.assertIn('viewModel.showToast(getString(R.string.toast_playback_load_failed))', failure)
 
+    def test_notification_heart_watches_the_same_favorite_key_it_toggles(self):
+        service = source('ui/player/MediaPlaybackService.kt')
+        observer = service.split('private fun refreshFavoriteState(', 1)[1].split('private fun toggleCurrentItemFavorite(', 1)[0]
+        resolver = "item.favoritePath?.takeIf { it.isNotBlank() }\n      ?: item.originalUri.ifBlank { item.playableUri }"
+        toggles = service.split('private fun toggleCurrentItemFavorite(', 1)[1]
+        self.assertIn(resolver, toggles)
+        self.assertIn(resolver, observer)
+        self.assertNotIn('val favoritePath = item.originalUri.ifBlank { item.playableUri }', observer)
+        progress_toggle = toggles.split('private fun toggleCurrentMediaNotificationFavorite(', 1)[0]
+        self.assertIn('isCurrentFavorite = favorite', progress_toggle)
+        self.assertIn('.onSuccess { favorite ->', progress_toggle)
+
+    def test_end_of_track_reaches_the_session_that_owns_mpv(self):
+        service = source('ui/player/MediaPlaybackService.kt')
+        activity = source('ui/player/PlayerActivity.kt')
+        self.assertIn('internal fun handleEndOfFileForForegroundOwner()', service)
+        self.assertIn('activeInstance?.handleDetachedEndOfFile(calledByForegroundOwner = true)', service)
+        self.assertIn('private fun handleDetachedEndOfFile(calledByForegroundOwner: Boolean = false)', service)
+        self.assertIn('(activityForeground && !calledByForegroundOwner)', service)
+        handler = activity.split('private fun handleEndOfFile(', 1)[1]
+        self.assertIn('MediaPlaybackService.handleEndOfFileForForegroundOwner()', handler)
+        self.assertNotIn('if (isBackgroundPlaybackSessionActive || !MediaPlaybackService.activityForeground) return', handler)
+
 
 if __name__ == '__main__':
     unittest.main()
