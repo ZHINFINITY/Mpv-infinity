@@ -140,6 +140,7 @@ class MediaLibraryViewModel(
           explicitlyMarkedUnwatched = manualMark == ExplicitVideoMark.New,
           explicitlyMarkedWatched = manualMark == ExplicitVideoMark.Watched,
           explicitlyMarkedNotNew = manualMark == ExplicitVideoMark.NotNew,
+          forgotten = manualMark == ExplicitVideoMark.Forgotten,
         )
       }
     _videosWithPlaybackInfo.value = videosWithInfo
@@ -173,6 +174,7 @@ class MediaLibraryViewModel(
         explicitlyMarkedUnwatched = manualMark == ExplicitVideoMark.New,
         explicitlyMarkedWatched = manualMark == ExplicitVideoMark.Watched,
         explicitlyMarkedNotNew = manualMark == ExplicitVideoMark.NotNew,
+        forgotten = manualMark == ExplicitVideoMark.Forgotten,
       )
     if (currentItems[index] == updatedItem) return
 

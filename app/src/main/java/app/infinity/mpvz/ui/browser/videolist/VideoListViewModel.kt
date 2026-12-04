@@ -96,6 +96,9 @@ internal enum class ExplicitVideoMark {
   New,
   Watched,
   NotNew,
+
+  /** Marked "None": history and progress are reset and the video shows no badge of its own. */
+  Forgotten,
 }
 
 internal fun explicitVideoMark(context: Context, videoPath: String): ExplicitVideoMark? {
@@ -108,6 +111,7 @@ internal fun explicitVideoMark(context: Context, videoPath: String): ExplicitVid
     "${prefix}0" in stored -> ExplicitVideoMark.New
     "${prefix}1" in stored -> ExplicitVideoMark.Watched
     "${prefix}2" in stored -> ExplicitVideoMark.NotNew
+    "${prefix}3" in stored -> ExplicitVideoMark.Forgotten
     else -> null
   }
 }
@@ -116,12 +120,12 @@ internal fun explicitVideoWatchedOverride(context: Context, videoPath: String): 
   when (explicitVideoMark(context, videoPath)) {
     ExplicitVideoMark.New -> false
     ExplicitVideoMark.Watched -> true
-    ExplicitVideoMark.NotNew, null -> null
+    ExplicitVideoMark.NotNew, ExplicitVideoMark.Forgotten, null -> null
   }
 
 private val explicitVideoWatchedOverridesLock = Any()
 
-private fun setExplicitVideoMark(context: Context, videoPath: String, mark: ExplicitVideoMark?) {
+internal fun setExplicitVideoMark(context: Context, videoPath: String, mark: ExplicitVideoMark?) {
   val prefix = "$videoPath\u001f"
   val preferences = context.getSharedPreferences("video_watched_overrides", Context.MODE_PRIVATE)
   synchronized(explicitVideoWatchedOverridesLock) {
@@ -132,6 +136,7 @@ private fun setExplicitVideoMark(context: Context, videoPath: String, mark: Expl
         ExplicitVideoMark.New -> "0"
         ExplicitVideoMark.Watched -> "1"
         ExplicitVideoMark.NotNew -> "2"
+        ExplicitVideoMark.Forgotten -> "3"
         null -> null
       }
     if (encoded != null) values += "$prefix$encoded"
@@ -167,12 +172,14 @@ internal fun buildVideoWithPlaybackInfo(
   explicitlyMarkedUnwatched: Boolean = false,
   explicitlyMarkedWatched: Boolean = false,
   explicitlyMarkedNotNew: Boolean = false,
+  forgotten: Boolean = false,
 ): VideoWithPlaybackInfo {
   val durationSeconds = video.duration / 1000L
   val newLabelWindowMillis = newLabelDays.toLong() * 24L * 60L * 60L * 1000L
   val videoAgeMillis = currentTimeMillis - video.dateModified * 1000L
   // Precedence: the video's own mark, then the folder's mark, then the playback row and the
-  // watched threshold. "None" leaves no video mark, so the folder (and then the row) decides.
+  // watched threshold. "None" only suppresses the video's own badges: a folder marked NEW still
+  // shows through on its videos, exactly as before the mark.
   // A manual NEW/folder NEW lasts only until playback reaches the watched threshold: watching a
   // video clears its NEW tag on its own.
   val rowWatched = isPlaybackStateWatched(playbackState, durationSeconds, watchedThreshold)
@@ -188,6 +195,7 @@ internal fun buildVideoWithPlaybackInfo(
     when {
       explicitlyMarkedWatched -> false
       explicitlyMarkedNotNew -> false
+      forgotten -> folderMarkedUnwatched && !rowWatched
       explicitlyMarkedUnwatched -> !rowWatched
       folderMarkedWatched -> false
       folderMarkedUnwatched -> !rowWatched
@@ -483,6 +491,7 @@ class VideoListViewModel(
           explicitlyMarkedUnwatched = manualMark == ExplicitVideoMark.New,
           explicitlyMarkedWatched = manualMark == ExplicitVideoMark.Watched,
           explicitlyMarkedNotNew = manualMark == ExplicitVideoMark.NotNew,
+          forgotten = manualMark == ExplicitVideoMark.Forgotten,
         )
       }
     _videosWithPlaybackInfo.value = videosWithInfo
@@ -521,6 +530,7 @@ class VideoListViewModel(
         explicitlyMarkedUnwatched = manualMark == ExplicitVideoMark.New,
         explicitlyMarkedWatched = manualMark == ExplicitVideoMark.Watched,
         explicitlyMarkedNotNew = manualMark == ExplicitVideoMark.NotNew,
+        forgotten = manualMark == ExplicitVideoMark.Forgotten,
       )
     if (currentItems[index] == updatedItem) return
 
@@ -590,14 +600,10 @@ class VideoListViewModel(
     viewModelScope.launch(Dispatchers.IO) {
       runCatching {
         val committed = PlaybackStateSaveCoordinator.persistIfNewest(canonicalIdentifier, sequence) {
-          // "None" removes the video's own mark only: it must not write a reset playback row,
-          // wipe history, or override the NEW tag its folder carries.
-          if (markAs != VideoMarkAs.None) {
-            val current = findPlaybackState(video) ?: emptyPlaybackState(video, durationSeconds)
-            playbackStateRepository.upsert(
-              playbackStateForMarkAs(current, markAs, durationSeconds).copy(mediaTitle = canonicalIdentifier),
-            )
-          }
+          val current = findPlaybackState(video) ?: emptyPlaybackState(video, durationSeconds)
+          playbackStateRepository.upsert(
+            playbackStateForMarkAs(current, markAs, durationSeconds).copy(mediaTitle = canonicalIdentifier),
+          )
           setExplicitVideoMark(
             getApplication(),
             video.path,
@@ -605,14 +611,13 @@ class VideoListViewModel(
               VideoMarkAs.New -> ExplicitVideoMark.New
               VideoMarkAs.Finished -> ExplicitVideoMark.Watched
               VideoMarkAs.LastPlayed -> ExplicitVideoMark.NotNew
-              VideoMarkAs.None -> null
+              VideoMarkAs.None -> ExplicitVideoMark.Forgotten
             },
           )
         }
 
         if (committed) {
           when (markAs) {
-            VideoMarkAs.None -> Unit
             VideoMarkAs.New -> recentlyPlayedRepository.deleteByFilePath(video.path)
             VideoMarkAs.LastPlayed -> {
               recentlyPlayedRepository.deleteByFilePath(video.path)
@@ -621,6 +626,10 @@ class VideoListViewModel(
                 videoTitle = video.title, duration = video.duration, fileSize = video.size,
                 width = video.width, height = video.height, launchSource = "video_list",
               )
+            }
+            VideoMarkAs.None -> {
+              // Forget the video: drop its history entry and leave nothing behind to re-add it.
+              recentlyPlayedRepository.deleteByFilePath(video.path)
             }
             VideoMarkAs.Finished -> {
               // Manual finish is retained in history but excluded from the active highlight query.
@@ -665,11 +674,14 @@ class VideoListViewModel(
             isOldAndUnplayed = false,
             isWatched = true,
           )
-        VideoMarkAs.None ->
-          // Nothing is stored for None, so the optimistic state is "whatever the folder and row
-          // already say"; updatePlaybackInfo recomputes it once the mark is cleared.
-          current
         VideoMarkAs.LastPlayed -> current.copy(isOldAndUnplayed = false)
+        VideoMarkAs.None ->
+          current.copy(
+            timeRemaining = durationSeconds.toLong(),
+            progressPercentage = null,
+            isOldAndUnplayed = false,
+            isWatched = false,
+          )
       }
     if (updated == current) return
     _videosWithPlaybackInfo.value = items.toMutableList().apply { this[index] = updated }

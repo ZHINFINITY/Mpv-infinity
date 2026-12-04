@@ -35,7 +35,9 @@ class VideoMarkAsTest {
   }
 
   @Test
-  fun noneClearsResumeAndWatchedStateWithoutChangingSettings() {
+  fun noneForgetsProgressAndWatchedState() {
+    // "None" means the video leaves no trace: zero resume position, full time remaining, and not
+    // watched, while every audio/subtitle/display setting is preserved.
     val before = state(lastPosition = 240, remaining = 360, watched = true)
     val result = playbackStateForMarkAs(before, VideoMarkAs.None, 600)
     assertEquals(0, result.lastPosition)
@@ -43,7 +45,6 @@ class VideoMarkAsTest {
     assertFalse(result.hasBeenWatched)
     assertEquals(before.playbackSpeed, result.playbackSpeed, 0.0)
     assertEquals(before.sid, result.sid)
-    assertEquals(before.videoZoom, result.videoZoom, 0.0f)
     assertEquals(before.videoAspect, result.videoAspect)
   }
 

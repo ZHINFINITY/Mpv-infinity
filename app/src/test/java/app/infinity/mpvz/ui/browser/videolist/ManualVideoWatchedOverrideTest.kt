@@ -115,6 +115,39 @@ class ManualVideoWatchedOverrideTest {
   }
 
   @Test
+  fun noneForgetsTheVideoButKeepsAFoldedNewTag() {
+    // "None" drops the video's own badges and history; a folder marked NEW still shows through.
+    val video = video(path = "/storage/movies/new.mkv", dateModified = 999_999L)
+    setExplicitVideoMark(context, video.path, ExplicitVideoMark.Forgotten)
+    val mark = explicitVideoMark(context, video.path)
+
+    val forgottenNoFolder =
+      buildVideoWithPlaybackInfo(
+        video = video,
+        playbackState = null,
+        currentTimeMillis = 1_000_000_000L,
+        newLabelDays = 7,
+        watchedThreshold = 95,
+        forgotten = mark == ExplicitVideoMark.Forgotten,
+      )
+    val forgottenInNewFolder =
+      buildVideoWithPlaybackInfo(
+        video = video,
+        playbackState = null,
+        currentTimeMillis = 1_000_000_000L,
+        newLabelDays = 7,
+        watchedThreshold = 95,
+        folderMarkedUnwatched = true,
+        forgotten = mark == ExplicitVideoMark.Forgotten,
+      )
+
+    assertEquals(ExplicitVideoMark.Forgotten, mark)
+    assertFalse(forgottenNoFolder.isOldAndUnplayed)
+    assertFalse(forgottenNoFolder.isWatched)
+    assertTrue(forgottenInNewFolder.isOldAndUnplayed)
+  }
+
+  @Test
   fun manualNewClearsAtTheThresholdWhileFinishedStays() {
     val video = video(path = "/storage/movies/watched.mkv", dateModified = 1_600_000_000L)
     val watchedRow =
