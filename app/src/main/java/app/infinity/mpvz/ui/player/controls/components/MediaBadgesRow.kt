@@ -24,6 +24,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import app.infinity.mpvz.preferences.AppearancePreferences
@@ -136,20 +137,24 @@ fun MediaBadgesRow(
   // Auto-scroll walks the strip to its end and back so badges clipped by the
   // title pill become visible without a swipe; off leaves it where the user left it.
   LaunchedEffect(autoScrollBadges, badgeKey) {
-    if (!autoScrollBadges) {
-      badgeScroll.scrollTo(0)
-      return@LaunchedEffect
-    }
+    if (!autoScrollBadges) return@LaunchedEffect
     while (isActive) {
       val end = badgeScroll.maxValue
       if (end <= 0) {
         delay(500)
         continue
       }
-      badgeScroll.animateScrollTo(end, tween(durationMillis = 3500, easing = LinearEasing))
-      delay(1200)
-      badgeScroll.animateScrollTo(0, tween(durationMillis = 2500, easing = LinearEasing))
-      delay(1200)
+      try {
+        badgeScroll.animateScrollTo(end, tween(durationMillis = 3500, easing = LinearEasing))
+        delay(1200)
+        badgeScroll.animateScrollTo(0, tween(durationMillis = 2500, easing = LinearEasing))
+        delay(1200)
+      } catch (e: CancellationException) {
+        // A swipe cancels the running animation, not the walk itself; pause briefly so the
+        // gesture wins, then resume instead of ending auto-scroll for the rest of the item.
+        if (!isActive) throw e
+        delay(1500)
+      }
     }
   }
   Row(
@@ -191,7 +196,11 @@ private val RESOLUTION_TIERS = listOf(4320 to 7680, 2160 to 3840, 1440 to 2560, 
 
 internal fun standardResolutionTier(height: Int?, width: Int?): Int? {
   val h = height?.takeIf { it > 0 } ?: return null
-  RESOLUTION_TIERS.firstOrNull { kotlin.math.abs(it.first - h) <= it.first / 12 }?.let { return it.first }
-  val w = width?.takeIf { it > 0 } ?: return h
-  return RESOLUTION_TIERS.firstOrNull { w >= it.second }?.first ?: h
+  val w = width?.takeIf { it > 0 }
+  // A portrait source (1080x1920) reports its long side as the height, which matches no tier;
+  // tiers name pixels of the shorter side, so compare the short/long pair either way round.
+  val short = if (w != null) kotlin.math.min(h, w) else h
+  val long = if (w != null) kotlin.math.max(h, w) else h
+  RESOLUTION_TIERS.firstOrNull { kotlin.math.abs(it.first - short) <= it.first / 12 }?.let { return it.first }
+  return RESOLUTION_TIERS.firstOrNull { long >= it.second }?.first ?: short
 }

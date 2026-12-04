@@ -15,6 +15,7 @@ import android.net.Uri
 import android.os.Build
 import android.provider.MediaStore
 import android.util.Log
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -74,13 +75,23 @@ object MusicLibraryScanner {
     try {
       // EXTERNAL_CONTENT_URI only covers the primary volume, so songs on an SD card were missing.
       audioLibraryUris(context).forEach { libraryUri ->
-        context.contentResolver.query(
-          libraryUri,
-        projection,
-        selection,
-        null,
-        sortOrder
-      )?.use { cursor ->
+        // A removed SD card makes MediaProvider reject its volume; skipping only that volume
+        // keeps primary storage in the library instead of failing the whole scan.
+        val cursor = try {
+          context.contentResolver.query(
+            libraryUri,
+            projection,
+            selection,
+            null,
+            sortOrder
+          )
+        } catch (e: CancellationException) {
+          throw e
+        } catch (e: Exception) {
+          Log.w(TAG, "Skipping unavailable audio volume $libraryUri", e)
+          null
+        }
+        cursor?.use { cursor ->
         val idCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media._ID)
         val titleCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.TITLE)
         val artistCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.ARTIST)
