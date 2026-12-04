@@ -28,7 +28,8 @@ internal fun isVideoCountedAsNew(
   forgotten: Boolean = false,
 ): Boolean {
   // Precedence: the video's own mark, then the folder's mark, then the playback row and the
-  // watched threshold. "None" (forgotten) outranks even the folder mark: the video is plain.
+  // watched threshold. "None" (forgotten) outranks the folder mark, but marking a folder watched
+  // or unwatched clears that video's None override, so the folder applies to every video in it.
   // A manual/folder NEW lasts only until playback reaches the watched threshold.
   val rowWatched = isPlaybackStateWatched(playbackState, durationSeconds, watchedThreshold)
   if (forgotten) return false

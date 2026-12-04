@@ -179,9 +179,10 @@ internal fun buildVideoWithPlaybackInfo(
   val videoAgeMillis = currentTimeMillis - video.dateModified * 1000L
   // Precedence: the video's own mark, then the folder's mark, then the playback row and the
   // watched threshold. "None" clears the video and outranks the folder: a video marked None
-  // inside a NEW or Finished folder shows neither badge, so the folder action can be undone
-  // per video. A manual NEW/folder NEW lasts only until playback reaches the watched
-  // threshold: watching a video clears its NEW tag on its own.
+  // after the folder mark shows neither badge, so the folder action can be undone per video.
+  // Marking a folder watched or unwatched clears the None overrides under it, so the folder then
+  // applies to every video in it. A manual NEW/folder NEW lasts only until playback reaches the
+  // watched threshold: watching a video clears its NEW tag on its own.
   val rowWatched = isPlaybackStateWatched(playbackState, durationSeconds, watchedThreshold)
   val isWatched =
     when {
