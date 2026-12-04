@@ -139,7 +139,7 @@ class MediaLibraryViewModel(
           watchedThreshold = watchedThreshold,
           explicitlyMarkedUnwatched = manualMark == ExplicitVideoMark.New,
           explicitlyMarkedWatched = manualMark == ExplicitVideoMark.Watched,
-          explicitlyMarkedNone = manualMark == ExplicitVideoMark.None,
+          explicitlyMarkedNotNew = manualMark == ExplicitVideoMark.NotNew,
         )
       }
     _videosWithPlaybackInfo.value = videosWithInfo
@@ -172,7 +172,7 @@ class MediaLibraryViewModel(
         watchedThreshold = browserPreferences.watchedThreshold.get(),
         explicitlyMarkedUnwatched = manualMark == ExplicitVideoMark.New,
         explicitlyMarkedWatched = manualMark == ExplicitVideoMark.Watched,
-        explicitlyMarkedNone = manualMark == ExplicitVideoMark.None,
+        explicitlyMarkedNotNew = manualMark == ExplicitVideoMark.NotNew,
       )
     if (currentItems[index] == updatedItem) return
 

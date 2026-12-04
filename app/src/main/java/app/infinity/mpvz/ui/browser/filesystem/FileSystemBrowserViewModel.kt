@@ -674,7 +674,7 @@ class FileSystemBrowserViewModel(
           folderMarkedWatched = folderOverride == true,
           explicitlyMarkedUnwatched = manualOverride == false,
           explicitlyMarkedWatched = manualOverride == true,
-          explicitlyMarkedNone = manualMark == ExplicitVideoMark.None,
+          explicitlyMarkedNotNew = manualMark == ExplicitVideoMark.NotNew,
         )
 
       videoState.progressPercentage?.let { playbackMap[video.id] = it }

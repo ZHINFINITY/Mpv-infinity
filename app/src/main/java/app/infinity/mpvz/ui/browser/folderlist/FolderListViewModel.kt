@@ -339,7 +339,7 @@ class FolderListViewModel(
                       folderWatchedOverride = watchedOverride,
                       explicitlyMarkedUnwatched = explicitlyUnwatched,
                       explicitlyMarkedWatched = explicitlyWatched,
-                      explicitlyMarkedNone = explicitlyNone,
+                      explicitlyMarkedNotNew = explicitlyNone,
                     )
                   }
 

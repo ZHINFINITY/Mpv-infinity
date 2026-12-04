@@ -9,6 +9,7 @@ package app.infinity.mpvz.ui.browser.videolist
 
 import android.app.Application
 import android.net.Uri
+import app.infinity.mpvz.database.entities.PlaybackStateEntity
 import app.infinity.mpvz.domain.media.model.Video
 import app.infinity.mpvz.utils.history.RecentlyPlayedOps
 import org.junit.Assert.assertEquals
@@ -88,13 +89,13 @@ class ManualVideoWatchedOverrideTest {
   }
 
   @Test
-  fun markAsNoneClearsTheNewBadgeInsteadOfMarkingTheVideoNew() {
-    // Regression: Mark as → None used to behave exactly like New, so the video reappeared as NEW.
+  fun markAsNoneLeavesNoMarkSoTheFolderTagApplies() {
+    // "None" means no video mark: it must not force NEW and must not strip the folder's NEW tag.
     val video = video(path = "/storage/movies/recent.mkv", dateModified = 999_999L)
-    setExplicitVideoWatchedOverride(context, video.path, watched = false)
+    setExplicitVideoWatchedOverride(context, video.path, watched = true)
     clearExplicitVideoMark(context, video.path)
 
-    val override = explicitVideoWatchedOverride(context, video.path)
+    val mark = explicitVideoMark(context, video.path)
     val status =
       buildVideoWithPlaybackInfo(
         video = video,
@@ -102,14 +103,59 @@ class ManualVideoWatchedOverrideTest {
         currentTimeMillis = 1_000_000_000L,
         newLabelDays = 7,
         watchedThreshold = 95,
-        explicitlyMarkedUnwatched = override == false,
-        explicitlyMarkedWatched = override == true,
-        explicitlyMarkedNone = true,
+        folderMarkedUnwatched = true,
+        explicitlyMarkedUnwatched = mark == ExplicitVideoMark.New,
+        explicitlyMarkedWatched = mark == ExplicitVideoMark.Watched,
+        explicitlyMarkedNotNew = mark == ExplicitVideoMark.NotNew,
       )
 
-    assertEquals(null, override)
-    assertFalse(status.isOldAndUnplayed)
+    assertEquals(null, mark)
+    assertTrue(status.isOldAndUnplayed)
     assertFalse(status.isWatched)
+  }
+
+  @Test
+  fun manualMarkOutranksTheWatchedThresholdEitherWay() {
+    val video = video(path = "/storage/movies/watched.mkv", dateModified = 1_600_000_000L)
+    val watchedRow =
+      PlaybackStateEntity(
+        mediaTitle = "local:watched",
+        lastPosition = 590,
+        playbackSpeed = 1.0,
+        sid = -1,
+        subDelay = 0,
+        subSpeed = 1.0,
+        aid = -1,
+        audioDelay = 0,
+        timeRemaining = 10,
+        hasBeenWatched = true,
+      )
+
+    val forcedNew =
+      buildVideoWithPlaybackInfo(
+        video = video,
+        playbackState = watchedRow,
+        currentTimeMillis = 1_700_000_000_000L,
+        newLabelDays = 0,
+        watchedThreshold = 95,
+        explicitlyMarkedUnwatched = true,
+        explicitlyMarkedWatched = false,
+      )
+    assertTrue(forcedNew.isOldAndUnplayed)
+    assertFalse(forcedNew.isWatched)
+
+    val forcedFinished =
+      buildVideoWithPlaybackInfo(
+        video = video,
+        playbackState = null,
+        currentTimeMillis = 1_700_000_000_000L,
+        newLabelDays = 14,
+        watchedThreshold = 95,
+        explicitlyMarkedUnwatched = false,
+        explicitlyMarkedWatched = true,
+      )
+    assertTrue(forcedFinished.isWatched)
+    assertFalse(forcedFinished.isOldAndUnplayed)
   }
 
   @Test

@@ -104,9 +104,7 @@ class FolderNewCountPolicyTest {
   }
 
   @Test
-  fun noneMarkOnAWatchedVideoIsNotCountedNew() {
-    // Regression: Mark as None writes a reset row (position 0, not watched); folder counts used
-    // to read that back as a NEW video.
+  fun lastPlayedMarkOnAWatchedVideoIsNotCountedNew() {
     val playback = state(lastPosition = 0, timeRemaining = 600)
     assertFalse(
       isVideoCountedAsNew(
@@ -119,8 +117,20 @@ class FolderNewCountPolicyTest {
         folderWatchedOverride = null,
         explicitlyMarkedUnwatched = false,
         explicitlyMarkedWatched = false,
-        explicitlyMarkedNone = true,
+        explicitlyMarkedNotNew = true,
       ),
+    )
+  }
+
+  @Test
+  fun folderNewTagReachesChildrenUnlessAChildWasMarkedItself() {
+    // Regression: a folder marked NEW lost its tag when a child was set to None.
+    val watchedRow = state(lastPosition = 570, timeRemaining = 30)
+    assertTrue(
+      isVideoCountedAsNew(watchedRow, 600, 1_600_000_000L, 1_700_000_000_000L, 14, 95, false, false, false),
+    )
+    assertFalse(
+      isVideoCountedAsNew(watchedRow, 600, 1_600_000_000L, 1_700_000_000_000L, 14, 95, false, false, true),
     )
   }
 

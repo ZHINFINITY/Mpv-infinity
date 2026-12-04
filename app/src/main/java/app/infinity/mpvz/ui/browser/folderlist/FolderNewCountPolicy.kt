@@ -24,26 +24,22 @@ internal fun isVideoCountedAsNew(
   folderWatchedOverride: Boolean?,
   explicitlyMarkedUnwatched: Boolean,
   explicitlyMarkedWatched: Boolean,
-  explicitlyMarkedNone: Boolean = false,
+  explicitlyMarkedNotNew: Boolean = false,
 ): Boolean {
-  // "Mark as None" clears the badge: the reset playback row written by that action must not be
-  // read back as a fresh NEW video.
-  if (explicitlyMarkedNone) return false
-  // A manual mark outranks the persisted playback row, so marking a video/folder as new clears
-  // the watched state even when the player had already saved hasBeenWatched for it.
-  val isWatched =
-    when {
-      explicitlyMarkedWatched -> true
-      explicitlyMarkedUnwatched -> false
-      else -> isPlaybackStateWatched(playbackState, durationSeconds, watchedThreshold)
-    }
+  // Precedence: the video's own mark, then the folder's mark, then the playback row and the
+  // watched threshold. "None" leaves no video mark, so the folder decides for it.
+  if (explicitlyMarkedWatched) return false
+  if (explicitlyMarkedUnwatched) return true
+  if (explicitlyMarkedNotNew) return false
+  when (folderWatchedOverride) {
+    true -> return false
+    false -> return true
+    null -> Unit
+  }
+  val isWatched = isPlaybackStateWatched(playbackState, durationSeconds, watchedThreshold)
   val isRecent =
     newLabelDays == 0 ||
       currentTimeMillis - videoDateModifiedSeconds * 1000L <= newLabelDays.toLong() * 24L * 60L * 60L * 1000L
 
-  return when (folderWatchedOverride) {
-    true -> explicitlyMarkedUnwatched && !isWatched
-    false -> !explicitlyMarkedWatched && !isWatched
-    null -> !isWatched && (explicitlyMarkedUnwatched || isRecent)
-  }
+  return !isWatched && isRecent
 }

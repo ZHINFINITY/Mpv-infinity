@@ -91,11 +91,11 @@ internal fun videoPlaybackIdentifiers(video: Video): Set<String> =
     add(video.displayName)
   }
 
-/** A manual "Mark as" choice. [None] removes every badge without forcing NEW. */
+/** A manual "Mark as" choice. [NotNew] means played, but not NEW and not finished. */
 internal enum class ExplicitVideoMark {
   New,
   Watched,
-  None,
+  NotNew,
 }
 
 internal fun explicitVideoMark(context: Context, videoPath: String): ExplicitVideoMark? {
@@ -107,7 +107,7 @@ internal fun explicitVideoMark(context: Context, videoPath: String): ExplicitVid
   return when {
     "${prefix}0" in stored -> ExplicitVideoMark.New
     "${prefix}1" in stored -> ExplicitVideoMark.Watched
-    "${prefix}2" in stored -> ExplicitVideoMark.None
+    "${prefix}2" in stored -> ExplicitVideoMark.NotNew
     else -> null
   }
 }
@@ -116,7 +116,7 @@ internal fun explicitVideoWatchedOverride(context: Context, videoPath: String): 
   when (explicitVideoMark(context, videoPath)) {
     ExplicitVideoMark.New -> false
     ExplicitVideoMark.Watched -> true
-    ExplicitVideoMark.None, null -> null
+    ExplicitVideoMark.NotNew, null -> null
   }
 
 private val explicitVideoWatchedOverridesLock = Any()
@@ -131,7 +131,7 @@ private fun setExplicitVideoMark(context: Context, videoPath: String, mark: Expl
       when (mark) {
         ExplicitVideoMark.New -> "0"
         ExplicitVideoMark.Watched -> "1"
-        ExplicitVideoMark.None -> "2"
+        ExplicitVideoMark.NotNew -> "2"
         null -> null
       }
     if (encoded != null) values += "$prefix$encoded"
@@ -166,33 +166,31 @@ internal fun buildVideoWithPlaybackInfo(
   folderMarkedWatched: Boolean = false,
   explicitlyMarkedUnwatched: Boolean = false,
   explicitlyMarkedWatched: Boolean = false,
-  explicitlyMarkedNone: Boolean = false,
+  explicitlyMarkedNotNew: Boolean = false,
 ): VideoWithPlaybackInfo {
   val durationSeconds = video.duration / 1000L
-  // Only an explicit child override can force NEW: a reset playback row alone stays
-  // age-governed, while an explicit manual NEW survives an old file or watched folder.
-  val persistedUnwatched = explicitlyMarkedUnwatched
   val newLabelWindowMillis = newLabelDays.toLong() * 24L * 60L * 60L * 1000L
   val videoAgeMillis = currentTimeMillis - video.dateModified * 1000L
-  // "Mark as None" removes the mark instead of re-marking the video as new, so it suppresses the
-  // age-derived NEW badge too.
-  val isWithinNewLabelWindow =
-    !explicitlyMarkedNone &&
-      (folderMarkedUnwatched ||
-        persistedUnwatched ||
-        newLabelDays == 0 ||
-        videoAgeMillis <= newLabelWindowMillis)
-  // Age controls eligibility for the NEW badge; it must never imply that a video was watched.
-  // A manual mark is the user's latest intent, so it outranks the row the player saved earlier:
-  // otherwise "mark as new/unwatched" was undone by the persisted hasBeenWatched/progress.
+  // Precedence: the video's own mark, then the folder's mark, then the playback row and the
+  // watched threshold. "None" leaves no video mark, so the folder (and then the row) decides.
   val isWatched =
     when {
       explicitlyMarkedWatched -> true
       explicitlyMarkedUnwatched -> false
-      explicitlyMarkedNone -> false
-      else ->
-        isPlaybackStateWatched(playbackState, durationSeconds, watchedThreshold) ||
-          folderMarkedWatched
+      explicitlyMarkedNotNew -> false
+      folderMarkedUnwatched -> false
+      folderMarkedWatched -> true
+      else -> isPlaybackStateWatched(playbackState, durationSeconds, watchedThreshold)
+    }
+  val isWithinNewLabelWindow =
+    when {
+      explicitlyMarkedUnwatched -> true
+      explicitlyMarkedWatched -> false
+      explicitlyMarkedNotNew -> false
+      folderMarkedUnwatched -> true
+      folderMarkedWatched -> false
+      newLabelDays == 0 -> true
+      else -> videoAgeMillis <= newLabelWindowMillis
     }
 
   return VideoWithPlaybackInfo(
@@ -230,8 +228,8 @@ class VideoListViewModel(
   private fun explicitlyMarkedWatched(video: Video): Boolean =
     explicitVideoWatchedOverride(getApplication(), video.path) == true
 
-  private fun explicitlyMarkedNone(video: Video): Boolean =
-    explicitVideoMark(getApplication(), video.path) == ExplicitVideoMark.None
+  private fun explicitlyMarkedNotNew(video: Video): Boolean =
+    explicitVideoMark(getApplication(), video.path) == ExplicitVideoMark.NotNew
   // Using MediaFileRepository singleton directly
 
   private val _videos = MutableStateFlow<List<Video>>(emptyList())
@@ -482,7 +480,7 @@ class VideoListViewModel(
           folderMarkedWatched = folderMarkedWatched,
           explicitlyMarkedUnwatched = manualMark == ExplicitVideoMark.New,
           explicitlyMarkedWatched = manualMark == ExplicitVideoMark.Watched,
-          explicitlyMarkedNone = manualMark == ExplicitVideoMark.None,
+          explicitlyMarkedNotNew = manualMark == ExplicitVideoMark.NotNew,
         )
       }
     _videosWithPlaybackInfo.value = videosWithInfo
@@ -520,7 +518,7 @@ class VideoListViewModel(
         folderMarkedWatched = folderMarkedWatched,
         explicitlyMarkedUnwatched = manualMark == ExplicitVideoMark.New,
         explicitlyMarkedWatched = manualMark == ExplicitVideoMark.Watched,
-        explicitlyMarkedNone = manualMark == ExplicitVideoMark.None,
+        explicitlyMarkedNotNew = manualMark == ExplicitVideoMark.NotNew,
       )
     if (currentItems[index] == updatedItem) return
 
@@ -566,8 +564,9 @@ class VideoListViewModel(
           ),
         )
         PlaybackStateEvents.notifyChanged(canonicalIdentifier)
-        // A swipe is the newest manual intent, so it replaces any earlier Mark as override.
-        clearExplicitVideoMark(getApplication(), video.path)
+        // The swipe's own mark must stay: the manual choice outranks the watched threshold until
+        // the user picks another option.
+        setExplicitVideoWatchedOverride(getApplication(), video.path, watched)
         // Folder badges aggregate child playback state. Invalidate that aggregate immediately
         // so a child swipe updates the parent folder without requiring navigation or a second swipe.
         MediaLibraryEvents.notifyChanged()
@@ -589,25 +588,30 @@ class VideoListViewModel(
     viewModelScope.launch(Dispatchers.IO) {
       runCatching {
         val committed = PlaybackStateSaveCoordinator.persistIfNewest(canonicalIdentifier, sequence) {
-          val current = findPlaybackState(video) ?: emptyPlaybackState(video, durationSeconds)
-          playbackStateRepository.upsert(
-            playbackStateForMarkAs(current, markAs, durationSeconds).copy(mediaTitle = canonicalIdentifier),
-          )
+          // "None" removes the video's own mark only: it must not write a reset playback row,
+          // wipe history, or override the NEW tag its folder carries.
+          if (markAs != VideoMarkAs.None) {
+            val current = findPlaybackState(video) ?: emptyPlaybackState(video, durationSeconds)
+            playbackStateRepository.upsert(
+              playbackStateForMarkAs(current, markAs, durationSeconds).copy(mediaTitle = canonicalIdentifier),
+            )
+          }
           setExplicitVideoMark(
             getApplication(),
             video.path,
             when (markAs) {
               VideoMarkAs.New -> ExplicitVideoMark.New
               VideoMarkAs.Finished -> ExplicitVideoMark.Watched
-              // "None" clears the badge; "Last played" is carried by the recently-played entry only.
-              VideoMarkAs.None, VideoMarkAs.LastPlayed -> ExplicitVideoMark.None
+              VideoMarkAs.LastPlayed -> ExplicitVideoMark.NotNew
+              VideoMarkAs.None -> null
             },
           )
         }
 
         if (committed) {
           when (markAs) {
-            VideoMarkAs.New, VideoMarkAs.None -> recentlyPlayedRepository.deleteByFilePath(video.path)
+            VideoMarkAs.None -> Unit
+            VideoMarkAs.New -> recentlyPlayedRepository.deleteByFilePath(video.path)
             VideoMarkAs.LastPlayed -> {
               recentlyPlayedRepository.deleteByFilePath(video.path)
               RecentlyPlayedOps.addRecentlyPlayed(
@@ -660,12 +664,9 @@ class VideoListViewModel(
             isWatched = true,
           )
         VideoMarkAs.None ->
-          current.copy(
-            timeRemaining = durationSeconds.toLong(),
-            progressPercentage = null,
-            isOldAndUnplayed = false,
-            isWatched = false,
-          )
+          // Nothing is stored for None, so the optimistic state is "whatever the folder and row
+          // already say"; updatePlaybackInfo recomputes it once the mark is cleared.
+          current
         VideoMarkAs.LastPlayed -> current.copy(isOldAndUnplayed = false)
       }
     if (updated == current) return
