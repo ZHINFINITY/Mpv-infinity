@@ -676,7 +676,7 @@ class VideoListViewModel(
             isOldAndUnplayed = false,
             isWatched = true,
           )
-        VideoMarkAs.LastPlayed -> current.copy(isOldAndUnplayed = false)
+        VideoMarkAs.LastPlayed -> current.copy(isOldAndUnplayed = false, isWatched = false)
         VideoMarkAs.None ->
           current.copy(
             timeRemaining = durationSeconds.toLong(),
