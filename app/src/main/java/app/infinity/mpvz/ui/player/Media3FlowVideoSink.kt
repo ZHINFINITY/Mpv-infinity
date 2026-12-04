@@ -1700,6 +1700,9 @@ class Media3FlowVideoSink(
     if (query == null || activeGpuTimerQuery?.id != query.id) return
     GLES30.glEndQuery(GL_TIME_ELAPSED_EXT)
     pendingGpuTimerQueries.addLast(query)
+    // A GPU that never reports a result would otherwise grow this queue one entry per frame for
+    // the whole playback: steady small-object growth that can end in a Java-heap OOM.
+    while (pendingGpuTimerQueries.size > MAX_GPU_TIMER_QUERIES) pendingGpuTimerQueries.removeFirst()
     activeGpuTimerQuery = null
   }
 
