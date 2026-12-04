@@ -301,6 +301,11 @@ class FolderListViewModel(
               .getSharedPreferences("video_watched_overrides", android.content.Context.MODE_PRIVATE)
               .getStringSet("values", emptySet())
               ?: emptySet()
+          // One query for every video's progress; a per-video lookup over a large library was the
+          // slow part of the folder NEW counts.
+          val playbackByTitle =
+            runCatching { playbackStateRepository.getAllPlaybackStates().associateBy { it.mediaTitle } }
+              .getOrDefault(emptyMap())
 
           val foldersWithCounts =
             folders.map { folder ->
@@ -320,11 +325,10 @@ class FolderListViewModel(
                         video.path +
                         video.displayName
                     val playbackState =
-                      playbackIdentifiers.firstNotNullOfOrNull { identifier ->
-                        playbackStateRepository.getVideoDataByTitle(identifier)
-                      }
+                      playbackIdentifiers.firstNotNullOfOrNull(playbackByTitle::get)
                     val explicitlyUnwatched = "${video.path}\u001f0" in explicitVideoOverrides
                     val explicitlyWatched = "${video.path}\u001f1" in explicitVideoOverrides
+                    val explicitlyNone = "${video.path}\u001f2" in explicitVideoOverrides
                     isVideoCountedAsNew(
                       playbackState = playbackState,
                       durationSeconds = video.duration / 1000L,
@@ -335,6 +339,7 @@ class FolderListViewModel(
                       folderWatchedOverride = watchedOverride,
                       explicitlyMarkedUnwatched = explicitlyUnwatched,
                       explicitlyMarkedWatched = explicitlyWatched,
+                      explicitlyMarkedNone = explicitlyNone,
                     )
                   }
 
