@@ -247,6 +247,7 @@ class MusicLibraryViewModel : ViewModel(), KoinComponent {
       .sortedBy { it.name.lowercase() }
 
   fun scanLibrary(context: Context? = null) {
+    MusicLibraryScanner.invalidateCache()
     refreshJob?.cancel()
     refreshJob = viewModelScope.launch {
       refreshLibrary((context ?: this@MusicLibraryViewModel.context).applicationContext)

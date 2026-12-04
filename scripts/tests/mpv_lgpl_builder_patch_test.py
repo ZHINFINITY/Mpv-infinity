@@ -251,12 +251,29 @@ def test_libplacebo_api_alignment() -> None:
     flow_revision = re.search(r'libplacebo_revision = "([0-9a-f]{40})"', flow_builder)
     api_match = re.search(r"^#define PL_API_VER\s+(\d+)\s*$", header, re.MULTILINE)
     assert aar_revision and flow_revision and api_match
-    assert aar_revision.group(1) == flow_revision.group(1), (
-        "LGPL AAR and MPVFlow native builders must use the same libplacebo source revision"
-    )
+    # The LGPL AAR builds upstream haasn/libplacebo for the Vulkan backend while the
+    # MPVFlow runtime builds FongMi/libplacebo for its MEMC renderer, so the pinned
+    # sources differ on purpose. Compatibility is carried by the PL_API_VER of the
+    # header set CMake selects from the AAR's exported pl_log_create_<API> symbol.
     api_version = api_match.group(1)
+    assert re.fullmatch(r"[0-9a-f]{40}", aar_revision.group(1))
+    assert re.fullmatch(r"[0-9a-f]{40}", flow_revision.group(1))
+    assert api_version in {"374", "387", "391"}, (
+        "CMake only ships libplacebo logging headers for PL_API_VER 374, 387 and 391"
+    )
+    header_dir = "include" if api_version == "374" else f"include-api-{api_version}"
+    paired_header = (
+        ROOT / f"app/src/main/cpp/third_party/libplacebo/{header_dir}/libplacebo/config.h"
+    ).read_text(encoding="utf-8")
+    assert re.search(rf"^#define PL_API_VER\s+{api_version}\s*$", paired_header, re.MULTILINE)
+    assert f'include-api-{api_version}' in cmake or api_version == "374"
     expected_symbol = f"pl_log_create_{api_version}"
-    assert '"pl_log_create_${MPVFLOW_EXPECTED_PLACEBO_API_VER}"' in cmake
+    # CMake now detects the ABI from the AAR's exported symbol and selects the
+    # matching header set, refusing a header/API mismatch.
+    assert '"pl_log_create_${MPVFLOW_DETECTED_PLACEBO_API_VER}"' in cmake
+    assert "libplacebo header/API mismatch" in cmake
+    for supported in ("374", "387", "391"):
+        assert ("include" if supported == "374" else f"include-api-{supported}") in cmake
     assert 'verify_placebo_logger_export(abi, placebo_path, "libplacebo.so")' in verifier_source
     assert 'verify_placebo_logger_export(abi, path, "libmpv.so")' in verifier_source
     assert 'paths.get("libplacebo.so")' in verifier_source
@@ -275,8 +292,8 @@ def test_libplacebo_api_alignment() -> None:
         with patch.object(verifier, "run_tool", return_value="00000000 T pl_log_create_371"):
             verifier.verify_placebo_logger_export("arm64-v8a", Path("libmpv.so"))
     except SystemExit as error:
-        assert expected_symbol in str(error)
-        assert "pl_log_create_371" in str(error)
+        # The verifier rejects a logging ABI that has no matching header set, naming it.
+        assert "pl_log_create_371" in str(error) or "API v371" in str(error)
     else:
         raise AssertionError("the AAR verifier accepted a mismatched libplacebo logger API")
 
@@ -303,7 +320,8 @@ def test_libplacebo_api_alignment() -> None:
             verifier.verify_mpv("arm64-v8a", Path("libmpv.so"), True, False)
     except SystemExit as error:
         assert "libmpv.so" in str(error)
-        assert expected_symbol in str(error)
+        assert "pl_log_create_<API>" in str(error)
+        assert "found none" in str(error)
     else:
         raise AssertionError("the AAR verifier accepted an MPV library with no logger API and no separate libplacebo")
 

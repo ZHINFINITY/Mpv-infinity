@@ -12,8 +12,10 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.media.MediaMetadataRetriever
 import android.net.Uri
+import android.os.Build
 import android.provider.MediaStore
 import android.util.Log
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -24,13 +26,19 @@ object MusicLibraryScanner {
   private const val TAG = "MusicLibraryScanner"
   private val ALBUM_ART_BASE_URI = Uri.parse("content://media/external/audio/albumart")
 
+  private const val MIN_UNTAGGED_AUDIO_BYTES = 262_144L
+  private const val CACHE_TTL_MILLIS = 2 * 60 * 1000L
+
   @Volatile private var cachedSongs: List<MusicSong>? = null
+  @Volatile private var cachedAtMillis: Long = 0L
 
   /** Cheap per-artist lookup for the player's artist sheet; reuses the last library scan. */
   suspend fun songsByArtist(context: Context, artist: String): List<MusicSong> {
     val name = artist.trim()
     if (name.isEmpty()) return emptyList()
-    val songs = cachedSongs ?: scanSongs(context)
+    val cacheFresh =
+      cachedSongs != null && System.currentTimeMillis() - cachedAtMillis <= CACHE_TTL_MILLIS
+    val songs = if (cacheFresh) cachedSongs!! else scanSongs(context)
     return songs.filter {
       it.artist.equals(name, ignoreCase = true) ||
         it.artist.contains(name, ignoreCase = true) ||
@@ -54,17 +62,36 @@ object MusicLibraryScanner {
       MediaStore.Audio.Media.SIZE
     )
 
-    val selection = "${MediaStore.Audio.Media.IS_MUSIC} != 0 OR ${MediaStore.Audio.Media.DURATION} > 1000"
+    // Untagged tracks are common: MediaStore then reports IS_MUSIC = 0 and DURATION = 0 for a
+    // perfectly good song, which used to hide it from the library. Keep anything tagged as music,
+    // anything longer than a second, or any audio file big enough not to be a notification blip.
+    val selection =
+      "${MediaStore.Audio.Media.IS_MUSIC} != 0" +
+        " OR ${MediaStore.Audio.Media.DURATION} > 1000" +
+        " OR ${MediaStore.Audio.Media.SIZE} > ${MIN_UNTAGGED_AUDIO_BYTES}"
     val sortOrder = "${MediaStore.Audio.Media.TITLE} ASC"
+    val seenPaths = mutableSetOf<String>()
 
     try {
-      context.contentResolver.query(
-        MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
-        projection,
-        selection,
-        null,
-        sortOrder
-      )?.use { cursor ->
+      // EXTERNAL_CONTENT_URI only covers the primary volume, so songs on an SD card were missing.
+      audioLibraryUris(context).forEach { libraryUri ->
+        // A removed SD card makes MediaProvider reject its volume; skipping only that volume
+        // keeps primary storage in the library instead of failing the whole scan.
+        val cursor = try {
+          context.contentResolver.query(
+            libraryUri,
+            projection,
+            selection,
+            null,
+            sortOrder
+          )
+        } catch (e: CancellationException) {
+          throw e
+        } catch (e: Exception) {
+          Log.w(TAG, "Skipping unavailable audio volume $libraryUri", e)
+          null
+        }
+        cursor?.use { cursor ->
         val idCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media._ID)
         val titleCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.TITLE)
         val artistCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.ARTIST)
@@ -85,6 +112,7 @@ object MusicLibraryScanner {
           val file = path.takeIf { it.isNotBlank() }?.let(::File)
           val fileExists = try { file?.exists() == true } catch (_: Exception) { false }
           if (!fileExists && size <= 0L && duration <= 0L) continue
+          if (path.isNotBlank() && !seenPaths.add(path)) continue
 
           val title = cursor.getString(titleCol)?.takeIf { it.isNotBlank() }
             ?: file?.nameWithoutExtension
@@ -96,7 +124,7 @@ object MusicLibraryScanner {
           val track = cursor.getInt(trackCol)
           val year = cursor.getInt(yearCol)
 
-          val contentUri = ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, id)
+          val contentUri = ContentUris.withAppendedId(libraryUri, id)
           // Keep the initial scan MediaStore-only. Extracting embedded artwork with
           // MediaMetadataRetriever for every track blocks the first library render;
           // the album-art content URI is resolved lazily by the image layer.
@@ -123,12 +151,32 @@ object MusicLibraryScanner {
           )
         }
       }
+      }
     } catch (e: Exception) {
       Log.e(TAG, "Error scanning songs from MediaStore", e)
     }
 
     cachedSongs = songs
+    cachedAtMillis = System.currentTimeMillis()
     songs
+  }
+
+  /** Audio content URIs for every mounted external volume; the primary volume only is not enough. */
+  private fun audioLibraryUris(context: Context): List<Uri> {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+      return listOf(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI)
+    }
+    val volumes =
+      runCatching { MediaStore.getExternalVolumeNames(context) }
+        .getOrDefault(emptySet())
+    if (volumes.isEmpty()) return listOf(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI)
+    return volumes.map { volume -> MediaStore.Audio.Media.getContentUri(volume) }
+  }
+
+  /** Drops the cached library so songs added after the last scan show up without a restart. */
+  fun invalidateCache() {
+    cachedSongs = null
+    cachedAtMillis = 0L
   }
 
   /** Resolve just one recently-played audio path without rescanning the whole music library. */

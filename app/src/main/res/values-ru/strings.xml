@@ -41,6 +41,8 @@
   <string name="pref_appearance_category_player">Плеер</string>
   <string name="pref_appearance_media_badges_title">Значки медиа</string>
   <string name="pref_appearance_media_badges_summary">Показывать прозрачные значки формата (источник, разрешение, кодек, звук) под заголовком плеера</string>
+  <string name="pref_appearance_auto_scroll_badges_title">Автопрокрутка значков</string>
+  <string name="pref_appearance_auto_scroll_badges_summary">Прокручивает полосу значков, чтобы были видны все; выключено — полоса стоит, пока вы её не сдвинете</string>
   <string name="pref_appearance_category_file_browser">Файловый браузер</string>
   <string name="pref_appearance_category_thumbnails">Миниатюры</string>
   <string name="pref_appearance_show_unplayed_old_video_label_title">Показывать метку для новых непросмотренных видео</string>

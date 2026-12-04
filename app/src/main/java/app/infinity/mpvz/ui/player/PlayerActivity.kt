@@ -6726,7 +6726,17 @@ class PlayerActivity :
       return
     }
     if (isAdvancingAtEof) return
-    if (isBackgroundPlaybackSessionActive || !MediaPlaybackService.activityForeground) return
+    if (isBackgroundPlaybackSessionActive) {
+      // The detached session holds mpv, so it must run the repeat/autoplay decision; loading the
+      // next item from here would fight its owner. It suppresses its own eof-reached observer
+      // while an activity is in front, so delegate only in that window — otherwise the service
+      // observer handles the same EOF and the queue would advance twice, skipping an item.
+      if (MediaPlaybackService.activityForeground) {
+        MediaPlaybackService.handleEndOfFileForForegroundOwner()
+      }
+      return
+    }
+    if (!MediaPlaybackService.activityForeground) return
     // A dropped network stream can drain the demuxer and flip eof-reached mid-file. Only a
     // position at (or within a couple of seconds of) the known duration is a real end.
     val durationSecs = nativeDurationSecs ?: viewModel.duration ?: 0

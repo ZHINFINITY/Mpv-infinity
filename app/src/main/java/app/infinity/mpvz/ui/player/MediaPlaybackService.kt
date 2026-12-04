@@ -603,6 +603,11 @@ class MediaPlaybackService :
       activeInstance?.playPreviousFromSession()
     }
 
+    /** Lets the foreground activity hand the end-of-track decision to the session that owns mpv. */
+    internal fun handleEndOfFileForForegroundOwner() {
+      activeInstance?.handleDetachedEndOfFile(calledByForegroundOwner = true)
+    }
+
     internal fun playQueueItemFromApp(index: Int): Boolean = activeInstance?.playQueueItemFromSession(index) == true
 
     private val _foregroundActive = MutableStateFlow(false)
@@ -1558,7 +1563,10 @@ class MediaPlaybackService :
   ) {
     favoriteStateJob?.cancel()
     val expectedIdentifier = item.stableId
-    val favoritePath = item.originalUri.ifBlank { item.playableUri }
+    // Must match the key the toggles and the in-app heart write: library items carry their own
+    // favorite path, and the raw media URI never receives the favorite row.
+    val favoritePath = item.favoritePath?.takeIf { it.isNotBlank() }
+      ?: item.originalUri.ifBlank { item.playableUri }
     val isAudio = resolveNotificationIsAudio(item, notificationIsAudio)
     if (favoritePath.isBlank()) {
       if (isCurrentFavorite) {
@@ -1591,11 +1599,22 @@ class MediaPlaybackService :
       ?: item.originalUri.ifBlank { item.playableUri }
     val favoriteName = item.title?.takeIf { it.isNotBlank() } ?: mediaTitle
     val isAudio = resolveNotificationIsAudio(item, notificationIsAudio)
+    val identity = MediaSessionItemIdentity(item.stableId, item.originalUri)
+    val expectedGeneration = mediaIdentityTracker.generation()
     favoriteActionJob =
       serviceScope.launch {
         runCatching {
           withContext(Dispatchers.IO) {
             playlistRepository.toggleFavorite(favoritePath, favoriteName, isAudio)
+          }
+        }.onSuccess { favorite ->
+          // Paint the heart from the write itself; the observer below is a live mirror, not the
+          // only path that may update the icon.
+          if (mediaIdentityTracker.isCurrent(identity, expectedGeneration) &&
+            isCurrentFavorite != favorite
+          ) {
+            isCurrentFavorite = favorite
+            refreshTransportControls()
           }
         }.onFailure { error ->
           Log.e(TAG, "Failed to toggle favorite from notification", error)
@@ -2090,8 +2109,22 @@ class MediaPlaybackService :
     PlaybackSession.stop(clearQueue = false)
   }
 
-  private fun handleDetachedEndOfFile() {
-    if (activityForeground || PlaybackSession.state.value.surfaceAttached || !foregroundReady) return
+  private fun handleDetachedEndOfFile(
+    calledByForegroundOwner: Boolean = false,
+    naturalEnd: Boolean = false,
+  ) {
+    // A foreground-owner delegation comes from a visible activity (PiP included), where the
+    // surface stays attached; only an unattended session needs the detached-surface handoff.
+    if ((activityForeground && !calledByForegroundOwner) ||
+      (PlaybackSession.state.value.surfaceAttached && !calledByForegroundOwner) ||
+      !foregroundReady
+    ) {
+      return
+    }
+    // A dropped network stream can drain the demuxer and flip eof-reached mid-file, so the
+    // eof-reached observer demands a position at (or within a couple of seconds of) the known
+    // duration. A natural END_FILE is the real end by definition, so it skips that rule.
+    if (!naturalEnd && (mediaDurationSeconds <= 0.0 || currentPositionSeconds < mediaDurationSeconds - 2.0)) return
     val queueState = PlaybackSession.queue.value
     val autoplay = if (notificationIsAudio) playerPreferences.autoplayNextAudio.get() else playerPreferences.autoplayNextVideo.get()
     when {
@@ -2102,7 +2135,13 @@ class MediaPlaybackService :
       autoplay || queueState.repeatMode == RepeatMode.ALL -> {
         if (!playNextFromSession()) stopPlaybackAndService()
       }
-      else -> stopPlaybackAndService()
+      else -> {
+        // The activity's own EOF path keeps the ended item and the queue unless auto-close is
+        // on, so a delegated foreground EOF must not clear them just because nothing follows.
+        if (!calledByForegroundOwner || playerPreferences.closeAfterReachingEndOfVideo.get()) {
+          stopPlaybackAndService()
+        }
+      }
     }
   }
 
@@ -2883,7 +2922,7 @@ class MediaPlaybackService :
 
     if (eventId == MPVLib.MpvEvent.MPV_EVENT_END_FILE) {
       if (PlaybackSession.isNaturalEndFile(data)) {
-        serviceScope.launch { handleDetachedEndOfFile() }
+        serviceScope.launch { handleDetachedEndOfFile(naturalEnd = true) }
       }
 
       // The current file has finished (or been quit). Release the static

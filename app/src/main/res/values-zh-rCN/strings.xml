@@ -41,6 +41,8 @@
   <string name="pref_appearance_category_player">播放器</string>
   <string name="pref_appearance_media_badges_title">媒体徽标</string>
   <string name="pref_appearance_media_badges_summary">在播放器标题下方显示透明格式的徽标（来源、分辨率、编码、音频）</string>
+  <string name="pref_appearance_auto_scroll_badges_title">自动滚动徽标</string>
+  <string name="pref_appearance_auto_scroll_badges_summary">滚动徽标条以显示全部徽标；关闭时保持不动，直到你滑动</string>
   <string name="pref_appearance_category_file_browser">文件浏览器</string>
   <string name="pref_appearance_category_thumbnails">缩略图</string>
   <string name="pref_appearance_show_unplayed_old_video_label_title">为新的未播放视频显示标签</string>
