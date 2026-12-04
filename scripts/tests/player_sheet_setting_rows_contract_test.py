@@ -36,7 +36,12 @@ class PlayerSheetSettingRowsContractTest(unittest.TestCase):
     def test_similar_standalone_toggle_rows_use_shared_row(self):
         subtitle = read("ui/player/controls/components/sheets/SubtitleTracksSheet.kt")
         zoom = read("ui/player/controls/components/sheets/VideoZoomSheet.kt")
-        self.assertIn(".playerSheetSettingRow(active = translationEnabled)", subtitle)
+        # The per-sheet translation toggle row was replaced by always-visible language
+        # chips plus a translate action on each embedded track (subtitle cutover).
+        self.assertNotIn("translationEnabled", subtitle)
+        self.assertIn("GlassChip(", subtitle)
+        self.assertIn('"Translation language"', subtitle)
+        self.assertIn("onEmbeddedTranslationLanguageChange(code)", subtitle)
         self.assertIn(".playerSheetSettingRow(active = panAndZoomEnabled)", zoom)
 
 
