@@ -27,19 +27,20 @@ internal fun isVideoCountedAsNew(
   explicitlyMarkedNotNew: Boolean = false,
 ): Boolean {
   // Precedence: the video's own mark, then the folder's mark, then the playback row and the
-  // watched threshold. "None" leaves no video mark, so the folder decides for it.
+  // watched threshold. A manual/folder NEW lasts only until playback reaches the watched
+  // threshold, so watching a video clears its NEW tag on its own.
+  val rowWatched = isPlaybackStateWatched(playbackState, durationSeconds, watchedThreshold)
   if (explicitlyMarkedWatched) return false
-  if (explicitlyMarkedUnwatched) return true
   if (explicitlyMarkedNotNew) return false
+  if (explicitlyMarkedUnwatched) return !rowWatched
   when (folderWatchedOverride) {
     true -> return false
-    false -> return true
+    false -> return !rowWatched
     null -> Unit
   }
-  val isWatched = isPlaybackStateWatched(playbackState, durationSeconds, watchedThreshold)
   val isRecent =
     newLabelDays == 0 ||
       currentTimeMillis - videoDateModifiedSeconds * 1000L <= newLabelDays.toLong() * 24L * 60L * 60L * 1000L
 
-  return !isWatched && isRecent
+  return !rowWatched && isRecent
 }

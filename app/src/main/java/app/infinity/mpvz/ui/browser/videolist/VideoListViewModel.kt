@@ -173,22 +173,24 @@ internal fun buildVideoWithPlaybackInfo(
   val videoAgeMillis = currentTimeMillis - video.dateModified * 1000L
   // Precedence: the video's own mark, then the folder's mark, then the playback row and the
   // watched threshold. "None" leaves no video mark, so the folder (and then the row) decides.
+  // A manual NEW/folder NEW lasts only until playback reaches the watched threshold: watching a
+  // video clears its NEW tag on its own.
+  val rowWatched = isPlaybackStateWatched(playbackState, durationSeconds, watchedThreshold)
   val isWatched =
     when {
       explicitlyMarkedWatched -> true
-      explicitlyMarkedUnwatched -> false
       explicitlyMarkedNotNew -> false
-      folderMarkedUnwatched -> false
+      explicitlyMarkedUnwatched -> rowWatched
       folderMarkedWatched -> true
-      else -> isPlaybackStateWatched(playbackState, durationSeconds, watchedThreshold)
+      else -> rowWatched
     }
   val isWithinNewLabelWindow =
     when {
-      explicitlyMarkedUnwatched -> true
       explicitlyMarkedWatched -> false
       explicitlyMarkedNotNew -> false
-      folderMarkedUnwatched -> true
+      explicitlyMarkedUnwatched -> !rowWatched
       folderMarkedWatched -> false
+      folderMarkedUnwatched -> !rowWatched
       newLabelDays == 0 -> true
       else -> videoAgeMillis <= newLabelWindowMillis
     }

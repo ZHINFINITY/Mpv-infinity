@@ -48,10 +48,22 @@ class FolderNewCountPolicyTest {
   }
 
   @Test
-  fun explicitNewMarkOutranksWatchedThreshold() {
-    // A manual "mark as new" is the user's latest intent and must survive a row the player had
-    // already saved past the watched threshold; otherwise the action silently did nothing.
+  fun explicitNewMarkLastsOnlyUntilTheWatchedThreshold() {
+    // The user's New mark holds while unwatched, but watching to the threshold removes it.
     assertTrue(
+      isVideoCountedAsNew(
+        playbackState = state(lastPosition = 0, timeRemaining = 600),
+        durationSeconds = 600,
+        videoDateModifiedSeconds = 1_600_000_000L,
+        currentTimeMillis = 1_700_000_000_000L,
+        newLabelDays = 14,
+        watchedThreshold = 95,
+        folderWatchedOverride = null,
+        explicitlyMarkedUnwatched = true,
+        explicitlyMarkedWatched = false,
+      ),
+    )
+    assertFalse(
       isVideoCountedAsNew(
         playbackState = state(lastPosition = 570, timeRemaining = 30),
         durationSeconds = 600,
@@ -123,14 +135,19 @@ class FolderNewCountPolicyTest {
   }
 
   @Test
-  fun folderNewTagReachesChildrenUnlessAChildWasMarkedItself() {
-    // Regression: a folder marked NEW lost its tag when a child was set to None.
+  fun folderNewTagReachesUnwatchedChildrenAndYieldsOnceWatched() {
+    // A folder marked NEW keeps its tag on children without their own mark, and a child that is
+    // watched to the threshold drops out of the NEW count like any other video.
+    val unwatchedRow = state(lastPosition = 0, timeRemaining = 600)
     val watchedRow = state(lastPosition = 570, timeRemaining = 30)
     assertTrue(
+      isVideoCountedAsNew(unwatchedRow, 600, 1_600_000_000L, 1_700_000_000_000L, 14, 95, false, false, false),
+    )
+    assertFalse(
       isVideoCountedAsNew(watchedRow, 600, 1_600_000_000L, 1_700_000_000_000L, 14, 95, false, false, false),
     )
     assertFalse(
-      isVideoCountedAsNew(watchedRow, 600, 1_600_000_000L, 1_700_000_000_000L, 14, 95, false, false, true),
+      isVideoCountedAsNew(unwatchedRow, 600, 1_600_000_000L, 1_700_000_000_000L, 14, 95, false, false, true),
     )
   }
 

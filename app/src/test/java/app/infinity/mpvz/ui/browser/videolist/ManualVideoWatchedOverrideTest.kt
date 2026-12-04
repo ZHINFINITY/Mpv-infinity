@@ -115,7 +115,7 @@ class ManualVideoWatchedOverrideTest {
   }
 
   @Test
-  fun manualMarkOutranksTheWatchedThresholdEitherWay() {
+  fun manualNewClearsAtTheThresholdWhileFinishedStays() {
     val video = video(path = "/storage/movies/watched.mkv", dateModified = 1_600_000_000L)
     val watchedRow =
       PlaybackStateEntity(
@@ -131,7 +131,7 @@ class ManualVideoWatchedOverrideTest {
         hasBeenWatched = true,
       )
 
-    val forcedNew =
+    val watchedAfterNewMark =
       buildVideoWithPlaybackInfo(
         video = video,
         playbackState = watchedRow,
@@ -141,8 +141,8 @@ class ManualVideoWatchedOverrideTest {
         explicitlyMarkedUnwatched = true,
         explicitlyMarkedWatched = false,
       )
-    assertTrue(forcedNew.isOldAndUnplayed)
-    assertFalse(forcedNew.isWatched)
+    assertFalse(watchedAfterNewMark.isOldAndUnplayed)
+    assertTrue(watchedAfterNewMark.isWatched)
 
     val forcedFinished =
       buildVideoWithPlaybackInfo(
