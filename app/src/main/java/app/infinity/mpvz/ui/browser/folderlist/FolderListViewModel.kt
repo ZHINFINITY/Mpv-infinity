@@ -113,23 +113,11 @@ class FolderListViewModel(
     }
   }
 
-  private fun loadFolderWatchedOverrides(): Map<String, Boolean> {
-    val stored =
-      getApplication<Application>()
-        .getSharedPreferences("folder_watched_overrides", android.content.Context.MODE_PRIVATE)
-        .getStringSet("values", emptySet<String>())
-        ?: emptySet<String>()
-    return stored.mapNotNull { value ->
-      val split = value.split("\u001f", limit = 2)
-      if (split.size == 2) split[0] to (split[1] == "1") else null
-    }.toMap()
-  }
+  private fun loadFolderWatchedOverrides(): Map<String, Boolean> =
+    FolderWatchedOverrides.load(getApplication())
 
   private fun saveFolderWatchedOverrides(values: Map<String, Boolean>) {
-    val encoded = values.map { (key, watched) -> key + "\u001f" + if (watched) "1" else "0" }.toSet()
-    getApplication<Application>()
-      .getSharedPreferences("folder_watched_overrides", android.content.Context.MODE_PRIVATE)
-      .edit().putStringSet("values", encoded).apply()
+    FolderWatchedOverrides.save(getApplication(), values)
   }
 
   init {
@@ -313,6 +301,11 @@ class FolderListViewModel(
               .getSharedPreferences("video_watched_overrides", android.content.Context.MODE_PRIVATE)
               .getStringSet("values", emptySet())
               ?: emptySet()
+          // One query for every video's progress; a per-video lookup over a large library was the
+          // slow part of the folder NEW counts.
+          val playbackByTitle =
+            runCatching { playbackStateRepository.getAllPlaybackStates().associateBy { it.mediaTitle } }
+              .getOrDefault(emptyMap())
 
           val foldersWithCounts =
             folders.map { folder ->
@@ -322,7 +315,8 @@ class FolderListViewModel(
                   app.infinity.mpvz.repository.MediaFileRepository
                     .getVideosInFolder(getApplication(), folder.bucketId)
 
-                val watchedOverride = folderWatchedOverrides.value[folder.bucketId]
+                val watchedOverride =
+                  FolderWatchedOverrides.resolve(folderWatchedOverrides.value, folder.bucketId)
                 val newCount =
                   videos.count { video ->
                     val playbackIdentifiers =
@@ -331,11 +325,11 @@ class FolderListViewModel(
                         video.path +
                         video.displayName
                     val playbackState =
-                      playbackIdentifiers.firstNotNullOfOrNull { identifier ->
-                        playbackStateRepository.getVideoDataByTitle(identifier)
-                      }
+                      playbackIdentifiers.firstNotNullOfOrNull(playbackByTitle::get)
                     val explicitlyUnwatched = "${video.path}\u001f0" in explicitVideoOverrides
                     val explicitlyWatched = "${video.path}\u001f1" in explicitVideoOverrides
+                    val explicitlyNone = "${video.path}\u001f2" in explicitVideoOverrides
+                    val forgotten = "${video.path}\u001f3" in explicitVideoOverrides
                     isVideoCountedAsNew(
                       playbackState = playbackState,
                       durationSeconds = video.duration / 1000L,
@@ -346,6 +340,8 @@ class FolderListViewModel(
                       folderWatchedOverride = watchedOverride,
                       explicitlyMarkedUnwatched = explicitlyUnwatched,
                       explicitlyMarkedWatched = explicitlyWatched,
+                      explicitlyMarkedNotNew = explicitlyNone,
+                      forgotten = forgotten,
                     )
                   }
 
@@ -421,7 +417,7 @@ class FolderListViewModel(
 
   fun setFolderWatched(folder: VideoFolder, watched: Boolean) {
     newCountGeneration++
-    val updatedOverrides = folderWatchedOverrides.value + (folder.bucketId to watched)
+    val updatedOverrides = folderWatchedOverrides.value + (FolderWatchedOverrides.normalize(folder.bucketId) to watched)
     folderWatchedOverrides.value = updatedOverrides
     saveFolderWatchedOverrides(updatedOverrides)
     newCountJob?.cancel()
@@ -438,13 +434,15 @@ class FolderListViewModel(
       val videoOverrides =
         getApplication<Application>()
           .getSharedPreferences("video_watched_overrides", android.content.Context.MODE_PRIVATE)
+      // The folder mark itself already decides NEW/watched for every video under it (the video
+      // list resolves it through FolderWatchedOverrides.resolve), so drop every per-video override
+      // first. Writing one per video pinned stale state that outlived a later folder mark and left
+      // videos marked NEW (or watched) after the folder mark changed.
+      // "None" (forgotten) does not survive a folder mark either: marking a folder watched or
+      // unwatched applies to every video inside it, including the ones that were plain before.
       val overrideValues = videoOverrides.getStringSet("values", emptySet())?.toMutableSet() ?: mutableSetOf()
-      videos.forEach { video ->
-        overrideValues.removeIf { it.startsWith("${video.path}\u001f") }
-        if (!watched) {
-          overrideValues.add("${video.path}\u001f0")
-        }
-      }
+      val videoPaths = videos.mapTo(HashSet()) { it.path }
+      overrideValues.removeIf { entry -> entry.substringBefore('\u001f') in videoPaths }
       videoOverrides.edit().putStringSet("values", overrideValues).apply()
       videos.forEach { video ->
         val durationSeconds = (video.duration / 1000L).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
@@ -465,8 +463,10 @@ class FolderListViewModel(
             hasBeenWatched = false,
           )).copy(
             mediaTitle = identifier,
-            lastPosition = if (watched) 0 else durationSeconds,
-            timeRemaining = if (watched) 0 else durationSeconds,
+            // Marking a folder unwatched resets progress to the start; it must never leave the
+            // row looking finished (lastPosition == duration read back as watched by the player).
+            lastPosition = 0,
+            timeRemaining = durationSeconds,
             hasBeenWatched = watched,
           ),
         )

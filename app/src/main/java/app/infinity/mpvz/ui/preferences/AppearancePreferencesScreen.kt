@@ -783,6 +783,22 @@ object AppearancePreferencesScreen : Screen {
                 },
                 valueToText = { AnnotatedString(it.name) },
               )
+              PreferenceDivider()
+              val autoScrollMediaBadges by preferences.autoScrollMediaBadges.collectAsState()
+              SwitchPreference(
+                modifier = Modifier.settingsSearchTarget(R.string.pref_appearance_auto_scroll_badges_title),
+                value = autoScrollMediaBadges,
+                onValueChange = { preferences.autoScrollMediaBadges.set(it) },
+                title = {
+                  Text(text = stringResource(id = R.string.pref_appearance_auto_scroll_badges_title))
+                },
+                summary = {
+                  Text(
+                    text = stringResource(id = R.string.pref_appearance_auto_scroll_badges_summary),
+                    color = MaterialTheme.colorScheme.outline,
+                  )
+                },
+              )
             }
           }
 

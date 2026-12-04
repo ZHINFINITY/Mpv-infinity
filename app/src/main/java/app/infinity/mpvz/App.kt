@@ -9,6 +9,7 @@ package app.infinity.mpvz
 
 import android.app.Activity
 import android.app.Application
+import android.content.ComponentCallbacks2
 import android.content.ComponentName
 import android.content.pm.PackageManager
 import android.os.Build
@@ -70,7 +71,6 @@ class App :
   override fun onCreate() {
     super.onCreate()
     app.infinity.mpvz.utils.storage.FileTypeUtils.appContext = this
-
     // Initialize Koin
     startKoin {
       androidContext(this@App)
@@ -178,6 +178,21 @@ class App :
     PlaybackSession.setPropertyBoolean("pause", true)
     playerActivity.abandonAudioFocus()
     Log.d(TAG, "Paused video because video background playback is disabled")
+  }
+
+  /**
+   * The app's own bitmap caches were never told about system memory pressure, so a long 4K
+   * playback could fill the Java heap with cached art and die with an OutOfMemoryError on the main
+   * thread. Thumbnails already trim themselves; this covers the remaining caches.
+   */
+  override fun onTrimMemory(level: Int) {
+    super.onTrimMemory(level)
+    app.infinity.mpvz.utils.memory.BitmapMemoryCaches.trimMemory(level)
+  }
+
+  override fun onLowMemory() {
+    super.onLowMemory()
+    app.infinity.mpvz.utils.memory.BitmapMemoryCaches.trimMemory(ComponentCallbacks2.TRIM_MEMORY_COMPLETE)
   }
 
   override fun onActivityCreated(

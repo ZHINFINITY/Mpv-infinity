@@ -25,6 +25,8 @@ enum class VideoMarkAs {
   New,
   LastPlayed,
   Finished,
+
+  /** Forget the video: no history entry, no resume position, no watched/new badge of its own. */
   None,
 }
 
@@ -40,7 +42,16 @@ internal fun playbackStateForMarkAs(
       timeRemaining = 0,
       hasBeenWatched = true,
     )
-    VideoMarkAs.New, VideoMarkAs.LastPlayed, VideoMarkAs.None -> current.copy(
+    VideoMarkAs.New -> current.copy(
+      lastPosition = 0,
+      timeRemaining = durationSeconds.coerceAtLeast(0),
+      hasBeenWatched = false,
+    )
+    // "Last played" means it is the most recently played video, not that it was reset: keep the
+    // saved resume position so the progress bar and "continue watching" still reflect it.
+    VideoMarkAs.LastPlayed -> current.copy(hasBeenWatched = false)
+    // "None" forgets the video: it starts from zero again and carries no badge of its own.
+    VideoMarkAs.None -> current.copy(
       lastPosition = 0,
       timeRemaining = durationSeconds.coerceAtLeast(0),
       hasBeenWatched = false,

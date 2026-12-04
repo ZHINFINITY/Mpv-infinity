@@ -159,7 +159,13 @@ class LiquidGlassContracts(unittest.TestCase):
         self.assertNotIn("bitmap: Bitmap", scene)
         self.assertNotIn("AudioArtworkBackdrop", audio)
         self.assertIn("albumArtBitmap", audio)
-        self.assertEqual(2, audio.count("if (isAudiobook) audiobookModeButtons() else {"))
+        # Audiobook mode keeps its own sleep-timer/chapters controls in the shared
+        # bottom action bar instead of the shuffle/repeat cluster (mpvrx action bar).
+        self.assertEqual(1, audio.count("val audiobookModeButtons = @Composable {"))
+        self.assertEqual(1, audio.count("audiobookModeButtons()"))
+        self.assertIn("Sheets.AudiobookSleepTimer", audio)
+        self.assertIn("Sheets.Chapters", audio)
+        self.assertIn("val centerCount = if (isAudiobook) 3 else 4", audio)
         self.assertIn("artworkUri", mini)
         self.assertIn("BrowserGlassSurface(", mini)
         self.assertIn("cornerRadius = 20.dp", mini)

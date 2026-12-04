@@ -19,9 +19,10 @@ import app.infinity.mpvz.preferences.AppearancePreferences
 import app.infinity.mpvz.preferences.BrowserPreferences
 import app.infinity.mpvz.repository.MediaFileRepository
 import app.infinity.mpvz.ui.browser.base.BaseBrowserViewModel
+import app.infinity.mpvz.ui.browser.videolist.ExplicitVideoMark
 import app.infinity.mpvz.ui.browser.videolist.VideoWithPlaybackInfo
 import app.infinity.mpvz.ui.browser.videolist.buildVideoWithPlaybackInfo
-import app.infinity.mpvz.ui.browser.videolist.explicitVideoWatchedOverride
+import app.infinity.mpvz.ui.browser.videolist.explicitVideoMark
 import app.infinity.mpvz.ui.browser.videolist.setExplicitVideoWatchedOverride
 import app.infinity.mpvz.ui.browser.videolist.videoPlaybackIdentifiers
 import app.infinity.mpvz.ui.player.PlaybackIdentity
@@ -129,15 +130,17 @@ class MediaLibraryViewModel(
 
     val videosWithInfo =
       videos.map { video ->
-        val manualOverride = explicitVideoWatchedOverride(getApplication(), video.path)
+        val manualMark = explicitVideoMark(getApplication(), video.path)
         buildVideoWithPlaybackInfo(
           video = video,
           playbackState = videoPlaybackIdentifiers(video).firstNotNullOfOrNull(playbackByTitle::get),
           currentTimeMillis = currentTime,
           newLabelDays = thresholdDays,
           watchedThreshold = watchedThreshold,
-          explicitlyMarkedUnwatched = manualOverride == false,
-          explicitlyMarkedWatched = manualOverride == true,
+          explicitlyMarkedUnwatched = manualMark == ExplicitVideoMark.New,
+          explicitlyMarkedWatched = manualMark == ExplicitVideoMark.Watched,
+          explicitlyMarkedNotNew = manualMark == ExplicitVideoMark.NotNew,
+          forgotten = manualMark == ExplicitVideoMark.Forgotten,
         )
       }
     _videosWithPlaybackInfo.value = videosWithInfo
@@ -158,7 +161,7 @@ class MediaLibraryViewModel(
       return
     }
 
-    val manualOverride = explicitVideoWatchedOverride(getApplication(), video.path)
+    val manualMark = explicitVideoMark(getApplication(), video.path)
     val updatedItem =
       buildVideoWithPlaybackInfo(
         video = video,
@@ -168,8 +171,10 @@ class MediaLibraryViewModel(
         currentTimeMillis = System.currentTimeMillis(),
         newLabelDays = appearancePreferences.unplayedOldVideoDays.get(),
         watchedThreshold = browserPreferences.watchedThreshold.get(),
-        explicitlyMarkedUnwatched = manualOverride == false,
-        explicitlyMarkedWatched = manualOverride == true,
+        explicitlyMarkedUnwatched = manualMark == ExplicitVideoMark.New,
+        explicitlyMarkedWatched = manualMark == ExplicitVideoMark.Watched,
+        explicitlyMarkedNotNew = manualMark == ExplicitVideoMark.NotNew,
+        forgotten = manualMark == ExplicitVideoMark.Forgotten,
       )
     if (currentItems[index] == updatedItem) return
 

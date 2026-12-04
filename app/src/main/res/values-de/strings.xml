@@ -41,6 +41,8 @@
   <string name="pref_appearance_category_player">Wiedergabe</string>
   <string name="pref_appearance_media_badges_title">Medien-Badges</string>
   <string name="pref_appearance_media_badges_summary">Transparente Format-Badges (Quelle, Auflösung, Codec, Audio) unter dem Player-Titel anzeigen</string>
+  <string name="pref_appearance_auto_scroll_badges_title">Badges automatisch scrollen</string>
+  <string name="pref_appearance_auto_scroll_badges_summary">Den Badge-Streifen scrollen, damit alle Badges sichtbar sind; aus bleibt er stehen, bis du wischst</string>
   <string name="pref_appearance_category_file_browser">Dateibrowser</string>
   <string name="pref_appearance_category_thumbnails">Vorschaubilder</string>
   <string name="pref_appearance_show_unplayed_old_video_label_title">Kennzeichnung für neue, nicht abgespielte Videos anzeigen</string>

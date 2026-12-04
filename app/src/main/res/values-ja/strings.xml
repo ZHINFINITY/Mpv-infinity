@@ -41,6 +41,8 @@
   <string name="pref_appearance_category_player">プレーヤー</string>
   <string name="pref_appearance_media_badges_title">メディアバッジ</string>
   <string name="pref_appearance_media_badges_summary">プレーヤーのタイトル下に透過フォーマットバッジ（ソース、解像度、コーデック、音声）を表示</string>
+  <string name="pref_appearance_auto_scroll_badges_title">バッジを自動スクロール</string>
+  <string name="pref_appearance_auto_scroll_badges_summary">バッジ列をスクロールしてすべて表示します。オフのときはスワイプするまで停止します</string>
   <string name="pref_appearance_category_file_browser">ファイルブラウザー</string>
   <string name="pref_appearance_category_thumbnails">サムネイル</string>
   <string name="pref_appearance_show_unplayed_old_video_label_title">新しい未再生動画にラベルを表示</string>

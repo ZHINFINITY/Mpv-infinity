@@ -76,6 +76,8 @@ class AppearancePreferences(
   val showMediaBadges = preferenceStore.getBoolean("show_media_badges", true)
   // Badge pack used by the video player's badge strip; "text" keeps the built-in asset badges.
   val videoBadgeStyle = preferenceStore.getString("video_badge_style", "text")
+  // Scrolls the badge strip sideways so badges clipped by the title pill come into view.
+  val autoScrollMediaBadges = preferenceStore.getBoolean("auto_scroll_media_badges", false)
   val forceDarkPlayerButtonsBackground = preferenceStore.getBoolean("force_dark_player_buttons_background", false)
   val showUnplayedOldVideoLabel = preferenceStore.getBoolean("show_unplayed_old_video_label", true)
   val unplayedOldVideoDays = preferenceStore.getInt("unplayed_old_video_days", 7)
