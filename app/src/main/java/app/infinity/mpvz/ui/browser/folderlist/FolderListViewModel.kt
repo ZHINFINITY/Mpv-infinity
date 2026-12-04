@@ -442,7 +442,14 @@ class FolderListViewModel(
       // unwatched applies to every video inside it, including the ones that were plain before.
       val overrideValues = videoOverrides.getStringSet("values", emptySet())?.toMutableSet() ?: mutableSetOf()
       val videoPaths = videos.mapTo(HashSet()) { it.path }
-      overrideValues.removeIf { entry -> entry.substringBefore('\u001f') in videoPaths }
+      // A folder mark covers everything at or below the folder, so a video in a subfolder must
+      // lose its own mark too, not just the ones sitting directly in the folder.
+      val folderKey = FolderWatchedOverrides.normalize(folder.bucketId)
+      overrideValues.removeIf { entry ->
+        val path = entry.substringBefore('\u001f')
+        path in videoPaths ||
+          (folderKey.contains('/') && FolderWatchedOverrides.normalize(path).startsWith("$folderKey/"))
+      }
       videoOverrides.edit().putStringSet("values", overrideValues).apply()
       videos.forEach { video ->
         val durationSeconds = (video.duration / 1000L).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
