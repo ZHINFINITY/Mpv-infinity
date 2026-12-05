@@ -45,6 +45,7 @@ import app.infinity.mpvz.ui.player.anime4k.applyAnime4KShaderChain
 import app.infinity.mpvz.ui.player.anime4k.applyAnime4KStabilityOptions
 import app.infinity.mpvz.ui.player.anime4k.clearAnime4KShaders
 import app.infinity.mpvz.ui.player.anime4k.selectRuntimeStableAnime4K
+import app.infinity.mpvz.ui.player.controls.components.panels.SubtitlesBorderStyle
 import app.infinity.mpvz.ui.player.controls.components.panels.toColorHexString
 import app.infinity.mpvz.ui.player.ytdlp.YtdlpManager
 import app.infinity.mpvz.utils.device.VulkanCapabilities
@@ -150,7 +151,10 @@ class MPVView(
     // The libmpv core is process-wide, so returning to the player can reuse a core created with
     // older renderer preferences. Keep fallbacks stable for the lifetime of that preference
     // selection, but recreate the core when gpu-next/Vulkan selection actually changes.
-    MpvConfigOverridePolicy.configure(advancedPreferences.mpvConfOverrides.get())
+    MpvConfigOverridePolicy.configure(
+      advancedPreferences.mpvConfOverrides.get(),
+      advancedPreferences.mpvConf.get(),
+    )
     val requestedBackend = selectRenderBackend(ignoreForcedOpenGlFallback = true)
     val frameInterpolationConfigOwned =
       MpvConfigOverridePolicy.ownsAny(MpvConfigControlledFeatures.FRAME_INTERPOLATION)
@@ -1178,15 +1182,11 @@ class MPVView(
       )
     PlaybackSession.setOptionString("sub-font", preferredFont)
 
-    if (subtitlesPreferences.overrideAssSubs.get()) {
-      // `force` strips all ASS styling and renders plain text; `scale` keeps the script's
-      // styling (colors, positioning) while still applying the user font/size and sub-scale.
-      PlaybackSession.setOptionString("sub-ass-override", "scale")
-      PlaybackSession.setOptionString("secondary-sub-ass-override", "scale")
-    } else {
-      PlaybackSession.setOptionString("sub-ass-override", "no")
-      PlaybackSession.setOptionString("secondary-sub-ass-override", "no")
-    }
+    // One mapping, shared with the runtime writer in SubtitlePositioning, so the initial option and
+    // the per-file re-apply can never disagree about which ASS mode is in effect.
+    val assOverride = subtitleAssOverrideValue(subtitlesPreferences.overrideAssSubs.get())
+    PlaybackSession.setOptionString("sub-ass-override", assOverride)
+    PlaybackSession.setOptionString("secondary-sub-ass-override", assOverride)
 
     // Shared MPV typography options plus supported secondary position and scale options.
     val fontSize = subtitlesPreferences.fontSize.get().toString()
@@ -1238,8 +1238,25 @@ class MPVView(
     PlaybackSession.setOptionString("sub-pos", subPos.toString())
     PlaybackSession.setOptionString("sub-scale-by-window", scaleByWindow)
     PlaybackSession.setOptionString("sub-use-margins", scaleByWindow)
+    PlaybackSession.setOptionString("sub-ass-scale-with-window", scaleByWindow)
+    PlaybackSession.setOptionString("sub-ass-force-margins", scaleByWindow)
     PlaybackSession.setOptionString("secondary-sub-scale", secondarySubScale.toString())
     PlaybackSession.setOptionString("secondary-sub-pos", secondarySubPos.toString())
+    PlaybackSession.setOptionString(
+      "sub-ass-style-overrides",
+      assStyleOverrides(
+        font = preferredFont,
+        bold = bold == "yes",
+        italic = italic == "yes",
+        textColor = subtitlesPreferences.textColor.get(),
+        borderColor = subtitlesPreferences.borderColor.get(),
+        borderSize = subtitlesPreferences.borderSize.get(),
+        borderStyle = subtitlesPreferences.borderStyle.get(),
+        shadowOffset = subtitlesPreferences.shadowOffset.get(),
+        shadowColor = subtitlesPreferences.shadowColor.get(),
+        backgroundColor = subtitlesPreferences.backgroundColor.get(),
+      ),
+    )
   }
 
   fun applyAnime4KShaders() {

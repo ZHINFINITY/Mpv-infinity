@@ -9,6 +9,7 @@ package app.infinity.mpvz.ui.player
 
 import android.Manifest
 import app.infinity.mpvz.ui.player.controls.MusicMinimizeTransitionPolicy
+import app.infinity.mpvz.ui.player.controls.components.panels.SubtitlesBorderStyle
 import android.animation.ValueAnimator
 import android.app.KeyguardManager
 import android.app.PendingIntent
@@ -111,6 +112,7 @@ import app.infinity.mpvz.preferences.MpvConfigControlledFeatures
 import app.infinity.mpvz.preferences.MpvConfigOverridePolicy
 import app.infinity.mpvz.preferences.PlayerPreferences
 import app.infinity.mpvz.preferences.DEFAULT_SUBTITLE_FONT_FAMILY
+import app.infinity.mpvz.preferences.SubtitleJustification
 import app.infinity.mpvz.preferences.SubtitlesPreferences
 import app.infinity.mpvz.preferences.VideoSortType
 import app.infinity.mpvz.repository.MediaFileRepository
@@ -7434,7 +7436,13 @@ class PlayerActivity :
    * This ensures subtitle customizations (font, colors, position, etc.) persist across videos.
    */
   private fun applySubtitlePreferences() {
-    val font = subtitlesPreferences.font.get()
+    // One resolved family everywhere: the option, `sub-font` and the ASS override list must name
+    // the same font, otherwise the style override falls back to libass's builtin.
+    val font =
+      FontFamilyName.resolve(
+        java.io.File("${filesDir.path}/fonts/"),
+        subtitlesPreferences.font.get().ifBlank { "Roboto Flex" },
+      )
     val fontSize = subtitlesPreferences.fontSize.get()
     val bold = subtitlesPreferences.bold.get()
     val italic = subtitlesPreferences.italic.get()
@@ -7489,12 +7497,42 @@ class PlayerActivity :
     PlaybackSession.setPropertyString("sub-shadow-color", shadowColor)
     PlaybackSession.setPropertyString("sub-scale-by-window", scaleValue)
     PlaybackSession.setPropertyString("sub-use-margins", scaleValue)
+    // ASS tracks read the ass_* variants unless the mode is `force`, so write both; otherwise
+    // "scale with window" silently does nothing for ASS while working for SRT.
+    PlaybackSession.setPropertyString("sub-ass-scale-with-window", scaleValue)
+    PlaybackSession.setPropertyString("sub-ass-force-margins", scaleValue)
+    // libass only reads --sub-ass-style-overrides unless the mode is `force`, so the colours,
+    // border and font chosen in the sheet are applied here to work with any ASS script.
+    PlaybackSession.setPropertyString(
+      "sub-ass-style-overrides",
+      assStyleOverrides(
+        font = font,
+        bold = bold,
+        italic = italic,
+        textColor = subtitlesPreferences.textColor.get(),
+        borderColor = subtitlesPreferences.borderColor.get(),
+        borderSize = borderSize,
+        borderStyle = subtitlesPreferences.borderStyle.get(),
+        shadowOffset = shadowOffset,
+        shadowColor = subtitlesPreferences.shadowColor.get(),
+        backgroundColor = subtitlesPreferences.backgroundColor.get(),
+      ),
+    )
     PlaybackSession.setPropertyFloat("sub-scale", subScale)
-    PlaybackSession.setPropertyFloat("secondary-sub-scale", subScale)
+    PlaybackSession.setPropertyFloat(
+      "secondary-sub-scale",
+      subtitlesPreferences.secondarySubScale.get().takeIf { it > 0f } ?: subScale,
+    )
+    // ASS positioning only honours --sub-justify/--sub-pos when justification is enabled; keep this
+    // in step with the preference so a file load cannot leave ASS subtitles justified as Auto.
+    PlaybackSession.setPropertyBoolean(
+      "sub-ass-justify",
+      subtitlesPreferences.justification.get() != SubtitleJustification.Auto,
+    )
 
     applySubtitleLayout(
       primaryPosition = subtitlesPreferences.subPos.get(),
-      forceAssOverride = subtitlesPreferences.overrideAssSubs.get(),
+      overrideAssSubs = subtitlesPreferences.overrideAssSubs.get(),
       screenWidth = player.width.takeIf { it > 0 }?.toFloat(),
       screenHeight = player.height.takeIf { it > 0 }?.toFloat(),
     )
@@ -7865,7 +7903,7 @@ class PlayerActivity :
       pendingSharedSecondarySubtitleSelection = null
       applySubtitleLayout(
         primaryPosition = subtitlesPreferences.subPos.get(),
-        forceAssOverride = subtitlesPreferences.overrideAssSubs.get(),
+        overrideAssSubs = subtitlesPreferences.overrideAssSubs.get(),
         screenWidth = player.width.takeIf { it > 0 }?.toFloat(),
         screenHeight = player.height.takeIf { it > 0 }?.toFloat(),
       )
@@ -8044,7 +8082,7 @@ class PlayerActivity :
 
     applySubtitleLayout(
       primaryPosition = subtitlesPreferences.subPos.get(),
-      forceAssOverride = subtitlesPreferences.overrideAssSubs.get(),
+      overrideAssSubs = subtitlesPreferences.overrideAssSubs.get(),
       screenWidth = player.width.takeIf { it > 0 }?.toFloat(),
       screenHeight = player.height.takeIf { it > 0 }?.toFloat(),
     )

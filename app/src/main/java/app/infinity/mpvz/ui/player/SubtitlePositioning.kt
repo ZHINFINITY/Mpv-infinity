@@ -7,7 +7,9 @@
 
 package app.infinity.mpvz.ui.player
 
+import app.infinity.mpvz.preferences.MpvConfigOverridePolicy
 import app.infinity.mpvz.preferences.SubtitlesPreferences
+import app.infinity.mpvz.ui.player.controls.components.panels.SubtitlesBorderStyle
 import org.koin.core.context.GlobalContext
 import kotlin.math.roundToInt
 
@@ -226,12 +228,79 @@ internal fun resolveSecondarySubtitlePosition(
 
 fun isSecondarySubtitleActive(): Boolean = getTrackSelectionId("secondary-sid") > 0
 
-fun subtitleAssOverrideValue(forceAssOverride: Boolean): String = if (forceAssOverride) "force" else "no"
+/**
+ * The single mapping from the "override ASS styling" preference to mpv's `sub-ass-override`.
+ *
+ * `force` replaces the script's font, size, colours and border with the user's typography; it is
+ * the only mode in which mpv applies `--sub-font`, `--sub-font-size` and the colour options to ASS
+ * tracks (sd_ass.c only sets those override bits when `total_override` is true).
+ *
+ * `scale` keeps the script's own look but still applies the user's `--sub-scale` and `--sub-pos`,
+ * so the subtitle sliders take effect immediately instead of only after a pinch escalated the
+ * mode from `no`.
+ */
+fun subtitleAssOverrideValue(overrideAssSubs: Boolean): String =
+  if (overrideAssSubs) "force" else "scale"
 
-fun applySubtitleOverrides(forceAssOverride: Boolean) {
-  val overrideValue = subtitleAssOverrideValue(forceAssOverride)
+fun applySubtitleOverrides(overrideAssSubs: Boolean) {
+  val overrideValue = subtitleAssOverrideValue(overrideAssSubs)
   PlaybackSession.setPropertyString("sub-ass-override", overrideValue)
   PlaybackSession.setPropertyString("secondary-sub-ass-override", overrideValue)
+}
+
+/**
+ * libass style-override colour literal (`&HAABBGGRR`), with ASS's inverted alpha: an opaque ARGB
+ * value becomes `00`, a fully transparent one `FF`.
+ */
+fun assStyleColor(argb: Int): String {
+  val alpha = 255 - (argb ushr 24 and 0xFF)
+  val red = argb ushr 16 and 0xFF
+  val green = argb ushr 8 and 0xFF
+  val blue = argb and 0xFF
+  return String.format("&H%02X%02X%02X%02X", alpha, blue, green, red)
+}
+
+/**
+ * Style overrides handed to libass so the user's typography lands on top of an ASS script's own
+ * styles. Under `no`/`yes`/`scale` mpv only applies `--sub-ass-style-overrides`, never the plain
+ * `--sub-*` options (those need `force`), so this is what makes the chosen colours, border and
+ * font visible without replacing the script's layout and karaoke timing.
+ */
+fun assStyleOverrides(
+  font: String,
+  bold: Boolean,
+  italic: Boolean,
+  textColor: Int,
+  borderColor: Int,
+  borderSize: Int,
+  borderStyle: SubtitlesBorderStyle,
+  shadowOffset: Int,
+  shadowColor: Int,
+  backgroundColor: Int,
+): String {
+  // ASS BorderStyle 1 = outline + shadow, 3 = opaque box, 4 = background box.
+  val assBorderStyle =
+    when (borderStyle) {
+      SubtitlesBorderStyle.OutlineAndShadow -> 1
+      SubtitlesBorderStyle.BackgroundBox -> 4
+      SubtitlesBorderStyle.OpaqueBox -> 3
+    }
+  val backColor = if (borderStyle == SubtitlesBorderStyle.OutlineAndShadow) shadowColor else backgroundColor
+  // A field whose option is owned by mpv.conf must not be forced back on the file.
+  val owned = { option: String -> MpvConfigOverridePolicy.isOwnedByMpvConf(option) }
+  return buildList {
+    if (font.isNotBlank() && !owned("sub-font")) add("FontName=${font.replace(',', ' ')}")
+    if (!owned("sub-bold")) add("Bold=${if (bold) 1 else 0}")
+    if (!owned("sub-italic")) add("Italic=${if (italic) 1 else 0}")
+    if (!owned("sub-color")) add("PrimaryColour=${assStyleColor(textColor)}")
+    if (!owned("sub-border-color")) add("OutlineColour=${assStyleColor(borderColor)}")
+    if (!owned(if (borderStyle == SubtitlesBorderStyle.OutlineAndShadow) "sub-shadow-color" else "sub-back-color")) {
+      add("BackColour=${assStyleColor(backColor)}")
+    }
+    if (!owned("sub-border-style")) add("BorderStyle=$assBorderStyle")
+    if (!owned("sub-border-size")) add("Outline=$borderSize")
+    if (!owned("sub-shadow-offset")) add("Shadow=$shadowOffset")
+  }.joinToString(",")
 }
 
 fun applySubtitlePositions(
@@ -270,10 +339,10 @@ fun applySubtitlePositions(
 
 fun applySubtitleLayout(
   primaryPosition: Int,
-  forceAssOverride: Boolean,
+  overrideAssSubs: Boolean,
   screenWidth: Float? = null,
   screenHeight: Float? = null,
 ) {
-  applySubtitleOverrides(forceAssOverride)
+  applySubtitleOverrides(overrideAssSubs)
   applySubtitlePositions(primaryPosition, screenWidth, screenHeight)
 }

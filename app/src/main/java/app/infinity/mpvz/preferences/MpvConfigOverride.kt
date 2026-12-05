@@ -150,7 +150,10 @@ enum class MpvConfigOverride(
         "sub-margin-x",
         "sub-scale-by-window",
         "sub-use-margins",
+        "sub-ass-scale-with-window",
+        "sub-ass-force-margins",
         "sub-ass-override",
+        "sub-ass-style-overrides",
         "sub-ass-justify",
         "secondary-sub-delay",
         "secondary-sub-speed",
@@ -186,6 +189,9 @@ enum class MpvConfigOverride(
         "demuxer-readahead-secs",
         "demuxer-max-bytes",
         "demuxer-lavf-o",
+        "network-timeout",
+        "stream-buffer-size",
+        "stream-lavf-o",
       ),
   ),
   YTDLP(
@@ -217,6 +223,38 @@ enum class MpvConfigOverride(
       storedValues.flatMapTo(linkedSetOf()) { value ->
         byPreferenceKey[value]?.optionNames ?: if (value in allOptionNames) setOf(value) else emptySet()
       }
+
+    /**
+     * Option names the user's own mpv.conf assigns a value to, so the app leaves them alone even
+     * when the matching override group was not ticked. Profiles and `include` lines are skipped:
+     * only top-level `option=value` / `--option=value` entries count.
+     */
+    fun optionNamesInConfig(content: String?): Set<String> {
+      if (content.isNullOrBlank()) return emptySet()
+      val owned = linkedSetOf<String>()
+      // Only top-level entries count: a `[profile]` section is applied conditionally, so treating
+      // its options as owned would silently disable the app's controls for most users.
+      var inProfile = false
+      for (rawLine in content.lineSequence()) {
+        val line = rawLine.substringBefore('#').trim()
+        if (line.isEmpty()) continue
+        if (line.startsWith("[")) {
+          // `[default]` ends the preceding profile and resumes ordinary top-level options.
+          inProfile = !line.removePrefix("[").substringBefore(']').trim().equals("default", ignoreCase = true)
+          continue
+        }
+        if (inProfile) continue
+        val withoutFlags = line.removePrefix("--").trim()
+        val name = withoutFlags.substringBefore('=').substringBefore(' ').trim()
+        val hasValueSyntax = '=' in withoutFlags
+        val value = withoutFlags.substringAfter('=', missingDelimiterValue = "").trim()
+        // A bare flag such as `sub-bold` means `yes`; an empty assignment such as `include=` carries
+        // no option value to respect.
+        if (name.isEmpty() || (hasValueSyntax && value.isEmpty())) continue
+        if (name in allOptionNames) owned.add(name)
+      }
+      return owned
+    }
 
     fun groupsContaining(optionNames: Set<String>): Set<MpvConfigOverride> =
       entries.filterTo(linkedSetOf()) { group -> group.optionNames.any(optionNames::contains) }
@@ -295,17 +333,46 @@ object MpvConfigOverridePolicy {
   @Volatile
   private var overriddenOptionNames: Set<String> = emptySet()
 
-  fun configure(storedValues: Set<String>) {
-    overriddenOptionNames = MpvConfigOverride.resolveOptionNames(storedValues)
+  /** Fingerprint of the mpv.conf content the current ownership was derived from. */
+  @Volatile
+  private var configFingerprint: String = "none"
+
+  /**
+   * Bumped whenever [configure] runs, so Compose readers of [effectiveOptionNames] recompose when
+   * a new profile/conf ownership set is installed.
+   */
+  private val revisionState = androidx.compose.runtime.mutableIntStateOf(0)
+
+  val revision: Int
+    get() = revisionState.intValue
+
+  fun configure(
+    storedValues: Set<String>,
+    mpvConfContent: String? = null,
+  ) {
+    overriddenOptionNames =
+      MpvConfigOverride.resolveOptionNames(storedValues) +
+        MpvConfigOverride.optionNamesInConfig(mpvConfContent)
+    configFingerprint = mpvConfContent?.hashCode()?.toString() ?: "none"
+    revisionState.intValue++
   }
 
-  fun effectiveOptionNames(optionNames: Set<String>): Set<String> = optionNames
+  /**
+   * Ownership as the controls must see it: the names derived from the stored override selection
+   * plus the names the live policy suppresses because mpv.conf assigns them.
+   */
+  fun effectiveOptionNames(optionNames: Set<String>): Set<String> = optionNames + overriddenOptionNames
 
   fun isOwnedByMpvConf(optionName: String): Boolean = optionName in overriddenOptionNames
 
   fun ownsAny(optionNames: Set<String>): Boolean = optionNames.any(::isOwnedByMpvConf)
 
-  fun configurationKey(): String = overriddenOptionNames.sorted().joinToString(",")
+  /**
+   * Identity of the ownership the core was configured with. The mpv.conf content is part of it:
+   * two configs with the same option names but different values must not reuse the same core.
+   */
+  fun configurationKey(): String =
+    overriddenOptionNames.sorted().joinToString(",") + "|content=" + configFingerprint
 
   fun shouldSuppress(command: Array<out String>): Boolean =
     when (command.firstOrNull()) {

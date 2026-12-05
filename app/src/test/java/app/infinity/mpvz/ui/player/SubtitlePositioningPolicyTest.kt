@@ -1,5 +1,6 @@
 package app.infinity.mpvz.ui.player
 
+import app.infinity.mpvz.ui.player.controls.components.panels.SubtitlesBorderStyle
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -8,12 +9,63 @@ import org.junit.Test
 
 class SubtitlePositioningPolicyTest {
   @Test
-  fun secondarySubtitleActivationRespectsTheAssOverridePreference() {
-    assertEquals("no", subtitleAssOverrideValue(forceAssOverride = false))
-    // The explicit "Override ASS/SSA subtitles" preference forces general styling
-    // (sub-font etc.) onto ASS scripts with "force"; gesture escalation uses the
-    // milder "scale"/"yes" values to preserve script styling.
-    assertEquals("force", subtitleAssOverrideValue(forceAssOverride = true))
+  fun assStyleColorsUseBgrOrderAndInvertedAlpha() {
+    // ARGB 0xFF0000FF is opaque red; ASS wants &HAABBGGRR with 00 meaning opaque.
+    assertEquals("&H00FF0000", assStyleColor(0xFF0000FF.toInt()))
+    assertEquals("&HFF000000", assStyleColor(0x00000000))
+  }
+
+  @Test
+  fun assStyleOverridesCarryTheChosenTypography() {
+    val value =
+      assStyleOverrides(
+        font = "Roboto Flex",
+        bold = true,
+        italic = false,
+        textColor = 0xFFFFFF00.toInt(),
+        borderColor = 0xFF000000.toInt(),
+        borderSize = 3,
+        borderStyle = SubtitlesBorderStyle.OutlineAndShadow,
+        shadowOffset = 2,
+        shadowColor = 0xFF000000.toInt(),
+        backgroundColor = 0x00000000,
+      )
+    assertTrue(value.contains("FontName=Roboto Flex"))
+    assertTrue(value.contains("Bold=1"))
+    assertTrue(value.contains("PrimaryColour=&H0000FFFF"))
+    assertTrue(value.contains("BorderStyle=1"))
+    assertTrue(value.contains("Outline=3"))
+    assertTrue(value.contains("Shadow=2"))
+  }
+
+  @Test
+  fun assStyleOverridesKeepBackgroundBoxAsItsOwnBorderStyle() {
+    val value =
+      assStyleOverrides(
+        font = "",
+        bold = false,
+        italic = false,
+        textColor = 0xFFFFFF00.toInt(),
+        borderColor = 0xFF000000.toInt(),
+        borderSize = 0,
+        borderStyle = SubtitlesBorderStyle.BackgroundBox,
+        shadowOffset = 0,
+        shadowColor = 0xFF000000.toInt(),
+        backgroundColor = 0xFF00FF00.toInt(),
+      )
+    // ASS BorderStyle 4 is the background box; collapsing it to the opaque box loses the setting.
+    assertTrue(value.contains("BorderStyle=4"))
+    assertTrue(value.contains("BackColour=&H0000FF00"))
+  }
+
+  @Test
+  fun assOverridePreferenceMapsToOneModeWithLiveSliders() {
+    // With the preference off the script keeps its own font/size, but "scale" still applies the
+    // user's sub-scale and sub-pos, so the sliders work without a pinch first.
+    assertEquals("scale", subtitleAssOverrideValue(overrideAssSubs = false))
+    // The explicit "Override ASS/SSA subtitles" preference is the only mode in which mpv applies
+    // sub-font/sub-font-size/colours to ASS scripts.
+    assertEquals("force", subtitleAssOverrideValue(overrideAssSubs = true))
   }
 
   @Test

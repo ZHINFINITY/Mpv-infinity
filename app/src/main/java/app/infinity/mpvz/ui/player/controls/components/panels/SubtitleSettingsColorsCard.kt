@@ -124,6 +124,7 @@ fun SubtitleSettingsColorsCard(
           onClick = {
             resetColors(preferences, currentColorType)
             currentColor = getCurrentMPVColor(currentColorType)
+            viewModel.refreshAssStyleOverrides()
           },
         ) {
           Row(
@@ -143,6 +144,7 @@ fun SubtitleSettingsColorsCard(
           currentColorType.preference(preferences).set(it)
           val hexColor = it.toColorHexString()
           PlaybackSession.setPropertyString(currentColorType.property, hexColor)
+          viewModel.refreshAssStyleOverrides()
         },
       )
     }

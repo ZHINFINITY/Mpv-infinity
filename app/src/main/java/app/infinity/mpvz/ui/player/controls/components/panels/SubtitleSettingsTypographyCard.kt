@@ -173,6 +173,7 @@ fun SubtitleSettingsTypographyCard(
           onCheckedChange = {
             preferences.bold.set(it)
             PlaybackSession.setPropertyBoolean("sub-bold", it)
+            viewModel.refreshAssStyleOverrides()
           },
         ) {
           Icon(
@@ -188,6 +189,7 @@ fun SubtitleSettingsTypographyCard(
           onCheckedChange = {
             preferences.italic.set(it)
             PlaybackSession.setPropertyBoolean("sub-italic", it)
+            viewModel.refreshAssStyleOverrides()
           },
         ) {
           Icon(
@@ -218,7 +220,10 @@ fun SubtitleSettingsTypographyCard(
         // Build 1910: this row is horizontally scrollable so Reset remains reachable at 320dp and in long locales.
         TextButton(
           enabled = !ownsAny(typographyOptions),
-          onClick = { resetTypography(preferences) },
+          onClick = {
+            resetTypography(preferences)
+            viewModel.refreshAssStyleOverrides()
+          },
         ) {
           Row(
             horizontalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.extraSmall),
@@ -250,6 +255,7 @@ fun SubtitleSettingsTypographyCard(
             val actualFont = storedFont.ifBlank { DEFAULT_SUBTITLE_FONT_FAMILY }
             preferences.font.set(storedFont)
             PlaybackSession.setPropertyString("sub-font", actualFont)
+            viewModel.refreshAssStyleOverrides()
           },
           leadingIcon = fontsLoadingIndicator,
           enabled = !ownsAny(fontOptions),
@@ -264,6 +270,7 @@ fun SubtitleSettingsTypographyCard(
         onChange = {
           preferences.fontSize.set(it)
           PlaybackSession.setPropertyInt("sub-font-size", it)
+          viewModel.refreshAssStyleOverrides()
         },
         enabled = !ownsAny(fontSizeOptions),
       ) {
@@ -277,6 +284,7 @@ fun SubtitleSettingsTypographyCard(
           onValueChange = {
             preferences.borderStyle.set(it)
             PlaybackSession.setPropertyString("sub-border-style", it.value)
+            viewModel.refreshAssStyleOverrides()
           },
           title = { Text(stringResource(R.string.player_sheets_subtitles_border_style)) },
           valueToText = { AnnotatedString(resources.getString(it.titleRes)) },
@@ -295,6 +303,7 @@ fun SubtitleSettingsTypographyCard(
           preferences.borderSize.set(it)
           PlaybackSession.setPropertyInt("sub-border-size", it)
           PlaybackSession.setPropertyInt("sub-outline-size", it)
+          viewModel.refreshAssStyleOverrides()
         },
         max = 20,
         enabled = !ownsAny(borderSizeOptions),
@@ -311,6 +320,7 @@ fun SubtitleSettingsTypographyCard(
           localShadowOffset = it
           preferences.shadowOffset.set(it)
           PlaybackSession.setPropertyInt("sub-shadow-offset", it)
+          viewModel.refreshAssStyleOverrides()
         },
         min = -20,
         max = 20,
