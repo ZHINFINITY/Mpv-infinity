@@ -102,6 +102,8 @@ fun SubtitlesMiscellaneousCard(modifier: Modifier = Modifier) {
             val value = if (it) "yes" else "no"
             PlaybackSession.setPropertyString("sub-scale-by-window", value)
             PlaybackSession.setPropertyString("sub-use-margins", value)
+            PlaybackSession.setPropertyString("sub-ass-scale-with-window", value)
+            PlaybackSession.setPropertyString("sub-ass-force-margins", value)
           },
           title = { Text(stringResource(R.string.player_sheets_sub_scale_by_window)) },
           summary = { Text(stringResource(R.string.player_sheets_sub_scale_by_window_summary)) },
@@ -197,9 +199,12 @@ fun SubtitlesMiscellaneousCard(modifier: Modifier = Modifier) {
               val defaultSubPos = preferences.subPos.deleteAndGet()
               val defaultSubScale = preferences.subScale.deleteAndGet()
               preferences.secondarySubPos.deleteAndGet()
-              preferences.secondarySubScale.deleteAndGet()
+              val defaultSecondarySubScale = preferences.secondarySubScale.deleteAndGet()
               PlaybackSession.setPropertyFloat("sub-scale", defaultSubScale)
-              PlaybackSession.setPropertyFloat("secondary-sub-scale", defaultSubScale)
+              PlaybackSession.setPropertyFloat(
+                "secondary-sub-scale",
+                defaultSecondarySubScale.takeIf { it > 0f } ?: defaultSubScale,
+              )
               val defaultOverride = preferences.overrideAssSubs.deleteAndGet()
               overrideAssSubs = defaultOverride
               applySubtitleLayout(defaultSubPos, defaultOverride)
@@ -208,6 +213,8 @@ fun SubtitlesMiscellaneousCard(modifier: Modifier = Modifier) {
               val scaleValue = if (defaultScaleByWindow) "yes" else "no"
               PlaybackSession.setPropertyString("sub-scale-by-window", scaleValue)
               PlaybackSession.setPropertyString("sub-use-margins", scaleValue)
+              PlaybackSession.setPropertyString("sub-ass-scale-with-window", scaleValue)
+              PlaybackSession.setPropertyString("sub-ass-force-margins", scaleValue)
               val defaultBlendSubtitles = preferences.blendSubtitlesWithVideo.deleteAndGet()
               blendSubtitlesWithVideo = defaultBlendSubtitles
               val blendMode = if (defaultBlendSubtitles && playerPreferences.isAmbientEnabled.get()) "video" else "no"

@@ -111,6 +111,7 @@ import app.infinity.mpvz.preferences.MpvConfigControlledFeatures
 import app.infinity.mpvz.preferences.MpvConfigOverridePolicy
 import app.infinity.mpvz.preferences.PlayerPreferences
 import app.infinity.mpvz.preferences.DEFAULT_SUBTITLE_FONT_FAMILY
+import app.infinity.mpvz.preferences.SubtitleJustification
 import app.infinity.mpvz.preferences.SubtitlesPreferences
 import app.infinity.mpvz.preferences.VideoSortType
 import app.infinity.mpvz.repository.MediaFileRepository
@@ -7489,12 +7490,25 @@ class PlayerActivity :
     PlaybackSession.setPropertyString("sub-shadow-color", shadowColor)
     PlaybackSession.setPropertyString("sub-scale-by-window", scaleValue)
     PlaybackSession.setPropertyString("sub-use-margins", scaleValue)
+    // ASS tracks read the ass_* variants unless the mode is `force`, so write both; otherwise
+    // "scale with window" silently does nothing for ASS while working for SRT.
+    PlaybackSession.setPropertyString("sub-ass-scale-with-window", scaleValue)
+    PlaybackSession.setPropertyString("sub-ass-force-margins", scaleValue)
     PlaybackSession.setPropertyFloat("sub-scale", subScale)
-    PlaybackSession.setPropertyFloat("secondary-sub-scale", subScale)
+    PlaybackSession.setPropertyFloat(
+      "secondary-sub-scale",
+      subtitlesPreferences.secondarySubScale.get().takeIf { it > 0f } ?: subScale,
+    )
+    // ASS positioning only honours --sub-justify/--sub-pos when justification is enabled; keep this
+    // in step with the preference so a file load cannot leave ASS subtitles justified as Auto.
+    PlaybackSession.setPropertyBoolean(
+      "sub-ass-justify",
+      subtitlesPreferences.justification.get() != SubtitleJustification.Auto,
+    )
 
     applySubtitleLayout(
       primaryPosition = subtitlesPreferences.subPos.get(),
-      forceAssOverride = subtitlesPreferences.overrideAssSubs.get(),
+      overrideAssSubs = subtitlesPreferences.overrideAssSubs.get(),
       screenWidth = player.width.takeIf { it > 0 }?.toFloat(),
       screenHeight = player.height.takeIf { it > 0 }?.toFloat(),
     )
@@ -7865,7 +7879,7 @@ class PlayerActivity :
       pendingSharedSecondarySubtitleSelection = null
       applySubtitleLayout(
         primaryPosition = subtitlesPreferences.subPos.get(),
-        forceAssOverride = subtitlesPreferences.overrideAssSubs.get(),
+        overrideAssSubs = subtitlesPreferences.overrideAssSubs.get(),
         screenWidth = player.width.takeIf { it > 0 }?.toFloat(),
         screenHeight = player.height.takeIf { it > 0 }?.toFloat(),
       )
@@ -8044,7 +8058,7 @@ class PlayerActivity :
 
     applySubtitleLayout(
       primaryPosition = subtitlesPreferences.subPos.get(),
-      forceAssOverride = subtitlesPreferences.overrideAssSubs.get(),
+      overrideAssSubs = subtitlesPreferences.overrideAssSubs.get(),
       screenWidth = player.width.takeIf { it > 0 }?.toFloat(),
       screenHeight = player.height.takeIf { it > 0 }?.toFloat(),
     )

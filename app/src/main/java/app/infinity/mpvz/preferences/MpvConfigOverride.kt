@@ -150,6 +150,8 @@ enum class MpvConfigOverride(
         "sub-margin-x",
         "sub-scale-by-window",
         "sub-use-margins",
+        "sub-ass-scale-with-window",
+        "sub-ass-force-margins",
         "sub-ass-override",
         "sub-ass-justify",
         "secondary-sub-delay",
@@ -217,6 +219,35 @@ enum class MpvConfigOverride(
       storedValues.flatMapTo(linkedSetOf()) { value ->
         byPreferenceKey[value]?.optionNames ?: if (value in allOptionNames) setOf(value) else emptySet()
       }
+
+    /**
+     * Option names the user's own mpv.conf assigns a value to, so the app leaves them alone even
+     * when the matching override group was not ticked. Profiles and `include` lines are skipped:
+     * only top-level `option=value` / `--option=value` entries count.
+     */
+    fun optionNamesInConfig(content: String?): Set<String> {
+      if (content.isNullOrBlank()) return emptySet()
+      val owned = linkedSetOf<String>()
+      // Only top-level entries count: a `[profile]` section is applied conditionally, so treating
+      // its options as owned would silently disable the app's controls for most users.
+      var inProfile = false
+      for (rawLine in content.lineSequence()) {
+        val line = rawLine.substringBefore('#').trim()
+        if (line.isEmpty()) continue
+        if (line.startsWith("[")) {
+          inProfile = true
+          continue
+        }
+        if (inProfile) continue
+        val withoutFlags = line.removePrefix("--").trim()
+        val name = withoutFlags.substringBefore('=').substringBefore(' ').trim()
+        val value = withoutFlags.substringAfter('=', missingDelimiterValue = "").trim()
+        // `include=` and other valueless directives carry no option value to respect.
+        if (name.isEmpty() || value.isEmpty()) continue
+        if (name in allOptionNames) owned.add(name)
+      }
+      return owned
+    }
 
     fun groupsContaining(optionNames: Set<String>): Set<MpvConfigOverride> =
       entries.filterTo(linkedSetOf()) { group -> group.optionNames.any(optionNames::contains) }
@@ -295,8 +326,13 @@ object MpvConfigOverridePolicy {
   @Volatile
   private var overriddenOptionNames: Set<String> = emptySet()
 
-  fun configure(storedValues: Set<String>) {
-    overriddenOptionNames = MpvConfigOverride.resolveOptionNames(storedValues)
+  fun configure(
+    storedValues: Set<String>,
+    mpvConfContent: String? = null,
+  ) {
+    overriddenOptionNames =
+      MpvConfigOverride.resolveOptionNames(storedValues) +
+        MpvConfigOverride.optionNamesInConfig(mpvConfContent)
   }
 
   fun effectiveOptionNames(optionNames: Set<String>): Set<String> = optionNames

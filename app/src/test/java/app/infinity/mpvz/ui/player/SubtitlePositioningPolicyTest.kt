@@ -8,12 +8,13 @@ import org.junit.Test
 
 class SubtitlePositioningPolicyTest {
   @Test
-  fun secondarySubtitleActivationRespectsTheAssOverridePreference() {
-    assertEquals("no", subtitleAssOverrideValue(forceAssOverride = false))
-    // The explicit "Override ASS/SSA subtitles" preference forces general styling
-    // (sub-font etc.) onto ASS scripts with "force"; gesture escalation uses the
-    // milder "scale"/"yes" values to preserve script styling.
-    assertEquals("force", subtitleAssOverrideValue(forceAssOverride = true))
+  fun assOverridePreferenceMapsToOneModeWithLiveSliders() {
+    // With the preference off the script keeps its own font/size, but "scale" still applies the
+    // user's sub-scale and sub-pos, so the sliders work without a pinch first.
+    assertEquals("scale", subtitleAssOverrideValue(overrideAssSubs = false))
+    // The explicit "Override ASS/SSA subtitles" preference is the only mode in which mpv applies
+    // sub-font/sub-font-size/colours to ASS scripts.
+    assertEquals("force", subtitleAssOverrideValue(overrideAssSubs = true))
   }
 
   @Test

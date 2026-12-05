@@ -616,7 +616,7 @@ class PlayerFollowupUiContractTest {
     assertTrue(colorsCard.contains("PlaybackSession.setPropertyString(currentColorType.property, hexColor)"))
     assertFalse(colorsCard.contains("property.replace(\"sub-\", \"secondary-sub-\")"))
     assertTrue(subtitlePositioning.contains("PlaybackSession.setPropertyString(\"secondary-sub-ass-override\""))
-    assertTrue(playerActivity.contains("forceAssOverride = subtitlesPreferences.overrideAssSubs.get()"))
+    assertTrue(playerActivity.contains("overrideAssSubs = subtitlesPreferences.overrideAssSubs.get()"))
   }
 
   @Test

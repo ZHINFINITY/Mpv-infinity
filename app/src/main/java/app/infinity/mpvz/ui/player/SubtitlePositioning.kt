@@ -226,10 +226,22 @@ internal fun resolveSecondarySubtitlePosition(
 
 fun isSecondarySubtitleActive(): Boolean = getTrackSelectionId("secondary-sid") > 0
 
-fun subtitleAssOverrideValue(forceAssOverride: Boolean): String = if (forceAssOverride) "force" else "no"
+/**
+ * The single mapping from the "override ASS styling" preference to mpv's `sub-ass-override`.
+ *
+ * `force` replaces the script's font, size, colours and border with the user's typography; it is
+ * the only mode in which mpv applies `--sub-font`, `--sub-font-size` and the colour options to ASS
+ * tracks (sd_ass.c only sets those override bits when `total_override` is true).
+ *
+ * `scale` keeps the script's own look but still applies the user's `--sub-scale` and `--sub-pos`,
+ * so the subtitle sliders take effect immediately instead of only after a pinch escalated the
+ * mode from `no`.
+ */
+fun subtitleAssOverrideValue(overrideAssSubs: Boolean): String =
+  if (overrideAssSubs) "force" else "scale"
 
-fun applySubtitleOverrides(forceAssOverride: Boolean) {
-  val overrideValue = subtitleAssOverrideValue(forceAssOverride)
+fun applySubtitleOverrides(overrideAssSubs: Boolean) {
+  val overrideValue = subtitleAssOverrideValue(overrideAssSubs)
   PlaybackSession.setPropertyString("sub-ass-override", overrideValue)
   PlaybackSession.setPropertyString("secondary-sub-ass-override", overrideValue)
 }
@@ -270,10 +282,10 @@ fun applySubtitlePositions(
 
 fun applySubtitleLayout(
   primaryPosition: Int,
-  forceAssOverride: Boolean,
+  overrideAssSubs: Boolean,
   screenWidth: Float? = null,
   screenHeight: Float? = null,
 ) {
-  applySubtitleOverrides(forceAssOverride)
+  applySubtitleOverrides(overrideAssSubs)
   applySubtitlePositions(primaryPosition, screenWidth, screenHeight)
 }
