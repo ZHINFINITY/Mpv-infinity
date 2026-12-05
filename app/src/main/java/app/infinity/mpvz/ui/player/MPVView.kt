@@ -1251,7 +1251,7 @@ class MPVView(
         textColor = subtitlesPreferences.textColor.get(),
         borderColor = subtitlesPreferences.borderColor.get(),
         borderSize = subtitlesPreferences.borderSize.get(),
-        opaqueBox = subtitlesPreferences.borderStyle.get() != SubtitlesBorderStyle.OutlineAndShadow,
+        borderStyle = subtitlesPreferences.borderStyle.get(),
         shadowOffset = subtitlesPreferences.shadowOffset.get(),
         shadowColor = subtitlesPreferences.shadowColor.get(),
         backgroundColor = subtitlesPreferences.backgroundColor.get(),

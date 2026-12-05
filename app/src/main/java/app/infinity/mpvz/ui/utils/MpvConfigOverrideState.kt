@@ -35,7 +35,8 @@ fun isAnyMpvOptionOwnedByConfig(optionNames: Set<String>): Boolean {
 fun currentMpvConfigOverrideOptions(): Set<String> {
   val preferences = koinInject<AdvancedPreferences>()
   val storedValues by preferences.mpvConfOverrides.collectAsState()
-  return remember(storedValues) {
+  val revision = MpvConfigOverridePolicy.revision
+  return remember(storedValues, revision) {
     MpvConfigOverridePolicy.effectiveOptionNames(MpvConfigOverride.resolveOptionNames(storedValues))
   }
 }

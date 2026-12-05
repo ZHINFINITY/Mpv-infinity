@@ -242,9 +242,7 @@ class PlayerViewModel(
         textColor = subtitlesPreferences.textColor.get(),
         borderColor = subtitlesPreferences.borderColor.get(),
         borderSize = subtitlesPreferences.borderSize.get(),
-        opaqueBox =
-          subtitlesPreferences.borderStyle.get() !=
-            app.infinity.mpvz.ui.player.controls.components.panels.SubtitlesBorderStyle.OutlineAndShadow,
+        borderStyle = subtitlesPreferences.borderStyle.get(),
         shadowOffset = subtitlesPreferences.shadowOffset.get(),
         shadowColor = subtitlesPreferences.shadowColor.get(),
         backgroundColor = subtitlesPreferences.backgroundColor.get(),

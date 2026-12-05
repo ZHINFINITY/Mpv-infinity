@@ -189,6 +189,9 @@ enum class MpvConfigOverride(
         "demuxer-readahead-secs",
         "demuxer-max-bytes",
         "demuxer-lavf-o",
+        "network-timeout",
+        "stream-buffer-size",
+        "stream-lavf-o",
       ),
   ),
   YTDLP(
@@ -236,15 +239,18 @@ enum class MpvConfigOverride(
         val line = rawLine.substringBefore('#').trim()
         if (line.isEmpty()) continue
         if (line.startsWith("[")) {
-          inProfile = true
+          // `[default]` ends the preceding profile and resumes ordinary top-level options.
+          inProfile = !line.removePrefix("[").substringBefore(']').trim().equals("default", ignoreCase = true)
           continue
         }
         if (inProfile) continue
         val withoutFlags = line.removePrefix("--").trim()
         val name = withoutFlags.substringBefore('=').substringBefore(' ').trim()
+        val hasValueSyntax = '=' in withoutFlags
         val value = withoutFlags.substringAfter('=', missingDelimiterValue = "").trim()
-        // `include=` and other valueless directives carry no option value to respect.
-        if (name.isEmpty() || value.isEmpty()) continue
+        // A bare flag such as `sub-bold` means `yes`; an empty assignment such as `include=` carries
+        // no option value to respect.
+        if (name.isEmpty() || (hasValueSyntax && value.isEmpty())) continue
         if (name in allOptionNames) owned.add(name)
       }
       return owned
@@ -327,6 +333,19 @@ object MpvConfigOverridePolicy {
   @Volatile
   private var overriddenOptionNames: Set<String> = emptySet()
 
+  /** Fingerprint of the mpv.conf content the current ownership was derived from. */
+  @Volatile
+  private var configFingerprint: String = "none"
+
+  /**
+   * Bumped whenever [configure] runs, so Compose readers of [effectiveOptionNames] recompose when
+   * a new profile/conf ownership set is installed.
+   */
+  private val revisionState = androidx.compose.runtime.mutableIntStateOf(0)
+
+  val revision: Int
+    get() = revisionState.intValue
+
   fun configure(
     storedValues: Set<String>,
     mpvConfContent: String? = null,
@@ -334,15 +353,26 @@ object MpvConfigOverridePolicy {
     overriddenOptionNames =
       MpvConfigOverride.resolveOptionNames(storedValues) +
         MpvConfigOverride.optionNamesInConfig(mpvConfContent)
+    configFingerprint = mpvConfContent?.hashCode()?.toString() ?: "none"
+    revisionState.intValue++
   }
 
-  fun effectiveOptionNames(optionNames: Set<String>): Set<String> = optionNames
+  /**
+   * Ownership as the controls must see it: the names derived from the stored override selection
+   * plus the names the live policy suppresses because mpv.conf assigns them.
+   */
+  fun effectiveOptionNames(optionNames: Set<String>): Set<String> = optionNames + overriddenOptionNames
 
   fun isOwnedByMpvConf(optionName: String): Boolean = optionName in overriddenOptionNames
 
   fun ownsAny(optionNames: Set<String>): Boolean = optionNames.any(::isOwnedByMpvConf)
 
-  fun configurationKey(): String = overriddenOptionNames.sorted().joinToString(",")
+  /**
+   * Identity of the ownership the core was configured with. The mpv.conf content is part of it:
+   * two configs with the same option names but different values must not reuse the same core.
+   */
+  fun configurationKey(): String =
+    overriddenOptionNames.sorted().joinToString(",") + "|content=" + configFingerprint
 
   fun shouldSuppress(command: Array<out String>): Boolean =
     when (command.firstOrNull()) {

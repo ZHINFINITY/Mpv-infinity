@@ -7436,7 +7436,13 @@ class PlayerActivity :
    * This ensures subtitle customizations (font, colors, position, etc.) persist across videos.
    */
   private fun applySubtitlePreferences() {
-    val font = subtitlesPreferences.font.get()
+    // One resolved family everywhere: the option, `sub-font` and the ASS override list must name
+    // the same font, otherwise the style override falls back to libass's builtin.
+    val font =
+      FontFamilyName.resolve(
+        java.io.File("${filesDir.path}/fonts/"),
+        subtitlesPreferences.font.get().ifBlank { "Roboto Flex" },
+      )
     val fontSize = subtitlesPreferences.fontSize.get()
     val bold = subtitlesPreferences.bold.get()
     val italic = subtitlesPreferences.italic.get()
@@ -7506,7 +7512,7 @@ class PlayerActivity :
         textColor = subtitlesPreferences.textColor.get(),
         borderColor = subtitlesPreferences.borderColor.get(),
         borderSize = borderSize,
-        opaqueBox = subtitlesPreferences.borderStyle.get() != SubtitlesBorderStyle.OutlineAndShadow,
+        borderStyle = subtitlesPreferences.borderStyle.get(),
         shadowOffset = shadowOffset,
         shadowColor = subtitlesPreferences.shadowColor.get(),
         backgroundColor = subtitlesPreferences.backgroundColor.get(),

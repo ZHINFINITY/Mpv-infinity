@@ -1,5 +1,6 @@
 package app.infinity.mpvz.ui.player
 
+import app.infinity.mpvz.ui.player.controls.components.panels.SubtitlesBorderStyle
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -24,7 +25,7 @@ class SubtitlePositioningPolicyTest {
         textColor = 0xFFFFFF00.toInt(),
         borderColor = 0xFF000000.toInt(),
         borderSize = 3,
-        opaqueBox = false,
+        borderStyle = SubtitlesBorderStyle.OutlineAndShadow,
         shadowOffset = 2,
         shadowColor = 0xFF000000.toInt(),
         backgroundColor = 0x00000000,
@@ -35,6 +36,26 @@ class SubtitlePositioningPolicyTest {
     assertTrue(value.contains("BorderStyle=1"))
     assertTrue(value.contains("Outline=3"))
     assertTrue(value.contains("Shadow=2"))
+  }
+
+  @Test
+  fun assStyleOverridesKeepBackgroundBoxAsItsOwnBorderStyle() {
+    val value =
+      assStyleOverrides(
+        font = "",
+        bold = false,
+        italic = false,
+        textColor = 0xFFFFFF00.toInt(),
+        borderColor = 0xFF000000.toInt(),
+        borderSize = 0,
+        borderStyle = SubtitlesBorderStyle.BackgroundBox,
+        shadowOffset = 0,
+        shadowColor = 0xFF000000.toInt(),
+        backgroundColor = 0xFF00FF00.toInt(),
+      )
+    // ASS BorderStyle 4 is the background box; collapsing it to the opaque box loses the setting.
+    assertTrue(value.contains("BorderStyle=4"))
+    assertTrue(value.contains("BackColour=&H0000FF00"))
   }
 
   @Test

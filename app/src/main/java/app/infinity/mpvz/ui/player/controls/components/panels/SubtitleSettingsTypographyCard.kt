@@ -173,6 +173,7 @@ fun SubtitleSettingsTypographyCard(
           onCheckedChange = {
             preferences.bold.set(it)
             PlaybackSession.setPropertyBoolean("sub-bold", it)
+            viewModel.refreshAssStyleOverrides()
           },
         ) {
           Icon(
@@ -188,6 +189,7 @@ fun SubtitleSettingsTypographyCard(
           onCheckedChange = {
             preferences.italic.set(it)
             PlaybackSession.setPropertyBoolean("sub-italic", it)
+            viewModel.refreshAssStyleOverrides()
           },
         ) {
           Icon(
@@ -218,7 +220,10 @@ fun SubtitleSettingsTypographyCard(
         // Build 1910: this row is horizontally scrollable so Reset remains reachable at 320dp and in long locales.
         TextButton(
           enabled = !ownsAny(typographyOptions),
-          onClick = { resetTypography(preferences) },
+          onClick = {
+            resetTypography(preferences)
+            viewModel.refreshAssStyleOverrides()
+          },
         ) {
           Row(
             horizontalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.extraSmall),
@@ -315,6 +320,7 @@ fun SubtitleSettingsTypographyCard(
           localShadowOffset = it
           preferences.shadowOffset.set(it)
           PlaybackSession.setPropertyInt("sub-shadow-offset", it)
+          viewModel.refreshAssStyleOverrides()
         },
         min = -20,
         max = 20,

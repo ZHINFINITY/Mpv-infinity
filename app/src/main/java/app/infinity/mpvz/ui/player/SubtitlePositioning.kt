@@ -7,7 +7,9 @@
 
 package app.infinity.mpvz.ui.player
 
+import app.infinity.mpvz.preferences.MpvConfigOverridePolicy
 import app.infinity.mpvz.preferences.SubtitlesPreferences
+import app.infinity.mpvz.ui.player.controls.components.panels.SubtitlesBorderStyle
 import org.koin.core.context.GlobalContext
 import kotlin.math.roundToInt
 
@@ -271,24 +273,33 @@ fun assStyleOverrides(
   textColor: Int,
   borderColor: Int,
   borderSize: Int,
-  opaqueBox: Boolean,
+  borderStyle: SubtitlesBorderStyle,
   shadowOffset: Int,
   shadowColor: Int,
   backgroundColor: Int,
 ): String {
-  // ASS BorderStyle 1 = outline + shadow, 3 = opaque box.
-  val assBorderStyle = if (opaqueBox) 3 else 1
-  val backColor = if (opaqueBox) backgroundColor else shadowColor
+  // ASS BorderStyle 1 = outline + shadow, 3 = opaque box, 4 = background box.
+  val assBorderStyle =
+    when (borderStyle) {
+      SubtitlesBorderStyle.OutlineAndShadow -> 1
+      SubtitlesBorderStyle.BackgroundBox -> 4
+      SubtitlesBorderStyle.OpaqueBox -> 3
+    }
+  val backColor = if (borderStyle == SubtitlesBorderStyle.OutlineAndShadow) shadowColor else backgroundColor
+  // A field whose option is owned by mpv.conf must not be forced back on the file.
+  val owned = { option: String -> MpvConfigOverridePolicy.isOwnedByMpvConf(option) }
   return buildList {
-    if (font.isNotBlank()) add("FontName=${font.replace(',', ' ')}")
-    add("Bold=${if (bold) 1 else 0}")
-    add("Italic=${if (italic) 1 else 0}")
-    add("PrimaryColour=${assStyleColor(textColor)}")
-    add("OutlineColour=${assStyleColor(borderColor)}")
-    add("BackColour=${assStyleColor(backColor)}")
-    add("BorderStyle=$assBorderStyle")
-    add("Outline=$borderSize")
-    add("Shadow=$shadowOffset")
+    if (font.isNotBlank() && !owned("sub-font")) add("FontName=${font.replace(',', ' ')}")
+    if (!owned("sub-bold")) add("Bold=${if (bold) 1 else 0}")
+    if (!owned("sub-italic")) add("Italic=${if (italic) 1 else 0}")
+    if (!owned("sub-color")) add("PrimaryColour=${assStyleColor(textColor)}")
+    if (!owned("sub-border-color")) add("OutlineColour=${assStyleColor(borderColor)}")
+    if (!owned(if (borderStyle == SubtitlesBorderStyle.OutlineAndShadow) "sub-shadow-color" else "sub-back-color")) {
+      add("BackColour=${assStyleColor(backColor)}")
+    }
+    if (!owned("sub-border-style")) add("BorderStyle=$assBorderStyle")
+    if (!owned("sub-border-size")) add("Outline=$borderSize")
+    if (!owned("sub-shadow-offset")) add("Shadow=$shadowOffset")
   }.joinToString(",")
 }
 
