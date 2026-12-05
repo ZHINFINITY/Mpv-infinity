@@ -12,13 +12,16 @@ import android.net.Uri
 import android.util.Xml
 import app.infinity.mpvz.BuildConfig
 import app.infinity.mpvz.database.MpvInfinityDatabase
+import app.infinity.mpvz.database.entities.RecentlyPlayedEntity
 import app.infinity.mpvz.domain.network.NetworkConnection
 import app.infinity.mpvz.domain.network.NetworkProtocol
 import app.infinity.mpvz.preferences.preference.PreferenceStore
+import app.infinity.mpvz.repository.WatchStatsRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.xmlpull.v1.XmlPullParser
 import org.xmlpull.v1.XmlSerializer
+import java.io.File
 import java.io.InputStream
 import java.io.OutputStream
 import java.text.SimpleDateFormat
@@ -29,6 +32,7 @@ class SettingsManager(
   private val context: Context,
   private val preferenceStore: PreferenceStore,
   private val database: MpvInfinityDatabase,
+  private val watchStatsRepository: WatchStatsRepository,
 ) {
   companion object {
     private const val TAG_ROOT = "Mpv∞Settings"
@@ -37,6 +41,21 @@ class SettingsManager(
     private const val TAG_DATABASE = "database"
     private const val TAG_NETWORK_CONNECTIONS = "networkConnections"
     private const val TAG_NETWORK_CONNECTION = "networkConnection"
+    private const val TAG_WATCH_HISTORY = "watchHistory"
+    private const val TAG_WATCH_HISTORY_ENTRY = "entry"
+    private const val TAG_WATCH_STATS = "watchStats"
+    private const val TAG_WATCH_STATISTICS = "watchStatistics"
+    private const val TAG_STREAM_WATCH_DATA = "streamWatchData"
+    private const val TAG_STREAM_WATCH_ENTRY = "watchEntry"
+
+    private const val WATCH_STATS_FILE = "watch_stats.json"
+    private const val WATCH_STATISTICS_PREFERENCES = "watch_statistics_snapshot"
+    private const val STREAM_WATCH_HISTORY_PREFERENCES = "stream_watch_history"
+    private const val STREAM_WATCH_PROGRESS_PREFERENCES = "stream_watch_progress"
+    private const val WATCH_STATISTICS_INITIALIZED_KEY = "initialized"
+    private const val WATCH_STATISTICS_COUNT_KEY = "count"
+    private const val WATCH_STATISTICS_ITEM_KEYS_KEY = "item_key_digests"
+    private const val WATCH_STATISTICS_ALIAS_KEYS_KEY = "alias_key_digests"
 
     private const val ATTR_KEY = "key"
     private const val ATTR_TYPE = "type"
@@ -119,6 +138,67 @@ class SettingsManager(
       exportedKeys.add("network:${connection.name}")
     }
     serializer.endTag(null, TAG_NETWORK_CONNECTIONS)
+
+    serializer.startTag(null, TAG_WATCH_HISTORY)
+    database.recentlyPlayedDao().getAllRecentlyPlayed().forEach { entry ->
+      writeRecentlyPlayed(serializer, entry)
+      exportedCount++
+      exportedKeys.add("history:${entry.filePath}")
+    }
+    serializer.endTag(null, TAG_WATCH_HISTORY)
+
+    val watchStatsFile = File(context.filesDir, WATCH_STATS_FILE)
+    if (watchStatsFile.exists()) {
+      val watchStatsJson = runCatching { watchStatsFile.readText() }.getOrDefault("")
+      if (watchStatsJson.isNotBlank()) {
+        serializer.startTag(null, TAG_WATCH_STATS)
+        serializer.text(watchStatsJson)
+        serializer.endTag(null, TAG_WATCH_STATS)
+        exportedCount++
+        exportedKeys.add("watchStats")
+      }
+    }
+
+    val watchStatistics =
+      context.applicationContext
+        .getSharedPreferences(WATCH_STATISTICS_PREFERENCES, Context.MODE_PRIVATE)
+        .all
+    if (watchStatistics[WATCH_STATISTICS_INITIALIZED_KEY] == true) {
+      serializer.startTag(null, TAG_WATCH_STATISTICS)
+      serializer.attribute(
+        null,
+        WATCH_STATISTICS_COUNT_KEY,
+        (watchStatistics[WATCH_STATISTICS_COUNT_KEY] as? Int)?.toString() ?: "0",
+      )
+      serializer.attribute(
+        null,
+        WATCH_STATISTICS_ITEM_KEYS_KEY,
+        sanitizeXmlValue(watchStatistics[WATCH_STATISTICS_ITEM_KEYS_KEY] as? String ?: ""),
+      )
+      serializer.attribute(
+        null,
+        WATCH_STATISTICS_ALIAS_KEYS_KEY,
+        sanitizeXmlValue(watchStatistics[WATCH_STATISTICS_ALIAS_KEYS_KEY] as? String ?: ""),
+      )
+      serializer.endTag(null, TAG_WATCH_STATISTICS)
+      exportedCount++
+      exportedKeys.add("watchStatistics")
+    }
+
+    serializer.startTag(null, TAG_STREAM_WATCH_DATA)
+    listOf(STREAM_WATCH_HISTORY_PREFERENCES, STREAM_WATCH_PROGRESS_PREFERENCES).forEach { name ->
+      val values = context.applicationContext.getSharedPreferences(name, Context.MODE_PRIVATE).all
+      values.forEach { (key, value) ->
+        serializer.startTag(null, TAG_STREAM_WATCH_ENTRY)
+        serializer.attribute(null, "prefs", name)
+        serializer.attribute(null, "key", sanitizeXmlValue(key))
+        serializer.attribute(null, "value", sanitizeXmlValue(value?.toString().orEmpty()))
+        serializer.endTag(null, TAG_STREAM_WATCH_ENTRY)
+        exportedCount++
+        exportedKeys.add("$name:$key")
+      }
+    }
+    serializer.endTag(null, TAG_STREAM_WATCH_DATA)
 
     serializer.endTag(null, TAG_DATABASE)
 
@@ -207,6 +287,24 @@ class SettingsManager(
     serializer.endTag(null, TAG_NETWORK_CONNECTION)
   }
 
+  private fun writeRecentlyPlayed(
+    serializer: XmlSerializer,
+    entry: RecentlyPlayedEntity,
+  ) {
+    serializer.startTag(null, TAG_WATCH_HISTORY_ENTRY)
+    serializer.attribute(null, "filePath", sanitizeXmlValue(entry.filePath))
+    serializer.attribute(null, "fileName", sanitizeXmlValue(entry.fileName))
+    serializer.attribute(null, "videoTitle", sanitizeXmlValue(entry.videoTitle ?: ""))
+    serializer.attribute(null, "duration", entry.duration.toString())
+    serializer.attribute(null, "fileSize", entry.fileSize.toString())
+    serializer.attribute(null, "width", entry.width.toString())
+    serializer.attribute(null, "height", entry.height.toString())
+    serializer.attribute(null, "timestamp", entry.timestamp.toString())
+    serializer.attribute(null, "launchSource", sanitizeXmlValue(entry.launchSource ?: ""))
+    serializer.attribute(null, "playlistId", entry.playlistId?.toString() ?: "")
+    serializer.endTag(null, TAG_WATCH_HISTORY_ENTRY)
+  }
+
   private suspend fun readSettingsFromXml(inputStream: InputStream): ImportStats {
     val parser: XmlPullParser = Xml.newPullParser()
     parser.setFeature(XmlPullParser.FEATURE_PROCESS_NAMESPACES, false)
@@ -216,6 +314,10 @@ class SettingsManager(
     var eventType = parser.eventType
 
     val networkConnections = mutableListOf<NetworkConnection>()
+    val recentlyPlayed = mutableListOf<RecentlyPlayedEntity>()
+    var watchStatsJson: String? = null
+    var restoredWatchStatistics: WatchStatisticsBackup? = null
+    val streamWatchData = mutableListOf<StreamWatchEntry>()
 
     while (eventType != XmlPullParser.END_DOCUMENT) {
       when (eventType) {
@@ -245,6 +347,37 @@ class SettingsManager(
                 stats.errors.add("Failed to import network connection: ${e.message}")
               }
             }
+            TAG_WATCH_HISTORY_ENTRY -> {
+              try {
+                readRecentlyPlayed(parser)?.let {
+                  recentlyPlayed.add(it)
+                  stats.imported++
+                }
+              } catch (e: Exception) {
+                stats.failed++
+                stats.errors.add("Failed to import watch history entry: ${e.message}")
+              }
+            }
+            TAG_WATCH_STATS -> {
+              watchStatsJson = parser.nextText()
+            }
+            TAG_WATCH_STATISTICS -> {
+              restoredWatchStatistics =
+                WatchStatisticsBackup(
+                  count = parser.getAttributeValue(null, WATCH_STATISTICS_COUNT_KEY)?.toIntOrNull() ?: 0,
+                  itemKeys = parser.getAttributeValue(null, WATCH_STATISTICS_ITEM_KEYS_KEY).orEmpty(),
+                  aliasKeys = parser.getAttributeValue(null, WATCH_STATISTICS_ALIAS_KEYS_KEY).orEmpty(),
+                )
+            }
+            TAG_STREAM_WATCH_ENTRY -> {
+              val prefs = parser.getAttributeValue(null, "prefs")
+              val key = parser.getAttributeValue(null, "key")
+              if (prefs != null && key != null) {
+                streamWatchData.add(
+                  StreamWatchEntry(prefs, key, parser.getAttributeValue(null, "value").orEmpty()),
+                )
+              }
+            }
           }
         }
       }
@@ -261,7 +394,90 @@ class SettingsManager(
       stats.errors.add("Failed to insert database data: ${e.message}")
     }
 
+    if (recentlyPlayed.isNotEmpty()) {
+      try {
+        recentlyPlayed.forEach { entry ->
+          database.recentlyPlayedDao().deleteExistingEntriesForFile(entry.filePath)
+        }
+        database.recentlyPlayedDao().insertAll(recentlyPlayed)
+      } catch (e: Exception) {
+        stats.failed++
+        stats.errors.add("Failed to restore watch history: ${e.message}")
+      }
+    }
+
+    watchStatsJson?.takeIf { it.isNotBlank() }?.let { json ->
+      try {
+        File(context.filesDir, WATCH_STATS_FILE).writeText(json)
+        watchStatsRepository.reloadFromDisk()
+        stats.imported++
+      } catch (e: Exception) {
+        stats.failed++
+        stats.errors.add("Failed to restore watch statistics: ${e.message}")
+      }
+    }
+
+    streamWatchData.groupBy { it.prefs }.forEach { (prefsName, entries) ->
+      try {
+        val editor =
+          context.applicationContext
+            .getSharedPreferences(prefsName, Context.MODE_PRIVATE)
+            .edit()
+        entries.forEach { editor.putString(it.key, it.value) }
+        editor.apply()
+        stats.imported += entries.size
+      } catch (e: Exception) {
+        stats.failed++
+        stats.errors.add("Failed to restore watch history ($prefsName): ${e.message}")
+      }
+    }
+
+    restoredWatchStatistics?.let { backup ->
+      try {
+        context.applicationContext
+          .getSharedPreferences(WATCH_STATISTICS_PREFERENCES, Context.MODE_PRIVATE)
+          .edit()
+          .putBoolean(WATCH_STATISTICS_INITIALIZED_KEY, true)
+          .putInt(WATCH_STATISTICS_COUNT_KEY, backup.count)
+          .putString(WATCH_STATISTICS_ITEM_KEYS_KEY, backup.itemKeys)
+          .putString(WATCH_STATISTICS_ALIAS_KEYS_KEY, backup.aliasKeys)
+          .apply()
+        stats.imported++
+      } catch (e: Exception) {
+        stats.failed++
+        stats.errors.add("Failed to restore watch statistics snapshot: ${e.message}")
+      }
+    }
+
     return stats
+  }
+
+  private data class WatchStatisticsBackup(
+    val count: Int,
+    val itemKeys: String,
+    val aliasKeys: String,
+  )
+
+  private data class StreamWatchEntry(
+    val prefs: String,
+    val key: String,
+    val value: String,
+  )
+
+  private fun readRecentlyPlayed(parser: XmlPullParser): RecentlyPlayedEntity? {
+    val filePath = parser.getAttributeValue(null, "filePath")?.takeIf { it.isNotBlank() } ?: return null
+    return RecentlyPlayedEntity(
+      filePath = filePath,
+      fileName = parser.getAttributeValue(null, "fileName").orEmpty(),
+      videoTitle = parser.getAttributeValue(null, "videoTitle")?.takeIf { it.isNotBlank() },
+      duration = parser.getAttributeValue(null, "duration")?.toLongOrNull() ?: 0L,
+      fileSize = parser.getAttributeValue(null, "fileSize")?.toLongOrNull() ?: 0L,
+      width = parser.getAttributeValue(null, "width")?.toIntOrNull() ?: 0,
+      height = parser.getAttributeValue(null, "height")?.toIntOrNull() ?: 0,
+      timestamp = parser.getAttributeValue(null, "timestamp")?.toLongOrNull() ?: 0L,
+      launchSource = parser.getAttributeValue(null, "launchSource")?.takeIf { it.isNotBlank() },
+      playlistId = parser.getAttributeValue(null, "playlistId")?.toIntOrNull(),
+    )
   }
 
   private fun readPreference(parser: XmlPullParser) {
