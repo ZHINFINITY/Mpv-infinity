@@ -154,7 +154,6 @@ class WatchStatsRepository(
 
   /** Keeps the day buckets bounded so the stats file cannot grow without limit. */
   private fun <T> pruneDays(days: Map<String, T>, today: java.time.LocalDate): Map<String, T> {
-    if (days.size <= MAX_RETAINED_DAYS) return days
     val oldestKept = today.minusDays((MAX_RETAINED_DAYS - 1).toLong()).toString()
     return days.filterKeys { it >= oldestKept }
   }

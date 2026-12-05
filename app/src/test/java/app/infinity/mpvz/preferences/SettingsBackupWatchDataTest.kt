@@ -71,11 +71,12 @@ class SettingsBackupWatchDataTest {
 
       database.recentlyPlayedDao().insert(
         RecentlyPlayedEntity(
-          filePath = "/movies/a.mkv",
-          fileName = "a.mkv",
+          filePath = "/movies/A🎬.mkv",
+          fileName = "A🎬.mkv",
           videoTitle = "A",
           duration = 1_200L,
           timestamp = 1_760_000_000_000L,
+          playlistId = 7,
         ),
       )
       statsFile.writeText(
@@ -135,7 +136,8 @@ class SettingsBackupWatchDataTest {
 
       val restored = database.recentlyPlayedDao().getAllRecentlyPlayed()
       assertEquals("watch history rows restored", 1, restored.size)
-      assertEquals("/movies/a.mkv", restored.single().filePath)
+      assertEquals("emoji in the file path survives the backup", "/movies/A🎬.mkv", restored.single().filePath)
+      assertEquals("restored rows are detached from installation-local playlists", null, restored.single().playlistId)
       assertEquals(
         "per-day watch time restored without an app restart",
         900L,
@@ -163,5 +165,67 @@ class SettingsBackupWatchDataTest {
         progressPrefs.getFloat("https://example.com/v", 0f),
       )
       assertTrue("export reported the watch data", exported.exportedKeys.any { it.startsWith("history:") })
+    }
+
+  @Test
+  fun invalidWatchStatisticsInBackupKeepsTheCurrentSnapshot() =
+    runBlocking {
+      val today = LocalDate.now().toString()
+      statsFile.writeText(
+        json.encodeToString(
+          WatchStatsSnapshot.serializer(),
+          WatchStatsSnapshot(totalSeconds = 300L, days = mapOf(today to 300L)),
+        ),
+      )
+      val repository = WatchStatsRepository(context, json)
+      val manager =
+        SettingsManager(
+          context,
+          AndroidPreferenceStore(context, context.getSharedPreferences(prefsName, Context.MODE_PRIVATE)),
+          database,
+          repository,
+        )
+
+      val broken = File(context.cacheDir, "broken-backup.xml")
+      broken.writeText(
+        """
+        <?xml version='1.0' encoding='utf-8' standalone='yes' ?>
+        <Mpv∞Settings>
+          <database>
+            <watchStats>{"totalSeconds":"not-a-number"}</watchStats>
+          </database>
+        </Mpv∞Settings>
+        """.trimIndent(),
+      )
+      val uri = Uri.parse("content://test/broken-backup.xml")
+      shadowOf(context.contentResolver).registerInputStreamSupplier(uri) { broken.inputStream() }
+
+      val stats = manager.importSettings(uri).getOrThrow()
+
+      assertEquals("invalid statistics are reported as a failure", 1, stats.failed)
+      assertEquals("existing stats file is left untouched", 300L, repository.snapshot().days[today])
+    }
+
+  @Test
+  fun recordingPrunesExpiredDayBuckets() =
+    runBlocking {
+      val today = LocalDate.now()
+      val expired = today.minusDays(500).toString()
+      statsFile.writeText(
+        json.encodeToString(
+          WatchStatsSnapshot.serializer(),
+          WatchStatsSnapshot(
+            totalSeconds = 60L,
+            days = mapOf(expired to 60L),
+            dayDetails = mapOf(expired to WatchDayStats(seconds = 60L)),
+          ),
+        ),
+      )
+      val repository = WatchStatsRepository(context, json)
+
+      repository.record(title = "B", isAudio = false, seconds = 15L)
+
+      assertEquals("expired day buckets are pruned", null, repository.snapshot().days[expired])
+      assertEquals(15L, repository.snapshot().days[today.toString()])
     }
 }

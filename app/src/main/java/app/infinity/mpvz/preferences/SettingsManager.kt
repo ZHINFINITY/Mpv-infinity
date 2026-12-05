@@ -10,6 +10,7 @@ package app.infinity.mpvz.preferences
 import android.content.Context
 import android.net.Uri
 import android.util.Xml
+import androidx.room.withTransaction
 import app.infinity.mpvz.BuildConfig
 import app.infinity.mpvz.database.MpvInfinityDatabase
 import app.infinity.mpvz.database.entities.RecentlyPlayedEntity
@@ -17,8 +18,10 @@ import app.infinity.mpvz.domain.network.NetworkConnection
 import app.infinity.mpvz.domain.network.NetworkProtocol
 import app.infinity.mpvz.preferences.preference.PreferenceStore
 import app.infinity.mpvz.repository.WatchStatsRepository
+import app.infinity.mpvz.repository.WatchStatsSnapshot
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
 import org.xmlpull.v1.XmlPullParser
 import org.xmlpull.v1.XmlSerializer
 import java.io.File
@@ -214,14 +217,33 @@ class SettingsManager(
     )
   }
 
-  private fun sanitizeXmlValue(value: String): String =
-    value.filter { c ->
-      c.code == 0x9 ||
+  private fun sanitizeXmlValue(value: String): String {
+    val builder = StringBuilder(value.length)
+    var index = 0
+    while (index < value.length) {
+      val c = value[index]
+      if (
+        Character.isHighSurrogate(c) &&
+          index + 1 < value.length &&
+          Character.isLowSurrogate(value[index + 1])
+      ) {
+        // Keep valid supplementary characters (emoji in file names) as pairs.
+        builder.append(c).append(value[index + 1])
+        index += 2
+        continue
+      }
+      if (c.code == 0x9 ||
         c.code == 0xA ||
         c.code == 0xD ||
         (c.code in 0x20..0xD7FF) ||
         (c.code in 0xE000..0xFFFD)
+      ) {
+        builder.append(c)
+      }
+      index++
     }
+    return builder.toString()
+  }
 
   private fun writePreference(
     serializer: XmlSerializer,
@@ -403,10 +425,12 @@ class SettingsManager(
 
     if (recentlyPlayed.isNotEmpty()) {
       try {
-        recentlyPlayed.forEach { entry ->
-          database.recentlyPlayedDao().deleteExistingEntriesForFile(entry.filePath)
+        database.withTransaction {
+          recentlyPlayed.forEach { entry ->
+            database.recentlyPlayedDao().deleteExistingEntriesForFile(entry.filePath)
+          }
+          database.recentlyPlayedDao().insertAll(recentlyPlayed)
         }
-        database.recentlyPlayedDao().insertAll(recentlyPlayed)
       } catch (e: Exception) {
         stats.failed++
         stats.errors.add("Failed to restore watch history: ${e.message}")
@@ -414,13 +438,25 @@ class SettingsManager(
     }
 
     watchStatsJson?.takeIf { it.isNotBlank() }?.let { json ->
-      try {
-        File(context.filesDir, WATCH_STATS_FILE).writeText(json)
-        watchStatsRepository.reloadFromDisk()
-        stats.imported++
-      } catch (e: Exception) {
+      val decoded =
+        runCatching {
+          Json {
+            isLenient = true
+            ignoreUnknownKeys = true
+          }.decodeFromString<WatchStatsSnapshot>(json)
+        }.getOrNull()
+      if (decoded == null) {
         stats.failed++
-        stats.errors.add("Failed to restore watch statistics: ${e.message}")
+        stats.errors.add("Failed to restore watch statistics: invalid statistics in backup")
+      } else {
+        try {
+          File(context.filesDir, WATCH_STATS_FILE).writeText(json)
+          watchStatsRepository.reloadFromDisk()
+          stats.imported++
+        } catch (e: Exception) {
+          stats.failed++
+          stats.errors.add("Failed to restore watch statistics: ${e.message}")
+        }
       }
     }
 
@@ -519,7 +555,9 @@ class SettingsManager(
       height = parser.getAttributeValue(null, "height")?.toIntOrNull() ?: 0,
       timestamp = parser.getAttributeValue(null, "timestamp")?.toLongOrNull() ?: 0L,
       launchSource = parser.getAttributeValue(null, "launchSource")?.takeIf { it.isNotBlank() },
-      playlistId = parser.getAttributeValue(null, "playlistId")?.toIntOrNull(),
+      // Playlist IDs are installation-local; the backup does not carry the playlists, so a
+      // restored row is detached rather than attached to an unrelated playlist with the same ID.
+      playlistId = null,
     )
   }
 
