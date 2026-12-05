@@ -1,5 +1,19 @@
 # Changelog
 
+## 2.2.7
+
+Small bug fixes and improvements.
+
+- Mark as → None now really forgets a video (recently played, resume position, watched state), and a folder marked NEW still shows its tag on that video.
+- Marking a folder watched or unwatched now reaches every video inside it, subfolders included.
+- Last played clears the watched badge immediately instead of waiting for a refresh.
+- End of a track advances the queue once — no more skipped or repeated items.
+- Music player: notification like button repaints, shuffle and loop-one wired correctly for music and video.
+- Media badges: new "Auto-scroll badges" setting below Media Badges, off by default.
+- Lower memory use under pressure, so playback is less likely to hit the heap limit.
+- Missing translations for nine locales added.
+- Store showcase images are now this app's own screenshots.
+
 ## 2.2.6
 
 A large release: the music player is rebuilt to share the main player, streaming and battery work got a pass, and the player, Profile tab and glass UI were reworked.
