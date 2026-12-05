@@ -19,6 +19,7 @@ import app.infinity.mpvz.domain.network.NetworkProtocol
 import app.infinity.mpvz.preferences.preference.PreferenceStore
 import app.infinity.mpvz.repository.WatchStatsRepository
 import app.infinity.mpvz.repository.WatchStatsSnapshot
+import app.infinity.mpvz.utils.history.WatchStatisticsStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
@@ -450,7 +451,25 @@ class SettingsManager(
         stats.errors.add("Failed to restore watch statistics: invalid statistics in backup")
       } else {
         try {
-          File(context.filesDir, WATCH_STATS_FILE).writeText(json)
+          val target = File(context.filesDir, WATCH_STATS_FILE)
+          val temp = File(target.parentFile, "${target.name}.tmp")
+          temp.writeText(json)
+          runCatching {
+              java.nio.file.Files.move(
+                temp.toPath(),
+                target.toPath(),
+                java.nio.file.StandardCopyOption.REPLACE_EXISTING,
+                java.nio.file.StandardCopyOption.ATOMIC_MOVE,
+              )
+            }
+            .recoverCatching {
+              java.nio.file.Files.move(
+                temp.toPath(),
+                target.toPath(),
+                java.nio.file.StandardCopyOption.REPLACE_EXISTING,
+              )
+            }
+            .getOrThrow()
           watchStatsRepository.reloadFromDisk()
           stats.imported++
         } catch (e: Exception) {
@@ -477,14 +496,12 @@ class SettingsManager(
 
     restoredWatchStatistics?.let { backup ->
       try {
-        context.applicationContext
-          .getSharedPreferences(WATCH_STATISTICS_PREFERENCES, Context.MODE_PRIVATE)
-          .edit()
-          .putBoolean(WATCH_STATISTICS_INITIALIZED_KEY, true)
-          .putInt(WATCH_STATISTICS_COUNT_KEY, backup.count)
-          .putString(WATCH_STATISTICS_ITEM_KEYS_KEY, backup.itemKeys)
-          .putString(WATCH_STATISTICS_ALIAS_KEYS_KEY, backup.aliasKeys)
-          .apply()
+        WatchStatisticsStore.restoreSnapshot(
+          context,
+          count = backup.count,
+          itemKeys = backup.itemKeys,
+          aliasKeys = backup.aliasKeys,
+        )
         stats.imported++
       } catch (e: Exception) {
         stats.failed++
