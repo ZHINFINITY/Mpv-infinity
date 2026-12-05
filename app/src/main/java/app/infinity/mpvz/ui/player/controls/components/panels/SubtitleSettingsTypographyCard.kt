@@ -250,6 +250,7 @@ fun SubtitleSettingsTypographyCard(
             val actualFont = storedFont.ifBlank { DEFAULT_SUBTITLE_FONT_FAMILY }
             preferences.font.set(storedFont)
             PlaybackSession.setPropertyString("sub-font", actualFont)
+            viewModel.refreshAssStyleOverrides()
           },
           leadingIcon = fontsLoadingIndicator,
           enabled = !ownsAny(fontOptions),
@@ -264,6 +265,7 @@ fun SubtitleSettingsTypographyCard(
         onChange = {
           preferences.fontSize.set(it)
           PlaybackSession.setPropertyInt("sub-font-size", it)
+          viewModel.refreshAssStyleOverrides()
         },
         enabled = !ownsAny(fontSizeOptions),
       ) {
@@ -277,6 +279,7 @@ fun SubtitleSettingsTypographyCard(
           onValueChange = {
             preferences.borderStyle.set(it)
             PlaybackSession.setPropertyString("sub-border-style", it.value)
+            viewModel.refreshAssStyleOverrides()
           },
           title = { Text(stringResource(R.string.player_sheets_subtitles_border_style)) },
           valueToText = { AnnotatedString(resources.getString(it.titleRes)) },
@@ -295,6 +298,7 @@ fun SubtitleSettingsTypographyCard(
           preferences.borderSize.set(it)
           PlaybackSession.setPropertyInt("sub-border-size", it)
           PlaybackSession.setPropertyInt("sub-outline-size", it)
+          viewModel.refreshAssStyleOverrides()
         },
         max = 20,
         enabled = !ownsAny(borderSizeOptions),

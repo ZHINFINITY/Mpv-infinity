@@ -9,6 +9,7 @@ package app.infinity.mpvz.ui.player
 
 import android.Manifest
 import app.infinity.mpvz.ui.player.controls.MusicMinimizeTransitionPolicy
+import app.infinity.mpvz.ui.player.controls.components.panels.SubtitlesBorderStyle
 import android.animation.ValueAnimator
 import android.app.KeyguardManager
 import android.app.PendingIntent
@@ -7494,6 +7495,23 @@ class PlayerActivity :
     // "scale with window" silently does nothing for ASS while working for SRT.
     PlaybackSession.setPropertyString("sub-ass-scale-with-window", scaleValue)
     PlaybackSession.setPropertyString("sub-ass-force-margins", scaleValue)
+    // libass only reads --sub-ass-style-overrides unless the mode is `force`, so the colours,
+    // border and font chosen in the sheet are applied here to work with any ASS script.
+    PlaybackSession.setPropertyString(
+      "sub-ass-style-overrides",
+      assStyleOverrides(
+        font = font,
+        bold = bold,
+        italic = italic,
+        textColor = subtitlesPreferences.textColor.get(),
+        borderColor = subtitlesPreferences.borderColor.get(),
+        borderSize = borderSize,
+        opaqueBox = subtitlesPreferences.borderStyle.get() != SubtitlesBorderStyle.OutlineAndShadow,
+        shadowOffset = shadowOffset,
+        shadowColor = subtitlesPreferences.shadowColor.get(),
+        backgroundColor = subtitlesPreferences.backgroundColor.get(),
+      ),
+    )
     PlaybackSession.setPropertyFloat("sub-scale", subScale)
     PlaybackSession.setPropertyFloat(
       "secondary-sub-scale",

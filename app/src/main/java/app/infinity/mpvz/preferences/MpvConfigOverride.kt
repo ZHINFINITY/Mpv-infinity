@@ -153,6 +153,7 @@ enum class MpvConfigOverride(
         "sub-ass-scale-with-window",
         "sub-ass-force-margins",
         "sub-ass-override",
+        "sub-ass-style-overrides",
         "sub-ass-justify",
         "secondary-sub-delay",
         "secondary-sub-speed",

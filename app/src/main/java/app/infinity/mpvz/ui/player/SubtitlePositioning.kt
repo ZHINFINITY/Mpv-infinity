@@ -246,6 +246,52 @@ fun applySubtitleOverrides(overrideAssSubs: Boolean) {
   PlaybackSession.setPropertyString("secondary-sub-ass-override", overrideValue)
 }
 
+/**
+ * libass style-override colour literal (`&HAABBGGRR`), with ASS's inverted alpha: an opaque ARGB
+ * value becomes `00`, a fully transparent one `FF`.
+ */
+fun assStyleColor(argb: Int): String {
+  val alpha = 255 - (argb ushr 24 and 0xFF)
+  val red = argb ushr 16 and 0xFF
+  val green = argb ushr 8 and 0xFF
+  val blue = argb and 0xFF
+  return String.format("&H%02X%02X%02X%02X", alpha, blue, green, red)
+}
+
+/**
+ * Style overrides handed to libass so the user's typography lands on top of an ASS script's own
+ * styles. Under `no`/`yes`/`scale` mpv only applies `--sub-ass-style-overrides`, never the plain
+ * `--sub-*` options (those need `force`), so this is what makes the chosen colours, border and
+ * font visible without replacing the script's layout and karaoke timing.
+ */
+fun assStyleOverrides(
+  font: String,
+  bold: Boolean,
+  italic: Boolean,
+  textColor: Int,
+  borderColor: Int,
+  borderSize: Int,
+  opaqueBox: Boolean,
+  shadowOffset: Int,
+  shadowColor: Int,
+  backgroundColor: Int,
+): String {
+  // ASS BorderStyle 1 = outline + shadow, 3 = opaque box.
+  val assBorderStyle = if (opaqueBox) 3 else 1
+  val backColor = if (opaqueBox) backgroundColor else shadowColor
+  return buildList {
+    if (font.isNotBlank()) add("FontName=${font.replace(',', ' ')}")
+    add("Bold=${if (bold) 1 else 0}")
+    add("Italic=${if (italic) 1 else 0}")
+    add("PrimaryColour=${assStyleColor(textColor)}")
+    add("OutlineColour=${assStyleColor(borderColor)}")
+    add("BackColour=${assStyleColor(backColor)}")
+    add("BorderStyle=$assBorderStyle")
+    add("Outline=$borderSize")
+    add("Shadow=$shadowOffset")
+  }.joinToString(",")
+}
+
 fun applySubtitlePositions(
   primaryPosition: Int,
   screenWidth: Float? = null,

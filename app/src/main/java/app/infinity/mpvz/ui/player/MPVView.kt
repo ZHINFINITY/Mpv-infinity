@@ -45,6 +45,7 @@ import app.infinity.mpvz.ui.player.anime4k.applyAnime4KShaderChain
 import app.infinity.mpvz.ui.player.anime4k.applyAnime4KStabilityOptions
 import app.infinity.mpvz.ui.player.anime4k.clearAnime4KShaders
 import app.infinity.mpvz.ui.player.anime4k.selectRuntimeStableAnime4K
+import app.infinity.mpvz.ui.player.controls.components.panels.SubtitlesBorderStyle
 import app.infinity.mpvz.ui.player.controls.components.panels.toColorHexString
 import app.infinity.mpvz.ui.player.ytdlp.YtdlpManager
 import app.infinity.mpvz.utils.device.VulkanCapabilities
@@ -1241,6 +1242,21 @@ class MPVView(
     PlaybackSession.setOptionString("sub-ass-force-margins", scaleByWindow)
     PlaybackSession.setOptionString("secondary-sub-scale", secondarySubScale.toString())
     PlaybackSession.setOptionString("secondary-sub-pos", secondarySubPos.toString())
+    PlaybackSession.setOptionString(
+      "sub-ass-style-overrides",
+      assStyleOverrides(
+        font = preferredFont,
+        bold = bold == "yes",
+        italic = italic == "yes",
+        textColor = subtitlesPreferences.textColor.get(),
+        borderColor = subtitlesPreferences.borderColor.get(),
+        borderSize = subtitlesPreferences.borderSize.get(),
+        opaqueBox = subtitlesPreferences.borderStyle.get() != SubtitlesBorderStyle.OutlineAndShadow,
+        shadowOffset = subtitlesPreferences.shadowOffset.get(),
+        shadowColor = subtitlesPreferences.shadowColor.get(),
+        backgroundColor = subtitlesPreferences.backgroundColor.get(),
+      ),
+    )
   }
 
   fun applyAnime4KShaders() {

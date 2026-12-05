@@ -8,6 +8,36 @@ import org.junit.Test
 
 class SubtitlePositioningPolicyTest {
   @Test
+  fun assStyleColorsUseBgrOrderAndInvertedAlpha() {
+    // ARGB 0xFF0000FF is opaque red; ASS wants &HAABBGGRR with 00 meaning opaque.
+    assertEquals("&H00FF0000", assStyleColor(0xFF0000FF.toInt()))
+    assertEquals("&HFF000000", assStyleColor(0x00000000))
+  }
+
+  @Test
+  fun assStyleOverridesCarryTheChosenTypography() {
+    val value =
+      assStyleOverrides(
+        font = "Roboto Flex",
+        bold = true,
+        italic = false,
+        textColor = 0xFFFFFF00.toInt(),
+        borderColor = 0xFF000000.toInt(),
+        borderSize = 3,
+        opaqueBox = false,
+        shadowOffset = 2,
+        shadowColor = 0xFF000000.toInt(),
+        backgroundColor = 0x00000000,
+      )
+    assertTrue(value.contains("FontName=Roboto Flex"))
+    assertTrue(value.contains("Bold=1"))
+    assertTrue(value.contains("PrimaryColour=&H0000FFFF"))
+    assertTrue(value.contains("BorderStyle=1"))
+    assertTrue(value.contains("Outline=3"))
+    assertTrue(value.contains("Shadow=2"))
+  }
+
+  @Test
   fun assOverridePreferenceMapsToOneModeWithLiveSliders() {
     // With the preference off the script keeps its own font/size, but "scale" still applies the
     // user's sub-scale and sub-pos, so the sliders work without a pinch first.

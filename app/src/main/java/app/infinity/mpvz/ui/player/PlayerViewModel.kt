@@ -223,6 +223,34 @@ class PlayerViewModel(
   private val gesturePreferences: GesturePreferences by inject()
   private val audioPreferences: AudioPreferences by inject()
   private val subtitlesPreferences: SubtitlesPreferences by inject()
+
+  /**
+   * Re-sends the typography as libass style overrides, so a colour/border/font change shows up on
+   * the current ASS track immediately instead of on the next file load.
+   */
+  fun refreshAssStyleOverrides() {
+    val resolved = app.infinity.mpvz.utils.media.FontFamilyName.resolve(
+      java.io.File(appContext.filesDir, "fonts/"),
+      subtitlesPreferences.font.get(),
+    )
+    PlaybackSession.setPropertyString(
+      "sub-ass-style-overrides",
+      assStyleOverrides(
+        font = resolved,
+        bold = subtitlesPreferences.bold.get(),
+        italic = subtitlesPreferences.italic.get(),
+        textColor = subtitlesPreferences.textColor.get(),
+        borderColor = subtitlesPreferences.borderColor.get(),
+        borderSize = subtitlesPreferences.borderSize.get(),
+        opaqueBox =
+          subtitlesPreferences.borderStyle.get() !=
+            app.infinity.mpvz.ui.player.controls.components.panels.SubtitlesBorderStyle.OutlineAndShadow,
+        shadowOffset = subtitlesPreferences.shadowOffset.get(),
+        shadowColor = subtitlesPreferences.shadowColor.get(),
+        backgroundColor = subtitlesPreferences.backgroundColor.get(),
+      ),
+    )
+  }
   private val aiPreferences: app.infinity.mpvz.preferences.AiPreferences by inject()
   private val advancedPreferences: AdvancedPreferences by inject()
   private val decoderPreferences: DecoderPreferences by inject()
