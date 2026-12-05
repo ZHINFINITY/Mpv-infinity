@@ -192,7 +192,9 @@ class SettingsManager(
         serializer.startTag(null, TAG_STREAM_WATCH_ENTRY)
         serializer.attribute(null, "prefs", name)
         serializer.attribute(null, "key", sanitizeXmlValue(key))
-        serializer.attribute(null, "value", sanitizeXmlValue(value?.toString().orEmpty()))
+        val (type, encoded) = encodePreferenceValue(value)
+        serializer.attribute(null, "type", type)
+        serializer.attribute(null, "value", sanitizeXmlValue(encoded))
         serializer.endTag(null, TAG_STREAM_WATCH_ENTRY)
         exportedCount++
         exportedKeys.add("$name:$key")
@@ -374,7 +376,12 @@ class SettingsManager(
               val key = parser.getAttributeValue(null, "key")
               if (prefs != null && key != null) {
                 streamWatchData.add(
-                  StreamWatchEntry(prefs, key, parser.getAttributeValue(null, "value").orEmpty()),
+                  StreamWatchEntry(
+                    prefs = prefs,
+                    key = key,
+                    type = parser.getAttributeValue(null, "type").orEmpty(),
+                    value = parser.getAttributeValue(null, "value").orEmpty(),
+                  ),
                 )
               }
             }
@@ -423,7 +430,7 @@ class SettingsManager(
           context.applicationContext
             .getSharedPreferences(prefsName, Context.MODE_PRIVATE)
             .edit()
-        entries.forEach { editor.putString(it.key, it.value) }
+        entries.forEach { putPreferenceValue(editor, it) }
         editor.apply()
         stats.imported += entries.size
       } catch (e: Exception) {
@@ -461,8 +468,44 @@ class SettingsManager(
   private data class StreamWatchEntry(
     val prefs: String,
     val key: String,
+    val type: String,
     val value: String,
   )
+
+  private fun encodePreferenceValue(value: Any?): Pair<String, String> =
+    when (value) {
+      null -> "string" to ""
+      is Set<*> ->
+        "stringSet" to
+          value.joinToString(",") { android.util.Base64.encodeToString(it.toString().toByteArray(Charsets.UTF_8), android.util.Base64.NO_WRAP) }
+      is Int -> "int" to value.toString()
+      is Long -> "long" to value.toString()
+      is Float -> "float" to value.toString()
+      is Boolean -> "boolean" to value.toString()
+      else -> "string" to value.toString()
+    }
+
+  private fun putPreferenceValue(
+    editor: android.content.SharedPreferences.Editor,
+    entry: StreamWatchEntry,
+  ) {
+    when (entry.type) {
+      "stringSet" ->
+        editor.putStringSet(
+          entry.key,
+          entry.value
+            .split(",")
+            .filter { it.isNotEmpty() }
+            .map { String(android.util.Base64.decode(it, android.util.Base64.NO_WRAP), Charsets.UTF_8) }
+            .toSet(),
+        )
+      "int" -> editor.putInt(entry.key, entry.value.toIntOrNull() ?: 0)
+      "long" -> editor.putLong(entry.key, entry.value.toLongOrNull() ?: 0L)
+      "float" -> editor.putFloat(entry.key, entry.value.toFloatOrNull() ?: 0f)
+      "boolean" -> editor.putBoolean(entry.key, entry.value.toBoolean())
+      else -> editor.putString(entry.key, entry.value)
+    }
+  }
 
   private fun readRecentlyPlayed(parser: XmlPullParser): RecentlyPlayedEntity? {
     val filePath = parser.getAttributeValue(null, "filePath")?.takeIf { it.isNotBlank() } ?: return null
