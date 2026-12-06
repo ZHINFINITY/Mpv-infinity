@@ -54,6 +54,7 @@ import app.infinity.mpvz.ui.browser.music.AudioOutputRouter
 import app.infinity.mpvz.ui.player.LibassSubtitleSurfaceView
 import app.infinity.mpvz.utils.media.FontFamilyName
 import app.infinity.mpvz.preferences.MpvFlowComputeApi
+import app.infinity.mpvz.preferences.BUNDLED_DEFAULT_SUBTITLE_FONT_FAMILY
 import androidx.media3.subtitle.libass.LibassSubtitleRenderer
 import io.github.peerless2012.ass.media.AssHandler
 import io.github.peerless2012.ass.media.extractor.AssMatroskaExtractor
@@ -1491,7 +1492,12 @@ class NativeMedia3Engine internal constructor(
     italic: Boolean = false,
   ) {
     subtitleFontSize = fontSize.coerceIn(8, 160)
-    subtitleFontFamily = fontFamily?.takeIf { it.isNotBlank() } ?: "sans-serif"
+    // A blank preference means "Default", which the subtitles screen renders with the bundled
+    // font; falling back to the system sans-serif here made native playback look different.
+    subtitleFontFamily = FontFamilyName.resolve(
+      File(appContext.filesDir, "fonts/"),
+      fontFamily?.takeIf { it.isNotBlank() } ?: BUNDLED_DEFAULT_SUBTITLE_FONT_FAMILY,
+    )
     subtitleBold = bold
     subtitleItalic = italic
     subtitleTextColor = textColor
@@ -1510,7 +1516,7 @@ class NativeMedia3Engine internal constructor(
       android.graphics.Color.TRANSPARENT,
       CaptionStyleCompat.EDGE_TYPE_OUTLINE,
       borderColor,
-      android.graphics.Typeface.create(fontFamily?.takeIf { it.isNotBlank() }, typefaceStyle),
+      android.graphics.Typeface.create(subtitleFontFamily, typefaceStyle),
     )
     loopHandler.removeCallbacks(subtitleViewRunnable)
     scheduleAssStyleApply()
