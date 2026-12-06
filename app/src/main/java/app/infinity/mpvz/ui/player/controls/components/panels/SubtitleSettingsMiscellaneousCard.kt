@@ -38,6 +38,7 @@ import app.infinity.mpvz.presentation.components.SliderItem
 import app.infinity.mpvz.ui.icons.Icon
 import app.infinity.mpvz.ui.icons.Icons
 import app.infinity.mpvz.ui.player.applySubtitleLayout
+import app.infinity.mpvz.ui.player.applySubtitlePositions
 import app.infinity.mpvz.ui.player.calculateSecondarySubtitlePosition
 import app.infinity.mpvz.ui.player.controls.CARDS_MAX_WIDTH
 import app.infinity.mpvz.ui.player.controls.components.sheets.toFixed
@@ -171,7 +172,9 @@ fun SubtitlesMiscellaneousCard(modifier: Modifier = Modifier) {
           onChange = {
             if (isPrimaryLane) {
               preferences.subPos.set(it)
-              applySubtitleLayout(it, preferences.overrideAssSubs.get())
+              // Position only: the layout path also rewrites sub-ass-override, which mpv treats as
+              // a hard subtitle reload, so dragging the slider hitched the video on every tick.
+              applySubtitlePositions(it)
             } else {
               preferences.secondarySubPos.set(it)
               PlaybackSession.setSubtitleStyleProperty("secondary-sub-pos", it)

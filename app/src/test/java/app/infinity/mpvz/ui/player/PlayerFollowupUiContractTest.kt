@@ -888,4 +888,52 @@ class PlayerFollowupUiContractTest {
   }
 
   private fun read(path: String): String = File(root, path).readText()
+
+  @Test
+  fun zipQueueKeepsThePickedSourceInsteadOfTheStagedCacheCopy() {
+    val zip = read("app/src/main/java/app/infinity/mpvz/domain/archive/ZipArchiveMedia.kt")
+
+    // The staged copy is pruned, so a queued entry built from it becomes "ZIP source is
+    // unavailable" and is reported deleted. Entries must carry the picked source.
+    assertTrue(zip.contains("videoItem(context, requestedSource,"))
+    assertFalse(zip.contains("videoItem(context, archiveSource,"))
+    assertFalse(zip.contains("Uri.parse(playbackUri(archiveSource"))
+  }
+
+  @Test
+  fun subtitlePositionSliderNeverRewritesTheAssOverride() {
+    val card =
+      read(
+        "app/src/main/java/app/infinity/mpvz/ui/player/controls/components/panels/" +
+          "SubtitleSettingsMiscellaneousCard.kt",
+      )
+    val slider = card.substringAfter("preferences.subPos.set(it)").substringBefore("} else {")
+
+    // sub-ass-override is a hard subtitle reload; dragging the position slider must not hit it.
+    assertTrue(slider.contains("applySubtitlePositions(it)"))
+    assertFalse(slider.contains("applySubtitleLayout("))
+  }
+
+  @Test
+  fun subtitleColourResetUsesTheDefaultInsteadOfRereadingMpv() {
+    val card =
+      read(
+        "app/src/main/java/app/infinity/mpvz/ui/player/controls/components/panels/" +
+          "SubtitleSettingsColorsCard.kt",
+      )
+
+    // Reset must paint the value it just wrote instead of reading the property back, which races
+    // the style worker and repaints the pre-reset colour.
+    assertTrue(card.contains("currentColor = resetColors(preferences, currentColorType)"))
+  }
+
+  @Test
+  fun subtitleResetRewritesTheAssStyleOverridesString() {
+    val viewModel = read("app/src/main/java/app/infinity/mpvz/ui/player/PlayerViewModel.kt")
+    val refresh = viewModel.substringAfter("fun refreshAssStyleOverrides() {")
+
+    // Reset clears the preferences; without this write the load-time override string keeps the
+    // pre-reset font on every ASS track until the next file load.
+    assertTrue(refresh.contains("applyAssStyleOverridesIfChanged("))
+  }
 }

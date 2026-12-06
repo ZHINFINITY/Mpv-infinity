@@ -161,4 +161,17 @@ class PlaylistPresentationPolicyTest {
     archive.delete()
     directory.delete()
   }
+
+  @Test fun zipEntryNamesWithPercentOrPipeStayEncodedForMpv() {
+    val archive = "/storage/emulated/0/Download/100% Off.zip"
+    val entry = "Season 1/Ep 100%|Extra.mkv"
+
+    val uri = ZipArchiveMedia.playbackUri(archive, entry)
+
+    // mpv percent-decodes the URL and splits it at the first `|`, so both halves must be escaped.
+    assertEquals(1, uri.count { it == '|' })
+    assertTrue(uri.endsWith("|Season 1/Ep 100%25%7CExtra.mkv"))
+    assertEquals(archive, ZipArchiveMedia.sourceOf(uri))
+    assertEquals(entry, ZipArchiveMedia.entryPathOf(uri))
+  }
 }

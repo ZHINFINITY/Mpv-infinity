@@ -370,6 +370,28 @@ fun assStyleOverrides(
   }.joinToString(",")
 }
 
+/**
+ * Re-asserts `--sub-ass-style-overrides` when the preferences changed, but only while `force` is
+ * off and only when the derived string differs from [lastApplied]. The write is a hard subtitle
+ * reload, and under `force` mpv ignores the option anyway, so a slider drag must not reach it.
+ * Reset deletes preferences, so this is what puts a default or Reset ASS track back on its own
+ * font, colours and border instead of the string captured at load time.
+ */
+fun applyAssStyleOverridesIfChanged(
+  preferences: SubtitlesPreferences,
+  fontsDir: java.io.File? = null,
+  force: Boolean,
+  lastApplied: String?,
+): String? {
+  if (force) return lastApplied
+  val value = assStyleOverridesForPreferences(preferences, fontsDir)
+  if (value == lastApplied) return lastApplied
+  if (!MpvConfigOverridePolicy.isOwnedByMpvConf("sub-ass-style-overrides")) {
+    PlaybackSession.setSubtitleStyleProperty("sub-ass-style-overrides", value)
+  }
+  return value
+}
+
 /** Style fields the libass overlay may force, bit for bit in step with `libass_jni.cpp`. */
 object SubtitleStyleFields {
   const val FONT_NAME = 1 shl 0

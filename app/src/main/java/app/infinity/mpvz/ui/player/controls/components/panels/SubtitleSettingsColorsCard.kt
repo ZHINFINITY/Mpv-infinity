@@ -122,8 +122,7 @@ fun SubtitleSettingsColorsCard(
         TextButton(
           enabled = colorEditingEnabled,
           onClick = {
-            resetColors(preferences, currentColorType)
-            currentColor = getCurrentMPVColor(currentColorType)
+            currentColor = resetColors(preferences, currentColorType)
             viewModel.refreshAssStyleOverrides()
           },
         ) {
@@ -191,7 +190,7 @@ enum class SubColorType(
 fun resetColors(
   preferences: SubtitlesPreferences,
   type: SubColorType,
-) {
+): Int {
   val hexColor =
     when (type) {
       SubColorType.Text -> preferences.textColor.deleteAndGet().toColorHexString()
@@ -199,6 +198,9 @@ fun resetColors(
       SubColorType.Shadow -> preferences.shadowColor.deleteAndGet().toColorHexString()
   }
   PlaybackSession.setSubtitleStyleProperty(type.property, hexColor)
+  // Hand the default back: reading the property here races the worker write and repaints the
+  // swatch with the colour that was just reset.
+  return hexColor.toColorInt()
 }
 
 val getCurrentMPVColor: (SubColorType) -> Int = {

@@ -225,6 +225,7 @@ class PlayerViewModel(
   private val subtitlesPreferences: SubtitlesPreferences by inject()
 
   private var lastForcedAssOverride: Boolean? = null
+  private var lastAssStyleOverrides: String? = null
 
   /**
    * Pushes the typography to mpv through its own `sub-*` options.
@@ -238,14 +239,16 @@ class PlayerViewModel(
    * soon as any field is customised and otherwise left to the user's own choice.
    */
   fun refreshAssStyleOverrides() {
+    val fontsDir = java.io.File(appContext.filesDir, "fonts/")
     PlaybackSession.runOnSubtitleStyleWorker {
-      val customised =
-        applySubtitleLiveStyle(subtitlesPreferences, java.io.File(appContext.filesDir, "fonts/"))
+      val customised = applySubtitleLiveStyle(subtitlesPreferences, fontsDir)
       val force = customised || subtitlesPreferences.overrideAssSubs.get()
       if (force != lastForcedAssOverride) {
         applySubtitleOverrides(force)
         lastForcedAssOverride = force
       }
+      lastAssStyleOverrides =
+        applyAssStyleOverridesIfChanged(subtitlesPreferences, fontsDir, force, lastAssStyleOverrides)
     }
   }
 

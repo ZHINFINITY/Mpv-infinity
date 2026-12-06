@@ -118,9 +118,14 @@ object ZipArchiveMedia {
   ): String {
     val entry = playbackEntryPath(entryPath) ?: error("Unsafe ZIP entry path")
     require(entry.isNotEmpty()) { "ZIP entry path is empty" }
-    val escapedArchivePath = archivePath.replace("%", "%25").replace("|", "%7C")
-    return "$PLAYBACK_SCHEME://$escapedArchivePath|$entry"
+    return "$PLAYBACK_SCHEME://${escapePlaybackPart(archivePath)}|${escapePlaybackPart(entry)}"
   }
+
+  /**
+   * mpv percent-decodes an `archive://` URL and splits it at the first `|`, so both halves have to
+   * be escaped or an entry named `100% (1).mkv` decodes to a different name and never opens.
+   */
+  private fun escapePlaybackPart(value: String): String = value.replace("%", "%25").replace("|", "%7C")
 
   fun isPlaybackUri(value: String): Boolean = parsePlaybackLocation(value) != null
 
@@ -139,7 +144,8 @@ object ZipArchiveMedia {
       percentDecode(encodedLocation.substring(0, separator))
         ?.let(::normalizeArchiveSource) ?: return null
     val entryPath =
-      playbackEntryPath(encodedLocation.substring(separator + 1)) ?: return null
+      percentDecode(encodedLocation.substring(separator + 1))
+        ?.let(::playbackEntryPath) ?: return null
     return PlaybackLocation(archivePath, entryPath)
   }
 
@@ -181,7 +187,7 @@ object ZipArchiveMedia {
     val descriptor = openDescriptor(context, Uri.parse(source))
     return try {
       // mpv reads the held descriptor through fd:// (not closed by mpv); the session closes it.
-      OpenedPlayback("$PLAYBACK_SCHEME://fd://${descriptor.fd}|${location.entryPath}", descriptor)
+      OpenedPlayback(playbackUri("fd://${descriptor.fd}", location.entryPath), descriptor)
     } catch (error: Exception) {
       descriptor.close()
       throw error
@@ -205,7 +211,7 @@ object ZipArchiveMedia {
         val fullPath = normalizedEntryName(entry) ?: return@mapIndexedNotNull null
         if (entry.isDirectory || !isPlayable(fullPath, includeAudio)) return@mapIndexedNotNull null
         val selector = playbackEntryPath(entry.name) ?: return@mapIndexedNotNull null
-        videoItem(context, archiveSource, requestedSource, archiveName, archiveModified, entry, fullPath, selector, index)
+        videoItem(context, requestedSource, archiveName, archiveModified, entry, fullPath, selector, index)
       }
     }
 
@@ -496,7 +502,6 @@ object ZipArchiveMedia {
 
   private fun videoItem(
     context: Context,
-    archiveSource: String,
     archiveIdentity: String,
     archiveName: String,
     archiveModified: Long,
@@ -508,11 +513,13 @@ object ZipArchiveMedia {
     val displayName = entryPath.substringAfterLast('/')
     val extension = displayName.substringAfterLast('.', "").lowercase(Locale.ROOT)
     val size = entry.size.coerceAtLeast(0L)
-    val uri = Uri.parse(playbackUri(archiveSource, entrySelector))
+    // The picked source, never the staged cache copy: the copy is pruned and would leave every
+    // queued entry unplayable (and reported deleted). The source is re-staged when it is opened.
+    val uri = Uri.parse(playbackUri(archiveIdentity, entrySelector))
     val modifiedMillis = entry.time.takeIf { it >= 0L } ?: archiveModified
     val isAudio = extension in FileTypeUtils.AUDIO_EXTENSIONS
     return Video(
-      id = "$archiveSource\u0000$entrySelector\u0000$ordinal".hashCode().toLong(),
+      id = "$archiveIdentity\u0000$entrySelector\u0000$ordinal".hashCode().toLong(),
       title = displayName.substringBeforeLast('.', displayName),
       displayName = displayName,
       path = uri.toString(),
