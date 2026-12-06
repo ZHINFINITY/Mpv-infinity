@@ -66,4 +66,45 @@ class TreeViewScannerFastScanTest {
       tempRoot.deleteRecursively()
     }
   }
+
+  @Test
+  fun folderPathWithUnicodeSpaceResolvesToTheRealDirectory() {
+    val tempRoot = Files.createTempDirectory("mpv-space-folder").toFile()
+    try {
+      val show = File(tempRoot, "demon slayer").apply { mkdirs() }
+      File(show, "episode 1.mkv").writeBytes(byteArrayOf(1))
+
+      // A stored folder path can differ from disk only by Unicode spaces; it must still resolve,
+      // otherwise every video in the folder was dropped ("demon slayer" vs "demonslayer").
+      val storedPath = File(tempRoot, "demon\u00A0slayer").absolutePath
+      assertEquals(show.absolutePath, resolveExistingStorageDirectory(storedPath)?.absolutePath)
+      assertTrue(areEquivalentStorageDirectories(show.absolutePath, storedPath))
+
+      // Trailing whitespace and a differently-cased folder name keep resolving to the same folder.
+      assertEquals(show.absolutePath, resolveExistingStorageDirectory("${show.absolutePath} ")?.absolutePath)
+      assertEquals(
+        show.absolutePath,
+        resolveExistingStorageDirectory(File(tempRoot, "DEMON SLAYER").absolutePath)?.absolutePath,
+      )
+    } finally {
+      tempRoot.deleteRecursively()
+    }
+  }
+
+  @Test
+  fun ambiguousSiblingFoldersResolveOnlyToTheExactStoredName() {
+    val tempRoot = Files.createTempDirectory("mpv-ambiguous-folder").toFile()
+    try {
+      val first = File(tempRoot, "demon slayer").apply { mkdirs() }
+      val second = File(tempRoot, "Demon Slayer").apply { mkdirs() }
+
+      // Two siblings differ only by case: the exact stored name wins, a case-only mismatch is
+      // ambiguous and must not open the wrong folder's videos.
+      assertEquals(first.absolutePath, resolveExistingStorageDirectory(first.absolutePath)?.absolutePath)
+      assertEquals(second.absolutePath, resolveExistingStorageDirectory(second.absolutePath)?.absolutePath)
+      assertEquals(null, resolveExistingStorageDirectory(File(tempRoot, "DEMON SLAYER").absolutePath)?.absolutePath)
+    } finally {
+      tempRoot.deleteRecursively()
+    }
+  }
 }

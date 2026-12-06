@@ -50,7 +50,11 @@ object VideoScanUtils : KoinComponent {
       val normalizedFolderPath = normalizeStoragePath(folderPath) ?: return@withContext emptyList()
       val videosMap = mutableMapOf<String, Video>()
       val noMediaPathFilter = NoMediaPathFilter(options)
-      val folder = File(normalizedFolderPath)
+      // Resolve against the real directory first: a stored folder path can differ from disk by
+      // Unicode spaces or a trailing space ("demon slayer" vs "demon\u00A0slayer"), and comparing
+      // the raw path then hid every video in the folder.
+      val folder = resolveExistingStorageDirectory(normalizedFolderPath) ?: File(normalizedFolderPath)
+      val resolvedFolderPath = folder.absolutePath
 
       if (noMediaPathFilter.shouldExcludeDirectory(folder)) {
         return@withContext emptyList()
@@ -58,9 +62,9 @@ object VideoScanUtils : KoinComponent {
 
       // Query only direct children so folders with large nested trees do not force a full
       // descendant result set that is discarded by the parent-path check below.
-      scanVideosFromMediaStore(context, normalizedFolderPath, videosMap, noMediaPathFilter)
+      scanVideosFromMediaStore(context, resolvedFolderPath, videosMap, noMediaPathFilter)
       if (options.includeAudio) {
-        scanAudioFromMediaStore(context, normalizedFolderPath, videosMap, noMediaPathFilter, options)
+        scanAudioFromMediaStore(context, resolvedFolderPath, videosMap, noMediaPathFilter, options)
       }
 
       // MediaStore reports 0 duration for formats its own extractor cannot measure
@@ -156,7 +160,7 @@ object VideoScanUtils : KoinComponent {
             val normalizedPath = normalizeStoragePath(path) ?: continue
 
             // Only direct children
-            if (!areEquivalentStoragePaths(file.parent, normalizedFolderPath)) continue
+            if (!areEquivalentStorageDirectories(file.parent, normalizedFolderPath)) continue
             if (!file.exists()) continue
             if (!FileTypeUtils.isVideoFile(file)) continue
             if (noMediaPathFilter.shouldExcludeDirectory(file.parentFile)) continue
@@ -256,7 +260,7 @@ object VideoScanUtils : KoinComponent {
           while (cursor.moveToNext()) {
             val path = cursor.getString(dataColumn)
             val file = File(path)
-            if (!areEquivalentStoragePaths(file.parent, normalizedFolderPath)) continue
+            if (!areEquivalentStorageDirectories(file.parent, normalizedFolderPath)) continue
             if (!file.exists() || noMediaPathFilter.shouldExcludeDirectory(file.parentFile)) continue
             if (!FileTypeUtils.isAudioFile(file)) continue
             val duration = cursor.getLong(durationColumn)

@@ -30,12 +30,29 @@ class LibassSurfaceLifecycleTest(unittest.TestCase):
         self.assertIn("subtitleOverlay?.setRenderer(null)\n    libassRenderer?.close()", ENGINE)
 
     def test_java_and_native_renderer_release_are_synchronized(self):
-        self.assertIn("public synchronized boolean renderSurface(long positionUs)", RENDERER)
-        self.assertIn("public synchronized void close()", RENDERER)
+        # Rendering and close() still exclude each other, but through renderLock rather than the
+        # renderer monitor: that monitor is what a style update takes, and holding it across a
+        # blocked surface blit is what made slider ticks wait a whole frame.
+        render = body(RENDERER, "public boolean renderSurface(long positionUs)", "public Size getSize()")
+        self.assertIn("synchronized (renderLock)", render)
+        close = body(RENDERER, "@Override\n  public void close()", "private void checkOpen()")
+        self.assertIn("synchronized (renderLock)", close)
+        self.assertIn("LibassNative.nativeRelease(nativeHandle)", close)
         release = body(JNI, "Java_androidx_media3_subtitle_libass_LibassNative_nativeRelease(", "delete state;")
         self.assertIn("std::lock_guard lock(state->mutex)", release)
+        self.assertIn("std::lock_guard windowLock(state->windowMutex)", release)
         self.assertIn("ANativeWindow_release(state->window)", release)
         self.assertIn("state->window = nullptr", release)
+
+    def test_style_updates_never_wait_for_a_surface_blit(self):
+        self.assertIn("public synchronized boolean setStyle(", RENDERER)
+        self.assertNotIn("synchronized (renderLock) {\n      checkOpen();", RENDERER)
+        render = body(JNI, "Java_androidx_media3_subtitle_libass_LibassNative_nativeRenderSurface(", "ANativeWindow_unlockAndPost(state->window);")
+        # Rasterisation under the state lock, the blocking window lock strictly after it.
+        self.assertLess(render.index("std::lock_guard lock(state->mutex)"), render.index("std::lock_guard windowLock(state->windowMutex)"))
+        # No full RGBA frame allocated and zeroed on every frame.
+        self.assertNotIn("std::vector<uint8_t> rgba(", render)
+        self.assertIn("staging.assign(state->frame.begin(), state->frame.end())", render)
 
 
 if __name__ == "__main__":

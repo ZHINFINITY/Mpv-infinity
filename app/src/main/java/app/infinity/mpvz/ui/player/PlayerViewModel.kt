@@ -224,34 +224,27 @@ class PlayerViewModel(
   private val audioPreferences: AudioPreferences by inject()
   private val subtitlesPreferences: SubtitlesPreferences by inject()
 
+  private var lastForcedAssOverride: Boolean? = null
+
   /**
-   * Re-sends the typography as libass style overrides, so a colour/border/font change shows up on
-   * the current ASS track immediately instead of on the next file load.
+   * Pushes the typography to mpv through its own `sub-*` options.
+   *
+   * `sub-ass-style-overrides` — what this used to write — is a hard subtitle update: every write
+   * re-decodes the cached subtitle packets, which froze the picture for about a second at the end
+   * of a drag. The `sub-*` options are OSD updates: mpv re-renders the subtitle layer with the new
+   * value on the next frame and nothing else happens, so a change lands while the slider moves.
+   *
+   * ASS tracks only honour those options under `sub-ass-override=force`, so that is switched on as
+   * soon as any field is customised and otherwise left to the user's own choice.
    */
   fun refreshAssStyleOverrides() {
-    val resolved = app.infinity.mpvz.utils.media.FontFamilyName.resolve(
-      java.io.File(appContext.filesDir, "fonts/"),
-      // A blank preference means the bundled default font: keeping it blank would drop FontName and
-      // leave ASS tracks on the script's own font instead of the typography screen's.
-      subtitlesPreferences.font.get().ifBlank {
-        app.infinity.mpvz.preferences.BUNDLED_DEFAULT_SUBTITLE_FONT_FAMILY
-      },
-    )
-    PlaybackSession.setPropertyString(
-      "sub-ass-style-overrides",
-      assStyleOverrides(
-        font = resolved,
-        bold = subtitlesPreferences.bold.get(),
-        italic = subtitlesPreferences.italic.get(),
-        textColor = subtitlesPreferences.textColor.get(),
-        borderColor = subtitlesPreferences.borderColor.get(),
-        borderSize = subtitlesPreferences.borderSize.get(),
-        borderStyle = subtitlesPreferences.borderStyle.get(),
-        shadowOffset = subtitlesPreferences.shadowOffset.get(),
-        shadowColor = subtitlesPreferences.shadowColor.get(),
-        backgroundColor = subtitlesPreferences.backgroundColor.get(),
-      ),
-    )
+    val customised =
+      applySubtitleLiveStyle(subtitlesPreferences, java.io.File(appContext.filesDir, "fonts/"))
+    val force = customised || subtitlesPreferences.overrideAssSubs.get()
+    if (force != lastForcedAssOverride) {
+      applySubtitleOverrides(force)
+      lastForcedAssOverride = force
+    }
   }
   private val aiPreferences: app.infinity.mpvz.preferences.AiPreferences by inject()
   private val advancedPreferences: AdvancedPreferences by inject()

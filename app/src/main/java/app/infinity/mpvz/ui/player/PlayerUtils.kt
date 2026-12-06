@@ -13,6 +13,7 @@ import android.net.Uri
 import android.provider.DocumentsContract
 import android.provider.MediaStore
 import android.util.Log
+import app.infinity.mpvz.domain.archive.ZipArchiveMedia
 import app.infinity.mpvz.domain.network.NetworkPlaybackUri
 import app.infinity.mpvz.ui.player.PlayerActivity.Companion.TAG
 import `is`.xyz.mpv.MPVNode
@@ -293,6 +294,9 @@ internal fun Uri.resolveUri(
         ?: if (allowFdFallback) null else normalizedUri.toString()
     "data" -> "data://${normalizedUri.schemeSpecificPart}"
     "magnet", "torrent" -> normalizedUri.toString()
+    // Only a well-formed archive entry URI may reach mpv; anything else would fail to load and
+    // leave the player showing an error instead of the previous item.
+    "archive" -> normalizedUri.toString().takeIf { ZipArchiveMedia.isPlaybackUri(it) }
     NetworkPlaybackUri.SCHEME -> normalizedUri.toString()
     in Utils.PROTOCOLS -> normalizedUri.toString()
     else -> {

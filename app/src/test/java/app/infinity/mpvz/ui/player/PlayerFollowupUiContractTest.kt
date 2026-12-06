@@ -613,7 +613,7 @@ class PlayerFollowupUiContractTest {
       assertTrue(!preferencesScreen.contains("\"$option\""))
       assertTrue(!configOverride.contains("\"$option\""))
     }
-    assertTrue(colorsCard.contains("PlaybackSession.setPropertyString(currentColorType.property, hexColor)"))
+    assertTrue(colorsCard.contains("PlaybackSession.setSubtitleStyleProperty(currentColorType.property, hexColor)"))
     assertFalse(colorsCard.contains("property.replace(\"sub-\", \"secondary-sub-\")"))
     assertTrue(subtitlePositioning.contains("PlaybackSession.setPropertyString(\"secondary-sub-ass-override\""))
     assertTrue(playerActivity.contains("overrideAssSubs = subtitlesPreferences.overrideAssSubs.get()"))
@@ -686,6 +686,31 @@ class PlayerFollowupUiContractTest {
     assertTrue(overlay.contains("current.renderFrame(framePositionUs)"))
     assertFalse(overlay.contains("current.getWidth()"))
     assertFalse(overlay.contains("current.getHeight()"))
+  }
+
+  @Test
+  fun subtitleStylingUsesLiveMpvOptionsAndKeepsTheOverlayHiddenForMpv() {
+    val viewModel = read("app/src/main/java/app/infinity/mpvz/ui/player/PlayerViewModel.kt")
+    val positioning = read("app/src/main/java/app/infinity/mpvz/ui/player/SubtitlePositioning.kt")
+    val layout = read("app/src/main/res/layout/player_layout.xml")
+    val activity = read("app/src/main/java/app/infinity/mpvz/ui/player/PlayerActivity.kt")
+    val refresh = viewModel.substringAfter("fun refreshAssStyleOverrides() {")
+      .substringBefore("\n  private fun ")
+    val live = positioning.substringAfter("fun applySubtitleLiveStyle(")
+      .substringBefore("\n/**")
+    val overlay = layout.substringAfter("<app.infinity.mpvz.ui.player.LibassSubtitleSurfaceView")
+      .substringBefore("/>")
+
+    assertTrue(refresh.contains("applySubtitleLiveStyle("))
+    assertTrue(refresh.contains("applySubtitleOverrides("))
+    assertFalse(refresh.contains("sub-ass-style-overrides"))
+    assertTrue(live.contains("\"sub-font\""))
+    assertTrue(live.contains("\"sub-font-size\"") || live.contains("fontSize.isSet()"))
+    assertTrue(live.contains("\"sub-color\""))
+    assertTrue(live.contains("\"sub-border-color\""))
+    assertFalse(live.contains("sub-ass-style-overrides"))
+    assertTrue(overlay.contains("android:visibility=\"gone\""))
+    assertTrue(activity.contains("if (!visible) nativeEngineOrNull()?.setSubtitlePresentationVisible(false)"))
   }
 
   @Test

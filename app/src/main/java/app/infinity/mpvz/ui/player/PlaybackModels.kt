@@ -274,11 +274,16 @@ internal fun PlaybackItem.requiresWebPageResolutionBeforeNative(videoHint: Boole
   return extension !in FileTypeUtils.VIDEO_EXTENSIONS && extension !in setOf("m3u8", "mpd")
 }
 
+/** Native cannot open a ZIP entry: only mpv's libarchive demuxer reads `archive://` sources. */
+internal fun PlaybackItem.requiresArchiveEngine(): Boolean =
+  playableUri.startsWith("archive://", ignoreCase = true)
+
 internal fun resolvePlaybackEngineMode(
   configuredEngine: PlaybackEngineMode,
   item: PlaybackItem,
   videoHint: Boolean = false,
 ): PlaybackEngineMode {
+  if (item.requiresArchiveEngine()) return PlaybackEngineMode.MPV
   if (item.requiresWebPageResolutionBeforeNative(videoHint)) return PlaybackEngineMode.MPV
   return when (configuredEngine) {
     PlaybackEngineMode.AUTO -> if (item.isHdrOrDolbyVision()) PlaybackEngineMode.NATIVE else PlaybackEngineMode.MPV

@@ -9,7 +9,9 @@ package app.infinity.mpvz.ui.player
 
 import app.infinity.mpvz.preferences.MpvConfigOverridePolicy
 import app.infinity.mpvz.preferences.SubtitlesPreferences
+import app.infinity.mpvz.preferences.preference.Preference
 import app.infinity.mpvz.ui.player.controls.components.panels.SubtitlesBorderStyle
+import app.infinity.mpvz.utils.media.FontFamilyName
 import org.koin.core.context.GlobalContext
 import kotlin.math.roundToInt
 
@@ -248,6 +250,66 @@ fun applySubtitleOverrides(overrideAssSubs: Boolean) {
   PlaybackSession.setPropertyString("secondary-sub-ass-override", overrideValue)
 }
 
+/** mpv colour literal: `#AARRGGBB`. */
+private fun mpvColorHex(argb: Int): String = "#%08X".format(argb)
+
+private fun subBorderStyleValue(style: SubtitlesBorderStyle): String =
+  when (style) {
+    SubtitlesBorderStyle.OutlineAndShadow -> "outline-and-shadow"
+    SubtitlesBorderStyle.OpaqueBox -> "opaque-box"
+    SubtitlesBorderStyle.BackgroundBox -> "background-box"
+  }
+
+/**
+ * Applies the typography through mpv's own `sub-*` options.
+ *
+ * These carry mpv's OSD change flag: mpv re-renders the subtitle layer with the new value on the
+ * next frame and nothing else happens, so a change shows while the slider is still moving.
+ * `sub-ass-style-overrides`, which this replaces for live edits, is a hard subtitle update — mpv
+ * re-decodes every cached subtitle packet, which froze the picture for about a second.
+ *
+ * ASS tracks honour the `sub-*` options only under `sub-ass-override=force`; returns true when at
+ * least one field is customised so the caller can turn that on.
+ */
+fun applySubtitleLiveStyle(
+  preferences: SubtitlesPreferences,
+  fontsDir: java.io.File? = null,
+): Boolean {
+  fun <T> Preference<T>.customised(): T? = if (isSet()) get() else null
+  fun write(
+    option: String,
+    value: Any?,
+  ) {
+    if (value != null && !MpvConfigOverridePolicy.isOwnedByMpvConf(option)) {
+      PlaybackSession.setSubtitleStyleProperty(option, value)
+    }
+  }
+
+  val font = preferences.font.customised()?.takeIf { it.isNotBlank() }
+  write("sub-font", font?.let { FontFamilyName.resolve(fontsDir, it) })
+  write("sub-bold", preferences.bold.customised()?.let { if (it) "yes" else "no" })
+  write("sub-italic", preferences.italic.customised()?.let { if (it) "yes" else "no" })
+  write("sub-color", preferences.textColor.customised()?.let(::mpvColorHex))
+  write("sub-border-color", preferences.borderColor.customised()?.let(::mpvColorHex))
+  write("sub-border-size", preferences.borderSize.customised())
+  write("sub-shadow-offset", preferences.shadowOffset.customised())
+  write("sub-shadow-color", preferences.shadowColor.customised()?.let(::mpvColorHex))
+  write("sub-back-color", preferences.backgroundColor.customised()?.let(::mpvColorHex))
+  write("sub-border-style", preferences.borderStyle.customised()?.let(::subBorderStyleValue))
+
+  return font != null ||
+    preferences.fontSize.isSet() ||
+    preferences.bold.isSet() ||
+    preferences.italic.isSet() ||
+    preferences.textColor.isSet() ||
+    preferences.borderColor.isSet() ||
+    preferences.borderSize.isSet() ||
+    preferences.shadowOffset.isSet() ||
+    preferences.shadowColor.isSet() ||
+    preferences.backgroundColor.isSet() ||
+    preferences.borderStyle.isSet()
+}
+
 /**
  * libass style-override colour literal (`&HAABBGGRR`), with ASS's inverted alpha: an opaque ARGB
  * value becomes `00`, a fully transparent one `FF`.
@@ -267,40 +329,112 @@ fun assStyleColor(argb: Int): String {
  * font visible without replacing the script's layout and karaoke timing.
  */
 fun assStyleOverrides(
-  font: String,
-  bold: Boolean,
-  italic: Boolean,
-  textColor: Int,
-  borderColor: Int,
-  borderSize: Int,
-  borderStyle: SubtitlesBorderStyle,
-  shadowOffset: Int,
-  shadowColor: Int,
-  backgroundColor: Int,
+  font: String? = null,
+  bold: Boolean? = null,
+  italic: Boolean? = null,
+  textColor: Int? = null,
+  borderColor: Int? = null,
+  borderSize: Int? = null,
+  borderStyle: SubtitlesBorderStyle? = null,
+  shadowOffset: Int? = null,
+  shadowColor: Int? = null,
+  backgroundColor: Int? = null,
 ): String {
   // ASS BorderStyle 1 = outline + shadow, 3 = opaque box, 4 = background box.
   val assBorderStyle =
-    when (borderStyle) {
-      SubtitlesBorderStyle.OutlineAndShadow -> 1
-      SubtitlesBorderStyle.BackgroundBox -> 4
-      SubtitlesBorderStyle.OpaqueBox -> 3
+    borderStyle?.let {
+      when (it) {
+        SubtitlesBorderStyle.OutlineAndShadow -> 1
+        SubtitlesBorderStyle.BackgroundBox -> 4
+        SubtitlesBorderStyle.OpaqueBox -> 3
+      }
     }
-  val backColor = if (borderStyle == SubtitlesBorderStyle.OutlineAndShadow) shadowColor else backgroundColor
+  val backColor =
+    if (borderStyle == SubtitlesBorderStyle.OutlineAndShadow || borderStyle == null) shadowColor else backgroundColor
   // A field whose option is owned by mpv.conf must not be forced back on the file.
   val owned = { option: String -> MpvConfigOverridePolicy.isOwnedByMpvConf(option) }
   return buildList {
-    if (font.isNotBlank() && !owned("sub-font")) add("FontName=${font.replace(',', ' ')}")
-    if (!owned("sub-bold")) add("Bold=${if (bold) 1 else 0}")
-    if (!owned("sub-italic")) add("Italic=${if (italic) 1 else 0}")
-    if (!owned("sub-color")) add("PrimaryColour=${assStyleColor(textColor)}")
-    if (!owned("sub-border-color")) add("OutlineColour=${assStyleColor(borderColor)}")
-    if (!owned(if (borderStyle == SubtitlesBorderStyle.OutlineAndShadow) "sub-shadow-color" else "sub-back-color")) {
+    if (font != null && font.isNotBlank() && !owned("sub-font")) add("FontName=${font.replace(',', ' ')}")
+    if (bold != null && !owned("sub-bold")) add("Bold=${if (bold) 1 else 0}")
+    if (italic != null && !owned("sub-italic")) add("Italic=${if (italic) 1 else 0}")
+    if (textColor != null && !owned("sub-color")) add("PrimaryColour=${assStyleColor(textColor)}")
+    if (borderColor != null && !owned("sub-border-color")) add("OutlineColour=${assStyleColor(borderColor)}")
+    if (backColor != null &&
+      !owned(if (borderStyle == SubtitlesBorderStyle.BackgroundBox) "sub-back-color" else "sub-shadow-color")
+    ) {
       add("BackColour=${assStyleColor(backColor)}")
     }
-    if (!owned("sub-border-style")) add("BorderStyle=$assBorderStyle")
-    if (!owned("sub-border-size")) add("Outline=$borderSize")
-    if (!owned("sub-shadow-offset")) add("Shadow=$shadowOffset")
+    if (assBorderStyle != null && !owned("sub-border-style")) add("BorderStyle=$assBorderStyle")
+    if (borderSize != null && !owned("sub-border-size")) add("Outline=$borderSize")
+    if (shadowOffset != null && !owned("sub-shadow-offset")) add("Shadow=$shadowOffset")
   }.joinToString(",")
+}
+
+/** Style fields the libass overlay may force, bit for bit in step with `libass_jni.cpp`. */
+object SubtitleStyleFields {
+  const val FONT_NAME = 1 shl 0
+  const val FONT_SIZE = 1 shl 1
+  const val PRIMARY_COLOUR = 1 shl 2
+  const val OUTLINE_COLOUR = 1 shl 3
+  const val BACK_COLOUR = 1 shl 4
+  const val BORDER = 1 shl 5
+  const val BOLD = 1 shl 6
+  const val ITALIC = 1 shl 7
+}
+
+/**
+ * The typography fields the user actually changed, for the libass overlay.
+ *
+ * A field left at its default (or cleared with Reset) is not forced: libass applies every forced
+ * field to every style of the track, so forcing defaults would replace the ASS script's own font,
+ * size, colours and border with ours.
+ */
+fun subtitleStyleFieldMask(preferences: SubtitlesPreferences): Int {
+  var mask = 0
+  // Picking Default stores a blank family rather than deleting the key: that is still "not forced".
+  if (preferences.font.isSet() && preferences.font.get().isNotBlank()) {
+    mask = mask or SubtitleStyleFields.FONT_NAME
+  }
+  if (preferences.fontSize.isSet()) mask = mask or SubtitleStyleFields.FONT_SIZE
+  if (preferences.textColor.isSet()) mask = mask or SubtitleStyleFields.PRIMARY_COLOUR
+  if (preferences.borderColor.isSet()) mask = mask or SubtitleStyleFields.OUTLINE_COLOUR
+  if (preferences.shadowColor.isSet() || preferences.backgroundColor.isSet()) {
+    mask = mask or SubtitleStyleFields.BACK_COLOUR
+  }
+  if (preferences.borderSize.isSet() || preferences.borderStyle.isSet()) {
+    mask = mask or SubtitleStyleFields.BORDER
+  }
+  if (preferences.bold.isSet()) mask = mask or SubtitleStyleFields.BOLD
+  if (preferences.italic.isSet()) mask = mask or SubtitleStyleFields.ITALIC
+  return mask
+}
+
+/**
+ * Override string from the stored preferences, shared by the file-load and live-re-apply writers.
+ *
+ * A preference the user never touched — or cleared with Reset, which deletes the key — is left out
+ * of the string: every field sent in `--sub-ass-style-overrides` replaces the script's value for all
+ * of its styles, so sending our defaults as well stripped a default/Reset ASS track of its own font,
+ * colours and border and rendered it in the bundled font instead.
+ */
+fun assStyleOverridesForPreferences(
+  preferences: SubtitlesPreferences,
+  fontsDir: java.io.File? = null,
+): String {
+  fun <T> Preference<T>.customised(): T? = if (isSet()) get() else null
+  val chosenFont = preferences.font.customised()?.takeIf { it.isNotBlank() }
+  return assStyleOverrides(
+    font = chosenFont?.let { FontFamilyName.resolve(fontsDir, it) },
+    bold = preferences.bold.customised(),
+    italic = preferences.italic.customised(),
+    textColor = preferences.textColor.customised(),
+    borderColor = preferences.borderColor.customised(),
+    borderSize = preferences.borderSize.customised(),
+    borderStyle = preferences.borderStyle.customised(),
+    shadowOffset = preferences.shadowOffset.customised(),
+    shadowColor = preferences.shadowColor.customised(),
+    backgroundColor = preferences.backgroundColor.customised(),
+  )
 }
 
 fun applySubtitlePositions(
@@ -310,7 +444,7 @@ fun applySubtitlePositions(
   secondaryPositionOverride: Int? = null,
 ) {
   val primary = clampSubtitlePosition(primaryPosition)
-  PlaybackSession.setPropertyInt("sub-pos", primary)
+  PlaybackSession.setSubtitleStyleProperty("sub-pos", primary)
 
   // Retrieve OSD or display dimensions as fallbacks if null
   val width =
@@ -330,7 +464,7 @@ fun applySubtitlePositions(
 
   val automaticPosition = calculateSecondarySubtitlePosition(primary, width, height)
   val manualPosition = subtitlesPreferences.secondarySubPos.get()
-  PlaybackSession.setPropertyInt(
+  PlaybackSession.setSubtitleStyleProperty(
     "secondary-sub-pos",
     secondaryPositionOverride?.let(::clampSubtitlePosition)
       ?: resolveSecondarySubtitlePosition(automaticPosition, manualPosition),
