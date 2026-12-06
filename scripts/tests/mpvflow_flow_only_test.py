@@ -53,7 +53,7 @@ def test_standard_workflow_is_flow_only() -> None:
     assert ".github/workflows/debug-apk.yml" not in manual_cache_key
     assert ".github/workflows/mpvflow-debug-arm64.yml" not in manual_cache_key
     for pin in (
-        f"mpvflow-arm64-runtime-v8-builder-{builder_sha[:16]}-mpv-pinned-{mpv_sha}-libplacebo-pinned-{placebo_sha}-ffmpeg-pinned-{ffmpeg_sha}-vulkan-headers-khronos-{vulkan_headers_sha}-cores2-",
+        f"mpvflow-arm64-runtime-v9-builder-{builder_sha[:16]}-mpv-pinned-{mpv_sha}-libplacebo-pinned-{placebo_sha}-ffmpeg-pinned-{ffmpeg_sha}-vulkan-headers-khronos-{vulkan_headers_sha}-cores2-",
         "mpvflow-runtime-cache.outputs.cache-hit",
     ):
         assert pin in manual_cache_key or all(pin in candidate for candidate in (workflow, flow_workflow)), (

@@ -78,6 +78,11 @@ def test_manifests_match_and_cover_pins() -> None:
         "relink",
         "not a claim that every distributed binary is byte-for-byte reproducible",
         "it does not impose LGPL-style corresponding-source or relinking obligations",
+        "libarchive 3.7.7",
+        "879acd83c3399c7caaee73fe5f7418e06087ab2aaf40af3e99b9e29beb29faee",
+        "https://github.com/libarchive/libarchive/tree/v3.7.7",
+        "BSD-2-Clause",
+        "--require-archive",
     ):
         assert needle in text, needle
     assert "source change" in text or "source-change" in text

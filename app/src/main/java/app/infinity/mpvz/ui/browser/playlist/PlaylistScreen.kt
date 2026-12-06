@@ -348,29 +348,6 @@ object PlaylistScreen : Screen {
         }
       },
       context = context,
-      onPlayZipFile = { uri ->
-        scope.launch {
-          // Plays every entry straight out of the archive through mpv's libarchive demuxer; the
-          // ZIP is never copied into app storage.
-          val videos =
-            runCatching { app.infinity.mpvz.domain.archive.ZipArchiveMedia.playlistContent(context, uri) }
-              .getOrNull()
-          if (!videos.isNullOrEmpty()) {
-            app.infinity.mpvz.utils.media.MediaUtils.playFiles(
-              videos = videos,
-              context = context,
-              launchSource = "zip_archive",
-            )
-          } else {
-            android.widget.Toast
-              .makeText(
-                context,
-                context.getString(app.infinity.mpvz.R.string.playlist_zip_option_failed),
-                android.widget.Toast.LENGTH_LONG,
-              ).show()
-          }
-        }
-      },
     )
 
     if (showRenameDialog && selectionManager.isSingleSelection) {
