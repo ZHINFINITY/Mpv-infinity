@@ -392,6 +392,9 @@ Java_androidx_media3_subtitle_libass_LibassNative_nativeSetStyle(JNIEnv* env, jc
   for (auto& track : state->tracks) {
     if (track.ass) ass_process_force_style(track.ass);
   }
+  // A style tick must always reach the screen: repaint on the next frame even when libass
+  // happens to report no pixel change.
+  state->frameValid = false;
   return JNI_TRUE;
 #else
   (void)env; (void)fontName; (void)fontSize; (void)primaryColor; (void)outlineColor;
@@ -423,6 +426,7 @@ Java_androidx_media3_subtitle_libass_LibassNative_nativeAddTrack(JNIEnv* env, jc
 #endif
   int id = track.id;
   state->tracks.push_back(std::move(track));
+  state->frameValid = false;
   return id;
 }
 
@@ -502,6 +506,7 @@ Java_androidx_media3_subtitle_libass_LibassNative_nativeRemoveTrack(JNIEnv*, jcl
   if (it->ass) ass_free_track(it->ass);
 #endif
   state->tracks.erase(it);
+  state->frameValid = false;
   return JNI_TRUE;
 }
 
@@ -510,7 +515,13 @@ Java_androidx_media3_subtitle_libass_LibassNative_nativeSetTrackEnabled(JNIEnv*,
   auto* state = fromHandle(handle);
   if (!state) return JNI_FALSE;
   std::lock_guard lock(state->mutex);
-  for (auto& track : state->tracks) if (track.id == id) { track.enabled = enabled; return JNI_TRUE; }
+  for (auto& track : state->tracks) if (track.id == id) {
+    track.enabled = enabled;
+    // A disabled track produces no images, which libass does not report as a change: force the
+    // next frame to repaint so its subtitle does not stay on screen.
+    state->frameValid = false;
+    return JNI_TRUE;
+  }
   return JNI_FALSE;
 }
 extern "C" JNIEXPORT void JNICALL
@@ -573,7 +584,7 @@ Java_androidx_media3_subtitle_libass_LibassNative_nativeRenderSurface(JNIEnv*, j
     }
     // libass reports a change only when the pixels differ, so the scratch frame still holds the
     // last rendered image: repaint only when something really moved.
-    if (!state->frameValid || changedFlag != 0 || !anyEnabled) {
+    if (!state->frameValid || changedFlag != 0 || (!anyEnabled && state->frameHasContent)) {
       if (state->frameHasContent) std::fill(state->frame.begin(), state->frame.end(), 0);
       for (ASS_Image* image : images) blendImage(image, width, height, state->frame.data());
       state->frameValid = true;
