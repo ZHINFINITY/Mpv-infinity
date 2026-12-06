@@ -861,6 +861,13 @@ val MIGRATION_26_27 =
       db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_snapshot_folders_name` ON `snapshot_folders` (`name`)")
     }
   }
+val MIGRATION_27_28 =
+  object : Migration(27, 28) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+      db.execSQL("ALTER TABLE `PlaylistEntity` ADD COLUMN `isZipPlaylist` INTEGER NOT NULL DEFAULT 0")
+    }
+  }
+
 val DatabaseModule =
   module {
     single<Json> {
@@ -902,6 +909,7 @@ val DatabaseModule =
           MIGRATION_24_25,
           MIGRATION_25_26,
           MIGRATION_26_27,
+          MIGRATION_27_28,
         ).build()
     }
 

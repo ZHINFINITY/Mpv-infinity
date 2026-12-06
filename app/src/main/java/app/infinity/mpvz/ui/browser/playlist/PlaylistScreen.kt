@@ -342,6 +342,11 @@ object PlaylistScreen : Screen {
           if (result.isSuccess) viewModel.refresh()
         }
       },
+      onCreateZipPlaylist = { uri ->
+        viewModel.createZipPlaylist(uri).also { result ->
+          if (result.isSuccess) viewModel.refresh()
+        }
+      },
       context = context,
       onPlayZipFile = { uri ->
         scope.launch {

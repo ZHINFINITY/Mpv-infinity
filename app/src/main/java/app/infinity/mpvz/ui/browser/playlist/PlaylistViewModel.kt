@@ -156,6 +156,8 @@ class PlaylistViewModel(
   suspend fun createM3UPlaylistFromFile(uri: android.net.Uri, forceRadio: Boolean = false): Result<Long> =
     repository.createM3UPlaylistFromFile(getApplication(), uri, forceRadio)
 
+  suspend fun createZipPlaylist(uri: android.net.Uri): Result<Long> = repository.createZipPlaylist(uri)
+
   suspend fun refreshM3UPlaylist(playlistId: Int): Result<Unit> = repository.refreshM3UPlaylist(playlistId)
 
   fun isProtectedPlaylist(playlist: PlaylistEntity): Boolean = repository.isProtectedPlaylist(playlist)
