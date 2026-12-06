@@ -567,35 +567,58 @@ Java_androidx_media3_subtitle_libass_LibassNative_nativeRenderSurface(JNIEnv*, j
     }
     bool repainted = false;
 #if MEDIA3_LIBASS_HAS_NATIVE
-    std::vector<ASS_Image*> images;
-    bool anyEnabled = false;
+    int enabledTracks = 0;
+    for (const auto& track : state->tracks) if (track.enabled && track.ass) ++enabledTracks;
     bool hasContent = false;
     int changedFlag = 0;
-    for (const auto& track : state->tracks) {
-      if (!track.enabled || !track.ass) continue;
-      anyEnabled = true;
-      int trackChanged = 0;
-      ASS_Image* image = ass_render_frame(state->renderer, track.ass, positionUs / 1000, &trackChanged);
-      changedFlag |= trackChanged;
-      if (image) {
-        images.push_back(image);
-        hasContent = true;
-      }
-    }
-    // libass reports a change only when the pixels differ, so the scratch frame still holds the
-    // last rendered image: repaint only when something really moved.
-    if (!state->frameValid || changedFlag != 0 || (!anyEnabled && state->frameHasContent)) {
+    if (enabledTracks > 1) {
+      // One renderer carries one image list: rendering the next track frees the ASS_Image chain
+      // the previous track returned. With several tracks the lists cannot be collected first and
+      // blended later, so each track is blended right after its own render.
       if (state->frameHasContent) std::fill(state->frame.begin(), state->frame.end(), 0);
-      for (ASS_Image* image : images) blendImage(image, width, height, state->frame.data());
+      for (const auto& track : state->tracks) {
+        if (!track.enabled || !track.ass) continue;
+        int trackChanged = 0;
+        ASS_Image* image = ass_render_frame(state->renderer, track.ass, positionUs / 1000, &trackChanged);
+        changedFlag |= trackChanged;
+        if (image) {
+          blendImage(image, width, height, state->frame.data());
+          hasContent = true;
+        }
+      }
       state->frameValid = true;
       state->frameHasContent = hasContent;
       repainted = true;
+    } else {
+      std::vector<ASS_Image*> images;
+      for (const auto& track : state->tracks) {
+        if (!track.enabled || !track.ass) continue;
+        int trackChanged = 0;
+        ASS_Image* image = ass_render_frame(state->renderer, track.ass, positionUs / 1000, &trackChanged);
+        changedFlag |= trackChanged;
+        if (image) {
+          images.push_back(image);
+          hasContent = true;
+        }
+      }
+      // libass reports a change only when the pixels differ, so the scratch frame still holds the
+      // last rendered image: repaint only when something really moved.
+      if (!state->frameValid || changedFlag != 0 || (enabledTracks == 0 && state->frameHasContent)) {
+        if (state->frameHasContent) std::fill(state->frame.begin(), state->frame.end(), 0);
+        for (ASS_Image* image : images) blendImage(image, width, height, state->frame.data());
+        state->frameValid = true;
+        state->frameHasContent = hasContent;
+        repainted = true;
+      }
     }
 #else
     repainted = true;
 #endif
     if (repainted || !state->framePosted.load()) {
       staging.assign(state->frame.begin(), state->frame.end());
+      // Clear the posted flag before the blit: if locking the window fails the frame is retried
+      // next time instead of leaving the previous subtitle image on the surface.
+      state->framePosted.store(false);
       post = true;
     }
   }
@@ -633,6 +656,8 @@ Java_androidx_media3_subtitle_libass_LibassNative_nativeRenderRgba(JNIEnv* env, 
       blendImage(image, state->width, state->height, rgba.data());
     }
   }
+  // This path renders into its own buffer, so the cached surface frame is now one position old.
+  state->frameValid = false;
 #else
   (void)positionUs;
 #endif

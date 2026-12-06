@@ -153,12 +153,14 @@ public final class LibassSubtitleRenderer implements AutoCloseable {
       String id = entry.getKey();
       byte[] document = trackData.get(id);
       if (document == null) continue;
-      LibassNative.nativeRemoveTrack(nativeHandle, entry.getValue());
+      // Create the replacement before removing the old track: a parse failure then keeps the
+      // previous track alive instead of leaving the subtitle stream with nothing to render.
       int nativeId = LibassNative.nativeAddTrack(nativeHandle, document);
       if (nativeId < 0) {
-        tracks.remove(id);
+        Log.e(TAG, "track_rebuild_failed id=" + id);
         continue;
       }
+      LibassNative.nativeRemoveTrack(nativeHandle, entry.getValue());
       tracks.put(id, nativeId);
       List<Sample> samples = trackSamples.get(id);
       if (samples != null) {

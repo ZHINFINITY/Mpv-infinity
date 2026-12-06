@@ -3,6 +3,7 @@ package app.infinity.mpvz.domain.archive
 import android.content.Context
 import android.net.Uri
 import android.os.ParcelFileDescriptor
+import android.provider.DocumentsContract
 import android.provider.OpenableColumns
 import android.system.ErrnoException
 import android.system.Os
@@ -17,6 +18,7 @@ import java.io.RandomAccessFile
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.channels.FileChannel
+import java.security.MessageDigest
 import java.util.GregorianCalendar
 import java.util.Locale
 import java.util.zip.ZipException
@@ -221,7 +223,12 @@ object ZipArchiveMedia {
   ): Boolean =
     runCatching {
       if (source.startsWith("content://")) {
-        openDescriptor(context, Uri.parse(source)).use { true }
+        // Availability only, so this must not require seeking: a pipe-backed provider fails
+        // openDescriptor's lseek and used to be reported as a deleted archive.
+        val uri = Uri.parse(source)
+        context.contentResolver.openFileDescriptor(uri, "r")?.use { true }
+          ?: context.contentResolver.openInputStream(uri)?.use { true }
+          ?: false
       } else {
         File(source).let { it.isFile && it.canRead() }
       }
@@ -265,9 +272,13 @@ object ZipArchiveMedia {
   ): File {
     val directory = File(context.cacheDir, STAGING_DIRECTORY).apply { mkdirs() }
     pruneStagedArchives(directory)
-    val key = "${uri}\u0000${stagedArchiveSize(context, uri)}".hashCode().toUInt().toString(16)
+    val metadata = sourceMetadata(context, uri)
+    val size = metadata?.size ?: 0L
+    val key = stagingKey(uri, metadata)
     val target = File(directory, "$key.zip")
-    if (target.isFile && target.length() > 0L) {
+    // Without a reported size two revisions cannot be told apart, so the copy is refreshed instead
+    // of replaying stale entries from a replaced archive.
+    if (size > 0L && target.isFile && target.length() == size) {
       target.setLastModified(System.currentTimeMillis())
       return target
     }
@@ -275,21 +286,57 @@ object ZipArchiveMedia {
     val input = context.contentResolver.openInputStream(uri) ?: throw IOException("ZIP source is unavailable")
     input.use { stream -> temporary.outputStream().use { output -> stream.copyTo(output, COPY_BUFFER_BYTES) } }
     if (!temporary.renameTo(target)) {
-      temporary.delete()
-      throw IOException("Could not stage ZIP archive")
+      // renameTo does not replace an existing file on every API level; drop the stale copy first.
+      target.delete()
+      if (!temporary.renameTo(target)) {
+        temporary.delete()
+        throw IOException("Could not stage ZIP archive")
+      }
     }
     return target
   }
 
-  private fun stagedArchiveSize(
+  private data class SourceMetadata(
+    val size: Long,
+    val lastModified: Long,
+  )
+
+  /**
+   * Identifies the bytes one staged copy holds. SHA-256 rather than [String.hashCode]: a 32-bit
+   * hash collides across archives and would hand one archive's copy to another. The reported size
+   * and modification time make a replaced archive re-stage instead of replaying the old entries.
+   */
+  private fun stagingKey(
+    uri: Uri,
+    metadata: SourceMetadata?,
+  ): String {
+    val digest = MessageDigest.getInstance("SHA-256")
+    digest.update(uri.toString().toByteArray(Charsets.UTF_8))
+    if (metadata != null && metadata.size > 0L) {
+      digest.update("\u0000${metadata.size}\u0000${metadata.lastModified}".toByteArray(Charsets.UTF_8))
+    }
+    return digest.digest().joinToString("") { byte -> String.format(Locale.ROOT, "%02x", byte) }.take(32)
+  }
+
+  private fun sourceMetadata(
     context: Context,
     uri: Uri,
-  ): Long =
-    runCatching {
-      context.contentResolver
-        .query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)
-        ?.use { cursor -> if (cursor.moveToFirst()) cursor.getLong(0) else 0L }
-    }.getOrNull() ?: 0L
+  ): SourceMetadata? =
+    runCatching { queryColumn(context, uri, OpenableColumns.SIZE) ?: 0L }.map { size ->
+      val lastModified =
+        runCatching { queryColumn(context, uri, DocumentsContract.Document.COLUMN_LAST_MODIFIED) ?: 0L }
+          .getOrDefault(0L)
+      SourceMetadata(size, lastModified)
+    }.getOrNull()
+
+  private fun queryColumn(
+    context: Context,
+    uri: Uri,
+    column: String,
+  ): Long? =
+    context.contentResolver
+      .query(uri, arrayOf(column), null, null, null)
+      ?.use { cursor -> if (cursor.moveToFirst() && !cursor.isNull(0)) cursor.getLong(0) else null }
 
   private fun pruneStagedArchives(directory: File) {
     val cutoff = System.currentTimeMillis() - STAGED_ARCHIVE_MAX_AGE_MS

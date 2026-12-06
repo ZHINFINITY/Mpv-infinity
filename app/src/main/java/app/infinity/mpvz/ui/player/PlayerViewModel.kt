@@ -7396,7 +7396,9 @@ class PlayerViewModel(
       runCatching {
         PlaybackSession.setPropertyDouble("video-scale-x", 1.0)
         PlaybackSession.setPropertyDouble("video-scale-y", 1.0)
-        PlaybackSession.setPropertyString("blend-subtitles", "no")
+        // Queue instead of writing synchronously: the subtitle card writes this property through the
+        // same single worker, so teardown and a switch toggle can no longer land out of order.
+        PlaybackSession.setSubtitleStyleProperty("blend-subtitles", "no")
       }
     }
   }

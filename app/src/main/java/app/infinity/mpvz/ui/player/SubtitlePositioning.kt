@@ -349,8 +349,7 @@ fun assStyleOverrides(
         SubtitlesBorderStyle.OpaqueBox -> 3
       }
     }
-  val backColor =
-    if (borderStyle == SubtitlesBorderStyle.OutlineAndShadow || borderStyle == null) shadowColor else backgroundColor
+  val backColor = assBackColour(borderStyle, shadowColor, backgroundColor)
   // A field whose option is owned by mpv.conf must not be forced back on the file.
   val owned = { option: String -> MpvConfigOverridePolicy.isOwnedByMpvConf(option) }
   return buildList {
@@ -406,6 +405,30 @@ object SubtitleStyleFields {
  * field to every style of the track, so forcing defaults would replace the ASS script's own font,
  * size, colours and border with ours.
  */
+/**
+ * ASS has one `BackColour` for two roles: the outline+shadow colour on outline styling, the box
+ * fill on box styling. Picking the wrong one paints a shadow in the box colour (and vice versa),
+ * so both the override string and the field mask read the pair from here.
+ */
+fun assBackColour(
+  borderStyle: SubtitlesBorderStyle?,
+  shadowColor: Int?,
+  backgroundColor: Int?,
+): Int? =
+  if (borderStyle == null || borderStyle == SubtitlesBorderStyle.OutlineAndShadow) shadowColor else backgroundColor
+
+/**
+ * The ASS `BackColour` the user actually chose: the shadow colour for outline styling, the box
+ * colour for box styling, exactly as [assStyleOverrides] picks it. Null when that field is
+ * untouched, so it is neither forced nor reported as changed.
+ */
+fun assBackColourOverride(preferences: SubtitlesPreferences): Int? =
+  assBackColour(
+    borderStyle = if (preferences.borderStyle.isSet()) preferences.borderStyle.get() else null,
+    shadowColor = if (preferences.shadowColor.isSet()) preferences.shadowColor.get() else null,
+    backgroundColor = if (preferences.backgroundColor.isSet()) preferences.backgroundColor.get() else null,
+  )
+
 fun subtitleStyleFieldMask(preferences: SubtitlesPreferences): Int {
   var mask = 0
   // Picking Default stores a blank family rather than deleting the key: that is still "not forced".
@@ -415,9 +438,8 @@ fun subtitleStyleFieldMask(preferences: SubtitlesPreferences): Int {
   if (preferences.fontSize.isSet()) mask = mask or SubtitleStyleFields.FONT_SIZE
   if (preferences.textColor.isSet()) mask = mask or SubtitleStyleFields.PRIMARY_COLOUR
   if (preferences.borderColor.isSet()) mask = mask or SubtitleStyleFields.OUTLINE_COLOUR
-  if (preferences.shadowColor.isSet() || preferences.backgroundColor.isSet()) {
-    mask = mask or SubtitleStyleFields.BACK_COLOUR
-  }
+  // BackColour is one field for both roles: only the colour of the active border style may set it.
+  if (assBackColourOverride(preferences) != null) mask = mask or SubtitleStyleFields.BACK_COLOUR
   if (preferences.borderSize.isSet() || preferences.borderStyle.isSet()) {
     mask = mask or SubtitleStyleFields.BORDER
   }

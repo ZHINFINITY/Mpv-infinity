@@ -920,13 +920,18 @@ object PlaybackSession : MPVLib.EventObserver {
     select: () -> PlaybackItem?,
   ): PlaybackItem? {
     // Unresolved torrent episodes need the player screen's streaming engine; loading the raw
-    // magnet/torrent source into mpv would fail and desync the queue.
+    // magnet/torrent source into mpv would fail and desync the queue. Re-checked under the lock
+    // below because the queue snapshot can change between the peek and the selection.
     if (peeked?.requiresTorrentResolution() == true) return null
     val prepared = prepareArchiveEntry(peeked)
     return try {
       nativeLock.withLock {
         val item = select()
         if (item == null) {
+          prepared?.resolved?.registration?.let(::releaseNetworkStream)
+          return@withLock null
+        }
+        if (item.requiresTorrentResolution()) {
           prepared?.resolved?.registration?.let(::releaseNetworkStream)
           return@withLock null
         }
@@ -1493,7 +1498,8 @@ object PlaybackSession : MPVLib.EventObserver {
 
   fun getPropertyInt(property: String): Int? = withReadyCore(null) { MPVLib.getPropertyInt(property) }
 
-  private val subtitleStylePending = java.util.concurrent.ConcurrentHashMap<String, Any>()
+  private val subtitleStylePending = LinkedHashMap<String, Any>()
+  private val subtitleStylePendingLock = Any()
   private val subtitleStyleDrainScheduled = java.util.concurrent.atomic.AtomicBoolean(false)
   private val subtitleStyleWorker =
     java.util.concurrent.Executors.newSingleThreadExecutor { runnable ->
@@ -1512,9 +1518,23 @@ object PlaybackSession : MPVLib.EventObserver {
     value: Any,
   ) {
     if (MpvConfigOverridePolicy.isOwnedByMpvConf(property)) return
-    subtitleStylePending[property] = value
+    // Copy and clear under one lock: a value written between the two would otherwise be dropped
+    // and never re-queued, leaving the slider value the user saw unapplied in mpv.
+    synchronized(subtitleStylePendingLock) { subtitleStylePending[property] = value }
     scheduleSubtitleStyleDrain()
   }
+
+  private fun takePendingSubtitleStyleBatch(): HashMap<String, Any> =
+    synchronized(subtitleStylePendingLock) {
+      if (subtitleStylePending.isEmpty()) {
+        HashMap()
+      } else {
+        HashMap(subtitleStylePending).also { subtitleStylePending.clear() }
+      }
+    }
+
+  private fun hasPendingSubtitleStyle(): Boolean =
+    synchronized(subtitleStylePendingLock) { subtitleStylePending.isNotEmpty() }
 
   /**
    * Runs [task] on the subtitle style worker.
@@ -1531,8 +1551,7 @@ object PlaybackSession : MPVLib.EventObserver {
     if (!subtitleStyleDrainScheduled.compareAndSet(false, true)) return
     subtitleStyleWorker.execute {
       while (true) {
-        val batch = HashMap(subtitleStylePending)
-        subtitleStylePending.clear()
+        val batch = takePendingSubtitleStyleBatch()
         if (batch.isNotEmpty()) {
           withCore(Unit) {
             batch.forEach { (property, propertyValue) ->
@@ -1547,7 +1566,7 @@ object PlaybackSession : MPVLib.EventObserver {
           }
         }
         subtitleStyleDrainScheduled.set(false)
-        if (subtitleStylePending.isEmpty()) return@execute
+        if (!hasPendingSubtitleStyle()) return@execute
         if (!subtitleStyleDrainScheduled.compareAndSet(false, true)) return@execute
       }
     }
@@ -2439,21 +2458,24 @@ object PlaybackSession : MPVLib.EventObserver {
    */
   private suspend fun resolveArchivePlayback(item: PlaybackItem): ResolvedPlayable {
     val context = applicationContext ?: error("Application context is unavailable for ZIP playback")
-    val opened =
+    val opened = arrayOfNulls<ZipArchiveMedia.OpenedPlayback>(1)
+    try {
       withContext(Dispatchers.IO) {
-        val result = ZipArchiveMedia.openPlayback(context, item.playableUri)
-        // A bounded open can be cancelled after the descriptor exists; close it here or it leaks.
-        if (!currentCoroutineContext().isActive) {
-          runCatching { result.descriptor?.close() }
-          throw CancellationException("ZIP entry open cancelled")
-        }
-        result
+        ZipArchiveMedia.openPlayback(context, item.playableUri).also { opened[0] = it }
       }
+    } catch (error: Throwable) {
+      // Covers the window between the block finishing and withContext resuming: a cancellation
+      // there discards the result, and the descriptor would otherwise leak.
+      opened[0]?.descriptor?.let { descriptor -> runCatching { descriptor.close() } }
+      opened[0] = null
+      throw error
+    }
+    val resolved = opened[0] ?: throw CancellationException("ZIP entry open cancelled")
     return ResolvedPlayable(
-      opened.uri,
+      resolved.uri,
       NetworkStreamRegistration(
         streamId = "archive-${streamSequence.incrementAndGet()}",
-        archiveDescriptor = opened.descriptor,
+        archiveDescriptor = resolved.descriptor,
       ),
     )
   }

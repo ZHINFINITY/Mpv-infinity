@@ -10,6 +10,7 @@ import java.nio.file.Files
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Assume
 import org.junit.Test
 
 class TreeViewScannerFastScanTest {
@@ -100,6 +101,9 @@ class TreeViewScannerFastScanTest {
 
       // Two siblings differ only by case: the exact stored name wins, a case-only mismatch is
       // ambiguous and must not open the wrong folder's videos.
+      // A case-insensitive volume (the default macOS filesystem) cannot hold both as two folders,
+      // so that ambiguity does not exist there: skip instead of asserting on the host's rules.
+      Assume.assumeFalse(first.canonicalFile == second.canonicalFile)
       assertEquals(first.absolutePath, resolveExistingStorageDirectory(first.absolutePath)?.absolutePath)
       assertEquals(second.absolutePath, resolveExistingStorageDirectory(second.absolutePath)?.absolutePath)
       assertEquals(null, resolveExistingStorageDirectory(File(tempRoot, "DEMON SLAYER").absolutePath)?.absolutePath)

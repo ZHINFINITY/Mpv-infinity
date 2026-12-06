@@ -611,7 +611,7 @@ class PlayerActivity :
       configureNativeVideoSurfaceCallback()
       nativeEngine.setSubtitleStyle(
         textColor = subtitlesPreferences.textColor.get(),
-        backgroundColor = subtitlesPreferences.backgroundColor.get(),
+        backgroundColor = assBackColourOverride(subtitlesPreferences) ?: 0,
         borderColor = subtitlesPreferences.borderColor.get(),
         borderSize = subtitlesPreferences.borderSize.get(),
         fontSize = subtitlesPreferences.fontSize.get(),
@@ -1809,27 +1809,30 @@ class PlayerActivity :
         combine(
           subtitlesPreferences.textColor.changes(),
           subtitlesPreferences.backgroundColor.changes(),
+          subtitlesPreferences.shadowColor.changes(),
           subtitlesPreferences.borderColor.changes(),
           subtitlesPreferences.borderSize.changes(),
-          subtitlesPreferences.fontSize.changes(),
-        ) { textColor, backgroundColor, borderColor, borderSize, fontSize ->
-          listOf(textColor, backgroundColor, borderColor, borderSize, fontSize)
-        }.collectLatest { values ->
-          // setStyle re-applies overrides to live ASS tracks natively (ass_process_force_style),
-          // which is cheap enough to run per change; collectLatest still drops superseded
-          // updates so a slider gesture doesn't queue a style update per frame.
-          nativeEngineOrNull()?.setSubtitleStyle(
-            textColor = values[0],
-            backgroundColor = values[1],
-            borderColor = values[2],
-            borderSize = values[3],
-            fontSize = values[4],
-            fontFamily = subtitlesPreferences.font.get(),
-            bold = subtitlesPreferences.bold.get(),
-            italic = subtitlesPreferences.italic.get(),
-            fieldMask = subtitleStyleFieldMask(subtitlesPreferences),
-          )
-        }
+        ) { _, _, _, _, _ -> Unit }
+          .combine(subtitlesPreferences.fontSize.changes()) { _, _ -> Unit }
+          .combine(subtitlesPreferences.borderStyle.changes()) { _, _ -> Unit }
+          .collectLatest {
+            // setStyle re-applies overrides to live ASS tracks natively (ass_process_force_style),
+            // which is cheap enough to run per change; collectLatest still drops superseded
+            // updates so a slider gesture doesn't queue a style update per frame.
+            nativeEngineOrNull()?.setSubtitleStyle(
+              textColor = subtitlesPreferences.textColor.get(),
+              // BackColour means the shadow colour for outline styling and the box colour for box
+              // styling; the mask only carries the one the active border style actually uses.
+              backgroundColor = assBackColourOverride(subtitlesPreferences) ?: 0,
+              borderColor = subtitlesPreferences.borderColor.get(),
+              borderSize = subtitlesPreferences.borderSize.get(),
+              fontSize = subtitlesPreferences.fontSize.get(),
+              fontFamily = subtitlesPreferences.font.get(),
+              bold = subtitlesPreferences.bold.get(),
+              italic = subtitlesPreferences.italic.get(),
+              fieldMask = subtitleStyleFieldMask(subtitlesPreferences),
+            )
+          }
       }
     }
     lifecycleScope.launch {
@@ -1854,7 +1857,7 @@ class PlayerActivity :
           .collect { (font, flags) ->
             nativeEngineOrNull()?.setSubtitleStyle(
               textColor = subtitlesPreferences.textColor.get(),
-              backgroundColor = subtitlesPreferences.backgroundColor.get(),
+              backgroundColor = assBackColourOverride(subtitlesPreferences) ?: 0,
               borderColor = subtitlesPreferences.borderColor.get(),
               borderSize = subtitlesPreferences.borderSize.get(),
               fontSize = subtitlesPreferences.fontSize.get(),
@@ -2731,16 +2734,17 @@ class PlayerActivity :
         var glassDrawerVisible by androidx.compose.runtime.remember { mutableStateOf(false) }
         val surface = if (nativeActive) binding.media3Player.videoSurfaceView as? android.view.SurfaceView
           else binding.player
-        // Latch HDR for the loaded item: mpv re-emits video-params/gamma (often blank first) on every
-        // track or subtitle change, and a blank reading here stopped glass sampling and flashed the
-        // panes between clear and frosted while the subtitle panel was open.
+        // Latch detected HDR content for the loaded item: mpv re-emits video-params/gamma (often
+        // blank first) on every track or subtitle change, and a blank reading here stopped glass
+        // sampling and flashed the panes between clear and frosted while the subtitle panel was
+        // open. The HDR output switch stays live, so turning it off restores sampling on SDR items.
         val hdrLatched =
           androidx.compose.runtime.remember(state.generation, state.currentItem?.stableId) { booleanArrayOf(false) }
-        val hdrSource = hdrMode != HdrScreenMode.OFF ||
+        val hdrDetected =
           (nativeActive && native.videoDynamicRange in setOf("HDR10", "HLG")) ||
-          (!nativeActive && transfer?.lowercase() in setOf("pq", "hlg", "st2084", "smpte2084"))
-        if (hdrSource) hdrLatched[0] = true
-        val hdr = hdrSource || hdrLatched[0]
+            (!nativeActive && transfer?.lowercase() in setOf("pq", "hlg", "st2084", "smpte2084"))
+        if (hdrDetected) hdrLatched[0] = true
+        val hdr = hdrMode != HdrScreenMode.OFF || hdrDetected || hdrLatched[0]
         app.infinity.mpvz.ui.theme.LiquidGlassBackdropHost(
           surfaceView = surface,
           enabled = glass,

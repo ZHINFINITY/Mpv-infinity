@@ -9,6 +9,40 @@ import org.junit.Test
 
 class SubtitlePositioningPolicyTest {
   @Test
+  fun assBackColourFollowsTheActiveBorderStyle() {
+    val shadow = 0xFF000000.toInt()
+    val box = 0xFF00FF00.toInt()
+    // Outline styling (and the untouched default) fills BackColour from the shadow colour; box
+    // styling fills it from the background colour, so neither role borrows the other's colour.
+    assertEquals(shadow, assBackColour(SubtitlesBorderStyle.OutlineAndShadow, shadow, box))
+    assertEquals(shadow, assBackColour(null, shadow, box))
+    assertEquals(box, assBackColour(SubtitlesBorderStyle.BackgroundBox, shadow, box))
+    assertEquals(box, assBackColour(SubtitlesBorderStyle.OpaqueBox, shadow, box))
+    // A field the user never touched stays out of the override string.
+    assertNull(assBackColour(SubtitlesBorderStyle.OutlineAndShadow, null, box))
+    assertNull(assBackColour(SubtitlesBorderStyle.BackgroundBox, shadow, null))
+  }
+
+  @Test
+  fun assStyleOverridesForceOnlyTheBackColourOfTheActiveBorderStyle() {
+    // Outline styling with a custom shadow and an untouched box colour must not emit the box colour.
+    val outline =
+      assStyleOverrides(
+        borderStyle = SubtitlesBorderStyle.OutlineAndShadow,
+        shadowColor = 0xFF000000.toInt(),
+        backgroundColor = 0xFF00FF00.toInt(),
+      )
+    assertTrue(outline.contains("BackColour=&H00000000"))
+    val box =
+      assStyleOverrides(
+        borderStyle = SubtitlesBorderStyle.BackgroundBox,
+        shadowColor = 0xFF000000.toInt(),
+        backgroundColor = 0xFF00FF00.toInt(),
+      )
+    assertTrue(box.contains("BackColour=&H0000FF00"))
+  }
+
+  @Test
   fun assStyleColorsUseBgrOrderAndInvertedAlpha() {
     // ARGB 0xFF0000FF is opaque red; ASS wants &HAABBGGRR with 00 meaning opaque.
     assertEquals("&H00FF0000", assStyleColor(0xFF0000FF.toInt()))
