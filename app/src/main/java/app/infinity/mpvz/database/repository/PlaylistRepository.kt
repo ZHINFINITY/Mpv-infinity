@@ -65,7 +65,11 @@ class PlaylistRepository(
       runCatching {
         val videos = ZipArchiveMedia.playlistContent(applicationContext, uri)
         val source = ZipArchiveMedia.sourceOf(videos.first().path) ?: uri.toString()
-        val archiveName = source.substringAfterLast('/').substringBeforeLast('.', source)
+        val archiveName =
+          videos.first().bucketDisplayName
+            .removeSuffix(".zip")
+            .removeSuffix(".ZIP")
+            .ifBlank { source.substringAfterLast('/').substringBeforeLast('.', source) }
         val now = System.currentTimeMillis()
         val playlist =
           PlaylistEntity(
