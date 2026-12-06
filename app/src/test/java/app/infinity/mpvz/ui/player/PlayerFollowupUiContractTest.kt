@@ -932,8 +932,21 @@ class PlayerFollowupUiContractTest {
     val viewModel = read("app/src/main/java/app/infinity/mpvz/ui/player/PlayerViewModel.kt")
     val refresh = viewModel.substringAfter("fun refreshAssStyleOverrides() {")
 
-    // Reset clears the preferences; without this write the load-time override string keeps the
-    // pre-reset font on every ASS track until the next file load.
-    assertTrue(refresh.contains("applyAssStyleOverridesIfChanged("))
+    // Reset clears the preferences; without this the forced mode cache and the override string
+    // stay as they were, so ASS tracks keep the pre-reset font until the next file load.
+    assertTrue(refresh.contains("applyAssStyleOverridesForDefaults("))
+  }
+
+  @Test
+  fun subtitleMiscResetRefreshesTheAssOverrideState() {
+    val card =
+      read(
+        "app/src/main/java/app/infinity/mpvz/ui/player/controls/components/panels/" +
+          "SubtitleSettingsMiscellaneousCard.kt",
+      )
+    val reset = card.substringAfter("val defaultOverride = preferences.overrideAssSubs.deleteAndGet()")
+
+    // The card writes the mode itself; without a refresh the viewmodel cache keeps the old mode.
+    assertTrue(reset.contains("viewModel.refreshAssStyleOverrides()"))
   }
 }

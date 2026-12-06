@@ -321,6 +321,7 @@ fun AssOverrideWarningBanner(
               preferences.overrideAssSubs.set(true)
               overrideAssSubs = true
               applySubtitleLayout(PlaybackSession.getPropertyInt("sub-pos") ?: preferences.subPos.get(), true)
+              viewModel.refreshAssStyleOverrides()
             },
             contentPadding =
               androidx.compose.foundation.layout

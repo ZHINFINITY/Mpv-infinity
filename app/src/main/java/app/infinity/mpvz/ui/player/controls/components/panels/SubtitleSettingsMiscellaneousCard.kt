@@ -8,6 +8,7 @@
 package app.infinity.mpvz.ui.player.controls.components.panels
 
 import app.infinity.mpvz.ui.player.PlaybackSession
+import app.infinity.mpvz.ui.player.PlayerViewModel
 import app.infinity.mpvz.ui.player.SubtitleLane
 
 import androidx.compose.foundation.layout.Arrangement
@@ -51,7 +52,10 @@ import me.zhanghai.compose.preference.ProvidePreferenceLocals
 import org.koin.compose.koinInject
 
 @Composable
-fun SubtitlesMiscellaneousCard(modifier: Modifier = Modifier) {
+fun SubtitlesMiscellaneousCard(
+  viewModel: PlayerViewModel,
+  modifier: Modifier = Modifier,
+) {
   val preferences = koinInject<SubtitlesPreferences>()
   val playerPreferences = koinInject<PlayerPreferences>()
   val configOwnedOptions = currentMpvConfigOverrideOptions()
@@ -88,6 +92,7 @@ fun SubtitlesMiscellaneousCard(modifier: Modifier = Modifier) {
             overrideAssSubs = it
             preferences.overrideAssSubs.set(it)
             applySubtitleLayout(PlaybackSession.getPropertyInt("sub-pos") ?: preferences.subPos.get(), it)
+            viewModel.refreshAssStyleOverrides()
           },
           title = { Text(stringResource(R.string.player_sheets_sub_override_ass)) },
         )
@@ -211,6 +216,7 @@ fun SubtitlesMiscellaneousCard(modifier: Modifier = Modifier) {
               val defaultOverride = preferences.overrideAssSubs.deleteAndGet()
               overrideAssSubs = defaultOverride
               applySubtitleLayout(defaultSubPos, defaultOverride)
+              viewModel.refreshAssStyleOverrides()
               val defaultScaleByWindow = preferences.scaleByWindow.deleteAndGet()
               scaleByWindow = defaultScaleByWindow
               val scaleValue = if (defaultScaleByWindow) "yes" else "no"

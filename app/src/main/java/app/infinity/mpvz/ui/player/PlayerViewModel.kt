@@ -225,7 +225,6 @@ class PlayerViewModel(
   private val subtitlesPreferences: SubtitlesPreferences by inject()
 
   private var lastForcedAssOverride: Boolean? = null
-  private var lastAssStyleOverrides: String? = null
 
   /**
    * Pushes the typography to mpv through its own `sub-*` options.
@@ -247,11 +246,9 @@ class PlayerViewModel(
         applySubtitleOverrides(force)
         lastForcedAssOverride = force
       }
-      lastAssStyleOverrides =
-        applyAssStyleOverridesIfChanged(subtitlesPreferences, fontsDir, force, lastAssStyleOverrides)
+      if (!force) applyAssStyleOverridesForDefaults(subtitlesPreferences, fontsDir)
     }
   }
-
   private val aiPreferences: app.infinity.mpvz.preferences.AiPreferences by inject()
   private val advancedPreferences: AdvancedPreferences by inject()
   private val decoderPreferences: DecoderPreferences by inject()
