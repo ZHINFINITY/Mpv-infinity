@@ -51,7 +51,6 @@ import app.infinity.mpvz.ui.player.controls.components.sheets.SubtitlesSheet
 import app.infinity.mpvz.ui.player.controls.components.sheets.VideoZoomSheet
 import app.infinity.mpvz.ui.player.controls.components.sheets.VideoQualitySheet
 import app.infinity.mpvz.ui.player.controls.components.sheets.VisualizerStyleSheet
-import app.infinity.mpvz.ui.player.setTrackSelectionId
 import dev.vivvvek.seeker.Segment
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.toImmutableList
@@ -237,9 +236,7 @@ fun PlayerSheets(
           if (activeEngine == PlaybackEngineMode.NATIVE) {
             onDisableNativeSubtitles()
           } else {
-            setTrackSelectionId("sid", null)
-            setTrackSelectionId("secondary-sid", null)
-            subtitlesPreferences.autoEnableSubtitles.set(false)
+            viewModel.disableMpvSubtitles()
           }
         },
       )

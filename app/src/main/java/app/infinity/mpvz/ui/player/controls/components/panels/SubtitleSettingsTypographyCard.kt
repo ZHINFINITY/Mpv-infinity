@@ -43,7 +43,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 import app.infinity.mpvz.R
-import app.infinity.mpvz.preferences.DEFAULT_SUBTITLE_FONT_FAMILY
 import app.infinity.mpvz.preferences.BUNDLED_DEFAULT_SUBTITLE_FONT_FAMILY
 import app.infinity.mpvz.preferences.SubtitleJustification
 import app.infinity.mpvz.preferences.SubtitlesPreferences
@@ -146,7 +145,9 @@ fun SubtitleSettingsTypographyCard(
       val justify by remember {
         derivedStateOf { SubtitleJustification.entries.first { it.value == mpvJustify } }
       }
-      val font by PlaybackSession.propString["sub-font"].collectAsState()
+      // Driven by the stored preference: mpv resolves the bundled font to "Roboto Flex", so reading
+      // the property back would show an explicit Roboto Flex choice as "Default".
+      var selectedFont by remember { mutableStateOf(preferences.font.get()) }
       val fontSize by PlaybackSession.propInt["sub-font-size"].collectAsState()
       val mpvBorderStyle by PlaybackSession.propString["sub-border-style"].collectAsState()
       val borderStyle by remember {
@@ -223,6 +224,7 @@ fun SubtitleSettingsTypographyCard(
           enabled = !ownsAny(typographyOptions),
           onClick = {
             resetTypography(preferences)
+            selectedFont = ""
             viewModel.refreshAssStyleOverrides()
           },
         ) {
@@ -246,7 +248,7 @@ fun SubtitleSettingsTypographyCard(
           modifier = Modifier.size(32.dp),
         )
         ExposedTextDropDownMenu(
-          selectedValue = font?.takeUnless { it == DEFAULT_SUBTITLE_FONT_FAMILY || it == BUNDLED_DEFAULT_SUBTITLE_FONT_FAMILY }.orEmpty().ifEmpty { "Default" },
+          selectedValue = selectedFont.ifBlank { "Default" },
           options = fonts.toImmutableList(),
           label = stringResource(R.string.player_sheets_sub_typography_font),
           modifier = Modifier.playerGlassPane(enabled = true, cornerRadius = 14.dp),
@@ -254,6 +256,7 @@ fun SubtitleSettingsTypographyCard(
           onValueChangedEvent = {
             val storedFont = if (it == "Default") "" else it
             val actualFont = storedFont.ifBlank { BUNDLED_DEFAULT_SUBTITLE_FONT_FAMILY }
+            selectedFont = storedFont
             preferences.font.set(storedFont)
             PlaybackSession.setPropertyString("sub-font", actualFont)
             viewModel.refreshAssStyleOverrides()
