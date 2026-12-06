@@ -19,6 +19,9 @@ import app.infinity.mpvz.ui.player.controls.components.panels.SubtitlesBorderSty
 
 const val DEFAULT_SUBTITLE_FONT_FAMILY = "sans-serif"
 
+/** Family mpv actually gets when the setting is Default: the bundled font in filesDir/fonts. */
+const val BUNDLED_DEFAULT_SUBTITLE_FONT_FAMILY = "Roboto Flex"
+
 class SubtitlesPreferences(
   preferenceStore: PreferenceStore,
 ) {

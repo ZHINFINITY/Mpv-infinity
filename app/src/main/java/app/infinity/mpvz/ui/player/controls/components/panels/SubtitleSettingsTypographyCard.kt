@@ -44,6 +44,7 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 import app.infinity.mpvz.R
 import app.infinity.mpvz.preferences.DEFAULT_SUBTITLE_FONT_FAMILY
+import app.infinity.mpvz.preferences.BUNDLED_DEFAULT_SUBTITLE_FONT_FAMILY
 import app.infinity.mpvz.preferences.SubtitleJustification
 import app.infinity.mpvz.preferences.SubtitlesPreferences
 import app.infinity.mpvz.preferences.preference.deleteAndGet
@@ -245,14 +246,14 @@ fun SubtitleSettingsTypographyCard(
           modifier = Modifier.size(32.dp),
         )
         ExposedTextDropDownMenu(
-          selectedValue = font?.takeUnless { it == DEFAULT_SUBTITLE_FONT_FAMILY }.orEmpty().ifEmpty { "Default" },
+          selectedValue = font?.takeUnless { it == DEFAULT_SUBTITLE_FONT_FAMILY || it == BUNDLED_DEFAULT_SUBTITLE_FONT_FAMILY }.orEmpty().ifEmpty { "Default" },
           options = fonts.toImmutableList(),
           label = stringResource(R.string.player_sheets_sub_typography_font),
           modifier = Modifier.playerGlassPane(enabled = true, cornerRadius = 14.dp),
           glassStyle = true,
           onValueChangedEvent = {
             val storedFont = if (it == "Default") "" else it
-            val actualFont = storedFont.ifBlank { DEFAULT_SUBTITLE_FONT_FAMILY }
+            val actualFont = storedFont.ifBlank { BUNDLED_DEFAULT_SUBTITLE_FONT_FAMILY }
             preferences.font.set(storedFont)
             PlaybackSession.setPropertyString("sub-font", actualFont)
             viewModel.refreshAssStyleOverrides()
@@ -335,7 +336,7 @@ fun resetTypography(preferences: SubtitlesPreferences) {
   val bold = preferences.bold.deleteAndGet()
   val italic = preferences.italic.deleteAndGet()
   val justify = preferences.justification.deleteAndGet().value
-  val font = preferences.font.deleteAndGet().ifBlank { DEFAULT_SUBTITLE_FONT_FAMILY }
+  val font = preferences.font.deleteAndGet().ifBlank { BUNDLED_DEFAULT_SUBTITLE_FONT_FAMILY }
   val fontSize = preferences.fontSize.deleteAndGet()
   val borderSize = preferences.borderSize.deleteAndGet()
   val shadowOffset = preferences.shadowOffset.deleteAndGet()
