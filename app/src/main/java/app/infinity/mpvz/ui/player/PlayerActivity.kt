@@ -2949,6 +2949,10 @@ class PlayerActivity :
     }
     binding.media3Player.alpha = if (visible) 1f else 0f
     binding.media3Player.visibility = state
+    // The subtitle overlay is a TextureView stacked on mpv's SurfaceView. Leaving it visible takes
+    // the video off the hardware overlay path, so it only stays up while the native engine owns
+    // the picture and is actually drawing subtitles into it.
+    if (!visible) nativeEngineOrNull()?.setSubtitlePresentationVisible(false)
   }
 
   private fun updateVideoAmbientPlayerBounds() {

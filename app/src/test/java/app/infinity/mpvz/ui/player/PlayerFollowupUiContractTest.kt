@@ -689,6 +689,26 @@ class PlayerFollowupUiContractTest {
   }
 
   @Test
+  fun assStyleOverrideWriteIsCoalescedAndSubtitleOverlayStaysHiddenForMpv() {
+    val viewModel = read("app/src/main/java/app/infinity/mpvz/ui/player/PlayerViewModel.kt")
+    val session = read("app/src/main/java/app/infinity/mpvz/ui/player/PlaybackSession.kt")
+    val layout = read("app/src/main/res/layout/player_layout.xml")
+    val activity = read("app/src/main/java/app/infinity/mpvz/ui/player/PlayerActivity.kt")
+    val refresh = viewModel.substringAfter("fun refreshAssStyleOverrides() {")
+      .substringBefore("private fun applyAssStyleOverrides()")
+    val overlay = layout.substringAfter("<app.infinity.mpvz.ui.player.LibassSubtitleSurfaceView")
+      .substringBefore("/>")
+
+    assertTrue(refresh.contains("removeCallbacks(assStyleRefreshRunnable)"))
+    assertTrue(refresh.contains("postDelayed(assStyleRefreshRunnable, ASS_STYLE_SETTLE_MS)"))
+    assertFalse(refresh.contains("setSubtitleStyleProperty("))
+    assertTrue(viewModel.contains("setSubtitleStylePropertyDeferred(\"sub-ass-style-overrides\")"))
+    assertTrue(session.contains("fun setSubtitleStylePropertyDeferred("))
+    assertTrue(overlay.contains("android:visibility=\"gone\""))
+    assertTrue(activity.contains("if (!visible) nativeEngineOrNull()?.setSubtitlePresentationVisible(false)"))
+  }
+
+  @Test
   fun nativeFlipsReachTheVideoSurfaceAndTargetFpsUsesItsOwnIcon() {
     val engine = read("app/src/main/java/app/infinity/mpvz/ui/player/NativeMedia3Engine.kt")
     val activity = read("app/src/main/java/app/infinity/mpvz/ui/player/PlayerActivity.kt")

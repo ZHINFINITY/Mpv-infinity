@@ -1516,6 +1516,23 @@ object PlaybackSession : MPVLib.EventObserver {
     scheduleSubtitleStyleDrain()
   }
 
+  /**
+   * Same as [setSubtitleStyleProperty], but [value] is produced on the style worker.
+   *
+   * Building `sub-ass-style-overrides` reads the fonts directory on a cold cache, and that belongs
+   * off the caller's thread when the caller is a slider.
+   */
+  fun setSubtitleStylePropertyDeferred(
+    property: String,
+    value: () -> Any,
+  ) {
+    if (MpvConfigOverridePolicy.isOwnedByMpvConf(property)) return
+    subtitleStyleWorker.execute {
+      subtitleStylePending[property] = value()
+      scheduleSubtitleStyleDrain()
+    }
+  }
+
   private fun scheduleSubtitleStyleDrain() {
     if (!subtitleStyleDrainScheduled.compareAndSet(false, true)) return
     subtitleStyleWorker.execute {

@@ -877,6 +877,7 @@ class NativeMedia3Engine internal constructor(
     attachedView?.player = null
     attachedView = view
     subtitleOverlay = view.rootView.findViewById(R.id.media3_subtitle_overlay)
+    subtitleOverlay?.visibility = View.GONE
     view.subtitleView?.withAssSupport(assHandler)
     ensureLibassRenderer()
     // SurfaceView is composed in a separate layer and can cover normal sibling Views. Mark it as
