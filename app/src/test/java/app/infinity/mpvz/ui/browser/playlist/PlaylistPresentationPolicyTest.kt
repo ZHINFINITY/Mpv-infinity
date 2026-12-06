@@ -17,7 +17,7 @@ private data class PlaylistFixture(val name: String, val radio: Boolean)
 private data class ItemFixture(val category: String?, val favorite: Boolean)
 
 @RunWith(RobolectricTestRunner::class)
-@Config(application = android.app.Application::class)
+@Config(sdk = [35], application = android.app.Application::class)
 class PlaylistPresentationPolicyTest {
   @Test fun filtersPlaylistNamesIgnoringCaseAndWhitespace() {
     val items = listOf(PlaylistFixture("News", false), PlaylistFixture("Rock", false))
