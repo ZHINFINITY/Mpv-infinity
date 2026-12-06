@@ -1493,6 +1493,55 @@ object PlaybackSession : MPVLib.EventObserver {
 
   fun getPropertyInt(property: String): Int? = withReadyCore(null) { MPVLib.getPropertyInt(property) }
 
+  private val subtitleStylePending = java.util.concurrent.ConcurrentHashMap<String, Any>()
+  private val subtitleStyleDrainScheduled = java.util.concurrent.atomic.AtomicBoolean(false)
+  private val subtitleStyleWorker =
+    java.util.concurrent.Executors.newSingleThreadExecutor { runnable ->
+      Thread(runnable, "mpvz-subtitle-props").apply { isDaemon = true }
+    }
+
+  /**
+   * Applies a subtitle style property without blocking the caller.
+   *
+   * Every slider tick used to write into mpv on the UI thread, so a tick waited for whatever the
+   * render loop or another native caller held and the drag stuttered. Writes now land on one worker
+   * thread and only the newest value per property survives, which is all a drag needs.
+   */
+  fun setSubtitleStyleProperty(
+    property: String,
+    value: Any,
+  ) {
+    if (MpvConfigOverridePolicy.isOwnedByMpvConf(property)) return
+    subtitleStylePending[property] = value
+    scheduleSubtitleStyleDrain()
+  }
+
+  private fun scheduleSubtitleStyleDrain() {
+    if (!subtitleStyleDrainScheduled.compareAndSet(false, true)) return
+    subtitleStyleWorker.execute {
+      while (true) {
+        val batch = HashMap(subtitleStylePending)
+        subtitleStylePending.clear()
+        if (batch.isNotEmpty()) {
+          withCore(Unit) {
+            batch.forEach { (property, propertyValue) ->
+              when (propertyValue) {
+                is Int -> MPVLib.setPropertyInt(property, propertyValue)
+                is Boolean -> MPVLib.setPropertyBoolean(property, propertyValue)
+                is Float -> MPVLib.setPropertyFloat(property, propertyValue)
+                is Double -> MPVLib.setPropertyDouble(property, propertyValue)
+                is String -> MPVLib.setPropertyString(property, propertyValue)
+              }
+            }
+          }
+        }
+        subtitleStyleDrainScheduled.set(false)
+        if (subtitleStylePending.isEmpty()) return@execute
+        if (!subtitleStyleDrainScheduled.compareAndSet(false, true)) return@execute
+      }
+    }
+  }
+
   fun setPropertyInt(
     property: String,
     value: Int,

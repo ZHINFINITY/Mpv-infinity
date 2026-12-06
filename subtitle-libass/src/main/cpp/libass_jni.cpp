@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <atomic>
 #include <mutex>
 #include <string>
 #include <string_view>
@@ -25,13 +26,25 @@ struct Track {
 #endif
 };
 struct Renderer {
+  // Guards the renderer, tracks and the scratch frame. Held only for rasterisation, never while
+  // waiting on the surface: a style update (one per slider tick) must not queue behind a blocked
+  // buffer. Lock order on this object is always mutex -> windowMutex.
   std::mutex mutex;
+  // Guards window and the blit into it. ANativeWindow_lock can block for hundreds of
+  // milliseconds when the consumer is behind, so nothing else may wait on this lock.
+  std::mutex windowMutex;
   int width;
   int height;
   std::string fontsDirectory;
   int nextId = 1;
   std::vector<Track> tracks;
   ANativeWindow* window = nullptr;
+  // Reused across frames: allocating and zeroing a full RGBA frame every frame cost more than
+  // decoding the subtitle.
+  std::vector<uint8_t> frame;
+  bool frameValid = false;
+  bool frameHasContent = false;
+  std::atomic<bool> framePosted{false};
 #if MEDIA3_LIBASS_HAS_NATIVE
   ASS_Library* library = nullptr;
   ASS_Renderer* renderer = nullptr;
@@ -314,6 +327,10 @@ Java_androidx_media3_subtitle_libass_LibassNative_nativeSetSize(JNIEnv*, jclass,
   std::lock_guard lock(state->mutex);
   state->width = width;
   state->height = height;
+  state->frame.clear();
+  state->frameValid = false;
+  state->frameHasContent = false;
+  state->framePosted.store(false);
 #if MEDIA3_LIBASS_HAS_NATIVE
   ass_set_frame_size(state->renderer, width, height);
   ass_set_storage_size(state->renderer, width, height);
@@ -500,37 +517,91 @@ extern "C" JNIEXPORT void JNICALL
 Java_androidx_media3_subtitle_libass_LibassNative_nativeSetSurface(JNIEnv* env, jclass, jlong handle, jobject surface) {
   auto* state = fromHandle(handle);
   if (!state) return;
-  std::lock_guard lock(state->mutex);
+  int width = 0;
+  int height = 0;
+  {
+    std::lock_guard lock(state->mutex);
+    width = state->width;
+    height = state->height;
+  }
+  std::lock_guard windowLock(state->windowMutex);
   if (state->window) { ANativeWindow_release(state->window); state->window = nullptr; }
+  state->framePosted.store(false);
   if (surface) {
     state->window = ANativeWindow_fromSurface(env, surface);
-    if (state->window) ANativeWindow_setBuffersGeometry(state->window, state->width, state->height, WINDOW_FORMAT_RGBA_8888);
+    if (state->window) ANativeWindow_setBuffersGeometry(state->window, width, height, WINDOW_FORMAT_RGBA_8888);
   }
 }
 extern "C" JNIEXPORT jboolean JNICALL
 Java_androidx_media3_subtitle_libass_LibassNative_nativeRenderSurface(JNIEnv*, jclass, jlong handle, jlong positionUs) {
   auto* state = fromHandle(handle);
   if (!state) return JNI_FALSE;
-  std::unique_lock lock(state->mutex, std::try_to_lock);
-  if (!lock.owns_lock()) return JNI_FALSE;
+  // Rasterise under the state lock only. The surface blit can block for hundreds of milliseconds
+  // when the consumer is behind, and holding the state lock across it made every style update
+  // (one per slider tick) wait for a whole frame plus the blocked buffer.
+  static thread_local std::vector<uint8_t> staging;
+  int width = 0;
+  int height = 0;
+  bool post = false;
+  {
+    std::lock_guard lock(state->mutex);
+    width = state->width;
+    height = state->height;
+    const size_t bytes = static_cast<size_t>(width) * height * 4;
+    if (bytes == 0) return JNI_FALSE;
+    if (state->frame.size() != bytes) {
+      state->frame.assign(bytes, 0);
+      state->frameValid = false;
+      state->frameHasContent = false;
+    }
+    bool repainted = false;
+#if MEDIA3_LIBASS_HAS_NATIVE
+    std::vector<ASS_Image*> images;
+    bool anyEnabled = false;
+    bool hasContent = false;
+    int changedFlag = 0;
+    for (const auto& track : state->tracks) {
+      if (!track.enabled || !track.ass) continue;
+      anyEnabled = true;
+      int trackChanged = 0;
+      ASS_Image* image = ass_render_frame(state->renderer, track.ass, positionUs / 1000, &trackChanged);
+      changedFlag |= trackChanged;
+      if (image) {
+        images.push_back(image);
+        hasContent = true;
+      }
+    }
+    // libass reports a change only when the pixels differ, so the scratch frame still holds the
+    // last rendered image: repaint only when something really moved.
+    if (!state->frameValid || changedFlag != 0 || !anyEnabled) {
+      if (state->frameHasContent) std::fill(state->frame.begin(), state->frame.end(), 0);
+      for (ASS_Image* image : images) blendImage(image, width, height, state->frame.data());
+      state->frameValid = true;
+      state->frameHasContent = hasContent;
+      repainted = true;
+    }
+#else
+    repainted = true;
+#endif
+    if (repainted || !state->framePosted.load()) {
+      staging.assign(state->frame.begin(), state->frame.end());
+      post = true;
+    }
+  }
+  if (!post) return JNI_TRUE;
+
+  std::lock_guard windowLock(state->windowMutex);
   if (!state->window) return JNI_FALSE;
   ANativeWindow_Buffer buffer{};
   if (ANativeWindow_lock(state->window, &buffer, nullptr) != 0) return JNI_FALSE;
-  std::vector<uint8_t> rgba(static_cast<size_t>(state->width) * state->height * 4, 0);
-#if MEDIA3_LIBASS_HAS_NATIVE
-  for (const auto& track : state->tracks) if (track.enabled && track.ass) {
-    int changed = 0;
-    ASS_Image* image = ass_render_frame(state->renderer, track.ass, positionUs / 1000, &changed);
-    blendImage(image, state->width, state->height, rgba.data());
-  }
-#endif
-  const int copyHeight = std::min(state->height, buffer.height);
-  const int copyWidth = std::min(state->width, buffer.width);
+  const int copyHeight = std::min(height, buffer.height);
+  const int copyWidth = std::min(width, buffer.width);
   for (int y = 0; y < copyHeight; ++y) {
     std::memcpy(static_cast<uint8_t*>(buffer.bits) + static_cast<size_t>(y) * buffer.stride * 4,
-        rgba.data() + static_cast<size_t>(y) * state->width * 4, static_cast<size_t>(copyWidth) * 4);
+        staging.data() + static_cast<size_t>(y) * width * 4, static_cast<size_t>(copyWidth) * 4);
   }
   ANativeWindow_unlockAndPost(state->window);
+  state->framePosted.store(true);
   return JNI_TRUE;
 }
 extern "C" JNIEXPORT jboolean JNICALL
@@ -575,6 +646,9 @@ Java_androidx_media3_subtitle_libass_LibassNative_nativeRelease(JNIEnv*, jclass,
     if (state->renderer) ass_renderer_done(state->renderer);
     if (state->library) ass_library_done(state->library);
 #endif
+  }
+  {
+    std::lock_guard windowLock(state->windowMutex);
     if (state->window) {
       ANativeWindow_release(state->window);
       state->window = nullptr;

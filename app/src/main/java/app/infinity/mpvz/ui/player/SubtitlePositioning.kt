@@ -384,7 +384,7 @@ fun applySubtitlePositions(
   secondaryPositionOverride: Int? = null,
 ) {
   val primary = clampSubtitlePosition(primaryPosition)
-  PlaybackSession.setPropertyInt("sub-pos", primary)
+  PlaybackSession.setSubtitleStyleProperty("sub-pos", primary)
 
   // Retrieve OSD or display dimensions as fallbacks if null
   val width =
@@ -404,7 +404,7 @@ fun applySubtitlePositions(
 
   val automaticPosition = calculateSecondarySubtitlePosition(primary, width, height)
   val manualPosition = subtitlesPreferences.secondarySubPos.get()
-  PlaybackSession.setPropertyInt(
+  PlaybackSession.setSubtitleStyleProperty(
     "secondary-sub-pos",
     secondaryPositionOverride?.let(::clampSubtitlePosition)
       ?: resolveSecondarySubtitlePosition(automaticPosition, manualPosition),

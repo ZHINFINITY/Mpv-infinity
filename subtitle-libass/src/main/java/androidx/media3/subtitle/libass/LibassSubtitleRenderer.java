@@ -24,6 +24,8 @@ public final class LibassSubtitleRenderer implements AutoCloseable {
   private final Map<String, Boolean> trackEnabled = new LinkedHashMap<>();
   private int styleFieldMask;
   private volatile Size size;
+  /** Serialises surface rendering against close(); style updates deliberately never wait on it. */
+  private final Object renderLock = new Object();
 
   /** A sample as it was handed to libass, kept so a track can be rebuilt without losing events. */
   private static final class Sample {
@@ -255,29 +257,41 @@ public final class LibassSubtitleRenderer implements AutoCloseable {
     LibassNative.nativeSetSurface(nativeHandle, surface);
   }
 
-  public synchronized boolean renderSurface(long positionUs) {
-    long handle = nativeHandle;
-    if (handle == 0) return false;
-    return LibassNative.nativeRenderSurface(handle, positionUs);
+  /**
+   * Renders into the surface. Deliberately not synchronized on this renderer: the native blit can
+   * block behind a stalled consumer, and a style update (one per slider tick) must not wait for a
+   * whole frame. Native rasterisation and this call still exclude each other in libass_jni.cpp.
+   */
+  public boolean renderSurface(long positionUs) {
+    synchronized (renderLock) {
+      long handle = nativeHandle;
+      if (handle == 0) return false;
+      return LibassNative.nativeRenderSurface(handle, positionUs);
+    }
   }
 
-  /** Lock-free dimension snapshot; renderSurface holds this object's monitor during native work. */
+  /** Lock-free dimension snapshot; renderSurface no longer holds this object's monitor. */
   public Size getSize() { return size; }
   public int getWidth() { return size.getWidth(); }
   public int getHeight() { return size.getHeight(); }
   public synchronized int getTrackCount() { return tracks.size(); }
   public synchronized Map<String, Integer> getTrackIds() { return Collections.unmodifiableMap(new LinkedHashMap<>(tracks)); }
 
-  @Override public synchronized void close() {
-    if (nativeHandle != 0) {
-      LibassNative.nativeRelease(nativeHandle);
-      nativeHandle = 0;
-      tracks.clear();
-      trackData.clear();
-      trackSamples.clear();
-      trackEnabled.clear();
-      frame = null;
-      Log.i(TAG, "released");
+  @Override
+  public void close() {
+    synchronized (renderLock) {
+      synchronized (this) {
+        if (nativeHandle != 0) {
+          LibassNative.nativeRelease(nativeHandle);
+          nativeHandle = 0;
+          tracks.clear();
+          trackData.clear();
+          trackSamples.clear();
+          trackEnabled.clear();
+          frame = null;
+          Log.i(TAG, "released");
+        }
+      }
     }
   }
 

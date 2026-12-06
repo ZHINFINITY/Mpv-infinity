@@ -229,7 +229,7 @@ class PlayerViewModel(
    * the current ASS track immediately instead of on the next file load.
    */
   fun refreshAssStyleOverrides() {
-    PlaybackSession.setPropertyString(
+    PlaybackSession.setSubtitleStyleProperty(
       "sub-ass-style-overrides",
       assStyleOverridesForPreferences(
         subtitlesPreferences,
