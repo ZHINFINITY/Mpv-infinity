@@ -238,14 +238,17 @@ class PlayerViewModel(
    * soon as any field is customised and otherwise left to the user's own choice.
    */
   fun refreshAssStyleOverrides() {
-    val customised =
-      applySubtitleLiveStyle(subtitlesPreferences, java.io.File(appContext.filesDir, "fonts/"))
-    val force = customised || subtitlesPreferences.overrideAssSubs.get()
-    if (force != lastForcedAssOverride) {
-      applySubtitleOverrides(force)
-      lastForcedAssOverride = force
+    PlaybackSession.runOnSubtitleStyleWorker {
+      val customised =
+        applySubtitleLiveStyle(subtitlesPreferences, java.io.File(appContext.filesDir, "fonts/"))
+      val force = customised || subtitlesPreferences.overrideAssSubs.get()
+      if (force != lastForcedAssOverride) {
+        applySubtitleOverrides(force)
+        lastForcedAssOverride = force
+      }
     }
   }
+
   private val aiPreferences: app.infinity.mpvz.preferences.AiPreferences by inject()
   private val advancedPreferences: AdvancedPreferences by inject()
   private val decoderPreferences: DecoderPreferences by inject()

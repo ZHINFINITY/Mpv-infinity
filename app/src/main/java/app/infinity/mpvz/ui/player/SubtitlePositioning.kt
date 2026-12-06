@@ -443,32 +443,34 @@ fun applySubtitlePositions(
   screenHeight: Float? = null,
   secondaryPositionOverride: Int? = null,
 ) {
-  val primary = clampSubtitlePosition(primaryPosition)
-  PlaybackSession.setSubtitleStyleProperty("sub-pos", primary)
+  PlaybackSession.runOnSubtitleStyleWorker {
+    val primary = clampSubtitlePosition(primaryPosition)
+    PlaybackSession.setSubtitleStyleProperty("sub-pos", primary)
 
-  // Retrieve OSD or display dimensions as fallbacks if null
-  val width =
-    screenWidth ?: PlaybackSession.getPropertyInt("osd-width")?.toFloat()
-      ?: GlobalContext
-        .get()
-        .get<android.content.Context>()
-        .resources.displayMetrics.widthPixels
-        .toFloat()
-  val height =
-    screenHeight ?: PlaybackSession.getPropertyInt("osd-height")?.toFloat()
-      ?: GlobalContext
-        .get()
-        .get<android.content.Context>()
-        .resources.displayMetrics.heightPixels
-        .toFloat()
+    // Retrieve OSD or display dimensions as fallbacks if null
+    val width =
+      screenWidth ?: PlaybackSession.getPropertyInt("osd-width")?.toFloat()
+        ?: GlobalContext
+          .get()
+          .get<android.content.Context>()
+          .resources.displayMetrics.widthPixels
+          .toFloat()
+    val height =
+      screenHeight ?: PlaybackSession.getPropertyInt("osd-height")?.toFloat()
+        ?: GlobalContext
+          .get()
+          .get<android.content.Context>()
+          .resources.displayMetrics.heightPixels
+          .toFloat()
 
-  val automaticPosition = calculateSecondarySubtitlePosition(primary, width, height)
-  val manualPosition = subtitlesPreferences.secondarySubPos.get()
-  PlaybackSession.setSubtitleStyleProperty(
-    "secondary-sub-pos",
-    secondaryPositionOverride?.let(::clampSubtitlePosition)
-      ?: resolveSecondarySubtitlePosition(automaticPosition, manualPosition),
-  )
+    val automaticPosition = calculateSecondarySubtitlePosition(primary, width, height)
+    val manualPosition = subtitlesPreferences.secondarySubPos.get()
+    PlaybackSession.setSubtitleStyleProperty(
+      "secondary-sub-pos",
+      secondaryPositionOverride?.let(::clampSubtitlePosition)
+        ?: resolveSecondarySubtitlePosition(automaticPosition, manualPosition),
+    )
+  }
 }
 
 fun applySubtitleLayout(

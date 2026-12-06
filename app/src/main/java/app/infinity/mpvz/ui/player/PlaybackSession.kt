@@ -1516,6 +1516,17 @@ object PlaybackSession : MPVLib.EventObserver {
     scheduleSubtitleStyleDrain()
   }
 
+  /**
+   * Runs [task] on the subtitle style worker.
+   *
+   * mpv property reads (`osd-width`, `sub-text`, …) block on the mpv core lock while it decodes,
+   * so they must not run on the UI thread — that is what made a slider feel dead for the first
+   * half second of a drag.
+   */
+  fun runOnSubtitleStyleWorker(task: () -> Unit) {
+    subtitleStyleWorker.execute(task)
+  }
+
   private fun scheduleSubtitleStyleDrain() {
     if (!subtitleStyleDrainScheduled.compareAndSet(false, true)) return
     subtitleStyleWorker.execute {
