@@ -224,28 +224,26 @@ class PlayerViewModel(
   private val audioPreferences: AudioPreferences by inject()
   private val subtitlesPreferences: SubtitlesPreferences by inject()
 
-  private val assStyleRefreshHandler = android.os.Handler(android.os.Looper.getMainLooper())
-  private val assStyleRefreshRunnable = Runnable { applyAssStyleOverrides() }
+  private var lastForcedAssOverride: Boolean? = null
 
   /**
-   * Re-sends the typography as libass style overrides, so a colour/border/font change shows up on
-   * the current ASS track instead of on the next file load.
+   * Pushes the typography to mpv through its own `sub-*` options.
    *
-   * mpv flags `sub-ass-style-overrides` as a hard subtitle update: every write re-initialises the
-   * ASS renderer and re-processes the track, stalling the frame that is being drawn. A slider calls
-   * this on every tick, so the write is coalesced to the moment the drag settles.
+   * `sub-ass-style-overrides` — what this used to write — is a hard subtitle update: every write
+   * re-decodes the cached subtitle packets, which froze the picture for about a second at the end
+   * of a drag. The `sub-*` options are OSD updates: mpv re-renders the subtitle layer with the new
+   * value on the next frame and nothing else happens, so a change lands while the slider moves.
+   *
+   * ASS tracks only honour those options under `sub-ass-override=force`, so that is switched on as
+   * soon as any field is customised and otherwise left to the user's own choice.
    */
   fun refreshAssStyleOverrides() {
-    assStyleRefreshHandler.removeCallbacks(assStyleRefreshRunnable)
-    assStyleRefreshHandler.postDelayed(assStyleRefreshRunnable, ASS_STYLE_SETTLE_MS)
-  }
-
-  private fun applyAssStyleOverrides() {
-    PlaybackSession.setSubtitleStylePropertyDeferred("sub-ass-style-overrides") {
-      assStyleOverridesForPreferences(
-        subtitlesPreferences,
-        java.io.File(appContext.filesDir, "fonts/"),
-      )
+    val customised =
+      applySubtitleLiveStyle(subtitlesPreferences, java.io.File(appContext.filesDir, "fonts/"))
+    val force = customised || subtitlesPreferences.overrideAssSubs.get()
+    if (force != lastForcedAssOverride) {
+      applySubtitleOverrides(force)
+      lastForcedAssOverride = force
     }
   }
   private val aiPreferences: app.infinity.mpvz.preferences.AiPreferences by inject()
@@ -3076,7 +3074,6 @@ class PlayerViewModel(
 
   private companion object {
     const val TAG = "PlayerViewModel"
-    const val ASS_STYLE_SETTLE_MS = 140L
     const val AUTO_CROP_SAMPLE_COUNT = 7
     const val AUTO_CROP_MIN_VALID_SAMPLES = 3
     const val AUTO_CROP_THUMBNAIL_SIZE = 640
@@ -7732,7 +7729,6 @@ class PlayerViewModel(
     // automatic scope cancellation happens after onCleared(), and a dispatcher worker that is
     // still unwinding can otherwise retain this ViewModel (observed in LeakCanary).
     hostReference.clear()
-    assStyleRefreshHandler.removeCallbacks(assStyleRefreshRunnable)
     if (!hostedInBrowser) {
       realtimeSubtitleService.stop()
     }

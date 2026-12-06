@@ -689,21 +689,26 @@ class PlayerFollowupUiContractTest {
   }
 
   @Test
-  fun assStyleOverrideWriteIsCoalescedAndSubtitleOverlayStaysHiddenForMpv() {
+  fun subtitleStylingUsesLiveMpvOptionsAndKeepsTheOverlayHiddenForMpv() {
     val viewModel = read("app/src/main/java/app/infinity/mpvz/ui/player/PlayerViewModel.kt")
-    val session = read("app/src/main/java/app/infinity/mpvz/ui/player/PlaybackSession.kt")
+    val positioning = read("app/src/main/java/app/infinity/mpvz/ui/player/SubtitlePositioning.kt")
     val layout = read("app/src/main/res/layout/player_layout.xml")
     val activity = read("app/src/main/java/app/infinity/mpvz/ui/player/PlayerActivity.kt")
     val refresh = viewModel.substringAfter("fun refreshAssStyleOverrides() {")
-      .substringBefore("private fun applyAssStyleOverrides()")
+      .substringBefore("\n  private fun ")
+    val live = positioning.substringAfter("fun applySubtitleLiveStyle(")
+      .substringBefore("\n/**")
     val overlay = layout.substringAfter("<app.infinity.mpvz.ui.player.LibassSubtitleSurfaceView")
       .substringBefore("/>")
 
-    assertTrue(refresh.contains("removeCallbacks(assStyleRefreshRunnable)"))
-    assertTrue(refresh.contains("postDelayed(assStyleRefreshRunnable, ASS_STYLE_SETTLE_MS)"))
-    assertFalse(refresh.contains("setSubtitleStyleProperty("))
-    assertTrue(viewModel.contains("setSubtitleStylePropertyDeferred(\"sub-ass-style-overrides\")"))
-    assertTrue(session.contains("fun setSubtitleStylePropertyDeferred("))
+    assertTrue(refresh.contains("applySubtitleLiveStyle("))
+    assertTrue(refresh.contains("applySubtitleOverrides("))
+    assertFalse(refresh.contains("sub-ass-style-overrides"))
+    assertTrue(live.contains("\"sub-font\""))
+    assertTrue(live.contains("\"sub-font-size\"") || live.contains("fontSize.isSet()"))
+    assertTrue(live.contains("\"sub-color\""))
+    assertTrue(live.contains("\"sub-border-color\""))
+    assertFalse(live.contains("sub-ass-style-overrides"))
     assertTrue(overlay.contains("android:visibility=\"gone\""))
     assertTrue(activity.contains("if (!visible) nativeEngineOrNull()?.setSubtitlePresentationVisible(false)"))
   }

@@ -250,6 +250,66 @@ fun applySubtitleOverrides(overrideAssSubs: Boolean) {
   PlaybackSession.setPropertyString("secondary-sub-ass-override", overrideValue)
 }
 
+/** mpv colour literal: `#AARRGGBB`. */
+private fun mpvColorHex(argb: Int): String = "#%08X".format(argb)
+
+private fun subBorderStyleValue(style: SubtitlesBorderStyle): String =
+  when (style) {
+    SubtitlesBorderStyle.OutlineAndShadow -> "outline-and-shadow"
+    SubtitlesBorderStyle.OpaqueBox -> "opaque-box"
+    SubtitlesBorderStyle.BackgroundBox -> "background-box"
+  }
+
+/**
+ * Applies the typography through mpv's own `sub-*` options.
+ *
+ * These carry mpv's OSD change flag: mpv re-renders the subtitle layer with the new value on the
+ * next frame and nothing else happens, so a change shows while the slider is still moving.
+ * `sub-ass-style-overrides`, which this replaces for live edits, is a hard subtitle update — mpv
+ * re-decodes every cached subtitle packet, which froze the picture for about a second.
+ *
+ * ASS tracks honour the `sub-*` options only under `sub-ass-override=force`; returns true when at
+ * least one field is customised so the caller can turn that on.
+ */
+fun applySubtitleLiveStyle(
+  preferences: SubtitlesPreferences,
+  fontsDir: java.io.File? = null,
+): Boolean {
+  fun <T> Preference<T>.customised(): T? = if (isSet()) get() else null
+  fun write(
+    option: String,
+    value: Any?,
+  ) {
+    if (value != null && !MpvConfigOverridePolicy.isOwnedByMpvConf(option)) {
+      PlaybackSession.setSubtitleStyleProperty(option, value)
+    }
+  }
+
+  val font = preferences.font.customised()?.takeIf { it.isNotBlank() }
+  write("sub-font", font?.let { FontFamilyName.resolve(fontsDir, it) })
+  write("sub-bold", preferences.bold.customised()?.let { if (it) "yes" else "no" })
+  write("sub-italic", preferences.italic.customised()?.let { if (it) "yes" else "no" })
+  write("sub-color", preferences.textColor.customised()?.let(::mpvColorHex))
+  write("sub-border-color", preferences.borderColor.customised()?.let(::mpvColorHex))
+  write("sub-border-size", preferences.borderSize.customised())
+  write("sub-shadow-offset", preferences.shadowOffset.customised())
+  write("sub-shadow-color", preferences.shadowColor.customised()?.let(::mpvColorHex))
+  write("sub-back-color", preferences.backgroundColor.customised()?.let(::mpvColorHex))
+  write("sub-border-style", preferences.borderStyle.customised()?.let(::subBorderStyleValue))
+
+  return font != null ||
+    preferences.fontSize.isSet() ||
+    preferences.bold.isSet() ||
+    preferences.italic.isSet() ||
+    preferences.textColor.isSet() ||
+    preferences.borderColor.isSet() ||
+    preferences.borderSize.isSet() ||
+    preferences.shadowOffset.isSet() ||
+    preferences.shadowColor.isSet() ||
+    preferences.backgroundColor.isSet() ||
+    preferences.borderStyle.isSet()
+}
+
 /**
  * libass style-override colour literal (`&HAABBGGRR`), with ASS's inverted alpha: an opaque ARGB
  * value becomes `00`, a fully transparent one `FF`.
