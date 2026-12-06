@@ -231,7 +231,11 @@ class PlayerViewModel(
   fun refreshAssStyleOverrides() {
     val resolved = app.infinity.mpvz.utils.media.FontFamilyName.resolve(
       java.io.File(appContext.filesDir, "fonts/"),
-      subtitlesPreferences.font.get(),
+      // A blank preference means the bundled default font: keeping it blank would drop FontName and
+      // leave ASS tracks on the script's own font instead of the typography screen's.
+      subtitlesPreferences.font.get().ifBlank {
+        app.infinity.mpvz.preferences.BUNDLED_DEFAULT_SUBTITLE_FONT_FAMILY
+      },
     )
     PlaybackSession.setPropertyString(
       "sub-ass-style-overrides",
@@ -4836,6 +4840,50 @@ class PlayerViewModel(
     }
   }
 
+  private data class OptimisticSubtitleSelection(
+    val generation: Long,
+    val primary: Int,
+    val secondary: Int,
+    val token: Long,
+  )
+
+  private val optimisticSubtitleSelectionState =
+    androidx.compose.runtime.mutableStateOf<OptimisticSubtitleSelection?>(null)
+  private var optimisticSubtitleToken = 0L
+
+  private fun showOptimisticSubtitleSelection(primary: Int, secondary: Int) {
+    val token = ++optimisticSubtitleToken
+    optimisticSubtitleSelectionState.value =
+      OptimisticSubtitleSelection(
+        generation = PlaybackSession.state.value.generation,
+        primary = primary,
+        secondary = secondary,
+        token = token,
+      )
+    viewModelScope.launch {
+      delay(1_500)
+      if (optimisticSubtitleSelectionState.value?.token == token) {
+        optimisticSubtitleSelectionState.value = null
+      }
+    }
+  }
+
+  private fun activeOptimisticSubtitleSelection(): Pair<Int, Int>? {
+    val current = optimisticSubtitleSelectionState.value ?: return null
+    if (!PlaybackSession.isCurrentGeneration(current.generation)) {
+      optimisticSubtitleSelectionState.value = null
+      return null
+    }
+    return current.primary to current.secondary
+  }
+
+  fun disableMpvSubtitles() {
+    showOptimisticSubtitleSelection(0, 0)
+    setTrackSelectionId("sid", null)
+    setTrackSelectionId("secondary-sid", null)
+    subtitlesPreferences.autoEnableSubtitles.set(false)
+  }
+
   fun toggleSubtitle(id: Int) {
     // The in-player engine choice is local to this item; it may intentionally differ from the
     // global preference. Route by the renderer that currently owns playback.
@@ -4860,6 +4908,9 @@ class PlayerViewModel(
         val wasOff = primarySid <= 0 && secondarySid <= 0
         val nextSelection = toggleMpvSubtitleSelection(primarySid, secondarySid, id)
         if (nextSelection.primaryId == primarySid && nextSelection.secondaryId == secondarySid) return@withLock
+        // Show the new lanes immediately: mpv's track-list refresh and the subtitle load can take
+        // hundreds of ms, which made picking primary/secondary feel delayed.
+        showOptimisticSubtitleSelection(nextSelection.primaryId, nextSelection.secondaryId)
         val promotingSecondary = nextSelection.primaryId == secondarySid && secondarySid > 0 && nextSelection.secondaryId <= 0
         if (promotingSecondary) {
           if (!PlaybackSession.isCurrentGeneration(generation)) return@withLock
@@ -4892,6 +4943,9 @@ class PlayerViewModel(
     if (activePlaybackEngine.value == PlaybackEngineMode.NATIVE) {
       return subtitleTracks.value.firstOrNull { it.id == id }?.selected == true
     }
+    activeOptimisticSubtitleSelection()?.let { (primary, secondary) ->
+      return (id == primary && primary > 0) || (id == secondary && secondary > 0)
+    }
     val primarySid = getTrackSelectionId("sid")
     val secondarySid = getTrackSelectionId("secondary-sid")
     return (id == primarySid && primarySid > 0) || (id == secondarySid && secondarySid > 0)
@@ -4900,6 +4954,13 @@ class PlayerViewModel(
   fun subtitleSelectionIndicator(id: Int): String? {
     if (activePlaybackEngine.value == PlaybackEngineMode.NATIVE) {
       return if (subtitleTracks.value.firstOrNull { it.id == id }?.selected == true) "P" else null
+    }
+    activeOptimisticSubtitleSelection()?.let { (primary, secondary) ->
+      return when {
+        primary > 0 && id == primary -> "P"
+        secondary > 0 && id == secondary -> "S"
+        else -> null
+      }
     }
     val primarySid = getTrackSelectionId("sid")
     val secondarySid = getTrackSelectionId("secondary-sid")

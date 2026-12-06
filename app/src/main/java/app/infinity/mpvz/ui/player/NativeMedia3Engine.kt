@@ -3,6 +3,7 @@ package app.infinity.mpvz.ui.player
 import android.content.Context
 import android.net.Uri
 import android.os.Handler
+import android.os.HandlerThread
 import android.os.Looper
 import android.os.SystemClock
 import android.provider.OpenableColumns
@@ -53,6 +54,7 @@ import app.infinity.mpvz.ui.browser.music.AudioOutputRouter
 import app.infinity.mpvz.ui.player.LibassSubtitleSurfaceView
 import app.infinity.mpvz.utils.media.FontFamilyName
 import app.infinity.mpvz.preferences.MpvFlowComputeApi
+import app.infinity.mpvz.preferences.BUNDLED_DEFAULT_SUBTITLE_FONT_FAMILY
 import androidx.media3.subtitle.libass.LibassSubtitleRenderer
 import io.github.peerless2012.ass.media.AssHandler
 import io.github.peerless2012.ass.media.extractor.AssMatroskaExtractor
@@ -411,7 +413,7 @@ class NativeMedia3Engine internal constructor(
   private val videoAspect = Media3AspectModeState()
   private var customAspectRatio: Float? = null
   private var subtitleOverlay: LibassSubtitleSurfaceView? = null
-  private var libassRenderer: LibassSubtitleRenderer? = null
+  @Volatile private var libassRenderer: LibassSubtitleRenderer? = null
   private var libassRendererSize: Pair<Int, Int>? = null
   private val externalAssEnabled = mutableMapOf<String, Boolean>()
   private var subtitleScale = 1f
@@ -425,7 +427,31 @@ class NativeMedia3Engine internal constructor(
   private var subtitleBackgroundColor = android.graphics.Color.TRANSPARENT
   private var subtitleBorderSize = 3
   private var subtitlePresentationVisible = true
-  private val subtitleStyleRunnable = Runnable { applyAssStyle() }
+  private val subtitleStyleThread = HandlerThread("mpvz-subtitle-style").apply { start() }
+  private val subtitleStyleHandler = Handler(subtitleStyleThread.looper)
+  private val assStyleCoalesceMs = 60L
+  private val assStyleLock = Any()
+  private val pendingAssStyle =
+    java.util.concurrent.atomic.AtomicReference<AssStyleSnapshot?>(null)
+  private val assStyleRunnable =
+    Runnable {
+      val style = pendingAssStyle.getAndSet(null) ?: return@Runnable
+      // Serialised with release(): a style update must never touch a closed renderer.
+      synchronized(assStyleLock) {
+        runCatching {
+          libassRenderer?.setStyle(
+            style.fontFamily,
+            style.fontSize,
+            style.textColor,
+            style.borderColor,
+            style.backgroundColor,
+            style.borderSize,
+            style.bold,
+            style.italic,
+          )
+        }
+      }
+    }
   private val subtitleViewRunnable = Runnable { configureSubtitleView() }
   private var loopASeconds: Double? = null
   private var loopBSeconds: Double? = null
@@ -1466,7 +1492,12 @@ class NativeMedia3Engine internal constructor(
     italic: Boolean = false,
   ) {
     subtitleFontSize = fontSize.coerceIn(8, 160)
-    subtitleFontFamily = fontFamily?.takeIf { it.isNotBlank() } ?: "sans-serif"
+    // A blank preference means "Default", which the subtitles screen renders with the bundled
+    // font; falling back to the system sans-serif here made native playback look different.
+    subtitleFontFamily = FontFamilyName.resolve(
+      File(appContext.filesDir, "fonts/"),
+      fontFamily?.takeIf { it.isNotBlank() } ?: BUNDLED_DEFAULT_SUBTITLE_FONT_FAMILY,
+    )
     subtitleBold = bold
     subtitleItalic = italic
     subtitleTextColor = textColor
@@ -1485,25 +1516,44 @@ class NativeMedia3Engine internal constructor(
       android.graphics.Color.TRANSPARENT,
       CaptionStyleCompat.EDGE_TYPE_OUTLINE,
       borderColor,
-      android.graphics.Typeface.create(fontFamily?.takeIf { it.isNotBlank() }, typefaceStyle),
+      android.graphics.Typeface.create(subtitleFontFamily, typefaceStyle),
     )
-    loopHandler.removeCallbacks(subtitleStyleRunnable)
-    applyAssStyle()
     loopHandler.removeCallbacks(subtitleViewRunnable)
+    scheduleAssStyleApply()
     configureSubtitleView()
   }
 
-  private fun applyAssStyle() {
-    libassRenderer?.setStyle(
-      subtitleFontFamily,
-      subtitleFontSize,
-      subtitleTextColor,
-      subtitleBorderColor,
-      subtitleBackgroundColor,
-      subtitleBorderSize,
-      subtitleBold,
-      subtitleItalic,
+  private data class AssStyleSnapshot(
+    val fontFamily: String,
+    val fontSize: Int,
+    val textColor: Int,
+    val borderColor: Int,
+    val backgroundColor: Int,
+    val borderSize: Int,
+    val bold: Boolean,
+    val italic: Boolean,
+  )
+
+  /**
+   * Applies libass overrides off the UI thread, coalescing slider ticks. `setStyle` waits on the
+   * renderer monitor that `renderSurface` holds while rasterising a subtitle (hundreds of ms on
+   * 4K ASS), so running it inline froze the sliders and the video.
+   */
+  private fun scheduleAssStyleApply() {
+    pendingAssStyle.set(
+      AssStyleSnapshot(
+        fontFamily = subtitleFontFamily,
+        fontSize = subtitleFontSize,
+        textColor = subtitleTextColor,
+        borderColor = subtitleBorderColor,
+        backgroundColor = subtitleBackgroundColor,
+        borderSize = subtitleBorderSize,
+        bold = subtitleBold,
+        italic = subtitleItalic,
+      ),
     )
+    subtitleStyleHandler.removeCallbacks(assStyleRunnable)
+    subtitleStyleHandler.postDelayed(assStyleRunnable, assStyleCoalesceMs)
   }
 
   private fun scheduleSubtitleViewConfiguration() {
@@ -1551,7 +1601,7 @@ class NativeMedia3Engine internal constructor(
         libassRenderer = it
         libassRendererSize = width to height
         view.setRenderer(it)
-        applyAssStyle()
+        scheduleAssStyleApply()
         Log.i(logTag, "libass initialized size=${width}x${height} tracks=0")
       }
     }.onFailure { Log.e(logTag, "libass initialization failed", it) }.getOrNull()
@@ -2046,8 +2096,12 @@ class NativeMedia3Engine internal constructor(
     player.removeListener(listener)
     player.removeAnalyticsListener(analyticsListener)
     attachedView?.player = null
-    subtitleOverlay?.setRenderer(null)
-    libassRenderer?.close()
+    subtitleStyleHandler.removeCallbacksAndMessages(null)
+    subtitleStyleThread.quitSafely()
+    synchronized(assStyleLock) {
+      pendingAssStyle.set(null)
+      closeSubtitleOverlay()
+    }
     libassRendererSize = null
     libassRenderer = null
     libassRendererSize = null
@@ -2058,6 +2112,11 @@ class NativeMedia3Engine internal constructor(
     player.release()
     media3FlowSink?.release()
   }
+  private fun closeSubtitleOverlay() {
+    subtitleOverlay?.setRenderer(null)
+    libassRenderer?.close()
+  }
+
   private fun isPreparedSourceLocal(): Boolean =
     preparationUri?.toString()?.let { shouldBypassNativeReadCache(it) } == true
 

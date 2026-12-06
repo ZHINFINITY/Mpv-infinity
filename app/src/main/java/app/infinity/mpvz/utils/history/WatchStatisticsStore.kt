@@ -116,6 +116,28 @@ internal object WatchStatisticsStore {
       preferences(context).getBoolean(INITIALIZED_KEY, false)
     }
 
+  /** Replaces the persisted snapshot as one locked operation, e.g. after a settings restore. */
+  fun restoreSnapshot(
+    context: Context,
+    count: Int,
+    itemKeys: String,
+    aliasKeys: String,
+  ) {
+    synchronized(lock) {
+      check(
+        preferences(context)
+          .edit()
+          .putBoolean(INITIALIZED_KEY, true)
+          .putInt(COUNT_KEY, count.coerceIn(0, WatchStatisticsState.MAX_ITEMS))
+          .putString(ITEM_KEYS_KEY, itemKeys)
+          .putString(ALIAS_KEYS_KEY, aliasKeys)
+          .commit(),
+      ) {
+        "Unable to restore Watch Statistics"
+      }
+    }
+  }
+
   fun backfillIfNeeded(
     context: Context,
     history: List<RecentlyPlayedEntity>,
