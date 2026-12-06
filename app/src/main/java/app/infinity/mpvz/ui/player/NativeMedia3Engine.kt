@@ -429,21 +429,27 @@ class NativeMedia3Engine internal constructor(
   private val subtitleStyleThread = HandlerThread("mpvz-subtitle-style").apply { start() }
   private val subtitleStyleHandler = Handler(subtitleStyleThread.looper)
   private val assStyleCoalesceMs = 60L
-  private var pendingAssStyle: AssStyleSnapshot? = null
+  private val assStyleLock = Any()
+  private val pendingAssStyle =
+    java.util.concurrent.atomic.AtomicReference<AssStyleSnapshot?>(null)
   private val assStyleRunnable =
     Runnable {
-      val style = pendingAssStyle ?: return@Runnable
-      pendingAssStyle = null
-      libassRenderer?.setStyle(
-        style.fontFamily,
-        style.fontSize,
-        style.textColor,
-        style.borderColor,
-        style.backgroundColor,
-        style.borderSize,
-        style.bold,
-        style.italic,
-      )
+      val style = pendingAssStyle.getAndSet(null) ?: return@Runnable
+      // Serialised with release(): a style update must never touch a closed renderer.
+      synchronized(assStyleLock) {
+        runCatching {
+          libassRenderer?.setStyle(
+            style.fontFamily,
+            style.fontSize,
+            style.textColor,
+            style.borderColor,
+            style.backgroundColor,
+            style.borderSize,
+            style.bold,
+            style.italic,
+          )
+        }
+      }
     }
   private val subtitleViewRunnable = Runnable { configureSubtitleView() }
   private var loopASeconds: Double? = null
@@ -1528,7 +1534,7 @@ class NativeMedia3Engine internal constructor(
    * 4K ASS), so running it inline froze the sliders and the video.
    */
   private fun scheduleAssStyleApply() {
-    pendingAssStyle =
+    pendingAssStyle.set(
       AssStyleSnapshot(
         fontFamily = subtitleFontFamily,
         fontSize = subtitleFontSize,
@@ -1538,7 +1544,8 @@ class NativeMedia3Engine internal constructor(
         borderSize = subtitleBorderSize,
         bold = subtitleBold,
         italic = subtitleItalic,
-      )
+      ),
+    )
     subtitleStyleHandler.removeCallbacks(assStyleRunnable)
     subtitleStyleHandler.postDelayed(assStyleRunnable, assStyleCoalesceMs)
   }
@@ -2085,8 +2092,10 @@ class NativeMedia3Engine internal constructor(
     attachedView?.player = null
     subtitleStyleHandler.removeCallbacksAndMessages(null)
     subtitleStyleThread.quitSafely()
-    subtitleOverlay?.setRenderer(null)
-    libassRenderer?.close()
+    synchronized(assStyleLock) {
+      pendingAssStyle.set(null)
+      closeSubtitleOverlay()
+    }
     libassRendererSize = null
     libassRenderer = null
     libassRendererSize = null
@@ -2097,6 +2106,11 @@ class NativeMedia3Engine internal constructor(
     player.release()
     media3FlowSink?.release()
   }
+  private fun closeSubtitleOverlay() {
+    subtitleOverlay?.setRenderer(null)
+    libassRenderer?.close()
+  }
+
   private fun isPreparedSourceLocal(): Boolean =
     preparationUri?.toString()?.let { shouldBypassNativeReadCache(it) } == true
 

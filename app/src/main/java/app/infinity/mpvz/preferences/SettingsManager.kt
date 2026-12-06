@@ -454,21 +454,16 @@ class SettingsManager(
           val target = File(context.filesDir, WATCH_STATS_FILE)
           val temp = File(target.parentFile, "${target.name}.tmp")
           temp.writeText(json)
+          // Atomic rename only: if it fails the existing snapshot stays untouched. A plain
+          // REPLACE_EXISTING fallback could remove or partly replace the old file on failure.
           runCatching {
               java.nio.file.Files.move(
                 temp.toPath(),
                 target.toPath(),
-                java.nio.file.StandardCopyOption.REPLACE_EXISTING,
                 java.nio.file.StandardCopyOption.ATOMIC_MOVE,
               )
             }
-            .recoverCatching {
-              java.nio.file.Files.move(
-                temp.toPath(),
-                target.toPath(),
-                java.nio.file.StandardCopyOption.REPLACE_EXISTING,
-              )
-            }
+            .onFailure { temp.delete() }
             .getOrThrow()
           watchStatsRepository.reloadFromDisk()
           stats.imported++
