@@ -569,25 +569,10 @@ private fun WeeklyActivityBentoCard(
         }
       }
 
-      // Tapped day's own watch data: sessions and what was watched that day.
+      // Tapped day's own watch data: what was watched that day.
       val dayMedia = selectedDay?.media?.values.orEmpty().sortedByDescending { it.seconds }
-      if (selectedWatchTime > 0L || dayMedia.isNotEmpty()) {
+      if (dayMedia.isNotEmpty()) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-          Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-          ) {
-            Text(
-              text = stringResource(R.string.watch_stats_sessions),
-              style = MaterialTheme.typography.labelMedium,
-              color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Text(
-              text = (selectedDay?.sessions ?: 0L).toString(),
-              style = MaterialTheme.typography.labelLargeEmphasized,
-            )
-          }
           dayMedia.take(4).forEach { item ->
             Row(
               modifier = Modifier.fillMaxWidth(),
