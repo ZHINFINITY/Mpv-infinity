@@ -17,6 +17,7 @@ import android.view.Surface
 import app.infinity.mpvz.data.network.proxy.HlsStreamingProxy
 import app.infinity.mpvz.data.network.proxy.DirectLinkProxy
 import app.infinity.mpvz.data.network.proxy.NetworkStreamingProxy
+import app.infinity.mpvz.domain.archive.ZipArchiveMedia
 import app.infinity.mpvz.domain.network.NetworkPlaybackUri
 import app.infinity.mpvz.preferences.DecoderPreferences
 import app.infinity.mpvz.preferences.MpvConfigOverridePolicy
@@ -182,6 +183,7 @@ object PlaybackSession : MPVLib.EventObserver {
     val hlsProxy: HlsStreamingProxy? = null,
     val directLinkProxy: DirectLinkProxy? = null,
     val streamId: String,
+    val archiveDescriptor: android.os.ParcelFileDescriptor? = null,
   )
 
   private data class ResolvedPlayable(
@@ -2323,6 +2325,21 @@ object PlaybackSession : MPVLib.EventObserver {
   }
 
   private fun resolvePlayableUri(item: PlaybackItem): ResolvedPlayable {
+    // ZIP entries play in place: the archive is opened directly (a held descriptor for SAF
+    // sources) and mpv's libarchive demuxer reads the entry, so nothing is copied to app storage.
+    if (ZipArchiveMedia.isPlaybackUri(item.playableUri)) {
+      val context = applicationContext ?: error("Application context is unavailable for ZIP playback")
+      val opened =
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+          kotlinx.coroutines.runBlocking(Dispatchers.IO) { ZipArchiveMedia.openPlayback(context, item.playableUri) }
+        } else {
+          ZipArchiveMedia.openPlayback(context, item.playableUri)
+        }
+      return ResolvedPlayable(
+        opened.uri,
+        NetworkStreamRegistration(streamId = "archive-${streamSequence.incrementAndGet()}", archiveDescriptor = opened.descriptor),
+      )
+    }
     val reference =
       NetworkPlaybackUri.parse(item.playableUri)
         ?: item.networkSource?.let { source ->
@@ -2520,6 +2537,7 @@ object PlaybackSession : MPVLib.EventObserver {
       registration.proxy?.unregisterStream(registration.streamId)
       registration.hlsProxy?.unregisterStream(registration.streamId)
       registration.directLinkProxy?.unregister(registration.streamId)
+      registration.archiveDescriptor?.close()
     }.onFailure { error -> Log.w(TAG, "Failed to release network stream", error) }
   }
 

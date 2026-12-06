@@ -345,16 +345,16 @@ object PlaylistScreen : Screen {
       context = context,
       onPlayZipFile = { uri ->
         scope.launch {
-          val archive =
-            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-              app.infinity.mpvz.domain.archive.ZipArchiveMedia.openForPlayback(context, uri)
-            }
-          if (archive != null) {
-            app.infinity.mpvz.utils.media.MediaUtils.playFile(
-              source = archive.absolutePath,
+          // Plays every entry straight out of the archive through mpv's libarchive demuxer; the
+          // ZIP is never copied into app storage.
+          val videos =
+            runCatching { app.infinity.mpvz.domain.archive.ZipArchiveMedia.playlistContent(context, uri) }
+              .getOrNull()
+          if (!videos.isNullOrEmpty()) {
+            app.infinity.mpvz.utils.media.MediaUtils.playFiles(
+              videos = videos,
               context = context,
               launchSource = "zip_archive",
-              title = archive.nameWithoutExtension,
             )
           } else {
             android.widget.Toast

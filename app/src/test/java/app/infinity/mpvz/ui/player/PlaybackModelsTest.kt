@@ -21,6 +21,19 @@ class PlaybackModelsTest {
   }
 
   @Test
+  fun zipEntryAlwaysPlaysThroughMpvEngine() {
+    // Only mpv's libarchive demuxer can open `archive://` sources; Native would fail on them.
+    val item =
+      PlaybackItem(
+        stableId = "zip-entry",
+        originalUri = "archive:///storage/emulated/0/Download/Show.zip|Season 1/Episode 1.mkv",
+        title = "Episode 1",
+      )
+
+    assertEquals(PlaybackEngineMode.MPV, resolvePlaybackEngineMode(PlaybackEngineMode.NATIVE, item, videoHint = true))
+  }
+
+  @Test
   fun nativePreferencePassesThroughForExtensionlessStreamVideo() {
     val item =
       PlaybackItem(

@@ -293,6 +293,7 @@ internal fun Uri.resolveUri(
         ?: if (allowFdFallback) null else normalizedUri.toString()
     "data" -> "data://${normalizedUri.schemeSpecificPart}"
     "magnet", "torrent" -> normalizedUri.toString()
+    "archive" -> normalizedUri.toString()
     NetworkPlaybackUri.SCHEME -> normalizedUri.toString()
     in Utils.PROTOCOLS -> normalizedUri.toString()
     else -> {

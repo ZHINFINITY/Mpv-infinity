@@ -1,11 +1,23 @@
 package app.infinity.mpvz.ui.browser.playlist
 
+import app.infinity.mpvz.domain.archive.ZipArchiveMedia
+import java.io.File
+import java.io.RandomAccessFile
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
 
 private data class PlaylistFixture(val name: String, val radio: Boolean)
 private data class ItemFixture(val category: String?, val favorite: Boolean)
 
+@RunWith(RobolectricTestRunner::class)
+@Config(application = android.app.Application::class)
 class PlaylistPresentationPolicyTest {
   @Test fun filtersPlaylistNamesIgnoringCaseAndWhitespace() {
     val items = listOf(PlaylistFixture("News", false), PlaylistFixture("Rock", false))
@@ -60,5 +72,62 @@ class PlaylistPresentationPolicyTest {
       PlaylistPresentationPolicy.emptyKind(false, false, false, false, false, true))
     assertEquals(PlaylistPresentationPolicy.EmptyKind.VIDEOS,
       PlaylistPresentationPolicy.emptyKind(false, false, false, false, false, false))
+  }
+
+  @Test fun zipPlaybackUriKeepsTheOriginalArchiveInsteadOfACopiedPath() {
+    val archive = "/storage/emulated/0/Download/Show.zip"
+    val uri = ZipArchiveMedia.playbackUri(archive, "Season 1/Episode 2.mkv")
+
+    assertEquals("archive://$archive|Season 1/Episode 2.mkv", uri)
+    assertEquals(archive, ZipArchiveMedia.sourceOf(uri))
+    assertEquals("Season 1/Episode 2.mkv", ZipArchiveMedia.entryPathOf(uri))
+    assertEquals("Show › Season 1 › Episode 2", ZipArchiveMedia.displayPath(uri))
+  }
+
+  @Test fun zipArchiveDirectoryListsEveryEntryNotJustTheFirst() {
+    val directory = File(System.getProperty("java.io.tmpdir"), "zip-archive-${System.nanoTime()}")
+    directory.mkdirs()
+    val archive = File(directory, "Show.zip")
+    val entryNames = listOf("Season 1/Episode 1.mkv", "Season 1/Episode 2.mkv", "Season 1/cover.jpg", "notes.txt")
+    ZipOutputStream(archive.outputStream()).use { zip ->
+      entryNames.forEach { name ->
+        zip.putNextEntry(ZipEntry(name))
+        zip.write(ByteArray(16))
+        zip.closeEntry()
+      }
+    }
+
+    val entries = RandomAccessFile(archive, "r").use { ZipArchiveMedia.readCentralDirectory(it.channel) }
+    assertEquals(entryNames, entries.map { it.name })
+
+    archive.delete()
+    directory.delete()
+  }
+
+  @Test fun zipArchiveMediaQueuesEveryPlayableEntryWithoutCopyingTheArchive() {
+    val context = RuntimeEnvironment.getApplication()
+    val directory = File(context.cacheDir, "zip-${System.nanoTime()}").apply { mkdirs() }
+    val archive = File(directory, "Show.zip")
+    val names = listOf("Season 1/Episode 1.mkv", "Season 1/Episode 2.mkv", "Season 1/cover.jpg", "notes.txt")
+    ZipOutputStream(archive.outputStream()).use { zip ->
+      names.forEach { name ->
+        zip.putNextEntry(ZipEntry(name))
+        zip.write(ByteArray(16))
+        zip.closeEntry()
+      }
+    }
+
+    val videos = ZipArchiveMedia.allMedia(context, archive.absolutePath, includeAudio = true).getOrThrow()
+
+    assertEquals(listOf("Episode 1", "Episode 2"), videos.map { it.title })
+    videos.forEach { video ->
+      assertEquals(archive.absolutePath, ZipArchiveMedia.sourceOf(video.uri.toString()))
+      assertTrue(video.uri.toString().startsWith("archive://${archive.absolutePath}|"))
+    }
+    // Only the picked archive exists: playback never copies it into app storage.
+    assertEquals(listOf(archive), directory.listFiles()?.toList())
+
+    archive.delete()
+    directory.delete()
   }
 }
