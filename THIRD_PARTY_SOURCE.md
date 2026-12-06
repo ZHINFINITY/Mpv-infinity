@@ -8,8 +8,8 @@ SHA-256 values below are for the files in this checkout, not for an upstream dow
 
 | Checked-in file | Role / version recorded by this tree | SHA-256 |
 |---|---|---|
-| `app/libs/mpvlib.aar` | Standard all-ABI MPV AAR; MPV `f5bcfb195412e0ca733eac2e850879cd3b1ded18` (`v0.41.0-dev-gf5bcfb195`), FFmpeg `n9.0` | `3b8b283a012a996260464e02c31c55f3b5e4058c03f3de93b761f632b7284f09` |
-| `app/libs/mpvlib-no-vulkun.aar` | No-Vulkan all-ABI MPV AAR; same MPV/FFmpeg pins as above | `533733375452a760e13c5f46fa3ad49a6280c140843afdac56c310c8220fe8d1` |
+| `app/libs/mpvlib.aar` | Standard all-ABI MPV AAR; MPV `f5bcfb195412e0ca733eac2e850879cd3b1ded18` (`v0.41.0-dev-gf5bcfb195`), FFmpeg `n9.0` | `2a1473006cf53c2276b42783d6a8914ae55a0b535e3fd0ac29daa4a64ecf0da7` |
+| `app/libs/mpvlib-no-vulkun.aar` | No-Vulkan all-ABI MPV AAR; same MPV/FFmpeg pins as above | `5329d780a5924f5de054eda2094ff92b47bc211d18e4c723a0dadadecda09a01` |
 | `app/src/main/jniLibs/arm64-v8a/libffmpeg_exec.so` | Standalone FFmpeg helper, arm64-v8a; upstream project labels its FFmpeg line `9.0` | `9085507b0dc32643b4d6d084a7e7d3469ef17907a7ba15c22d3997ed09c932aa` |
 | `app/src/main/jniLibs/arm64-v8a/libffprobe_exec.so` | Standalone FFprobe helper, arm64-v8a; upstream project labels its FFmpeg line `9.0` | `d8e929fcb2b3b5a1a7c8dc234f6d98834eaf8ff2ce408a85060a470b243e0bb5` |
 | `app/src/main/jniLibs/arm64-v8a/libpython.so` | Embedded CPython runtime, arm64-v8a; application bundle is labelled Python `3.13.12` | `e41982d1d30ec6de8a2e71b4cb46d67849ee00e85a78685064a1573e2d610d90` |
