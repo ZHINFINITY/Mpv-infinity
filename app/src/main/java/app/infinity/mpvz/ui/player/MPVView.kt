@@ -1244,17 +1244,9 @@ class MPVView(
     PlaybackSession.setOptionString("secondary-sub-pos", secondarySubPos.toString())
     PlaybackSession.setOptionString(
       "sub-ass-style-overrides",
-      assStyleOverrides(
-        font = preferredFont,
-        bold = bold == "yes",
-        italic = italic == "yes",
-        textColor = subtitlesPreferences.textColor.get(),
-        borderColor = subtitlesPreferences.borderColor.get(),
-        borderSize = subtitlesPreferences.borderSize.get(),
-        borderStyle = subtitlesPreferences.borderStyle.get(),
-        shadowOffset = subtitlesPreferences.shadowOffset.get(),
-        shadowColor = subtitlesPreferences.shadowColor.get(),
-        backgroundColor = subtitlesPreferences.backgroundColor.get(),
+      assStyleOverridesForPreferences(
+        subtitlesPreferences,
+        java.io.File("${context.filesDir.path}/fonts/"),
       ),
     )
   }

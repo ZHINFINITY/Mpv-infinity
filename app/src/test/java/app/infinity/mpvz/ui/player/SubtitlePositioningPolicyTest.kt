@@ -59,6 +59,15 @@ class SubtitlePositioningPolicyTest {
   }
 
   @Test
+  fun assStyleOverridesOmitFieldsLeftAtTheirDefault() {
+    // A field the user never touched (or cleared with Reset) must not be sent: every field in
+    // --sub-ass-style-overrides replaces the ASS script's own value for all of its styles, so a
+    // default typography would restyle the script instead of showing its own font and colours.
+    assertEquals("", assStyleOverrides())
+    assertEquals("Outline=4", assStyleOverrides(borderSize = 4))
+  }
+
+  @Test
   fun assOverridePreferenceMapsToOneModeWithLiveSliders() {
     // With the preference off the script keeps its own font/size, but "scale" still applies the
     // user's sub-scale and sub-pos, so the sliders work without a pinch first.

@@ -3,8 +3,10 @@ package androidx.media3.subtitle.libass;
 import android.util.Log;
 import android.util.Size;
 import androidx.annotation.Nullable;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.nio.charset.StandardCharsets;
 
@@ -18,7 +20,23 @@ public final class LibassSubtitleRenderer implements AutoCloseable {
   private static final String TAG = "Media3Libass";
   private final Map<String, Integer> tracks = new LinkedHashMap<>();
   private final Map<String, byte[]> trackData = new LinkedHashMap<>();
+  private final Map<String, List<Sample>> trackSamples = new LinkedHashMap<>();
+  private final Map<String, Boolean> trackEnabled = new LinkedHashMap<>();
+  private int styleFieldMask;
   private volatile Size size;
+
+  /** A sample as it was handed to libass, kept so a track can be rebuilt without losing events. */
+  private static final class Sample {
+    private final byte[] data;
+    private final long timestampUs;
+    private final long durationUs;
+
+    Sample(byte[] data, long timestampUs, long durationUs) {
+      this.data = data;
+      this.timestampUs = timestampUs;
+      this.durationUs = durationUs;
+    }
+  }
   private volatile long nativeHandle;
   private byte[] frame;
 
@@ -65,6 +83,8 @@ public final class LibassSubtitleRenderer implements AutoCloseable {
     }
     Integer old = tracks.remove(id);
     trackData.remove(id);
+    trackSamples.remove(id);
+    trackEnabled.remove(id);
     if (old != null) LibassNative.nativeRemoveTrack(nativeHandle, old);
     int nativeId = LibassNative.nativeAddTrack(nativeHandle, assData);
     if (nativeId < 0) {
@@ -77,12 +97,25 @@ public final class LibassSubtitleRenderer implements AutoCloseable {
     return true;
   }
 
-  /** Applies subtitle-sheet values to libass; native re-applies them to all live tracks. */
+  /**
+   * Applies subtitle-sheet values to libass; native re-applies them to all live tracks. Only the
+   * fields named by {@code fieldMask} are forced, so a setting the user never changed leaves the
+   * ASS script its own font, colours, size and border.
+   */
   public synchronized boolean setStyle(String fontName, int fontSize, int primaryColor,
-      int outlineColor, int backgroundColor, int borderSize, boolean bold, boolean italic) {
+      int outlineColor, int backgroundColor, int borderSize, boolean bold, boolean italic,
+      int fieldMask) {
     checkOpen();
-    return LibassNative.nativeSetStyle(nativeHandle, fontName, fontSize, primaryColor,
-        outlineColor, backgroundColor, borderSize, bold, italic);
+    boolean applied = LibassNative.nativeSetStyle(nativeHandle, fontName, fontSize, primaryColor,
+        outlineColor, backgroundColor, borderSize, bold, italic, fieldMask);
+    if (!applied) return false;
+    // libass bakes ass_process_force_style into each parsed track, so a field that stops being
+    // forced (Reset, or a default picked again) cannot be un-forced in place. Rebuilding the
+    // tracks from their documents and replaying the samples rebuilds them untouched, which is
+    // what shows the script's original styling again.
+    if ((styleFieldMask & ~fieldMask) != 0) rebuildTracks();
+    styleFieldMask = fieldMask;
+    return true;
   }
 
   /** Registers an attached or application-provided font with libass. */
@@ -99,8 +132,45 @@ public final class LibassSubtitleRenderer implements AutoCloseable {
     eventData = ensureCanonicalAssLayer(eventData);
     boolean appended = nativeId != null
         && LibassNative.nativeAppendEvent(nativeHandle, nativeId, eventData, timestampUs, durationUs);
-    if (!appended) Log.e(TAG, "event_append_failed id=" + id + " bytes=" + eventData.length);
+    if (!appended) {
+      Log.e(TAG, "event_append_failed id=" + id + " bytes=" + eventData.length);
+    } else if (trackData.containsKey(id)) {
+      List<Sample> samples = trackSamples.get(id);
+      if (samples == null) {
+        samples = new ArrayList<>();
+        trackSamples.put(id, samples);
+      }
+      samples.add(new Sample(eventData, timestampUs, durationUs));
+    }
     return appended;
+  }
+
+  /** Rebuilds every live track from its document and replays the samples seen so far. */
+  private void rebuildTracks() {
+    for (Map.Entry<String, Integer> entry : new ArrayList<>(tracks.entrySet())) {
+      String id = entry.getKey();
+      byte[] document = trackData.get(id);
+      if (document == null) continue;
+      LibassNative.nativeRemoveTrack(nativeHandle, entry.getValue());
+      int nativeId = LibassNative.nativeAddTrack(nativeHandle, document);
+      if (nativeId < 0) {
+        tracks.remove(id);
+        continue;
+      }
+      tracks.put(id, nativeId);
+      List<Sample> samples = trackSamples.get(id);
+      if (samples != null) {
+        for (Sample sample : samples) {
+          LibassNative.nativeAppendEvent(nativeHandle, nativeId, sample.data,
+              sample.timestampUs, sample.durationUs);
+        }
+      }
+      if (Boolean.FALSE.equals(trackEnabled.get(id))) {
+        LibassNative.nativeSetTrackEnabled(nativeHandle, nativeId, false);
+      }
+      Log.i(TAG, "track_rebuilt id=" + id + " nativeId=" + nativeId
+          + " samples=" + (samples == null ? 0 : samples.size()));
+    }
   }
 
   /** Ensures libass receives Dialogue: Layer,Start,End,Style,... rather than Start,End,Style,... . */
@@ -152,6 +222,8 @@ public final class LibassSubtitleRenderer implements AutoCloseable {
     checkOpen();
     Integer nativeId = tracks.remove(id);
     trackData.remove(id);
+    trackSamples.remove(id);
+    trackEnabled.remove(id);
     boolean removed = nativeId != null && LibassNative.nativeRemoveTrack(nativeHandle, nativeId);
     Log.i(TAG, "track_removed id=" + id + " removed=" + removed + " count=" + tracks.size());
     return removed;
@@ -160,6 +232,7 @@ public final class LibassSubtitleRenderer implements AutoCloseable {
   public synchronized boolean setTrackEnabled(String id, boolean enabled) {
     checkOpen();
     Integer nativeId = tracks.get(id);
+    trackEnabled.put(id, enabled);
     boolean changed = nativeId != null && LibassNative.nativeSetTrackEnabled(nativeHandle, nativeId, enabled);
     Log.i(TAG, "track_enabled id=" + id + " enabled=" + enabled + " changed=" + changed);
     return changed;
@@ -201,6 +274,8 @@ public final class LibassSubtitleRenderer implements AutoCloseable {
       nativeHandle = 0;
       tracks.clear();
       trackData.clear();
+      trackSamples.clear();
+      trackEnabled.clear();
       frame = null;
       Log.i(TAG, "released");
     }

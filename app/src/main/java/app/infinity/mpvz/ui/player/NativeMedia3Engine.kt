@@ -422,6 +422,7 @@ class NativeMedia3Engine internal constructor(
   private var subtitleFontFamily = "sans-serif"
   private var subtitleBold = false
   private var subtitleItalic = false
+  private var subtitleStyleFieldMask = 0
   private var subtitleTextColor = android.graphics.Color.WHITE
   private var subtitleBorderColor = android.graphics.Color.BLACK
   private var subtitleBackgroundColor = android.graphics.Color.TRANSPARENT
@@ -448,6 +449,7 @@ class NativeMedia3Engine internal constructor(
             style.borderSize,
             style.bold,
             style.italic,
+            style.fieldMask,
           )
         }
       }
@@ -1490,7 +1492,9 @@ class NativeMedia3Engine internal constructor(
     fontFamily: String? = null,
     bold: Boolean = false,
     italic: Boolean = false,
+    fieldMask: Int = 0,
   ) {
+    subtitleStyleFieldMask = fieldMask
     subtitleFontSize = fontSize.coerceIn(8, 160)
     // A blank preference means "Default", which the subtitles screen renders with the bundled
     // font; falling back to the system sans-serif here made native playback look different.
@@ -1532,6 +1536,7 @@ class NativeMedia3Engine internal constructor(
     val borderSize: Int,
     val bold: Boolean,
     val italic: Boolean,
+    val fieldMask: Int,
   )
 
   /**
@@ -1550,6 +1555,7 @@ class NativeMedia3Engine internal constructor(
         borderSize = subtitleBorderSize,
         bold = subtitleBold,
         italic = subtitleItalic,
+        fieldMask = subtitleStyleFieldMask,
       ),
     )
     subtitleStyleHandler.removeCallbacks(assStyleRunnable)

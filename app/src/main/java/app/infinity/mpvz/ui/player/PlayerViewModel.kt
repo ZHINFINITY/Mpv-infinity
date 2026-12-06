@@ -229,27 +229,11 @@ class PlayerViewModel(
    * the current ASS track immediately instead of on the next file load.
    */
   fun refreshAssStyleOverrides() {
-    val resolved = app.infinity.mpvz.utils.media.FontFamilyName.resolve(
-      java.io.File(appContext.filesDir, "fonts/"),
-      // A blank preference means the bundled default font: keeping it blank would drop FontName and
-      // leave ASS tracks on the script's own font instead of the typography screen's.
-      subtitlesPreferences.font.get().ifBlank {
-        app.infinity.mpvz.preferences.BUNDLED_DEFAULT_SUBTITLE_FONT_FAMILY
-      },
-    )
     PlaybackSession.setPropertyString(
       "sub-ass-style-overrides",
-      assStyleOverrides(
-        font = resolved,
-        bold = subtitlesPreferences.bold.get(),
-        italic = subtitlesPreferences.italic.get(),
-        textColor = subtitlesPreferences.textColor.get(),
-        borderColor = subtitlesPreferences.borderColor.get(),
-        borderSize = subtitlesPreferences.borderSize.get(),
-        borderStyle = subtitlesPreferences.borderStyle.get(),
-        shadowOffset = subtitlesPreferences.shadowOffset.get(),
-        shadowColor = subtitlesPreferences.shadowColor.get(),
-        backgroundColor = subtitlesPreferences.backgroundColor.get(),
+      assStyleOverridesForPreferences(
+        subtitlesPreferences,
+        java.io.File(appContext.filesDir, "fonts/"),
       ),
     )
   }

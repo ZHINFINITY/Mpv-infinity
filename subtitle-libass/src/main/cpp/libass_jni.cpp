@@ -321,31 +321,49 @@ Java_androidx_media3_subtitle_libass_LibassNative_nativeSetSize(JNIEnv*, jclass,
   return JNI_TRUE;
 }
 
+// Style fields the app may force onto an ASS track, bit for bit in step with the Kotlin
+// SubtitleStyleFields. ass_set_style_overrides replaces the script's value for every key it
+// names, so a field the user never changed must stay out of the list: forcing the defaults too
+// restyled ASS tracks in the bundled font with our colours and border instead of the script's own.
+namespace {
+constexpr jint kStyleFontName = 1 << 0;
+constexpr jint kStyleFontSize = 1 << 1;
+constexpr jint kStylePrimaryColour = 1 << 2;
+constexpr jint kStyleOutlineColour = 1 << 3;
+constexpr jint kStyleBackColour = 1 << 4;
+constexpr jint kStyleBorder = 1 << 5;
+constexpr jint kStyleBold = 1 << 6;
+constexpr jint kStyleItalic = 1 << 7;
+}  // namespace
+
 extern "C" JNIEXPORT jboolean JNICALL
 Java_androidx_media3_subtitle_libass_LibassNative_nativeSetStyle(JNIEnv* env, jclass, jlong handle,
     jstring fontName, jint fontSize, jint primaryColor, jint outlineColor, jint backgroundColor,
-    jint borderSize, jboolean bold, jboolean italic) {
+    jint borderSize, jboolean bold, jboolean italic, jint fieldMask) {
   auto* state = fromHandle(handle);
-  if (!state || !fontName || fontSize <= 0 || borderSize < 0) return JNI_FALSE;
+  if (!state || fontSize < 0 || borderSize < 0) return JNI_FALSE;
   std::lock_guard lock(state->mutex);
 #if MEDIA3_LIBASS_HAS_NATIVE
-  const char* fontChars = env->GetStringUTFChars(fontName, nullptr);
-  if (!fontChars) return JNI_FALSE;
-  std::string font(fontChars);
-  env->ReleaseStringUTFChars(fontName, fontChars);
   // ass_set_style_overrides expects bare style keys. The Default.* form is
   // ignored by libass, so sheet colour/font/border values never took effect.
-  std::vector<std::string> values = {
-      "FontName=" + font,
-      "FontSize=" + std::to_string(fontSize),
-      "PrimaryColour=" + assColor(primaryColor),
-      "OutlineColour=" + assColor(outlineColor),
-      "BackColour=" + assColor(backgroundColor),
-      "BorderStyle=1",
-      "Outline=" + std::to_string(borderSize),
-      "Bold=" + std::to_string(bold == JNI_TRUE ? 1 : 0),
-      "Italic=" + std::to_string(italic == JNI_TRUE ? 1 : 0),
-  };
+  std::vector<std::string> values;
+  if (fieldMask & kStyleFontName) {
+    if (!fontName) return JNI_FALSE;
+    const char* fontChars = env->GetStringUTFChars(fontName, nullptr);
+    if (!fontChars) return JNI_FALSE;
+    values.push_back("FontName=" + std::string(fontChars));
+    env->ReleaseStringUTFChars(fontName, fontChars);
+  }
+  if (fieldMask & kStyleFontSize) values.push_back("FontSize=" + std::to_string(fontSize));
+  if (fieldMask & kStylePrimaryColour) values.push_back("PrimaryColour=" + assColor(primaryColor));
+  if (fieldMask & kStyleOutlineColour) values.push_back("OutlineColour=" + assColor(outlineColor));
+  if (fieldMask & kStyleBackColour) values.push_back("BackColour=" + assColor(backgroundColor));
+  if (fieldMask & kStyleBorder) {
+    values.push_back("BorderStyle=1");
+    values.push_back("Outline=" + std::to_string(borderSize));
+  }
+  if (fieldMask & kStyleBold) values.push_back("Bold=" + std::to_string(bold == JNI_TRUE ? 1 : 0));
+  if (fieldMask & kStyleItalic) values.push_back("Italic=" + std::to_string(italic == JNI_TRUE ? 1 : 0));
   std::vector<const char*> pointers;
   pointers.reserve(values.size() + 1);
   for (auto& value : values) pointers.push_back(value.c_str());
@@ -360,7 +378,7 @@ Java_androidx_media3_subtitle_libass_LibassNative_nativeSetStyle(JNIEnv* env, jc
   return JNI_TRUE;
 #else
   (void)env; (void)fontName; (void)fontSize; (void)primaryColor; (void)outlineColor;
-  (void)backgroundColor; (void)borderSize; (void)bold; (void)italic;
+  (void)backgroundColor; (void)borderSize; (void)bold; (void)italic; (void)fieldMask;
   return JNI_FALSE;
 #endif
 }

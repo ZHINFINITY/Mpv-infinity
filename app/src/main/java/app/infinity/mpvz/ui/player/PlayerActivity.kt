@@ -618,6 +618,7 @@ class PlayerActivity :
         fontFamily = subtitlesPreferences.font.get(),
         bold = subtitlesPreferences.bold.get(),
         italic = subtitlesPreferences.italic.get(),
+        fieldMask = subtitleStyleFieldMask(subtitlesPreferences),
       )
       nativeEngine.setSubtitleScale(subtitlesPreferences.subScale.get())
       nativeEngine.setSubtitlePosition(subtitlesPreferences.subPos.get())
@@ -1826,6 +1827,7 @@ class PlayerActivity :
             fontFamily = subtitlesPreferences.font.get(),
             bold = subtitlesPreferences.bold.get(),
             italic = subtitlesPreferences.italic.get(),
+            fieldMask = subtitleStyleFieldMask(subtitlesPreferences),
           )
         }
       }
@@ -1859,6 +1861,7 @@ class PlayerActivity :
               fontFamily = font,
               bold = flags.first,
               italic = flags.second,
+              fieldMask = subtitleStyleFieldMask(subtitlesPreferences),
             )
           }
       }
@@ -2728,9 +2731,16 @@ class PlayerActivity :
         var glassDrawerVisible by androidx.compose.runtime.remember { mutableStateOf(false) }
         val surface = if (nativeActive) binding.media3Player.videoSurfaceView as? android.view.SurfaceView
           else binding.player
-        val hdr = hdrMode != HdrScreenMode.OFF ||
+        // Latch HDR for the loaded item: mpv re-emits video-params/gamma (often blank first) on every
+        // track or subtitle change, and a blank reading here stopped glass sampling and flashed the
+        // panes between clear and frosted while the subtitle panel was open.
+        val hdrLatched =
+          androidx.compose.runtime.remember(state.generation, state.currentItem?.stableId) { booleanArrayOf(false) }
+        val hdrSource = hdrMode != HdrScreenMode.OFF ||
           (nativeActive && native.videoDynamicRange in setOf("HDR10", "HLG")) ||
           (!nativeActive && transfer?.lowercase() in setOf("pq", "hlg", "st2084", "smpte2084"))
+        if (hdrSource) hdrLatched[0] = true
+        val hdr = hdrSource || hdrLatched[0]
         app.infinity.mpvz.ui.theme.LiquidGlassBackdropHost(
           surfaceView = surface,
           enabled = glass,
@@ -7505,17 +7515,9 @@ class PlayerActivity :
     // border and font chosen in the sheet are applied here to work with any ASS script.
     PlaybackSession.setPropertyString(
       "sub-ass-style-overrides",
-      assStyleOverrides(
-        font = font,
-        bold = bold,
-        italic = italic,
-        textColor = subtitlesPreferences.textColor.get(),
-        borderColor = subtitlesPreferences.borderColor.get(),
-        borderSize = borderSize,
-        borderStyle = subtitlesPreferences.borderStyle.get(),
-        shadowOffset = shadowOffset,
-        shadowColor = subtitlesPreferences.shadowColor.get(),
-        backgroundColor = subtitlesPreferences.backgroundColor.get(),
+      assStyleOverridesForPreferences(
+        subtitlesPreferences,
+        java.io.File("${filesDir.path}/fonts/"),
       ),
     )
     PlaybackSession.setPropertyFloat("sub-scale", subScale)
