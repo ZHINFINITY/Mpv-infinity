@@ -384,6 +384,10 @@ cmake -S . -B "$build" -G Ninja \\
 	-DENABLE_TEST=OFF -DENABLE_COVERAGE=OFF -DENABLE_WERROR=OFF
 cmake --build "$build" --parallel "$cores"
 cmake --install "$build"
+if ! grep -F '#define HAVE_ZLIB_H 1' "$build/config.h" >/dev/null; then
+	echo "libarchive was configured without zlib; deflate-compressed ZIP entries would fail to read" >&2
+	exit 1
+fi
 pc="$prefix_dir/lib/pkgconfig/libarchive.pc"
 if [ ! -f "$pc" ]; then
 	echo "libarchive install produced no pkg-config file: $pc" >&2

@@ -1579,6 +1579,7 @@ with tempfile.TemporaryDirectory(prefix="mpvflow-builder-patch-test-") as tempor
         "-DENABLE_OPENSSL=OFF",
         "-DCMAKE_POLICY_VERSION_MINIMUM=3.5",
         "libarchive.pc",
+        "HAVE_ZLIB_H 1",
         "/^Libs:/ s/$/ -lz/",
     ):
         assert marker in patched_libarchive, f"static libarchive build is missing {marker!r}"
