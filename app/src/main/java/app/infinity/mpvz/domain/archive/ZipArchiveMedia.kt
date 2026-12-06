@@ -71,8 +71,9 @@ object ZipArchiveMedia {
   )
 
   /**
-   * Lists every playable entry in [uri] as a playable [Video], in archive order, without copying
-   * the archive. Descriptor and directory reads run off the calling thread.
+   * Lists every playable entry in [uri] as a playable [Video], in archive order. The archive is read
+   * in place; only a provider that cannot seek is staged once in the app cache. Descriptor and
+   * directory reads run off the calling thread.
    */
   suspend fun playlistContent(
     context: Context,
