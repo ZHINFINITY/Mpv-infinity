@@ -141,5 +141,51 @@ class PlayerRegressionWiringTest(unittest.TestCase):
         self.assertNotIn('if (isBackgroundPlaybackSessionActive || !MediaPlaybackService.activityForeground) return', handler)
 
 
+    def test_zip_entries_resolve_through_both_load_paths(self):
+        session = source('ui/player/PlaybackSession.kt')
+        for resolver in ('private fun resolvePlayableUri(', 'private suspend fun resolvePlayableUriBounded('):
+            body = session.split(resolver, 1)[1].split('\n  private ', 1)[0]
+            self.assertIn('ZipArchiveMedia.isPlaybackUri(item.playableUri)', body)
+        unbounded = session.split('private fun resolvePlayableUri(', 1)[1].split('\n  private ', 1)[0]
+        bounded = session.split('private suspend fun resolvePlayableUriBounded(', 1)[1].split('\n  private ', 1)[0]
+        self.assertIn('resolveArchivePlayback(item)', unbounded)
+        self.assertIn('resolveArchivePlayback(item)', bounded)
+        self.assertIn('archiveDescriptor', session.split('private data class NetworkStreamRegistration(', 1)[1].split('\n  )', 1)[0])
+
+    def test_zip_entries_open_before_the_session_lock(self):
+        session = source('ui/player/PlaybackSession.kt')
+        # Opening a SAF descriptor under nativeLock stalled every other mpv call, so the queue
+        # selection prepares the entry first and only commits it for the item the queue selects.
+        prepare = session.split('private fun prepareArchiveEntry(', 1)[1].split('\n  private ', 1)[0]
+        self.assertIn('ZipArchiveMedia.isPlaybackUri(peeked.playableUri)', prepare)
+        self.assertIn('withTimeout(ARCHIVE_OPEN_TIMEOUT_MS)', prepare)
+        self.assertIn('resolveArchivePlayback(peeked)', prepare)
+        selected = session.split('private fun playSelected(', 1)[1].split('\n  private ', 1)[0]
+        self.assertLess(
+            selected.index('prepareArchiveEntry(peeked)'),
+            selected.index('nativeLock.withLock'),
+            'the ZIP entry must be opened before the session lock is taken',
+        )
+        self.assertIn('prepared.playableUri == item.playableUri', selected)
+        self.assertIn('pendingPreparedEntry = prepared', selected)
+        # A prepared entry that is never consumed must not keep an archive descriptor open.
+        self.assertIn('releaseNetworkStream', selected)
+        resolver = session.split('private fun resolvePlayableUri(', 1)[1].split('\n  private ', 1)[0]
+        self.assertIn('pendingPreparedEntry', resolver)
+
+    def test_unseekable_zip_sources_are_staged_instead_of_failing(self):
+        archive = source('domain/archive/ZipArchiveMedia.kt')
+        readable = archive.split('private fun readableSource(', 1)[1].split('\n  private ', 1)[0]
+        self.assertIn('openDescriptor(context, uri).close()', readable)
+        self.assertIn('stageArchive(context, uri).absolutePath', readable)
+        staging = archive.split('private fun stageArchive(', 1)[1].split('\n  private ', 1)[0]
+        self.assertIn('openInputStream(uri)', staging)
+        self.assertIn('pruneStagedArchives(directory)', staging)
+        # The reported archive identity stays the picked URI so rescans still match.
+        media = archive.split('fun allMedia(', 1)[1].split('\n  fun ', 1)[0]
+        self.assertIn('readableSource(context, requestedSource)', media)
+        self.assertIn('bucketId = archiveIdentity', archive)
+
+
 if __name__ == '__main__':
     unittest.main()

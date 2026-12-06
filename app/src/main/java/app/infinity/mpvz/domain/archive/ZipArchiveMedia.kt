@@ -48,6 +48,10 @@ object ZipArchiveMedia {
   private const val ZIP64_EOCD_LENGTH = 56
   private const val CENTRAL_HEADER_SIGNATURE = 0x02014b50
   private const val CENTRAL_HEADER_LENGTH = 46
+  private const val STAGING_DIRECTORY = "zip-archive-staging"
+  private const val STAGED_ARCHIVE_LIMIT = 3
+  private const val STAGED_ARCHIVE_MAX_AGE_MS = 3L * 24L * 60L * 60L * 1000L
+  private const val COPY_BUFFER_BYTES = 64 * 1024
 
   internal class ArchiveEntry(
     val name: String,
@@ -76,7 +80,7 @@ object ZipArchiveMedia {
   ): List<Video> =
     withContext(Dispatchers.IO) {
       val source = resolveArchiveSource(uri) ?: throw IOException("Unsupported ZIP source")
-      val videos = allMedia(context, source, includeAudio = true).getOrThrow().distinctBy(Video::path)
+      val videos = allMedia(context, source, includeAudio = true).getOrThrow()
       currentCoroutineContext().ensureActive()
       require(videos.isNotEmpty()) { "ZIP archive contains no playable media" }
       videos
@@ -111,7 +115,7 @@ object ZipArchiveMedia {
     archivePath: String,
     entryPath: String,
   ): String {
-    val entry = normalizeEntryPath(entryPath) ?: error("Unsafe ZIP entry path")
+    val entry = playbackEntryPath(entryPath) ?: error("Unsafe ZIP entry path")
     require(entry.isNotEmpty()) { "ZIP entry path is empty" }
     val escapedArchivePath = archivePath.replace("%", "%25").replace("|", "%7C")
     return "$PLAYBACK_SCHEME://$escapedArchivePath|$entry"
@@ -134,7 +138,7 @@ object ZipArchiveMedia {
       percentDecode(encodedLocation.substring(0, separator))
         ?.let(::normalizeArchiveSource) ?: return null
     val entryPath =
-      normalizeEntryPath(encodedLocation.substring(separator + 1))?.takeIf(String::isNotEmpty) ?: return null
+      playbackEntryPath(encodedLocation.substring(separator + 1)) ?: return null
     return PlaybackLocation(archivePath, entryPath)
   }
 
@@ -167,12 +171,13 @@ object ZipArchiveMedia {
     value: String,
   ): OpenedPlayback {
     val location = parsePlaybackLocation(value) ?: throw IOException("Invalid ZIP entry")
-    if (!location.archivePath.startsWith("content://")) {
-      val file = File(location.archivePath)
+    val source = readableSource(context, location.archivePath)
+    if (!source.startsWith("content://")) {
+      val file = File(source)
       if (!file.isFile || !file.canRead()) throw IOException("ZIP source is unavailable")
-      return OpenedPlayback(playbackUri(location.archivePath, location.entryPath))
+      return OpenedPlayback(playbackUri(source, location.entryPath))
     }
-    val descriptor = openDescriptor(context, Uri.parse(location.archivePath))
+    val descriptor = openDescriptor(context, Uri.parse(source))
     return try {
       // mpv reads the held descriptor through fd:// (not closed by mpv); the session closes it.
       OpenedPlayback("$PLAYBACK_SCHEME://fd://${descriptor.fd}|${location.entryPath}", descriptor)
@@ -188,14 +193,18 @@ object ZipArchiveMedia {
     includeAudio: Boolean,
   ): Result<List<Video>> =
     runCatching {
-      val archiveSource = normalizeArchiveSource(source) ?: throw IOException("Unsupported ZIP source")
-      val archiveFile = File(archiveSource)
-      val archiveName = archiveDisplayName(context, Uri.parse(archiveSource), archiveFile.takeIf(File::isAbsolute))
-      val archiveModified = archiveModifiedMillis(context, archiveSource, archiveFile)
-      readEntries(context, archiveSource).mapNotNull { entry ->
-        val fullPath = normalizedEntryName(entry) ?: return@mapNotNull null
-        if (entry.isDirectory || !isPlayable(fullPath, includeAudio)) return@mapNotNull null
-        videoItem(context, archiveSource, archiveName, archiveModified, entry, fullPath)
+      val requestedSource = normalizeArchiveSource(source) ?: throw IOException("Unsupported ZIP source")
+      val requestedFile = File(requestedSource)
+      val archiveName = archiveDisplayName(context, Uri.parse(requestedSource), requestedFile.takeIf(File::isAbsolute))
+      val archiveModified = archiveModifiedMillis(context, requestedSource, requestedFile)
+      // Providers that hand out pipes cannot be seeked, so they are staged into the app cache; the
+      // reported archive identity stays the picked URI so rescans and "deleted" detection still work.
+      val archiveSource = readableSource(context, requestedSource)
+      readEntries(context, archiveSource).mapIndexedNotNull { index, entry ->
+        val fullPath = normalizedEntryName(entry) ?: return@mapIndexedNotNull null
+        if (entry.isDirectory || !isPlayable(fullPath, includeAudio)) return@mapIndexedNotNull null
+        val selector = playbackEntryPath(entry.name) ?: return@mapIndexedNotNull null
+        videoItem(context, archiveSource, requestedSource, archiveName, archiveModified, entry, fullPath, selector, index)
       }
     }
 
@@ -227,6 +236,61 @@ object ZipArchiveMedia {
     }
   }
 
+  /**
+   * A source that supports positional reads: the URI itself when the provider allows seeking,
+   * otherwise a staged copy in the app cache. Some providers hand out pipes, which cannot be
+   * seeked and would make the ZIP central directory unreadable.
+   */
+  private fun readableSource(
+    context: Context,
+    source: String,
+  ): String {
+    if (!source.startsWith("content://")) return source
+    val uri = Uri.parse(source)
+    if (runCatching { openDescriptor(context, uri).close() }.isSuccess) return source
+    return stageArchive(context, uri).absolutePath
+  }
+
+  /** Caches a pipe-backed archive so it can be read randomly; repeated picks reuse one copy. */
+  private fun stageArchive(
+    context: Context,
+    uri: Uri,
+  ): File {
+    val directory = File(context.cacheDir, STAGING_DIRECTORY).apply { mkdirs() }
+    pruneStagedArchives(directory)
+    val key = "${uri}\u0000${stagedArchiveSize(context, uri)}".hashCode().toUInt().toString(16)
+    val target = File(directory, "$key.zip")
+    if (target.isFile && target.length() > 0L) {
+      target.setLastModified(System.currentTimeMillis())
+      return target
+    }
+    val temporary = File(directory, "$key.part")
+    val input = context.contentResolver.openInputStream(uri) ?: throw IOException("ZIP source is unavailable")
+    input.use { stream -> temporary.outputStream().use { output -> stream.copyTo(output, COPY_BUFFER_BYTES) } }
+    if (!temporary.renameTo(target)) {
+      temporary.delete()
+      throw IOException("Could not stage ZIP archive")
+    }
+    return target
+  }
+
+  private fun stagedArchiveSize(
+    context: Context,
+    uri: Uri,
+  ): Long =
+    runCatching {
+      context.contentResolver
+        .query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)
+        ?.use { cursor -> if (cursor.moveToFirst()) cursor.getLong(0) else 0L }
+    }.getOrNull() ?: 0L
+
+  private fun pruneStagedArchives(directory: File) {
+    val cutoff = System.currentTimeMillis() - STAGED_ARCHIVE_MAX_AGE_MS
+    directory.listFiles()?.sortedByDescending { it.lastModified() }?.forEachIndexed { index, file ->
+      if (file.lastModified() < cutoff || index >= STAGED_ARCHIVE_LIMIT) file.delete()
+    }
+  }
+
   private fun openDescriptor(
     context: Context,
     uri: Uri,
@@ -246,12 +310,13 @@ object ZipArchiveMedia {
     context: Context,
     source: String,
   ): List<ArchiveEntry> {
-    if (source.startsWith("content://")) {
-      return ParcelFileDescriptor.AutoCloseInputStream(openDescriptor(context, Uri.parse(source))).use { stream ->
+    val readable = readableSource(context, source)
+    if (readable.startsWith("content://")) {
+      return ParcelFileDescriptor.AutoCloseInputStream(openDescriptor(context, Uri.parse(readable))).use { stream ->
         readCentralDirectory(stream.channel)
       }
     }
-    return RandomAccessFile(source, "r").use { file -> readCentralDirectory(file.channel) }
+    return RandomAccessFile(readable, "r").use { file -> readCentralDirectory(file.channel) }
   }
 
   private fun readFully(
@@ -327,7 +392,7 @@ object ZipArchiveMedia {
       val next = nameStart + nameLength + extraLength + commentLength
       if (next > directory.limit()) throw ZipException("Truncated ZIP central directory")
 
-      val name = String(bytes, nameStart, nameLength, Charsets.UTF_8)
+      val name = decodeEntryName(bytes, nameStart, nameLength, directory.u16(position + 8))
       var size = directory.u32(position + 24)
       if (size == 0xFFFFFFFFL) {
         var extra = nameStart + nameLength
@@ -370,6 +435,18 @@ object ZipArchiveMedia {
       (time shr 5) and 0x3F,
       (time and 0x1F) * 2,
     ).timeInMillis
+  }
+
+  /** ZIP names use UTF-8 only when the general-purpose flag bit 11 is set; else the legacy CP437. */
+  private fun decodeEntryName(
+    bytes: ByteArray,
+    start: Int,
+    length: Int,
+    generalPurposeFlags: Int,
+  ): String {
+    if (generalPurposeFlags and 0x0800 != 0) return String(bytes, start, length, Charsets.UTF_8)
+    val legacy = runCatching { String(bytes, start, length, java.nio.charset.Charset.forName("IBM437")) }.getOrNull()
+    return legacy?.takeIf { '\uFFFD' !in it } ?: String(bytes, start, length, Charsets.UTF_8)
   }
 
   private fun archiveModifiedMillis(
@@ -419,19 +496,22 @@ object ZipArchiveMedia {
   private fun videoItem(
     context: Context,
     archiveSource: String,
+    archiveIdentity: String,
     archiveName: String,
     archiveModified: Long,
     entry: ArchiveEntry,
     entryPath: String,
+    entrySelector: String,
+    ordinal: Int,
   ): Video {
     val displayName = entryPath.substringAfterLast('/')
     val extension = displayName.substringAfterLast('.', "").lowercase(Locale.ROOT)
     val size = entry.size.coerceAtLeast(0L)
-    val uri = Uri.parse(playbackUri(archiveSource, entryPath))
+    val uri = Uri.parse(playbackUri(archiveSource, entrySelector))
     val modifiedMillis = entry.time.takeIf { it >= 0L } ?: archiveModified
     val isAudio = extension in FileTypeUtils.AUDIO_EXTENSIONS
     return Video(
-      id = "$archiveSource\u0000$entryPath".hashCode().toLong(),
+      id = "$archiveSource\u0000$entrySelector\u0000$ordinal".hashCode().toLong(),
       title = displayName.substringBeforeLast('.', displayName),
       displayName = displayName,
       path = uri.toString(),
@@ -443,7 +523,7 @@ object ZipArchiveMedia {
       dateModified = modifiedMillis / 1000L,
       dateAdded = archiveModified / 1000L,
       mimeType = FileTypeUtils.getMimeTypeFromExtension(extension),
-      bucketId = archiveSource,
+      bucketId = archiveIdentity,
       bucketDisplayName = archiveName,
       width = 0,
       height = 0,
@@ -481,6 +561,25 @@ object ZipArchiveMedia {
     return segments.joinToString("/")
   }
 
+  /**
+   * The entry name mpv must receive: the exact name stored in the archive. libarchive matches it
+   * byte for byte, and members such as `./episode.mkv` and `episode.mkv` are distinct files, so
+   * normalizing here would both break the lookup and collapse two queue entries into one.
+   * Only unsafe names (absolute, drive-lettered or traversing) are rejected.
+   */
+  private fun playbackEntryPath(value: String): String? {
+    if ('\u0000' in value) return null
+    if (value.startsWith('/') ||
+      value.startsWith('\\') ||
+      Regex("^[A-Za-z]:").containsMatchIn(value)
+    ) {
+      return null
+    }
+    val segments = value.replace('\\', '/').split('/').filter { it.isNotEmpty() }
+    if (segments.isEmpty() || segments.any { it == ".." }) return null
+    return value
+  }
+
   private fun isPlayable(
     path: String,
     includeAudio: Boolean,
@@ -513,7 +612,7 @@ object ZipArchiveMedia {
     archive: String,
     rawEntry: String,
   ): String {
-    val entry = rawEntry.trim('/')
+    val entry = normalizeEntryPath(rawEntry) ?: rawEntry.trim('/')
     val entryFolder = entry.substringBeforeLast('/', "")
     val fileName = entry.substringAfterLast('/')
     return buildList {

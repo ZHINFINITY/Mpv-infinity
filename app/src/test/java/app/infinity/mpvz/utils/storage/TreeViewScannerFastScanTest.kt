@@ -90,4 +90,21 @@ class TreeViewScannerFastScanTest {
       tempRoot.deleteRecursively()
     }
   }
+
+  @Test
+  fun ambiguousSiblingFoldersResolveOnlyToTheExactStoredName() {
+    val tempRoot = Files.createTempDirectory("mpv-ambiguous-folder").toFile()
+    try {
+      val first = File(tempRoot, "demon slayer").apply { mkdirs() }
+      val second = File(tempRoot, "Demon Slayer").apply { mkdirs() }
+
+      // Two siblings differ only by case: the exact stored name wins, a case-only mismatch is
+      // ambiguous and must not open the wrong folder's videos.
+      assertEquals(first.absolutePath, resolveExistingStorageDirectory(first.absolutePath)?.absolutePath)
+      assertEquals(second.absolutePath, resolveExistingStorageDirectory(second.absolutePath)?.absolutePath)
+      assertEquals(null, resolveExistingStorageDirectory(File(tempRoot, "DEMON SLAYER").absolutePath)?.absolutePath)
+    } finally {
+      tempRoot.deleteRecursively()
+    }
+  }
 }

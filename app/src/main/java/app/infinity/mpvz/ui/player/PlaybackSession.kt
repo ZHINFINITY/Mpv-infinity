@@ -26,6 +26,11 @@ import app.infinity.mpvz.utils.media.RadioStreamProbe
 import `is`.xyz.mpv.MPVLib
 import `is`.xyz.mpv.MPVNode
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -153,12 +158,20 @@ class PlaybackProperty<T> internal constructor(
 @Suppress("TooManyFunctions")
 object PlaybackSession : MPVLib.EventObserver {
   private const val TAG = "PlaybackSession"
+  private val archiveDescriptorReleaser = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+  /** ZIP entry opened ahead of the lock; consumed by the next [resolvePlayableUri] for that item. */
+  @Volatile private var pendingPreparedEntry: PreparedArchiveEntry? = null
   private const val SEEK_AUDIO_RESTORE_DELAY_MS = 60L
   private const val SEEK_AUDIO_FALLBACK_RESTORE_MS = 750L
   private const val PLAYBACK_TRANSITION_AUDIO_RESTORE_DELAY_MS = 180L
   private const val AMBIENT_SHADER_PREFIX = "ambient_"
   private const val AMBIENT_SHADER_SUFFIX = ".glsl"
   private const val AMBIENT_SCALE_EPSILON = 0.000001
+  private const val ARCHIVE_DESCRIPTOR_LINGER_MS = 5_000L
+
+  /** Upper bound on opening a ZIP entry before the session lock, so a stalled provider cannot hang the UI. */
+  private const val ARCHIVE_OPEN_TIMEOUT_MS = 5_000L
   private val TIMELINE_PROPERTIES =
     setOf(
       "time-pos",
@@ -195,6 +208,11 @@ object PlaybackSession : MPVLib.EventObserver {
       ownedFd?.let { fd -> runCatching { android.os.ParcelFileDescriptor.adoptFd(fd).close() } }
     }
   }
+
+  private data class PreparedArchiveEntry(
+    val playableUri: String,
+    val resolved: ResolvedPlayable,
+  )
 
   private data class ResolvedLoadTransaction(
     val performCommit: () -> Long,
@@ -871,30 +889,61 @@ object PlaybackSession : MPVLib.EventObserver {
     }
 
   fun playQueueItem(index: Int): PlaybackItem? =
-    nativeLock.withLock {
-      // Unresolved torrent episodes need the player screen's streaming engine; loading the raw
-      // magnet/torrent source into mpv would fail and desync the queue.
-      if (_queue.value.items.getOrNull(index)?.requiresTorrentResolution() == true) return@withLock null
-      val item = selectQueueItem(index) ?: return@withLock null
-      load(item)
-      item
-    }
+    playSelected(_queue.value.items.getOrNull(index)) { selectQueueItem(index) }
 
-  fun playNext(): PlaybackItem? =
-    nativeLock.withLock {
-      if (PlaybackQueueReducer.peekNext(_queue.value)?.requiresTorrentResolution() == true) return@withLock null
-      val item = selectNext() ?: return@withLock null
-      load(item)
-      item
-    }
+  fun playNext(): PlaybackItem? = playSelected(PlaybackQueueReducer.peekNext(_queue.value)) { selectNext() }
 
   fun playPrevious(): PlaybackItem? =
-    nativeLock.withLock {
-      if (PlaybackQueueReducer.peekPrevious(_queue.value)?.requiresTorrentResolution() == true) return@withLock null
-      val item = selectPrevious() ?: return@withLock null
-      load(item)
-      item
+    playSelected(PlaybackQueueReducer.peekPrevious(_queue.value)) { selectPrevious() }
+
+  /**
+   * Opens a ZIP entry before the session lock is taken. Opening a SAF descriptor can be slow on a
+   * remote provider, and doing it under [nativeLock] stalled every other mpv call (hasNext,
+   * property reads, the next selection). The wait is bounded and the item is only committed if it
+   * is still the one the queue selects.
+   */
+  private fun prepareArchiveEntry(peeked: PlaybackItem?): PreparedArchiveEntry? {
+    if (peeked == null || !ZipArchiveMedia.isPlaybackUri(peeked.playableUri)) return null
+    return runCatching {
+        val resolved =
+          runBlocking {
+            withTimeout(ARCHIVE_OPEN_TIMEOUT_MS) { resolveArchivePlayback(peeked) }
+          }
+        PreparedArchiveEntry(peeked.playableUri, resolved)
+      }
+      .onFailure { error -> Log.w(TAG, "Could not open ZIP entry before selection; retrying in place", error) }
+      .getOrNull()
+  }
+
+  private fun playSelected(
+    peeked: PlaybackItem?,
+    select: () -> PlaybackItem?,
+  ): PlaybackItem? {
+    // Unresolved torrent episodes need the player screen's streaming engine; loading the raw
+    // magnet/torrent source into mpv would fail and desync the queue.
+    if (peeked?.requiresTorrentResolution() == true) return null
+    val prepared = prepareArchiveEntry(peeked)
+    return try {
+      nativeLock.withLock {
+        val item = select()
+        if (item == null) {
+          prepared?.resolved?.registration?.let(::releaseNetworkStream)
+          return@withLock null
+        }
+        if (prepared != null && prepared.playableUri == item.playableUri) {
+          pendingPreparedEntry = prepared
+        } else {
+          prepared?.resolved?.registration?.let(::releaseNetworkStream)
+        }
+        load(item)
+        item
+      }
+    } catch (error: Throwable) {
+      pendingPreparedEntry = null
+      prepared?.resolved?.registration?.let(::releaseNetworkStream)
+      throw error
     }
+  }
 
   fun load(
     item: PlaybackItem,
@@ -2324,21 +2373,42 @@ object PlaybackSession : MPVLib.EventObserver {
     )
   }
 
+  /**
+   * Opens a ZIP entry in place. SAF archives are exposed through a descriptor that stays open for
+   * the load; the session closes it when the stream is released.
+   */
+  private suspend fun resolveArchivePlayback(item: PlaybackItem): ResolvedPlayable {
+    val context = applicationContext ?: error("Application context is unavailable for ZIP playback")
+    val opened =
+      withContext(Dispatchers.IO) {
+        val result = ZipArchiveMedia.openPlayback(context, item.playableUri)
+        // A bounded open can be cancelled after the descriptor exists; close it here or it leaks.
+        if (!currentCoroutineContext().isActive) {
+          runCatching { result.descriptor?.close() }
+          throw CancellationException("ZIP entry open cancelled")
+        }
+        result
+      }
+    return ResolvedPlayable(
+      opened.uri,
+      NetworkStreamRegistration(
+        streamId = "archive-${streamSequence.incrementAndGet()}",
+        archiveDescriptor = opened.descriptor,
+      ),
+    )
+  }
+
   private fun resolvePlayableUri(item: PlaybackItem): ResolvedPlayable {
+    // A ZIP entry opened before the lock is used as-is when it is still the selected item.
+    pendingPreparedEntry?.let { prepared ->
+      pendingPreparedEntry = null
+      if (prepared.playableUri == item.playableUri) return prepared.resolved
+      prepared.resolved.registration?.let(::releaseNetworkStream)
+    }
     // ZIP entries play in place: the archive is opened directly (a held descriptor for SAF
     // sources) and mpv's libarchive demuxer reads the entry, so nothing is copied to app storage.
     if (ZipArchiveMedia.isPlaybackUri(item.playableUri)) {
-      val context = applicationContext ?: error("Application context is unavailable for ZIP playback")
-      val opened =
-        if (Looper.myLooper() == Looper.getMainLooper()) {
-          kotlinx.coroutines.runBlocking(Dispatchers.IO) { ZipArchiveMedia.openPlayback(context, item.playableUri) }
-        } else {
-          ZipArchiveMedia.openPlayback(context, item.playableUri)
-        }
-      return ResolvedPlayable(
-        opened.uri,
-        NetworkStreamRegistration(streamId = "archive-${streamSequence.incrementAndGet()}", archiveDescriptor = opened.descriptor),
-      )
+      return runBlocking { resolveArchivePlayback(item) }
     }
     val reference =
       NetworkPlaybackUri.parse(item.playableUri)
@@ -2410,6 +2480,11 @@ object PlaybackSession : MPVLib.EventObserver {
   }
 
   private suspend fun resolvePlayableUriBounded(item: PlaybackItem): ResolvedPlayable {
+    // The MPV load path goes through this resolver, so ZIP entries must be opened here too:
+    // without it the raw `archive://content://...|entry` URI reached mpv and failed to load.
+    if (ZipArchiveMedia.isPlaybackUri(item.playableUri)) {
+      return resolveArchivePlayback(item)
+    }
     val reference =
       NetworkPlaybackUri.parse(item.playableUri)
         ?: item.networkSource?.let { source ->
@@ -2537,7 +2612,14 @@ object PlaybackSession : MPVLib.EventObserver {
       registration.proxy?.unregisterStream(registration.streamId)
       registration.hlsProxy?.unregisterStream(registration.streamId)
       registration.directLinkProxy?.unregister(registration.streamId)
-      registration.archiveDescriptor?.close()
+      registration.archiveDescriptor?.let { descriptor ->
+        // mpv can still be reading the outgoing entry while the next one loads, so a hard close on
+        // switch breaks next/previous; release the descriptor shortly after playback moved on.
+        archiveDescriptorReleaser.launch {
+          kotlinx.coroutines.delay(ARCHIVE_DESCRIPTOR_LINGER_MS)
+          runCatching { descriptor.close() }
+        }
+      }
     }.onFailure { error -> Log.w(TAG, "Failed to release network stream", error) }
   }
 

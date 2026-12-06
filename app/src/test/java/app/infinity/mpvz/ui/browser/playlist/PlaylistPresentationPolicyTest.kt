@@ -6,6 +6,7 @@ import java.io.RandomAccessFile
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -99,6 +100,36 @@ class PlaylistPresentationPolicyTest {
 
     val entries = RandomAccessFile(archive, "r").use { ZipArchiveMedia.readCentralDirectory(it.channel) }
     assertEquals(entryNames, entries.map { it.name })
+
+    archive.delete()
+    directory.delete()
+  }
+
+  @Test fun zipMembersThatDifferOnlyByDotSegmentsStayDistinctAndPlayable() {
+    val context = RuntimeEnvironment.getApplication()
+    val directory = File(context.cacheDir, "zip-dupe-${System.nanoTime()}").apply { mkdirs() }
+    val archive = File(directory, "Show.zip")
+    val names = listOf("./Episode 1.mkv", "Episode 1.mkv")
+    ZipOutputStream(archive.outputStream()).use { zip ->
+      names.forEach { name ->
+        zip.putNextEntry(ZipEntry(name))
+        zip.write(ByteArray(16))
+        zip.closeEntry()
+      }
+    }
+
+    // mpv's libarchive lookup matches the stored name byte for byte, so a normalized name would
+    // both play the wrong member and collapse the two queue entries into one.
+    val videos = ZipArchiveMedia.allMedia(context, archive.absolutePath, includeAudio = true).getOrThrow()
+
+    assertEquals(2, videos.size)
+    assertEquals(2, videos.map { it.id }.distinct().size)
+    assertEquals(
+      listOf("./Episode 1.mkv", "Episode 1.mkv"),
+      videos.map { ZipArchiveMedia.entryPathOf(it.uri.toString()) },
+    )
+    assertEquals("./Episode 1.mkv", ZipArchiveMedia.entryPathOf(ZipArchiveMedia.playbackUri(archive.absolutePath, "./Episode 1.mkv")))
+    assertFalse(ZipArchiveMedia.isPlaybackUri("archive://${archive.absolutePath}|../escape.mkv"))
 
     archive.delete()
     directory.delete()

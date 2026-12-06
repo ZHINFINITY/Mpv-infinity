@@ -107,9 +107,13 @@ internal fun resolveExistingStorageDirectory(path: String?): File? {
   val parent = direct.parentFile ?: return null
   if (!parent.isDirectory) return null
   val wantedKey = storageDirectoryNameKey(direct.name) ?: return null
-  return parent.listFiles()?.firstOrNull { candidate ->
-    candidate.isDirectory && storageDirectoryNameKey(candidate.name) == wantedKey
-  }
+  val candidates =
+    parent.listFiles()?.filter { candidate ->
+      candidate.isDirectory && storageDirectoryNameKey(candidate.name) == wantedKey
+    } ?: return null
+  // Siblings that differ only by case or spacing are different folders, so guessing one would open
+  // the wrong folder's videos; resolve only an unambiguous match (or the exact stored name).
+  return candidates.firstOrNull { it.name == direct.name } ?: candidates.singleOrNull()
 }
 
 internal fun mediaPathKey(path: String?): String? {
