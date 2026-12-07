@@ -290,13 +290,16 @@ fun subtitleAssOverrideValue(overrideAssSubs: Boolean): String =
 fun applySubtitleOverrides(overrideAssSubs: Boolean, force: Boolean = false) {
   val value = subtitleAssOverrideValue(overrideAssSubs)
   if (!force && value == appliedAssOverrideValue) return
+  // An option owned by the user's mpv.conf drops the write inside setPropertyString, so the mode
+  // must not be cached as applied. The ownership check is pure Kotlin: reading the property back
+  // here took the native core lock on whichever thread called this, and from a settings-sheet click
+  // that is the UI thread — the ANR in the 03:01 log.
+  appliedAssOverrideValue = if (MpvConfigOverridePolicy.isOwnedByMpvConf("sub-ass-override")) null else value
   PlaybackSession.setPropertyString("sub-ass-override", value)
-  // Only remember the mode when mpv really holds it: an option owned by the user's mpv.conf drops
-  // the write (PlaybackSession.setPropertyString returns early), and caching it anyway left the old
-  // forced styling on screen while the switch read "off".
-  appliedAssOverrideValue = if (PlaybackSession.getPropertyString("sub-ass-override") == value) value else null
   // A loaded track keeps its previous styling until the renderer is rebuilt, which is why the
-  // forced font/size/border sometimes survived turning the switch off.
+  // forced font/size/border sometimes survived turning the switch off. Only a tap pays for this;
+  // a layout pass must stay cheap.
+  if (!force) return
   reselectSubtitleLane("sid")
   reselectSubtitleLane("secondary-sid")
 }

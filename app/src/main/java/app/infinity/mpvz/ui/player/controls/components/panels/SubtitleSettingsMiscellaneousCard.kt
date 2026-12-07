@@ -233,7 +233,9 @@ fun SubtitlesMiscellaneousCard(
                 defaultSecondarySubScale.takeIf { it > 0f } ?: defaultSubScale,
               )
               val defaultOverride = preferences.overrideAssSubs.deleteAndGet()
-              applySubtitleLayout(defaultSubPos, defaultOverride)
+              PlaybackSession.runOnSubtitleStyleWorker {
+                applySubtitleLayout(defaultSubPos, defaultOverride)
+              }
               viewModel.refreshAssStyleOverrides()
               val defaultScaleByWindow = preferences.scaleByWindow.deleteAndGet()
               scaleByWindow = defaultScaleByWindow
