@@ -1184,7 +1184,10 @@ class MPVView(
 
     // One mapping, shared with the runtime writer in SubtitlePositioning, so the initial option and
     // the per-file re-apply can never disagree about which ASS mode is in effect.
-    val assOverride = subtitleAssOverrideValue(subtitlesPreferences.overrideAssSubs.get())
+    val assOverride = subtitleAssOverrideValue(
+      subtitlesPreferences.overrideAssSubs.get(),
+      secondarySubtitleActive = false,
+    )
     PlaybackSession.setOptionString("sub-ass-override", assOverride)
     PlaybackSession.setOptionString("secondary-sub-ass-override", assOverride)
     noteAppliedSubtitleOverride(subtitlesPreferences.overrideAssSubs.get())

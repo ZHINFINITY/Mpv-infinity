@@ -268,9 +268,18 @@ fun isSecondarySubtitleActive(): Boolean = getTrackSelectionId("secondary-sid") 
  * `scale` keeps the script's own look but still applies the user's `--sub-scale` and `--sub-pos`,
  * so the subtitle sliders take effect immediately instead of only after a pinch escalated the
  * mode from `no`.
+ *
+ * A selected secondary subtitle forces both lanes to `force` regardless of the switch, which is
+ * mpvRx's rule (`subtitleAssOverrideValue(forceAssOverride || secondarySubtitleActive)`). It has to
+ * work this way: `sub-ass-override` is an `UPDATE_SUB_HARD` option, and changing it while a
+ * secondary track is attached re-decodes every cached packet of both lanes and leaves the
+ * secondary lane unrendered until that track is selected again. Keeping the value constant while a
+ * secondary is selected means the switch writes nothing and mpv runs no hard reload.
  */
-fun subtitleAssOverrideValue(overrideAssSubs: Boolean): String =
-  if (overrideAssSubs) "force" else "scale"
+fun subtitleAssOverrideValue(
+  overrideAssSubs: Boolean,
+  secondarySubtitleActive: Boolean,
+): String = if (overrideAssSubs || secondarySubtitleActive) "force" else "scale"
 
 /**
  * Switches the mode that decides whether the script keeps its own styling.
@@ -282,7 +291,8 @@ fun subtitleAssOverrideValue(overrideAssSubs: Boolean): String =
  * mode actually changes.
  */
 fun applySubtitleOverrides(overrideAssSubs: Boolean) {
-  val primaryValue = subtitleAssOverrideValue(overrideAssSubs)
+  val secondaryActive = hasSecondarySubtitleTrack()
+  val primaryValue = subtitleAssOverrideValue(overrideAssSubs, secondaryActive)
   if (primaryValue != appliedAssOverrideValue) {
     appliedAssOverrideValue = primaryValue
     PlaybackSession.setPropertyString("sub-ass-override", primaryValue)
@@ -291,10 +301,13 @@ fun applySubtitleOverrides(overrideAssSubs: Boolean) {
   // the script's own styling and drops out of the picture on some tracks. With no secondary track
   // loaded the option is left alone — writing it there is a second hard reload that re-decodes the
   // primary track's packets and changes nothing on screen.
-  if (!hasSecondarySubtitleTrack()) return
-  if (appliedSecondaryAssOverrideValue == "force") return
-  appliedSecondaryAssOverrideValue = "force"
-  PlaybackSession.setPropertyString("secondary-sub-ass-override", "force")
+  if (!secondaryActive) {
+    appliedSecondaryAssOverrideValue = null
+    return
+  }
+  if (appliedSecondaryAssOverrideValue == primaryValue) return
+  appliedSecondaryAssOverrideValue = primaryValue
+  PlaybackSession.setPropertyString("secondary-sub-ass-override", primaryValue)
 }
 
 private fun hasSecondarySubtitleTrack(): Boolean {
@@ -313,7 +326,7 @@ private var appliedSecondaryAssOverrideValue: String? = null
  * [applySubtitleOverrides] call does not skip the write on a core whose per-file option was reset.
  */
 fun noteAppliedSubtitleOverride(overrideAssSubs: Boolean) {
-  appliedAssOverrideValue = subtitleAssOverrideValue(overrideAssSubs)
+  appliedAssOverrideValue = subtitleAssOverrideValue(overrideAssSubs, secondarySubtitleActive = false)
   // The core is initialised with the same value on both lanes, and no secondary track is loaded
   // yet, so this is also what the secondary cache holds.
   appliedSecondaryAssOverrideValue = appliedAssOverrideValue

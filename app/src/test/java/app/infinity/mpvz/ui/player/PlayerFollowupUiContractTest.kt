@@ -1029,11 +1029,13 @@ class PlayerFollowupUiContractTest {
     // Only write a hard subtitle option when the value actually changed.
     assertTrue(positioning.contains("if (appliedSubtitlePositions[option] == value) return"))
 
-    // mpvRx's rule, narrowed: with a secondary lane loaded the secondary override stays "force"
-    // (an unforced secondary loses script styling and can drop out), and with no secondary lane
-    // the option is not touched at all — writing it there is a second hard reload.
-    assertTrue(positioning.contains("if (!hasSecondarySubtitleTrack()) return"))
-    assertTrue(positioning.contains("PlaybackSession.setPropertyString(\"secondary-sub-ass-override\", \"force\")"))
+    // mpvRx's rule: a selected secondary subtitle forces both lanes, so the override switch writes
+    // nothing while one is loaded — flipping sub-ass-override there makes mpv re-decode both lanes
+    // and drops the secondary until its track is selected again. With no secondary lane the
+    // secondary option is not touched at all: writing it is a second hard reload.
+    assertTrue(positioning.contains("if (overrideAssSubs || secondarySubtitleActive) \"force\" else \"scale\""))
+    assertTrue(positioning.contains("if (!secondaryActive) {"))
+    assertTrue(positioning.contains("PlaybackSession.setPropertyString(\"secondary-sub-ass-override\", primaryValue)"))
     // Those properties do not exist in the shipped libmpv: writing them was a native error per
     // call, on the main thread, during picture transform updates. `secondary-sub-scale` does exist
     // and stays (strings on the AAR's libmpv.so export it).
