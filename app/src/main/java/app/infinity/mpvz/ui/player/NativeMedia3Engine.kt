@@ -387,8 +387,10 @@ class NativeMedia3Engine internal constructor(
         .setBackBuffer(10_000, false)
         // Keep a bounded amount of compressed media buffered; the disk cache handles repeated
         // network reads without forcing a large memory buffer on 4K HDR devices.
-        .setTargetBufferBytes(128 * 1024 * 1024)
-        .setPrioritizeTimeOverSizeThresholds(true)
+        .setTargetBufferBytes(96 * 1024 * 1024)
+        // The byte cap has to win: with time prioritized, a 4K remux buffered past it up to the
+        // 180s time ceiling and the Java heap (512 MB clamp on large-heap devices) hit OOM.
+        .setPrioritizeTimeOverSizeThresholds(false)
         .build(),
     )
     // Xiaomi's 4K HDR decoder can report no loading progress while the SurfaceView and codec are
