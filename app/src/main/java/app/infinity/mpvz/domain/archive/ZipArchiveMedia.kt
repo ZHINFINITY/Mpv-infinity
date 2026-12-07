@@ -10,6 +10,7 @@ import android.system.ErrnoException
 import android.system.Os
 import android.system.OsConstants
 import android.text.format.Formatter
+import app.infinity.mpvz.domain.browser.FileSystemItem
 import app.infinity.mpvz.domain.media.model.Video
 import app.infinity.mpvz.utils.storage.FileTypeUtils
 import java.io.EOFException
@@ -38,6 +39,7 @@ import kotlinx.coroutines.withContext
  */
 object ZipArchiveMedia {
   private const val PLAYBACK_SCHEME = "archive"
+  private const val BROWSER_SCHEME = "zip"
 
   private val ARCHIVE_EXTENSIONS = setOf("zip", "cbz")
 
@@ -494,6 +496,105 @@ object ZipArchiveMedia {
         ArchiveChannel(file.channel, file)
       }
     }.getOrNull()
+
+  /** A virtual folder inside an archive, addressed as `zip://<archive>/<directory>`. */
+  data class BrowserLocation(
+    val archivePath: String,
+    val directory: String,
+  )
+
+  fun browserPath(
+    source: String,
+    directory: String = "",
+  ): String {
+    val trimmed = directory.trim('/')
+    val encodedSource = Uri.encode(source)
+    return if (trimmed.isEmpty()) {
+      "$BROWSER_SCHEME://$encodedSource/"
+    } else {
+      "$BROWSER_SCHEME://$encodedSource/$trimmed"
+    }
+  }
+
+  fun parseBrowserPath(value: String): BrowserLocation? {
+    if (!value.startsWith("$BROWSER_SCHEME://", ignoreCase = true)) return null
+    val rest = value.substring("$BROWSER_SCHEME://".length)
+    val separator = rest.indexOf('/')
+    val encodedSource = if (separator >= 0) rest.substring(0, separator) else rest
+    val directory = if (separator >= 0) Uri.decode(rest.substring(separator + 1)).trim('/') else ""
+    val source = resolveArchiveSource(Uri.parse(Uri.decode(encodedSource))) ?: return null
+    return BrowserLocation(source, directory)
+  }
+
+  fun isBrowserPath(value: String): Boolean = value.startsWith("$BROWSER_SCHEME://", ignoreCase = true)
+
+  /**
+   * Lists one level of an archive as browser entries, so a ZIP opens like a folder instead of
+   * landing in the playlist tab. Sub-folders become [FileSystemItem.Folder]s whose path is the
+   * archive's virtual path; playable entries become [FileSystemItem.VideoFile]s.
+   */
+  fun scan(
+    context: Context,
+    virtualPath: String,
+    includeAudio: Boolean,
+  ): Result<List<FileSystemItem>> =
+    runCatching {
+      val location = parseBrowserPath(virtualPath) ?: throw IOException("Invalid ZIP folder")
+      val archiveFile = File(location.archivePath)
+      val archiveName =
+        archiveDisplayName(context, Uri.parse(location.archivePath), archiveFile.takeIf(File::isAbsolute))
+      val archiveModified = archiveModifiedMillis(context, location.archivePath, archiveFile)
+      val prefix = location.directory.takeIf(String::isNotEmpty)?.plus('/') ?: ""
+      val folders = linkedMapOf<String, Triple<Int, Long, Long>>()
+      val videos = ArrayList<FileSystemItem.VideoFile>()
+      readEntries(context, location.archivePath).forEachIndexed { index, entry ->
+        val fullPath = normalizedEntryName(entry) ?: return@forEachIndexed
+        if (!fullPath.startsWith(prefix) || fullPath == location.directory) return@forEachIndexed
+        val relative = fullPath.removePrefix(prefix)
+        if (relative.isEmpty()) return@forEachIndexed
+        val separator = relative.indexOf('/')
+        if (separator >= 0) {
+          val child = relative.substring(0, separator)
+          if (child.isEmpty()) return@forEachIndexed
+          val playable = !entry.isDirectory && isPlayable(fullPath, includeAudio)
+          val current = folders[child] ?: Triple(0, 0L, 0L)
+          folders[child] =
+            Triple(
+              current.first + if (playable) 1 else 0,
+              current.second + if (playable) entry.size else 0L,
+              maxOf(current.third, entry.time.takeIf { it > 0L } ?: archiveModified),
+            )
+          return@forEachIndexed
+        }
+        if (entry.isDirectory || !isPlayable(fullPath, includeAudio)) return@forEachIndexed
+        val selector = playbackEntryPath(entry.name) ?: return@forEachIndexed
+        val video =
+          videoItem(context, location.archivePath, archiveName, archiveModified, entry, fullPath, selector, index)
+        videos +=
+          FileSystemItem.VideoFile(
+            name = fullPath.substringAfterLast('/'),
+            path = video.path,
+            lastModified = entry.time.takeIf { it > 0L } ?: archiveModified,
+            video = video,
+          )
+      }
+      buildList {
+        folders.forEach { (name, stats) ->
+          if (stats.first == 0) return@forEach
+          val childDirectory = if (location.directory.isEmpty()) name else "${location.directory}/$name"
+          add(
+            FileSystemItem.Folder(
+              name = name,
+              path = browserPath(location.archivePath, childDirectory),
+              lastModified = stats.third.takeIf { it > 0L } ?: archiveModified,
+              videoCount = stats.first,
+              totalSize = stats.second,
+            ),
+          )
+        }
+        addAll(videos)
+      }
+    }
 
   private fun readEntries(
     context: Context,
