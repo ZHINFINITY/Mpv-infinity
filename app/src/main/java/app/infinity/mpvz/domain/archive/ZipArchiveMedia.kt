@@ -1,6 +1,7 @@
 package app.infinity.mpvz.domain.archive
 
 import android.content.Context
+import android.content.Intent
 import android.net.Uri
 import android.os.ParcelFileDescriptor
 import android.provider.DocumentsContract
@@ -85,12 +86,28 @@ object ZipArchiveMedia {
     uri: Uri,
   ): List<Video> =
     withContext(Dispatchers.IO) {
+      retainReadPermission(context, uri)
       val source = resolveArchiveSource(uri) ?: throw IOException("Unsupported ZIP source")
       val videos = allMedia(context, source, includeAudio = true).getOrThrow()
       currentCoroutineContext().ensureActive()
       require(videos.isNotEmpty()) { "ZIP archive contains no playable media" }
       videos
     }
+
+  /**
+   * Keeps the picked archive readable after the process restarts: a SAF grant is per-process
+   * unless it is taken as persistable, which is why an old playlist used to stop playing until the
+   * ZIP was added again.
+   */
+  private fun retainReadPermission(
+    context: Context,
+    uri: Uri,
+  ) {
+    if (!uri.scheme.equals("content", ignoreCase = true)) return
+    runCatching {
+      context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    }
+  }
 
   fun isArchive(path: String?): Boolean =
     path?.substringAfterLast('.', "")?.lowercase(Locale.ROOT) in ARCHIVE_EXTENSIONS
@@ -183,20 +200,20 @@ object ZipArchiveMedia {
     value: String,
   ): OpenedPlayback {
     val location = parsePlaybackLocation(value) ?: throw IOException("Invalid ZIP entry")
-    val source = readableSource(context, location.archivePath)
-    if (!source.startsWith("content://")) {
-      val file = File(source)
-      if (!file.isFile || !file.canRead()) throw IOException("ZIP source is unavailable")
-      return OpenedPlayback(playbackUri(source, location.entryPath))
-    }
-    val descriptor = openDescriptor(context, Uri.parse(source))
-    return try {
-      // mpv reads the held descriptor through fd:// (not closed by mpv); the session closes it.
-      OpenedPlayback(playbackUri("fd://${descriptor.fd}", location.entryPath), descriptor)
-    } catch (error: Exception) {
-      descriptor.close()
-      throw error
-    }
+    retainReadPermission(context, Uri.parse(location.archivePath))
+    val readable = readableSource(context, location.archivePath)
+    // mpv's libarchive stream opens the archive by path. A SAF descriptor (`fd://N`) is not
+    // something libarchive can open, so content:// archives are staged once and played from the
+    // copied file; a plain path is read in place.
+    val source =
+      if (readable.startsWith("content://")) {
+        stageArchive(context, Uri.parse(readable)).absolutePath
+      } else {
+        val file = File(readable)
+        if (!file.isFile || !file.canRead()) throw IOException("ZIP source is unavailable")
+        file.absolutePath
+      }
+    return OpenedPlayback(playbackUri(source, location.entryPath))
   }
 
   fun allMedia(
