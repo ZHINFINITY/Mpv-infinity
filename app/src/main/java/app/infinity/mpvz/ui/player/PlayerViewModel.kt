@@ -1977,7 +1977,7 @@ class PlayerViewModel(
       subtitlesPreferences.overrideAssSubs.changes().drop(1).collect { enabled ->
         PlaybackSession.runOnSubtitleStyleWorker {
           applySubtitleLiveStyle(subtitlesPreferences, java.io.File(appContext.filesDir, "fonts/"))
-          applySubtitleOverrides(enabled, force = true)
+          applySubtitleOverrides(enabled)
         }
       }
     }
@@ -4942,6 +4942,7 @@ class PlayerViewModel(
         if (wasOff && !subtitlesPreferences.autoEnableSubtitles.get()) {
           subtitlesPreferences.autoEnableSubtitles.set(true)
         }
+        noteSecondarySubtitleSelection(nextSelection.secondaryId > 0)
         syncSubtitleLayout()
         Log.i(
           TAG,

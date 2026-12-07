@@ -115,12 +115,12 @@ class SubtitlePositioningPolicyTest {
 
   @Test
   fun assOverridePreferenceMapsToOneModeWithLiveSliders() {
-    // With the preference off the script keeps its own font/size, but "scale" still applies the
-    // user's sub-scale and sub-pos, so the sliders work without a pinch first.
-    assertEquals("scale", subtitleAssOverrideValue(overrideAssSubs = false))
-    // The explicit "Override ASS/SSA subtitles" preference is the only mode in which mpv applies
-    // sub-font/sub-font-size/colours to ASS scripts.
-    assertEquals("force", subtitleAssOverrideValue(overrideAssSubs = true))
+    // mpvRx's rule: both lanes share one value, and a selected secondary forces it, so the
+    // secondary never sits in "scale" (where it loses the script's styling and drops out).
+    assertEquals("scale", subtitleAssOverrideValue(overrideAssSubs = false, secondarySubtitleActive = false))
+    assertEquals("force", subtitleAssOverrideValue(overrideAssSubs = true, secondarySubtitleActive = false))
+    assertEquals("force", subtitleAssOverrideValue(overrideAssSubs = false, secondarySubtitleActive = true))
+    assertEquals("force", subtitleAssOverrideValue(overrideAssSubs = true, secondarySubtitleActive = true))
   }
 
   @Test

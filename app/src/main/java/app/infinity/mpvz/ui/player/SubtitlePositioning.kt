@@ -269,58 +269,39 @@ fun isSecondarySubtitleActive(): Boolean = getTrackSelectionId("secondary-sid") 
  * so the subtitle sliders take effect immediately instead of only after a pinch escalated the
  * mode from `no`.
  *
- * The switch alone decides the mode. It used to follow the secondary lane as well, which put a
- * write of this `UPDATE_SUB_HARD` option into the track-selection path: the device log shows
- * `MPV subtitle selection applied … operationMs=2460` with `Skipped 126 frames` on each pick. The
- * secondary lane is pinned to `force` once at core init (see MPVView), so selecting it never
- * changes this value and no hard reload runs during a selection.
+ * Ported from mpvRx: the value follows the switch *and* the secondary lane — `force` whenever
+ * either is true — so both lanes always carry the same mode and a selected secondary is never left
+ * scaled (which loses its styling and drops out on many tracks).
  */
-fun subtitleAssOverrideValue(overrideAssSubs: Boolean): String =
-  if (overrideAssSubs) "force" else "scale"
+fun subtitleAssOverrideValue(
+  overrideAssSubs: Boolean,
+  secondarySubtitleActive: Boolean,
+): String = if (overrideAssSubs || secondarySubtitleActive) "force" else "scale"
 
 /**
- * Applies the override switch. [force] makes an unchanged value write as well, which is what a tap
- * on the switch needs: the cached value can be stale after a file change, or after an option owned
- * by `mpv.conf` silently dropped the earlier write.
+ * mpvRx's writer, ported: one value, written to both lanes, no cache and no lane re-selection.
  *
- * `sub-ass-override` is `UPDATE_SUB_HARD`: the write re-decodes every cached packet of every loaded
- * track, and a loaded secondary lane comes back blank until its track is re-applied — so the lane is
- * re-selected here instead of leaving the user to pick it again by hand.
+ * mpv skips a write that matches the current value, so writing unconditionally costs nothing when
+ * nothing changed and can never leave the engine on a mode the switch no longer reflects (an
+ * mpv.conf-owned option drops the property write inside `setPropertyString`, and a cache would
+ * record it as applied anyway).
+ *
+ * The secondary-active flag is tracked from the app's own track selection instead of reading
+ * `secondary-sid` here: that read takes mpv's core lock on whatever thread calls this, and the
+ * settings sheet calls it from the UI thread — the 03:01 ANR.
  */
-fun applySubtitleOverrides(overrideAssSubs: Boolean, force: Boolean = false) {
-  val value = subtitleAssOverrideValue(overrideAssSubs)
-  if (!force && value == appliedAssOverrideValue) return
-  // An option owned by the user's mpv.conf drops the write inside setPropertyString, so the mode
-  // must not be cached as applied. The ownership check is pure Kotlin: reading the property back
-  // here took the native core lock on whichever thread called this, and from a settings-sheet click
-  // that is the UI thread — the ANR in the 03:01 log.
-  appliedAssOverrideValue = if (MpvConfigOverridePolicy.isOwnedByMpvConf("sub-ass-override")) null else value
+fun applySubtitleOverrides(overrideAssSubs: Boolean) {
+  val value = subtitleAssOverrideValue(overrideAssSubs, secondarySubtitleSelected)
   PlaybackSession.setPropertyString("sub-ass-override", value)
-  // A loaded track keeps its previous styling until the renderer is rebuilt, which is why the
-  // forced font/size/border sometimes survived turning the switch off. Only a tap pays for this;
-  // a layout pass must stay cheap.
-  if (!force) return
-  reselectSubtitleLane("sid")
-  reselectSubtitleLane("secondary-sid")
-}
-
-/** Clears and re-applies a loaded subtitle lane so it renders with the current mode. */
-private fun reselectSubtitleLane(property: String) {
-  val sid = getTrackSelectionId(property)
-  if (sid <= 0) return
-  setTrackSelectionId(property, 0)
-  setTrackSelectionId(property, sid)
+  PlaybackSession.setPropertyString("secondary-sub-ass-override", value)
 }
 
 @Volatile
-private var appliedAssOverrideValue: String? = null
+private var secondarySubtitleSelected = false
 
-/**
- * Records the mode a freshly created core was initialised with, so the first slider-driven
- * [applySubtitleOverrides] call does not skip the write on a core whose per-file option was reset.
- */
-fun noteAppliedSubtitleOverride(overrideAssSubs: Boolean) {
-  appliedAssOverrideValue = subtitleAssOverrideValue(overrideAssSubs)
+/** Records whether a secondary subtitle track is selected, so the writer needs no native read. */
+fun noteSecondarySubtitleSelection(selected: Boolean) {
+  secondarySubtitleSelected = selected
 }
 
 /** mpv colour literal: `#AARRGGBB`. */
@@ -443,9 +424,9 @@ fun resetAppliedSubtitleLiveStyle() {
  */
 fun applySubtitleLiveStyleField(option: String, value: Any) {
   subtitleStyleFieldGeneration++
-  // The mode is already cached from the last apply, so a drag tick does no preference I/O.
-  val applies = appliedAssOverrideValue != "scale" && !MpvConfigOverridePolicy.isOwnedByMpvConf(option)
-  if (!applies) {
+  // mpvRx applies typography in every mode, so a drag always lands now; the only reason to skip a
+  // write is an option the user's mpv.conf owns.
+  if (MpvConfigOverridePolicy.isOwnedByMpvConf(option)) {
     appliedSubtitleLiveStyle = appliedSubtitleLiveStyle - option
     return
   }

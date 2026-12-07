@@ -620,8 +620,10 @@ class PlayerFollowupUiContractTest {
     assertFalse(colorsCard.contains("property.replace(\"sub-\", \"secondary-sub-\")"))
     // The secondary lane is pinned once at core init, before any track loads. Writing it at runtime
     // is what dropped the lane and stalled the picture on every selection.
+    // mpvRx writes it at runtime too, with the same value as the primary lane, so a selected
+    // secondary always renders; the init pin keeps the lane forced before any track loads.
     assertTrue(mpvView.contains("PlaybackSession.setOptionString(\"secondary-sub-ass-override\", \"force\")"))
-    assertFalse(subtitlePositioning.contains("PlaybackSession.setPropertyString(\"secondary-sub-ass-override\""))
+    assertTrue(subtitlePositioning.contains("PlaybackSession.setPropertyString(\"secondary-sub-ass-override\", value)"))
     assertTrue(playerActivity.contains("overrideAssSubs = subtitlesPreferences.overrideAssSubs.get()"))
   }
 
@@ -1036,11 +1038,11 @@ class PlayerFollowupUiContractTest {
     // shows each subtitle pick costing operationMs=2460 with Skipped 126 frames while the layout
     // path still wrote this hard option. A tap forces the write; a layout pass writes only on a
     // real change, and a loaded secondary lane is re-applied after it so it never stays blank.
-    assertTrue(positioning.contains("if (overrideAssSubs) \"force\" else \"scale\""))
-    assertTrue(positioning.contains("if (!force && value == appliedAssOverrideValue) return"))
+    // mpvRx's writer: one value for both lanes, `force` whenever the switch is on or a secondary
+    // subtitle is selected, written with no cache and no lane re-selection.
+    assertTrue(positioning.contains("if (overrideAssSubs || secondarySubtitleActive) \"force\" else \"scale\""))
     assertTrue(positioning.contains("PlaybackSession.setPropertyString(\"sub-ass-override\", value)"))
-    assertTrue(positioning.contains("reselectSubtitleLane(\"sid\")"))
-    assertTrue(positioning.contains("reselectSubtitleLane(\"secondary-sid\")"))
+    assertTrue(positioning.contains("PlaybackSession.setPropertyString(\"secondary-sub-ass-override\", value)"))
     // Those properties do not exist in the shipped libmpv: writing them was a native error per
     // call, on the main thread, during picture transform updates. `secondary-sub-scale` does exist
     // and stays (strings on the AAR's libmpv.so export it).
