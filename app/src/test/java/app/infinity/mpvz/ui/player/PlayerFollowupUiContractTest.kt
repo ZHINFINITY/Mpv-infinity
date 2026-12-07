@@ -618,7 +618,10 @@ class PlayerFollowupUiContractTest {
     assertTrue(colorsCard.contains("viewModel.applySubtitleStyleField(currentColorType.property, it.toColorHexString())"))
     assertFalse(colorsCard.contains("PlaybackSession.setSubtitleStyleProperty(currentColorType.property, hexColor)"))
     assertFalse(colorsCard.contains("property.replace(\"sub-\", \"secondary-sub-\")"))
-    assertTrue(subtitlePositioning.contains("PlaybackSession.setPropertyString(\"secondary-sub-ass-override\""))
+    // The secondary lane is pinned once at core init, before any track loads. Writing it at runtime
+    // is what dropped the lane and stalled the picture on every selection.
+    assertTrue(mpvView.contains("PlaybackSession.setOptionString(\"secondary-sub-ass-override\", \"force\")"))
+    assertFalse(subtitlePositioning.contains("PlaybackSession.setPropertyString(\"secondary-sub-ass-override\""))
     assertTrue(playerActivity.contains("overrideAssSubs = subtitlesPreferences.overrideAssSubs.get()"))
   }
 
@@ -1029,13 +1032,14 @@ class PlayerFollowupUiContractTest {
     // Only write a hard subtitle option when the value actually changed.
     assertTrue(positioning.contains("if (appliedSubtitlePositions[option] == value) return"))
 
-    // mpvRx's rule: a selected secondary subtitle forces both lanes, so the override switch writes
-    // nothing while one is loaded — flipping sub-ass-override there makes mpv re-decode both lanes
-    // and drops the secondary until its track is selected again. With no secondary lane the
-    // secondary option is not touched at all: writing it is a second hard reload.
-    assertTrue(positioning.contains("if (overrideAssSubs || secondarySubtitleActive) \"force\" else \"scale\""))
-    assertTrue(positioning.contains("if (!secondaryActive) {"))
-    assertTrue(positioning.contains("PlaybackSession.setPropertyString(\"secondary-sub-ass-override\", primaryValue)"))
+    // The switch alone decides the mode, and it is the only thing that writes it: the device log
+    // shows each subtitle pick costing operationMs=2460 with Skipped 126 frames while the layout
+    // path still wrote this hard option. A tap forces the write; a layout pass writes only on a
+    // real change, and a loaded secondary lane is re-applied after it so it never stays blank.
+    assertTrue(positioning.contains("if (overrideAssSubs) \"force\" else \"scale\""))
+    assertTrue(positioning.contains("if (!force && value == appliedAssOverrideValue) return"))
+    assertTrue(positioning.contains("PlaybackSession.setPropertyString(\"sub-ass-override\", value)"))
+    assertTrue(positioning.contains("reselectSecondarySubtitle()"))
     // Those properties do not exist in the shipped libmpv: writing them was a native error per
     // call, on the main thread, during picture transform updates. `secondary-sub-scale` does exist
     // and stays (strings on the AAR's libmpv.so export it).

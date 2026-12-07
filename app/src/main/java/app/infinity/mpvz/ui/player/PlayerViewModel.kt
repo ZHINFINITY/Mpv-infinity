@@ -1971,9 +1971,14 @@ class PlayerViewModel(
     }
     // The override switch lives in three places (sheet, colour card banner, preferences screen);
     // following the stored value is what keeps the engine's ASS mode in step with any of them.
+    // A tap writes the mode even when the cached value already matches — a file change or an
+    // mpv.conf-owned option can leave the engine on the old mode with the cache saying otherwise.
     viewModelScope.launch {
-      subtitlesPreferences.overrideAssSubs.changes().drop(1).collect {
-        refreshAssStyleOverrides()
+      subtitlesPreferences.overrideAssSubs.changes().drop(1).collect { enabled ->
+        PlaybackSession.runOnSubtitleStyleWorker {
+          applySubtitleLiveStyle(subtitlesPreferences, java.io.File(appContext.filesDir, "fonts/"))
+          applySubtitleOverrides(enabled, force = true)
+        }
       }
     }
     }
