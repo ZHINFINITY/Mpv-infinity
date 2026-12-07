@@ -517,7 +517,13 @@ class FileSystemBrowserViewModel(
         } else {
           // Update breadcrumbs for real paths
           // Similar to Fossify's Breadcrumbs.setBreadcrumb()
-          _breadcrumbs.value = MediaFileRepository.getPathComponents(path)
+          _breadcrumbs.value =
+            if (ZipArchiveMedia.isBrowserPath(path)) {
+              // Inside a ZIP the real path is a virtual one, so the bar shows archive name + folders.
+              ZipArchiveMedia.breadcrumbs(getApplication(), path)
+            } else {
+              MediaFileRepository.getPathComponents(path)
+            }
           Log.d(TAG, "Breadcrumbs updated: ${_breadcrumbs.value.size} components")
 
           // Get hidden files preference

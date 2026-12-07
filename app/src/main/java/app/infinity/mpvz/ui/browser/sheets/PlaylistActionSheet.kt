@@ -74,7 +74,9 @@ fun PlaylistActionSheet(
 
   val zipPlaylistPickerLauncher =
     rememberLauncherForActivityResult(
-      contract = ActivityResultContracts.GetContent(),
+      // OpenDocument (not GetContent) hands back a grant that can be persisted, so the archive is
+      // read in place instead of being copied into app storage when the playlist is created.
+      contract = ActivityResultContracts.OpenDocument(),
     ) { uri: Uri? ->
       uri?.let {
         val target = it
@@ -222,7 +224,7 @@ fun PlaylistActionSheet(
       }
 
       Card(
-        onClick = { zipPlaylistPickerLauncher.launch("*/*") },
+        onClick = { zipPlaylistPickerLauncher.launch(arrayOf("*/*")) },
         modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)),
       ) {

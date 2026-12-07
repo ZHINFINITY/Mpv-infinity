@@ -11,6 +11,7 @@ import android.system.Os
 import android.system.OsConstants
 import android.text.format.Formatter
 import app.infinity.mpvz.domain.browser.FileSystemItem
+import app.infinity.mpvz.domain.browser.PathComponent
 import app.infinity.mpvz.domain.media.model.Video
 import app.infinity.mpvz.utils.storage.FileTypeUtils
 import java.io.EOFException
@@ -32,10 +33,12 @@ import kotlinx.coroutines.withContext
 /**
  * Media inside ZIP archives, read in place through mpv's `archive://` protocol.
  *
- * The archive is never copied into app storage: the central directory is read from the picked
- * source (a plain path or a SAF content:// descriptor), and each playable entry becomes a queue
- * item whose URI is `archive://<source>|<entry>`. mpv opens that with its libarchive demuxer, so
- * every entry in the archive is playable instead of only the first one.
+ * The archive is read in place, not copied: the central directory comes from the picked source (a
+ * plain path or a SAF descriptor), and each playable entry becomes a queue item whose URI is
+ * `archive://<source>|<entry>`. mpv opens that with its libarchive demuxer, so every entry in the
+ * archive is playable instead of only the first one. A SAF archive is handed to mpv as
+ * `/proc/self/fd/N` with the descriptor held open for the life of the entry; only a provider that
+ * returns an unseekable pipe is staged into the app cache.
  */
 object ZipArchiveMedia {
   private const val PLAYBACK_SCHEME = "archive"
@@ -54,8 +57,6 @@ object ZipArchiveMedia {
   private const val CENTRAL_HEADER_SIGNATURE = 0x02014b50
   private const val CENTRAL_HEADER_LENGTH = 46
   private const val STAGING_DIRECTORY = "zip-archive-staging"
-  private const val IMPORT_DIRECTORY = "zip-archives"
-  private const val MAX_IMPORTED_ARCHIVES = 8
   private const val STAGED_ARCHIVE_LIMIT = 3
   private const val STAGED_ARCHIVE_MAX_AGE_MS = 3L * 24L * 60L * 60L * 1000L
   private const val COPY_BUFFER_BYTES = 64 * 1024
@@ -90,66 +91,17 @@ object ZipArchiveMedia {
     uri: Uri,
   ): List<Video> =
     withContext(Dispatchers.IO) {
-      retainReadPermission(context, uri)
       val picked = resolveArchiveSource(uri) ?: throw IOException("Unsupported ZIP source")
-      // A SAF grant is per-process on several pickers (ExternalStorageProvider refuses the URI
-      // after a restart), so an imported ZIP is copied into app storage once and the playlist
-      // keeps pointing at that copy: it stays playable without the picker grant.
-      val source = if (picked.startsWith("content://")) importArchive(context, uri) else picked
+      // The archive is never copied: the OpenDocument grant is persisted and every later read, list
+      // or playback goes back to the picked source (mpvRx does the same).
+      retainReadPermission(context, uri)
+      val source = picked
       val videos = allMedia(context, source, includeAudio = true).getOrThrow()
       currentCoroutineContext().ensureActive()
       require(videos.isNotEmpty()) { "ZIP archive contains no playable media" }
       videos
     }
 
-  private fun importArchive(
-    context: Context,
-    uri: Uri,
-  ): String {
-    val directory = File(context.filesDir, IMPORT_DIRECTORY).apply { mkdirs() }
-    val displayName = archiveDisplayName(context, uri, null)
-    val stem = displayName.substringBeforeLast('.').ifBlank { "archive" }
-    val extension = displayName.substringAfterLast('.', "zip").ifBlank { "zip" }
-    val digest = MessageDigest.getInstance("SHA-256")
-    digest.update("${uri}\u0000$displayName".toByteArray(Charsets.UTF_8))
-    val hash = digest.digest().joinToString("") { String.format(Locale.ROOT, "%02x", it) }.take(16)
-    val target = File(directory, "$stem-$hash.$extension")
-    val expectedSize = runCatching { archiveSize(context, uri) }.getOrDefault(0L)
-    if (target.isFile && target.length() > 0L && (expectedSize <= 0L || target.length() == expectedSize)) {
-      return target.absolutePath
-    }
-    val temporary = File(directory, "${target.name}.part")
-    try {
-      val input =
-        context.contentResolver.openInputStream(uri) ?: throw IOException("ZIP source is unavailable")
-      input.use { source ->
-        temporary.outputStream().use { sink -> source.copyTo(sink, 1 shl 16) }
-      }
-      if (!temporary.renameTo(target)) {
-        target.delete()
-        if (!temporary.renameTo(target)) throw IOException("Could not store ZIP archive")
-      }
-    } catch (error: Exception) {
-      temporary.delete()
-      throw error
-    }
-    directory
-      .listFiles()
-      ?.filter { it.isFile && it.name != target.name }
-      ?.sortedByDescending { it.lastModified() }
-      ?.drop(MAX_IMPORTED_ARCHIVES - 1)
-      ?.forEach { it.delete() }
-    return target.absolutePath
-  }
-
-  private fun archiveSize(
-    context: Context,
-    uri: Uri,
-  ): Long =
-    context.contentResolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use { cursor ->
-      if (!cursor.moveToFirst()) return 0L
-      cursor.getLong(0)
-    } ?: 0L
 
   /**
    * Keeps the picked archive readable after the process restarts: a SAF grant is per-process
@@ -159,11 +111,11 @@ object ZipArchiveMedia {
   private fun retainReadPermission(
     context: Context,
     uri: Uri,
-  ) {
-    if (!uri.scheme.equals("content", ignoreCase = true)) return
-    runCatching {
+  ): Boolean {
+    if (!uri.scheme.equals("content", ignoreCase = true)) return true
+    return runCatching {
       context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
-    }
+    }.isSuccess
   }
 
   fun isArchive(path: String?): Boolean =
@@ -257,20 +209,27 @@ object ZipArchiveMedia {
     value: String,
   ): OpenedPlayback {
     val location = parsePlaybackLocation(value) ?: throw IOException("Invalid ZIP entry")
-    retainReadPermission(context, Uri.parse(location.archivePath))
-    val readable = readableSource(context, location.archivePath)
-    // mpv's libarchive stream opens the archive by path. A SAF descriptor (`fd://N`) is not
-    // something libarchive can open, so content:// archives are staged once and played from the
-    // copied file; a plain path is read in place.
-    val source =
-      if (readable.startsWith("content://")) {
-        stageArchive(context, Uri.parse(readable)).absolutePath
-      } else {
-        val file = File(readable)
-        if (!file.isFile || !file.canRead()) throw IOException("ZIP source is unavailable")
-        file.absolutePath
-      }
-    return OpenedPlayback(playbackUri(source, location.entryPath))
+    val archivePath = location.archivePath
+    if (!archivePath.startsWith("content://")) {
+      val file = File(archivePath)
+      if (!file.isFile || !file.canRead()) throw IOException("ZIP source is unavailable")
+      return OpenedPlayback(playbackUri(file.absolutePath, location.entryPath))
+    }
+
+    val uri = Uri.parse(archivePath)
+    retainReadPermission(context, uri)
+    // mpv's libarchive stream re-opens the archive by path, so hand it an alias of the live
+    // descriptor (`/proc/self/fd/N`) and keep that descriptor until the entry is released. Copying
+    // the whole archive into the cache first started playback seconds late on large ZIPs and broke
+    // once the copy was pruned. Providers that hand out unseekable pipes still get a staged copy.
+    val descriptor = runCatching { openDescriptor(context, uri) }.getOrNull()
+      ?: return OpenedPlayback(playbackUri(stageArchive(context, uri).absolutePath, location.entryPath))
+    return try {
+      OpenedPlayback(playbackUri("/proc/self/fd/${descriptor.fd}", location.entryPath), descriptor)
+    } catch (error: Exception) {
+      descriptor.close()
+      throw error
+    }
   }
 
   fun allMedia(
@@ -527,6 +486,31 @@ object ZipArchiveMedia {
   }
 
   fun isBrowserPath(value: String): Boolean = value.startsWith("$BROWSER_SCHEME://", ignoreCase = true)
+
+  /** True for the folder that stands for the archive itself, not a directory inside it. */
+  fun isArchiveRoot(value: String): Boolean = parseBrowserPath(value)?.directory?.isEmpty() == true
+
+  /**
+   * Breadcrumbs for an archive folder: the archive name, then one entry per directory inside it.
+   * Without this the bar showed the raw `zip://<archive>/<dir>` path.
+   */
+  fun breadcrumbs(
+    context: Context,
+    value: String,
+  ): List<PathComponent> {
+    val location = parseBrowserPath(value) ?: return emptyList()
+    val archiveFile = File(location.archivePath)
+    val archiveName =
+      archiveDisplayName(context, Uri.parse(location.archivePath), archiveFile.takeIf(File::isAbsolute))
+    return buildList {
+      add(PathComponent(archiveName, browserPath(location.archivePath)))
+      var directory = ""
+      location.directory.split('/').filter(String::isNotEmpty).forEach { segment ->
+        directory = if (directory.isEmpty()) segment else "$directory/$segment"
+        add(PathComponent(segment, browserPath(location.archivePath, directory)))
+      }
+    }
+  }
 
   /**
    * Lists one level of an archive as browser entries, so a ZIP opens like a folder instead of
