@@ -45,15 +45,16 @@ internal fun getSubtitleHitboxBounds(
   lane: SubtitleLane = SubtitleLane.Primary,
 ): Pair<Float, Float> {
   val isSecondary = lane == SubtitleLane.Secondary
-  // mpv 0.41 has one scale property for both lanes; a per-lane one does not exist. These run on the
-  // touch path, so they never wait for the core lock (a hard subtitle update holds it for hundreds
-  // of milliseconds) and fall back to the stored preferences.
-  val subScale = PlaybackSession.getPropertyFloatNow("sub-scale")
-    ?: if (isSecondary) {
-      subtitlesPreferences.secondarySubScale.get().takeIf { it > 0f } ?: subtitlesPreferences.subScale.get()
-    } else {
-      subtitlesPreferences.subScale.get()
-    }
+  // The shipped libmpv (f5bcfb195) scales each lane separately; fall back to the shared scale if a
+  // runtime lacks the secondary property. Touch path, so never wait on the core lock.
+  val subScale =
+    (if (isSecondary) PlaybackSession.getPropertyFloatNow("secondary-sub-scale") else null)
+      ?: PlaybackSession.getPropertyFloatNow("sub-scale")
+      ?: if (isSecondary) {
+        subtitlesPreferences.secondarySubScale.get().takeIf { it > 0f } ?: subtitlesPreferences.subScale.get()
+      } else {
+        subtitlesPreferences.subScale.get()
+      }
   val fontSize = (PlaybackSession.getPropertyIntNow("sub-font-size") ?: subtitlesPreferences.fontSize.get()).toFloat()
   val scaleMultiplier = subScale.coerceIn(0.4f, 3.0f)
 
@@ -140,9 +141,9 @@ internal fun getSubtitleHorizontalHitboxBounds(
   lane: SubtitleLane,
 ): Pair<Float, Float> {
   val isSecondary = lane == SubtitleLane.Secondary
-  val scaleProperty = "sub-scale"
   val scale =
-    PlaybackSession.getPropertyFloatNow(scaleProperty)
+    (if (isSecondary) PlaybackSession.getPropertyFloatNow("secondary-sub-scale") else null)
+      ?: PlaybackSession.getPropertyFloatNow("sub-scale")
       ?: if (isSecondary) {
         subtitlesPreferences.secondarySubScale.get().takeIf { it > 0f } ?: subtitlesPreferences.subScale.get()
       } else {
@@ -186,15 +187,17 @@ fun calculateSecondarySubtitlePosition(
 ): Int {
   val primary = clampSubtitlePosition(primaryPosition)
 
+  // The settings card recomputes this on every recomposition while a slider moves, so the osd
+  // size is read without waiting for the core lock: a busy lock falls back to the display metrics.
   val width =
-    screenWidth ?: PlaybackSession.getPropertyInt("osd-width")?.toFloat()
+    screenWidth ?: PlaybackSession.getPropertyIntNow("osd-width")?.toFloat()
       ?: GlobalContext
         .get()
         .get<android.content.Context>()
         .resources.displayMetrics.widthPixels
         .toFloat()
   val height =
-    screenHeight ?: PlaybackSession.getPropertyInt("osd-height")?.toFloat()
+    screenHeight ?: PlaybackSession.getPropertyIntNow("osd-height")?.toFloat()
       ?: GlobalContext
         .get()
         .get<android.content.Context>()
@@ -256,19 +259,18 @@ fun subtitleAssOverrideValue(overrideAssSubs: Boolean): String =
  */
 fun applySubtitleOverrides(overrideAssSubs: Boolean) {
   val primaryValue = subtitleAssOverrideValue(overrideAssSubs)
-  // mpvRx's rule: the secondary lane is forced whenever one is loaded, whatever the switch says.
-  // Two reasons, both visible here: a "scale" secondary loses the script's own styling and drops
-  // out of the picture on some tracks, and flipping its mode is a second hard reload of both
-  // subtitle tracks on top of the primary's.
-  val secondaryValue = if (overrideAssSubs || hasSecondarySubtitleTrack()) "force" else "scale"
   if (primaryValue != appliedAssOverrideValue) {
     appliedAssOverrideValue = primaryValue
     PlaybackSession.setPropertyString("sub-ass-override", primaryValue)
   }
-  if (secondaryValue != appliedSecondaryAssOverrideValue) {
-    appliedSecondaryAssOverrideValue = secondaryValue
-    PlaybackSession.setPropertyString("secondary-sub-ass-override", secondaryValue)
-  }
+  // The secondary lane is forced whenever one is loaded, mpvRx's rule: a "scale" secondary loses
+  // the script's own styling and drops out of the picture on some tracks. With no secondary track
+  // loaded the option is left alone — writing it there is a second hard reload that re-decodes the
+  // primary track's packets and changes nothing on screen.
+  if (!hasSecondarySubtitleTrack()) return
+  if (appliedSecondaryAssOverrideValue == "force") return
+  appliedSecondaryAssOverrideValue = "force"
+  PlaybackSession.setPropertyString("secondary-sub-ass-override", "force")
 }
 
 private fun hasSecondarySubtitleTrack(): Boolean {

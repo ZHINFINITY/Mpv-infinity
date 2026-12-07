@@ -3044,6 +3044,7 @@ class PlayerActivity :
             PlaybackSession.runOnSubtitleStyleWorker {
               val scaleByWindow = subtitlesPreferences.scaleByWindow.get()
               val baseSubScale = subtitlesPreferences.subScale.get()
+              val baseSecondarySubScale = subtitlesPreferences.secondarySubScale.get().takeIf { it > 0f } ?: baseSubScale
               val baseSubPos = subtitlesPreferences.subPos.get()
               val baseSecondarySubPos =
                 resolveSecondarySubtitlePosition(
@@ -3053,7 +3054,11 @@ class PlayerActivity :
 
               if (scaleByWindow && (scale != 1f || panX != 0f || panY != 0f)) {
                 val compensatedSubScale = (baseSubScale / scale).coerceIn(0.05f, 10f)
+                val compensatedSecondarySubScale = (baseSecondarySubScale / scale).coerceIn(0.05f, 10f)
                 PlaybackSession.setPropertyFloat("sub-scale", compensatedSubScale)
+                // The shipped libmpv scales each lane on its own, so the secondary needs the same
+                // compensation or it doubles in size on screen while zoomed.
+                PlaybackSession.setPropertyFloat("secondary-sub-scale", compensatedSecondarySubScale)
 
                 val compensatedSubPos =
                   (50f + ((baseSubPos - 50f) - (panY / h) * 100f) / scale).roundToInt().coerceIn(0, 150)
@@ -3063,13 +3068,14 @@ class PlayerActivity :
                 val baseMarginX = 25f
                 val extraMarginX = if (scale > 1f) (w * (1f - 1f / scale) / 2f + abs(panX) / scale) else 0f
                 val compensatedMarginX = (baseMarginX + extraMarginX).roundToInt().coerceIn(0, (w / 2f).toInt())
-                // mpv 0.41 has no secondary margin or scale property: sub-margin-x/sub-scale cover
-                // both lanes, and writing the secondary ones only returned PROPERTY_NOT_FOUND.
+                // sub-margin-x covers both lanes: the shipped libmpv has no secondary margin
+                // property, and writing it only returned PROPERTY_NOT_FOUND.
                 PlaybackSession.setPropertyInt("sub-margin-x", compensatedMarginX)
 
                 applySubtitlePositions(compensatedSubPos, w, h, secondaryPositionOverride = compensatedSecondarySubPos)
               } else {
                 PlaybackSession.setPropertyFloat("sub-scale", baseSubScale)
+                PlaybackSession.setPropertyFloat("secondary-sub-scale", baseSecondarySubScale)
                 PlaybackSession.setPropertyInt("sub-margin-x", 25)
                 applySubtitlePositions(baseSubPos, w, h, secondaryPositionOverride = baseSecondarySubPos)
               }
@@ -7508,6 +7514,10 @@ class PlayerActivity :
     PlaybackSession.setPropertyString("sub-ass-scale-with-window", scaleValue)
     PlaybackSession.setPropertyString("sub-ass-force-margins", scaleValue)
     PlaybackSession.setPropertyFloat("sub-scale", subScale)
+    PlaybackSession.setPropertyFloat(
+      "secondary-sub-scale",
+      subtitlesPreferences.secondarySubScale.get().takeIf { it > 0f } ?: subScale,
+    )
     // ASS positioning only honours --sub-justify/--sub-pos when justification is enabled; keep this
     // in step with the preference so a file load cannot leave ASS subtitles justified as Auto.
     PlaybackSession.setPropertyBoolean(

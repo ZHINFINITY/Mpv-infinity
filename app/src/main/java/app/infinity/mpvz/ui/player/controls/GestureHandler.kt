@@ -176,27 +176,27 @@ fun GestureHandler(
     // The translated overlay is positioned from the primary `sub-pos`, so a drag on it
     // must read the primary position; `secondary-sub-pos` never moves the overlay.
     if (lane == SubtitleLane.Secondary && translationOverlayActive && !viewModel.isNativeEngineActive()) {
-      return PlaybackSession.getPropertyInt("sub-pos") ?: subtitlesPreferences.subPos.get()
+      return PlaybackSession.getPropertyIntNow("sub-pos") ?: subtitlesPreferences.subPos.get()
     }
     if (lane == SubtitleLane.Secondary && !viewModel.isNativeEngineActive()) {
-      val primaryPosition = PlaybackSession.getPropertyInt("sub-pos") ?: subtitlesPreferences.subPos.get()
-      return PlaybackSession.getPropertyInt("secondary-sub-pos")
+      val primaryPosition = PlaybackSession.getPropertyIntNow("sub-pos") ?: subtitlesPreferences.subPos.get()
+      return PlaybackSession.getPropertyIntNow("secondary-sub-pos")
         ?: subtitlesPreferences.secondarySubPos.get().takeIf { it in 0..150 }
         ?: calculateSecondarySubtitlePosition(primaryPosition, width, height)
     }
     return if (viewModel.isNativeEngineActive()) subtitlesPreferences.subPos.get()
-    else PlaybackSession.getPropertyInt("sub-pos") ?: subtitlesPreferences.subPos.get()
+    else PlaybackSession.getPropertyIntNow("sub-pos") ?: subtitlesPreferences.subPos.get()
   }
 
   fun getSubtitleScale(lane: SubtitleLane): Float =
     if (lane == SubtitleLane.Secondary && (!viewModel.isNativeEngineActive() || translationOverlayActive)) {
-      PlaybackSession.getPropertyFloat("secondary-sub-scale")
+      PlaybackSession.getPropertyFloatNow("secondary-sub-scale")
         ?: subtitlesPreferences.secondarySubScale.get().takeIf { it > 0f }
         ?: subtitlesPreferences.subScale.get()
     } else if (viewModel.isNativeEngineActive()) {
       subtitlesPreferences.subScale.get()
     } else {
-      PlaybackSession.getPropertyFloat("sub-scale") ?: subtitlesPreferences.subScale.get()
+      PlaybackSession.getPropertyFloatNow("sub-scale") ?: subtitlesPreferences.subScale.get()
     }
 
   fun subtitleTouchAt(
@@ -821,8 +821,8 @@ fun GestureHandler(
                             lastMPVVolumeValue = currentMPVVolume ?: 100
                             lastBrightnessValue = currentBrightness
                             originalSubtitlePosition =
-                              PlaybackSession.getPropertyInt("sub-pos") ?: subtitlesPreferences.subPos.get()
-                            lastSubtitlePosition = PlaybackSession.getPropertyInt("sub-pos") ?: subtitlesPreferences.subPos.get()
+                              PlaybackSession.getPropertyIntNow("sub-pos") ?: subtitlesPreferences.subPos.get()
+                            lastSubtitlePosition = PlaybackSession.getPropertyIntNow("sub-pos") ?: subtitlesPreferences.subPos.get()
                           }
                         }
                         "subtitle_vertical" -> {

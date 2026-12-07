@@ -1029,17 +1029,19 @@ class PlayerFollowupUiContractTest {
     // Only write a hard subtitle option when the value actually changed.
     assertTrue(positioning.contains("if (appliedSubtitlePositions[option] == value) return"))
 
-    // mpvRx's rule: with a secondary lane loaded the secondary override stays "force", so the
-    // switch flips one hard option instead of two and the secondary keeps rendering.
-    assertTrue(
-      positioning.contains("val secondaryValue = if (overrideAssSubs || hasSecondarySubtitleTrack()) \"force\" else \"scale\""),
-    )
-    // Those properties do not exist in the shipped libmpv (0.41): writing them was a native error
-    // per call, on the main thread, during picture transform updates.
+    // mpvRx's rule, narrowed: with a secondary lane loaded the secondary override stays "force"
+    // (an unforced secondary loses script styling and can drop out), and with no secondary lane
+    // the option is not touched at all — writing it there is a second hard reload.
+    assertTrue(positioning.contains("if (!hasSecondarySubtitleTrack()) return"))
+    assertTrue(positioning.contains("PlaybackSession.setPropertyString(\"secondary-sub-ass-override\", \"force\")"))
+    // Those properties do not exist in the shipped libmpv: writing them was a native error per
+    // call, on the main thread, during picture transform updates. `secondary-sub-scale` does exist
+    // and stays (strings on the AAR's libmpv.so export it).
     val activity = read("app/src/main/java/app/infinity/mpvz/ui/player/PlayerActivity.kt")
     assertFalse(activity.contains("secondary-sub-margin-x"))
-    assertFalse(activity.contains("\"secondary-sub-scale\""))
     assertFalse(positioning.contains("secondary-sub-margin-x"))
+    assertTrue(activity.contains("PlaybackSession.setPropertyFloat(\"secondary-sub-scale\""))
+    assertTrue(positioning.contains("getPropertyFloatNow(\"secondary-sub-scale\")"))
 
     // A drag tick applies straight away: setSubtitleStyleProperty coalesces, so no worker task
     // per frame is queued behind the previous ones.
@@ -1075,5 +1077,30 @@ class PlayerFollowupUiContractTest {
     assertTrue(zip.contains("ZipEntryMediaMetadata.probeArchive("))
     assertTrue(browser.contains("loadZipEntryMetadata(path)"))
     assertTrue(browser.contains("withMetadata = true"))
+  }
+
+  @Test
+  fun subtitleGesturesAndCardsNeverWaitForTheCoreLock() {
+    val gestures = read("app/src/main/java/app/infinity/mpvz/ui/player/controls/GestureHandler.kt")
+    val positioning = read("app/src/main/java/app/infinity/mpvz/ui/player/SubtitlePositioning.kt")
+
+    // Dragging a subtitle reads sub-pos and the lane scale. A hard subtitle update (the ASS
+    // override toggle) holds the native lock while mpv re-decodes, so a blocking read there froze
+    // the touch under the finger for the length of the reload.
+    assertTrue(gestures.contains("PlaybackSession.getPropertyIntNow(\"sub-pos\")"))
+    assertTrue(gestures.contains("PlaybackSession.getPropertyIntNow(\"secondary-sub-pos\")"))
+    assertTrue(gestures.contains("PlaybackSession.getPropertyFloatNow(\"sub-scale\")"))
+    assertTrue(gestures.contains("PlaybackSession.getPropertyFloatNow(\"secondary-sub-scale\")"))
+    assertFalse(gestures.contains("getPropertyInt(\"sub-pos\")"))
+    assertFalse(gestures.contains("getPropertyFloat(\"sub-scale\")"))
+
+    // The settings card recomputes the automatic secondary position on every recomposition while
+    // a slider moves, so the osd size comes from a lock-free read that falls back to the display.
+    val automaticSecondary = positioning.substringAfter("fun calculateSecondarySubtitlePosition(")
+      .substringBefore("\n}\n")
+    assertTrue(automaticSecondary.contains("getPropertyIntNow(\"osd-width\")"))
+    assertTrue(automaticSecondary.contains("getPropertyIntNow(\"osd-height\")"))
+    assertFalse(automaticSecondary.contains("getPropertyInt(\"osd-width\")"))
+    assertFalse(automaticSecondary.contains("getPropertyInt(\"osd-height\")"))
   }
 }
