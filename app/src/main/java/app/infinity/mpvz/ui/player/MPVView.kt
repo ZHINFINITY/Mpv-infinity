@@ -1187,6 +1187,8 @@ class MPVView(
     val assOverride = subtitleAssOverrideValue(subtitlesPreferences.overrideAssSubs.get())
     PlaybackSession.setOptionString("sub-ass-override", assOverride)
     PlaybackSession.setOptionString("secondary-sub-ass-override", assOverride)
+    noteAppliedSubtitleOverride(subtitlesPreferences.overrideAssSubs.get())
+    resetAppliedSubtitleLiveStyle()
 
     // Shared MPV typography options plus supported secondary position and scale options.
     val fontSize = subtitlesPreferences.fontSize.get().toString()
@@ -1242,21 +1244,6 @@ class MPVView(
     PlaybackSession.setOptionString("sub-ass-force-margins", scaleByWindow)
     PlaybackSession.setOptionString("secondary-sub-scale", secondarySubScale.toString())
     PlaybackSession.setOptionString("secondary-sub-pos", secondarySubPos.toString())
-    PlaybackSession.setOptionString(
-      "sub-ass-style-overrides",
-      assStyleOverrides(
-        font = preferredFont,
-        bold = bold == "yes",
-        italic = italic == "yes",
-        textColor = subtitlesPreferences.textColor.get(),
-        borderColor = subtitlesPreferences.borderColor.get(),
-        borderSize = subtitlesPreferences.borderSize.get(),
-        borderStyle = subtitlesPreferences.borderStyle.get(),
-        shadowOffset = subtitlesPreferences.shadowOffset.get(),
-        shadowColor = subtitlesPreferences.shadowColor.get(),
-        backgroundColor = subtitlesPreferences.backgroundColor.get(),
-      ),
-    )
   }
 
   fun applyAnime4KShaders() {

@@ -64,6 +64,58 @@ internal fun normalizeStoragePath(path: String?): String? {
 
 internal fun storagePathKey(path: String?): String? = normalizeStoragePath(path)?.lowercase(Locale.ROOT)
 
+/**
+ * Key for comparing a folder's own name (not its path). MediaStore, SAF and on-disk listings can
+ * disagree about Unicode space characters (a plain space vs U+00A0) or a trailing space, which
+ * made a folder's stored path stop resolving to the real directory — folders such as
+ * "demon slayer" then loaded no videos while "demonslayer" worked.
+ */
+internal fun storageDirectoryNameKey(name: String?): String? {
+  val raw = name?.takeIf { it.isNotBlank() } ?: return null
+  val normalizedSpaces =
+    raw.map { character ->
+      if (character.isWhitespace() && character != ' ') ' ' else character
+    }.joinToString("")
+  return normalizedSpaces.trimEnd().lowercase(Locale.ROOT)
+}
+
+/**
+ * True when [first] and [second] name the same on-disk folder, even if one side differs only by
+ * Unicode space characters or a trailing space (see [storageDirectoryNameKey]).
+ */
+internal fun areEquivalentStorageDirectories(
+  first: String?,
+  second: String?,
+): Boolean {
+  if (areEquivalentStoragePaths(first, second)) return true
+  val firstFile = first?.let(::File) ?: return false
+  val secondFile = second?.let(::File) ?: return false
+  if (!areEquivalentStoragePaths(firstFile.parent, secondFile.parent)) return false
+  return storageDirectoryNameKey(firstFile.name) == storageDirectoryNameKey(secondFile.name)
+}
+
+/**
+ * The on-disk directory behind [path], tolerating the whitespace/case differences described in
+ * [storageDirectoryNameKey]. Returns null when neither the exact path nor a sibling with the same
+ * normalized name is a readable directory.
+ */
+internal fun resolveExistingStorageDirectory(path: String?): File? {
+  val normalizedPath = normalizeStoragePath(path) ?: return null
+  val direct = File(normalizedPath)
+  if (direct.isDirectory) return direct
+
+  val parent = direct.parentFile ?: return null
+  if (!parent.isDirectory) return null
+  val wantedKey = storageDirectoryNameKey(direct.name) ?: return null
+  val candidates =
+    parent.listFiles()?.filter { candidate ->
+      candidate.isDirectory && storageDirectoryNameKey(candidate.name) == wantedKey
+    } ?: return null
+  // Siblings that differ only by case or spacing are different folders, so guessing one would open
+  // the wrong folder's videos; resolve only an unambiguous match (or the exact stored name).
+  return candidates.firstOrNull { it.name == direct.name } ?: candidates.singleOrNull()
+}
+
 internal fun mediaPathKey(path: String?): String? {
   val normalizedPath = normalizeStoragePath(path) ?: return null
   val canonicalPath = runCatching { File(normalizedPath).canonicalPath }.getOrNull()

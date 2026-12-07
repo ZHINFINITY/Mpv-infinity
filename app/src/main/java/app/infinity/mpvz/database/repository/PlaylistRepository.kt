@@ -12,6 +12,7 @@ import android.net.Uri
 import app.infinity.mpvz.database.dao.PlaylistDao
 import app.infinity.mpvz.database.entities.PlaylistEntity
 import app.infinity.mpvz.database.entities.PlaylistItemEntity
+import app.infinity.mpvz.domain.archive.ZipArchiveMedia
 import app.infinity.mpvz.preferences.YtdlPreferences
 import app.infinity.mpvz.ui.player.ytdlp.YtdlpManager
 import app.infinity.mpvz.ui.player.ytdlp.YtdlpPlaylistMetadata
@@ -23,10 +24,12 @@ import app.infinity.mpvz.utils.media.M3URoutingPolicy
 import app.infinity.mpvz.utils.media.M3USourceUrl
 import app.infinity.mpvz.utils.media.RadioM3uPlaylistPolicy
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 
 class PlaylistRepository(
@@ -56,6 +59,50 @@ class PlaylistRepository(
       ),
     )
   }
+
+  suspend fun createZipPlaylist(uri: Uri): Result<Long> =
+    withContext(Dispatchers.IO) {
+      runCatching {
+        val videos = ZipArchiveMedia.playlistContent(applicationContext, uri)
+        val source = ZipArchiveMedia.sourceOf(videos.first().path) ?: uri.toString()
+        val archiveName =
+          videos.first().bucketDisplayName
+            .removeSuffix(".zip")
+            .removeSuffix(".ZIP")
+            .ifBlank { source.substringAfterLast('/').substringBeforeLast('.', source) }
+        val now = System.currentTimeMillis()
+        val archiveRoot = ZipArchiveMedia.browserPath(source)
+        val playlist =
+          PlaylistEntity(
+            name = archiveName.ifBlank { "ZIP" },
+            createdAt = now,
+            updatedAt = now,
+            isAudio = videos.all { it.isAudio },
+            isZipPlaylist = true,
+            // The playlist opens on this folder, so the entry's directory structure survives.
+            m3uSourceUrl = archiveRoot,
+          )
+        val items =
+          videos.mapIndexed { index, video ->
+            PlaylistItemEntity(
+              playlistId = 0,
+              filePath = video.path,
+              fileName = ZipArchiveMedia.entryPathOf(video.path) ?: video.displayName,
+              position = index,
+              addedAt = now,
+            )
+          }
+        val previous =
+          playlistDao.getZipPlaylistBySourceUrl(archiveRoot)
+            ?: playlistDao.getRemotePlaylistBySourceUrl(source)
+        if (previous == null) {
+          playlistDao.insertPlaylistWithItems(playlist, items)
+        } else {
+          playlistDao.replacePlaylistItems(playlist.copy(id = previous.id), items)
+          previous.id.toLong()
+        }
+      }
+    }
 
   suspend fun getOrCreateFavoritesPlaylist(isAudio: Boolean = true): PlaylistEntity {
     val existing = playlistDao.getAllPlaylists().find {

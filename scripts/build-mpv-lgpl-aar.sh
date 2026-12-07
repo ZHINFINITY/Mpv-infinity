@@ -124,6 +124,9 @@ export cores="${MPV_LGPL_BUILD_CORES:-4}"
 export CACHE_MODE=folder
 export CACHE_FOLDER="$BUILD_TMP/prefix-cache"
 export IN_CI=1
+# CMake 4 refuses the `cmake_minimum_required(<3.5)` in a dependency (uchardet) that
+# mpv-android's buildscripts still configure; this lets those projects configure.
+export CMAKE_POLICY_VERSION_MINIMUM="${CMAKE_POLICY_VERSION_MINIMUM:-3.5}"
 export ANDROID_HOME="${ANDROID_HOME:-$BUILD_TMP/source-standard/buildscripts/sdk/android-sdk-linux}"
 export ANDROID_SDK_ROOT="$ANDROID_HOME"
 mkdir -p "$CACHE_FOLDER"

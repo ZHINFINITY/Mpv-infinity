@@ -47,6 +47,7 @@ import androidx.core.graphics.toColorInt
 import app.infinity.mpvz.R
 import app.infinity.mpvz.preferences.SubtitlesPreferences
 import app.infinity.mpvz.preferences.preference.Preference
+import app.infinity.mpvz.preferences.preference.collectAsState
 import app.infinity.mpvz.preferences.preference.deleteAndGet
 import app.infinity.mpvz.presentation.components.ExpandableCard
 import app.infinity.mpvz.presentation.components.TintedSliderItem
@@ -57,6 +58,8 @@ import app.infinity.mpvz.ui.player.applySubtitleLayout
 import app.infinity.mpvz.ui.player.controls.CARDS_MAX_WIDTH
 import app.infinity.mpvz.ui.player.controls.panelCardsColors
 import app.infinity.mpvz.ui.player.controls.components.playerGlassPane
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import app.infinity.mpvz.ui.theme.spacing
 import app.infinity.mpvz.ui.utils.currentMpvConfigOverrideOptions
 import org.koin.compose.koinInject
@@ -87,9 +90,11 @@ fun SubtitleSettingsColorsCard(
       AssOverrideWarningBanner(viewModel = viewModel, preferences = preferences)
 
       var currentColorType by remember { mutableStateOf(SubColorType.Text) }
-      var currentColor by remember { mutableIntStateOf(getCurrentMPVColor(currentColorType)) }
+      // The property lives on the mpv core, and reading it takes the core lock the decode loop
+      // holds: doing it in composition stalled the card open on a 4K file.
+      var currentColor by remember { mutableIntStateOf(0xFFFFFFFF.toInt()) }
       LaunchedEffect(currentColorType) {
-        currentColor = getCurrentMPVColor(currentColorType)
+        currentColor = withContext(Dispatchers.IO) { getCurrentMPVColor(currentColorType) }
       }
       val colorEditingEnabled = currentColorType.property !in configOwnedOptions
       Row(
@@ -122,8 +127,7 @@ fun SubtitleSettingsColorsCard(
         TextButton(
           enabled = colorEditingEnabled,
           onClick = {
-            resetColors(preferences, currentColorType)
-            currentColor = getCurrentMPVColor(currentColorType)
+            currentColor = resetColors(preferences, currentColorType)
             viewModel.refreshAssStyleOverrides()
           },
         ) {
@@ -142,9 +146,7 @@ fun SubtitleSettingsColorsCard(
         onColorChange = {
           currentColor = it
           currentColorType.preference(preferences).set(it)
-          val hexColor = it.toColorHexString()
-          PlaybackSession.setPropertyString(currentColorType.property, hexColor)
-          viewModel.refreshAssStyleOverrides()
+          viewModel.applySubtitleStyleField(currentColorType.property, it.toColorHexString())
         },
       )
     }
@@ -191,14 +193,16 @@ enum class SubColorType(
 fun resetColors(
   preferences: SubtitlesPreferences,
   type: SubColorType,
-) {
+): Int {
   val hexColor =
     when (type) {
       SubColorType.Text -> preferences.textColor.deleteAndGet().toColorHexString()
       SubColorType.Border -> preferences.borderColor.deleteAndGet().toColorHexString()
       SubColorType.Shadow -> preferences.shadowColor.deleteAndGet().toColorHexString()
   }
-  PlaybackSession.setPropertyString(type.property, hexColor)
+  // The caller re-pushes through the live style cache: writing here as well repainted the
+  // subtitle layer twice for one tap.
+  return hexColor.toColorInt()
 }
 
 val getCurrentMPVColor: (SubColorType) -> Int = {
@@ -262,21 +266,17 @@ fun AssOverrideWarningBanner(
   modifier: Modifier = Modifier,
 ) {
   val configOwnedOptions = currentMpvConfigOverrideOptions()
-  val layoutOptions = setOf("sub-ass-override", "secondary-sub-ass-override", "sub-pos", "secondary-sub-pos")
-  val overrideEnabled = layoutOptions.none(configOwnedOptions::contains)
+  // Only the ASS override option decides whether the switch may be used; a config that owns
+  // sub-pos (common in shader configs) must not leave the switch stuck off.
+  val overrideOptions = setOf("sub-ass-override", "secondary-sub-ass-override")
+  val overrideEnabled = overrideOptions.none(configOwnedOptions::contains)
   val subtitleTracks by viewModel.subtitleTracks.collectAsState()
   val activeSubTrack = subtitleTracks.find { it.isSelected }
   val isActiveSubAss =
     activeSubTrack?.codec?.contains("ass", ignoreCase = true) == true ||
       activeSubTrack?.codec?.contains("ssa", ignoreCase = true) == true
 
-  var overrideAssSubs by remember {
-    mutableStateOf(preferences.overrideAssSubs.get())
-  }
-
-  LaunchedEffect(preferences.overrideAssSubs.get()) {
-    overrideAssSubs = preferences.overrideAssSubs.get()
-  }
+  val overrideAssSubs by preferences.overrideAssSubs.collectAsState()
 
   if (isActiveSubAss && !overrideAssSubs) {
     androidx.compose.material3.Card(
@@ -317,8 +317,8 @@ fun AssOverrideWarningBanner(
             enabled = overrideEnabled,
             onClick = {
               preferences.overrideAssSubs.set(true)
-              overrideAssSubs = true
               applySubtitleLayout(PlaybackSession.getPropertyInt("sub-pos") ?: preferences.subPos.get(), true)
+              viewModel.refreshAssStyleOverrides()
             },
             contentPadding =
               androidx.compose.foundation.layout

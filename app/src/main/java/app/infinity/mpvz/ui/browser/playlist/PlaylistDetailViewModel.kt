@@ -17,6 +17,7 @@ import app.infinity.mpvz.database.entities.PlaylistItemEntity
 import app.infinity.mpvz.database.repository.PlaylistRepository
 import android.net.Uri
 import app.infinity.mpvz.domain.media.model.Video
+import app.infinity.mpvz.domain.archive.ZipArchiveMedia
 import app.infinity.mpvz.repository.MediaFileRepository
 import app.infinity.mpvz.ui.browser.base.BaseBrowserViewModel
 import app.infinity.mpvz.ui.player.extractLocalPath
@@ -105,6 +106,14 @@ class PlaylistDetailViewModel(
               val videoItems = buildM3UVideoItems(playlist, items)
 
               Log.d(TAG, "Loaded ${videoItems.size} M3U playlist items")
+              _videoItems.value = videoItems
+            } else if (playlist?.isZipPlaylist == true || items.any { ZipArchiveMedia.sourceOf(it.filePath) != null }) {
+              // The list shows at once; durations and frames are read inside the archive after that,
+              // so a large ZIP never blocks the screen from opening.
+              _videoItems.value = buildZipVideoItems(items, withMetadata = false)
+              val videoItems = buildZipVideoItems(items, withMetadata = true)
+
+              Log.d(TAG, "Loaded ${videoItems.size} ZIP playlist items")
               _videoItems.value = videoItems
             } else {
               // For regular playlists, use the existing logic with MediaFileRepository
@@ -206,6 +215,9 @@ class PlaylistDetailViewModel(
       if (items.isNotEmpty()) {
         if (isM3uPlaylist) {
           _videoItems.value = buildM3UVideoItems(playlist, items)
+        } else if (playlist?.isZipPlaylist == true || items.any { ZipArchiveMedia.sourceOf(it.filePath) != null }) {
+          _videoItems.value = buildZipVideoItems(items, withMetadata = false)
+          _videoItems.value = buildZipVideoItems(items, withMetadata = true)
         } else {
           // For regular playlists, use existing logic
           val bucketIds =
@@ -325,6 +337,59 @@ class PlaylistDetailViewModel(
 
   suspend fun toggleFavorite(itemId: Int) {
     playlistRepository.toggleFavorite(itemId)
+  }
+
+  private suspend fun buildZipVideoItems(
+    items: List<PlaylistItemEntity>,
+    withMetadata: Boolean,
+  ): List<PlaylistVideoItem> =
+    withContext(Dispatchers.IO) {
+      val entriesBySource =
+        items
+          .mapNotNull { ZipArchiveMedia.sourceOf(it.filePath) }
+          .distinct()
+          .associateWith { source ->
+            runCatching {
+              ZipArchiveMedia
+                .allMedia(getApplication(), source, includeAudio = true, withMetadata = withMetadata)
+                .getOrThrow()
+            }.getOrDefault(emptyList())
+          }
+      items.map { item ->
+        val source = ZipArchiveMedia.sourceOf(item.filePath)
+        val entryPath = ZipArchiveMedia.entryPathOf(item.filePath)
+        val cached = source?.let { entriesBySource[it] }.orEmpty()
+        val matched =
+          cached.find { it.path == item.filePath }
+            ?: cached.find { entryPath != null && it.displayName == entryPath.substringAfterLast('/') }
+        PlaylistVideoItem(item, matched ?: zipFallbackVideo(item, entryPath))
+      }
+    }
+
+  private fun zipFallbackVideo(item: PlaylistItemEntity, entryPath: String?): Video {
+    val name = (entryPath ?: item.filePath).substringAfterLast('/')
+    val isAudio = name.substringAfterLast('.', "").lowercase() in FileTypeUtils.AUDIO_EXTENSIONS
+    return Video(
+      id = item.id.toLong(),
+      title = name.substringBeforeLast('.', name),
+      displayName = name,
+      path = item.filePath,
+      uri = Uri.parse(item.filePath),
+      duration = 0L,
+      durationFormatted = "--",
+      size = 0L,
+      sizeFormatted = "--",
+      dateModified = item.addedAt,
+      dateAdded = item.addedAt,
+      mimeType = if (isAudio) "audio/*" else "video/*",
+      bucketId = "",
+      bucketDisplayName = "",
+      width = 0,
+      height = 0,
+      fps = 0f,
+      resolution = "--",
+      isAudio = isAudio,
+    )
   }
 
   private suspend fun buildM3UVideoItems(

@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <atomic>
 #include <mutex>
 #include <string>
 #include <string_view>
@@ -25,13 +26,25 @@ struct Track {
 #endif
 };
 struct Renderer {
+  // Guards the renderer, tracks and the scratch frame. Held only for rasterisation, never while
+  // waiting on the surface: a style update (one per slider tick) must not queue behind a blocked
+  // buffer. Lock order on this object is always mutex -> windowMutex.
   std::mutex mutex;
+  // Guards window and the blit into it. ANativeWindow_lock can block for hundreds of
+  // milliseconds when the consumer is behind, so nothing else may wait on this lock.
+  std::mutex windowMutex;
   int width;
   int height;
   std::string fontsDirectory;
   int nextId = 1;
   std::vector<Track> tracks;
   ANativeWindow* window = nullptr;
+  // Reused across frames: allocating and zeroing a full RGBA frame every frame cost more than
+  // decoding the subtitle.
+  std::vector<uint8_t> frame;
+  bool frameValid = false;
+  bool frameHasContent = false;
+  std::atomic<bool> framePosted{false};
 #if MEDIA3_LIBASS_HAS_NATIVE
   ASS_Library* library = nullptr;
   ASS_Renderer* renderer = nullptr;
@@ -314,6 +327,10 @@ Java_androidx_media3_subtitle_libass_LibassNative_nativeSetSize(JNIEnv*, jclass,
   std::lock_guard lock(state->mutex);
   state->width = width;
   state->height = height;
+  state->frame.clear();
+  state->frameValid = false;
+  state->frameHasContent = false;
+  state->framePosted.store(false);
 #if MEDIA3_LIBASS_HAS_NATIVE
   ass_set_frame_size(state->renderer, width, height);
   ass_set_storage_size(state->renderer, width, height);
@@ -321,31 +338,49 @@ Java_androidx_media3_subtitle_libass_LibassNative_nativeSetSize(JNIEnv*, jclass,
   return JNI_TRUE;
 }
 
+// Style fields the app may force onto an ASS track, bit for bit in step with the Kotlin
+// SubtitleStyleFields. ass_set_style_overrides replaces the script's value for every key it
+// names, so a field the user never changed must stay out of the list: forcing the defaults too
+// restyled ASS tracks in the bundled font with our colours and border instead of the script's own.
+namespace {
+constexpr jint kStyleFontName = 1 << 0;
+constexpr jint kStyleFontSize = 1 << 1;
+constexpr jint kStylePrimaryColour = 1 << 2;
+constexpr jint kStyleOutlineColour = 1 << 3;
+constexpr jint kStyleBackColour = 1 << 4;
+constexpr jint kStyleBorder = 1 << 5;
+constexpr jint kStyleBold = 1 << 6;
+constexpr jint kStyleItalic = 1 << 7;
+}  // namespace
+
 extern "C" JNIEXPORT jboolean JNICALL
 Java_androidx_media3_subtitle_libass_LibassNative_nativeSetStyle(JNIEnv* env, jclass, jlong handle,
     jstring fontName, jint fontSize, jint primaryColor, jint outlineColor, jint backgroundColor,
-    jint borderSize, jboolean bold, jboolean italic) {
+    jint borderSize, jboolean bold, jboolean italic, jint fieldMask) {
   auto* state = fromHandle(handle);
-  if (!state || !fontName || fontSize <= 0 || borderSize < 0) return JNI_FALSE;
+  if (!state || fontSize < 0 || borderSize < 0) return JNI_FALSE;
   std::lock_guard lock(state->mutex);
 #if MEDIA3_LIBASS_HAS_NATIVE
-  const char* fontChars = env->GetStringUTFChars(fontName, nullptr);
-  if (!fontChars) return JNI_FALSE;
-  std::string font(fontChars);
-  env->ReleaseStringUTFChars(fontName, fontChars);
   // ass_set_style_overrides expects bare style keys. The Default.* form is
   // ignored by libass, so sheet colour/font/border values never took effect.
-  std::vector<std::string> values = {
-      "FontName=" + font,
-      "FontSize=" + std::to_string(fontSize),
-      "PrimaryColour=" + assColor(primaryColor),
-      "OutlineColour=" + assColor(outlineColor),
-      "BackColour=" + assColor(backgroundColor),
-      "BorderStyle=1",
-      "Outline=" + std::to_string(borderSize),
-      "Bold=" + std::to_string(bold == JNI_TRUE ? 1 : 0),
-      "Italic=" + std::to_string(italic == JNI_TRUE ? 1 : 0),
-  };
+  std::vector<std::string> values;
+  if (fieldMask & kStyleFontName) {
+    if (!fontName) return JNI_FALSE;
+    const char* fontChars = env->GetStringUTFChars(fontName, nullptr);
+    if (!fontChars) return JNI_FALSE;
+    values.push_back("FontName=" + std::string(fontChars));
+    env->ReleaseStringUTFChars(fontName, fontChars);
+  }
+  if (fieldMask & kStyleFontSize) values.push_back("FontSize=" + std::to_string(fontSize));
+  if (fieldMask & kStylePrimaryColour) values.push_back("PrimaryColour=" + assColor(primaryColor));
+  if (fieldMask & kStyleOutlineColour) values.push_back("OutlineColour=" + assColor(outlineColor));
+  if (fieldMask & kStyleBackColour) values.push_back("BackColour=" + assColor(backgroundColor));
+  if (fieldMask & kStyleBorder) {
+    values.push_back("BorderStyle=1");
+    values.push_back("Outline=" + std::to_string(borderSize));
+  }
+  if (fieldMask & kStyleBold) values.push_back("Bold=" + std::to_string(bold == JNI_TRUE ? 1 : 0));
+  if (fieldMask & kStyleItalic) values.push_back("Italic=" + std::to_string(italic == JNI_TRUE ? 1 : 0));
   std::vector<const char*> pointers;
   pointers.reserve(values.size() + 1);
   for (auto& value : values) pointers.push_back(value.c_str());
@@ -357,10 +392,13 @@ Java_androidx_media3_subtitle_libass_LibassNative_nativeSetStyle(JNIEnv* env, jc
   for (auto& track : state->tracks) {
     if (track.ass) ass_process_force_style(track.ass);
   }
+  // A style tick must always reach the screen: repaint on the next frame even when libass
+  // happens to report no pixel change.
+  state->frameValid = false;
   return JNI_TRUE;
 #else
   (void)env; (void)fontName; (void)fontSize; (void)primaryColor; (void)outlineColor;
-  (void)backgroundColor; (void)borderSize; (void)bold; (void)italic;
+  (void)backgroundColor; (void)borderSize; (void)bold; (void)italic; (void)fieldMask;
   return JNI_FALSE;
 #endif
 }
@@ -388,6 +426,7 @@ Java_androidx_media3_subtitle_libass_LibassNative_nativeAddTrack(JNIEnv* env, jc
 #endif
   int id = track.id;
   state->tracks.push_back(std::move(track));
+  state->frameValid = false;
   return id;
 }
 
@@ -467,6 +506,7 @@ Java_androidx_media3_subtitle_libass_LibassNative_nativeRemoveTrack(JNIEnv*, jcl
   if (it->ass) ass_free_track(it->ass);
 #endif
   state->tracks.erase(it);
+  state->frameValid = false;
   return JNI_TRUE;
 }
 
@@ -475,44 +515,127 @@ Java_androidx_media3_subtitle_libass_LibassNative_nativeSetTrackEnabled(JNIEnv*,
   auto* state = fromHandle(handle);
   if (!state) return JNI_FALSE;
   std::lock_guard lock(state->mutex);
-  for (auto& track : state->tracks) if (track.id == id) { track.enabled = enabled; return JNI_TRUE; }
+  for (auto& track : state->tracks) if (track.id == id) {
+    track.enabled = enabled;
+    // A disabled track produces no images, which libass does not report as a change: force the
+    // next frame to repaint so its subtitle does not stay on screen.
+    state->frameValid = false;
+    return JNI_TRUE;
+  }
   return JNI_FALSE;
 }
 extern "C" JNIEXPORT void JNICALL
 Java_androidx_media3_subtitle_libass_LibassNative_nativeSetSurface(JNIEnv* env, jclass, jlong handle, jobject surface) {
   auto* state = fromHandle(handle);
   if (!state) return;
-  std::lock_guard lock(state->mutex);
+  int width = 0;
+  int height = 0;
+  {
+    std::lock_guard lock(state->mutex);
+    width = state->width;
+    height = state->height;
+  }
+  std::lock_guard windowLock(state->windowMutex);
   if (state->window) { ANativeWindow_release(state->window); state->window = nullptr; }
+  state->framePosted.store(false);
   if (surface) {
     state->window = ANativeWindow_fromSurface(env, surface);
-    if (state->window) ANativeWindow_setBuffersGeometry(state->window, state->width, state->height, WINDOW_FORMAT_RGBA_8888);
+    if (state->window) ANativeWindow_setBuffersGeometry(state->window, width, height, WINDOW_FORMAT_RGBA_8888);
   }
 }
 extern "C" JNIEXPORT jboolean JNICALL
 Java_androidx_media3_subtitle_libass_LibassNative_nativeRenderSurface(JNIEnv*, jclass, jlong handle, jlong positionUs) {
   auto* state = fromHandle(handle);
   if (!state) return JNI_FALSE;
-  std::unique_lock lock(state->mutex, std::try_to_lock);
-  if (!lock.owns_lock()) return JNI_FALSE;
+  // Rasterise under the state lock only. The surface blit can block for hundreds of milliseconds
+  // when the consumer is behind, and holding the state lock across it made every style update
+  // (one per slider tick) wait for a whole frame plus the blocked buffer.
+  static thread_local std::vector<uint8_t> staging;
+  int width = 0;
+  int height = 0;
+  bool post = false;
+  {
+    std::lock_guard lock(state->mutex);
+    width = state->width;
+    height = state->height;
+    const size_t bytes = static_cast<size_t>(width) * height * 4;
+    if (bytes == 0) return JNI_FALSE;
+    if (state->frame.size() != bytes) {
+      state->frame.assign(bytes, 0);
+      state->frameValid = false;
+      state->frameHasContent = false;
+    }
+    bool repainted = false;
+#if MEDIA3_LIBASS_HAS_NATIVE
+    int enabledTracks = 0;
+    for (const auto& track : state->tracks) if (track.enabled && track.ass) ++enabledTracks;
+    bool hasContent = false;
+    int changedFlag = 0;
+    if (enabledTracks > 1) {
+      // One renderer carries one image list: rendering the next track frees the ASS_Image chain
+      // the previous track returned. With several tracks the lists cannot be collected first and
+      // blended later, so each track is blended right after its own render.
+      if (state->frameHasContent) std::fill(state->frame.begin(), state->frame.end(), 0);
+      for (const auto& track : state->tracks) {
+        if (!track.enabled || !track.ass) continue;
+        int trackChanged = 0;
+        ASS_Image* image = ass_render_frame(state->renderer, track.ass, positionUs / 1000, &trackChanged);
+        changedFlag |= trackChanged;
+        if (image) {
+          blendImage(image, width, height, state->frame.data());
+          hasContent = true;
+        }
+      }
+      state->frameValid = true;
+      state->frameHasContent = hasContent;
+      repainted = true;
+    } else {
+      std::vector<ASS_Image*> images;
+      for (const auto& track : state->tracks) {
+        if (!track.enabled || !track.ass) continue;
+        int trackChanged = 0;
+        ASS_Image* image = ass_render_frame(state->renderer, track.ass, positionUs / 1000, &trackChanged);
+        changedFlag |= trackChanged;
+        if (image) {
+          images.push_back(image);
+          hasContent = true;
+        }
+      }
+      // libass reports a change only when the pixels differ, so the scratch frame still holds the
+      // last rendered image: repaint only when something really moved.
+      if (!state->frameValid || changedFlag != 0 || (enabledTracks == 0 && state->frameHasContent)) {
+        if (state->frameHasContent) std::fill(state->frame.begin(), state->frame.end(), 0);
+        for (ASS_Image* image : images) blendImage(image, width, height, state->frame.data());
+        state->frameValid = true;
+        state->frameHasContent = hasContent;
+        repainted = true;
+      }
+    }
+#else
+    repainted = true;
+#endif
+    if (repainted || !state->framePosted.load()) {
+      staging.assign(state->frame.begin(), state->frame.end());
+      // Clear the posted flag before the blit: if locking the window fails the frame is retried
+      // next time instead of leaving the previous subtitle image on the surface.
+      state->framePosted.store(false);
+      post = true;
+    }
+  }
+  if (!post) return JNI_TRUE;
+
+  std::lock_guard windowLock(state->windowMutex);
   if (!state->window) return JNI_FALSE;
   ANativeWindow_Buffer buffer{};
   if (ANativeWindow_lock(state->window, &buffer, nullptr) != 0) return JNI_FALSE;
-  std::vector<uint8_t> rgba(static_cast<size_t>(state->width) * state->height * 4, 0);
-#if MEDIA3_LIBASS_HAS_NATIVE
-  for (const auto& track : state->tracks) if (track.enabled && track.ass) {
-    int changed = 0;
-    ASS_Image* image = ass_render_frame(state->renderer, track.ass, positionUs / 1000, &changed);
-    blendImage(image, state->width, state->height, rgba.data());
-  }
-#endif
-  const int copyHeight = std::min(state->height, buffer.height);
-  const int copyWidth = std::min(state->width, buffer.width);
+  const int copyHeight = std::min(height, buffer.height);
+  const int copyWidth = std::min(width, buffer.width);
   for (int y = 0; y < copyHeight; ++y) {
     std::memcpy(static_cast<uint8_t*>(buffer.bits) + static_cast<size_t>(y) * buffer.stride * 4,
-        rgba.data() + static_cast<size_t>(y) * state->width * 4, static_cast<size_t>(copyWidth) * 4);
+        staging.data() + static_cast<size_t>(y) * width * 4, static_cast<size_t>(copyWidth) * 4);
   }
   ANativeWindow_unlockAndPost(state->window);
+  state->framePosted.store(true);
   return JNI_TRUE;
 }
 extern "C" JNIEXPORT jboolean JNICALL
@@ -533,6 +656,8 @@ Java_androidx_media3_subtitle_libass_LibassNative_nativeRenderRgba(JNIEnv* env, 
       blendImage(image, state->width, state->height, rgba.data());
     }
   }
+  // This path renders into its own buffer, so the cached surface frame is now one position old.
+  state->frameValid = false;
 #else
   (void)positionUs;
 #endif
@@ -557,6 +682,9 @@ Java_androidx_media3_subtitle_libass_LibassNative_nativeRelease(JNIEnv*, jclass,
     if (state->renderer) ass_renderer_done(state->renderer);
     if (state->library) ass_library_done(state->library);
 #endif
+  }
+  {
+    std::lock_guard windowLock(state->windowMutex);
     if (state->window) {
       ANativeWindow_release(state->window);
       state->window = nullptr;

@@ -63,21 +63,27 @@ fun PlaylistActionSheet(
   onCreatePlaylist: suspend (String) -> Long,
   onCreateM3UPlaylistFromFile: suspend (Uri, Boolean) -> Result<Long>,
   onCreateM3UPlaylist: suspend (String, String?, Boolean) -> Result<Long>,
-  onPlayZipFile: (Uri) -> Unit = {},
+  onCreateZipPlaylist: suspend (Uri) -> Result<Long> = { Result.failure(UnsupportedOperationException("ZIP playlists unavailable")) },
   context: android.content.Context,
   modifier: Modifier = Modifier,
 ) {
   var showCreateDialog by remember { mutableStateOf(false) }
   var showM3UDialog by remember { mutableStateOf(false) }
   var radioImport by remember { mutableStateOf(false) }
+  val sheetScope = rememberCoroutineScope()
 
-  val zipPickerLauncher =
+  val zipPlaylistPickerLauncher =
     rememberLauncherForActivityResult(
-      contract = ActivityResultContracts.GetContent(),
+      // OpenDocument (not GetContent) hands back a grant that can be persisted, so the archive is
+      // read in place instead of being copied into app storage when the playlist is created.
+      contract = ActivityResultContracts.OpenDocument(),
     ) { uri: Uri? ->
       uri?.let {
+        val target = it
         onDismiss()
-        onPlayZipFile(it)
+        sheetScope.launch {
+          onCreateZipPlaylist(target)
+        }
       }
     }
 
@@ -218,7 +224,7 @@ fun PlaylistActionSheet(
       }
 
       Card(
-        onClick = { zipPickerLauncher.launch("*/*") },
+        onClick = { zipPlaylistPickerLauncher.launch(arrayOf("*/*")) },
         modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)),
       ) {

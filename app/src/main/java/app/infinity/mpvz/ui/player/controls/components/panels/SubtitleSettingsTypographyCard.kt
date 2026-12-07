@@ -174,8 +174,7 @@ fun SubtitleSettingsTypographyCard(
           modifier = Modifier.playerGlassPane(enabled = true, cornerRadius = 14.dp),
           onCheckedChange = {
             preferences.bold.set(it)
-            PlaybackSession.setPropertyBoolean("sub-bold", it)
-            viewModel.refreshAssStyleOverrides()
+            viewModel.applySubtitleStyleField("sub-bold", it)
           },
         ) {
           Icon(
@@ -190,8 +189,7 @@ fun SubtitleSettingsTypographyCard(
           modifier = Modifier.playerGlassPane(enabled = true, cornerRadius = 14.dp),
           onCheckedChange = {
             preferences.italic.set(it)
-            PlaybackSession.setPropertyBoolean("sub-italic", it)
-            viewModel.refreshAssStyleOverrides()
+            viewModel.applySubtitleStyleField("sub-italic", it)
           },
         ) {
           Icon(
@@ -206,13 +204,13 @@ fun SubtitleSettingsTypographyCard(
             enabled = !ownsAny(justifyOptions),
             modifier = Modifier.playerGlassPane(enabled = true, cornerRadius = 14.dp),
             onCheckedChange = {
-              PlaybackSession.setPropertyBoolean("sub-ass-justify", it)
+              PlaybackSession.setSubtitleStyleProperty("sub-ass-justify", it)
               if (it) {
                 preferences.justification.set(justification)
-                PlaybackSession.setPropertyString("sub-justify", justification.value)
+                PlaybackSession.setSubtitleStyleProperty("sub-justify", justification.value)
               } else {
                 preferences.justification.set(SubtitleJustification.Auto)
-                PlaybackSession.setPropertyString("sub-justify", SubtitleJustification.Auto.value)
+                PlaybackSession.setSubtitleStyleProperty("sub-justify", SubtitleJustification.Auto.value)
               }
             },
           ) {
@@ -258,8 +256,7 @@ fun SubtitleSettingsTypographyCard(
             val actualFont = storedFont.ifBlank { BUNDLED_DEFAULT_SUBTITLE_FONT_FAMILY }
             selectedFont = storedFont
             preferences.font.set(storedFont)
-            PlaybackSession.setPropertyString("sub-font", actualFont)
-            viewModel.refreshAssStyleOverrides()
+            viewModel.applySubtitleStyleField("sub-font", actualFont)
           },
           leadingIcon = fontsLoadingIndicator,
           enabled = !ownsAny(fontOptions),
@@ -273,8 +270,7 @@ fun SubtitleSettingsTypographyCard(
         valueText = fontSize.toString(),
         onChange = {
           preferences.fontSize.set(it)
-          PlaybackSession.setPropertyInt("sub-font-size", it)
-          viewModel.refreshAssStyleOverrides()
+          viewModel.applySubtitleStyleField("sub-font-size", it)
         },
         enabled = !ownsAny(fontSizeOptions),
       ) {
@@ -287,8 +283,7 @@ fun SubtitleSettingsTypographyCard(
           borderStyle,
           onValueChange = {
             preferences.borderStyle.set(it)
-            PlaybackSession.setPropertyString("sub-border-style", it.value)
-            viewModel.refreshAssStyleOverrides()
+            viewModel.applySubtitleStyleField("sub-border-style", it.value)
           },
           title = { Text(stringResource(R.string.player_sheets_subtitles_border_style)) },
           valueToText = { AnnotatedString(resources.getString(it.titleRes)) },
@@ -305,9 +300,8 @@ fun SubtitleSettingsTypographyCard(
         valueText = (borderSize ?: preferences.borderSize.get()).toString(),
         onChange = {
           preferences.borderSize.set(it)
-          PlaybackSession.setPropertyInt("sub-border-size", it)
-          PlaybackSession.setPropertyInt("sub-outline-size", it)
-          viewModel.refreshAssStyleOverrides()
+          viewModel.applySubtitleStyleField("sub-border-size", it)
+          viewModel.applySubtitleStyleField("sub-outline-size", it)
         },
         max = 20,
         enabled = !ownsAny(borderSizeOptions),
@@ -323,8 +317,7 @@ fun SubtitleSettingsTypographyCard(
         onChange = {
           localShadowOffset = it
           preferences.shadowOffset.set(it)
-          PlaybackSession.setPropertyInt("sub-shadow-offset", it)
-          viewModel.refreshAssStyleOverrides()
+          viewModel.applySubtitleStyleField("sub-shadow-offset", it)
         },
         min = -20,
         max = 20,
@@ -336,25 +329,18 @@ fun SubtitleSettingsTypographyCard(
 }
 
 fun resetTypography(preferences: SubtitlesPreferences) {
-  val bold = preferences.bold.deleteAndGet()
-  val italic = preferences.italic.deleteAndGet()
-  val justify = preferences.justification.deleteAndGet().value
-  val font = preferences.font.deleteAndGet().ifBlank { BUNDLED_DEFAULT_SUBTITLE_FONT_FAMILY }
-  val fontSize = preferences.fontSize.deleteAndGet()
-  val borderSize = preferences.borderSize.deleteAndGet()
-  val shadowOffset = preferences.shadowOffset.deleteAndGet()
-  val borderStyle = preferences.borderStyle.deleteAndGet().value
-
-  PlaybackSession.setPropertyBoolean("sub-bold", bold)
-  PlaybackSession.setPropertyBoolean("sub-italic", italic)
-  PlaybackSession.setPropertyString("sub-justify", justify)
-  PlaybackSession.setPropertyString("sub-font", font)
-  PlaybackSession.setPropertyInt("sub-font-size", fontSize)
-  PlaybackSession.setPropertyInt("sub-border-size", borderSize)
-  PlaybackSession.setPropertyInt("sub-outline-size", borderSize)
-  PlaybackSession.setPropertyInt("sub-shadow-offset", shadowOffset)
-  PlaybackSession.setPropertyString("sub-border-style", borderStyle)
-  PlaybackSession.setPropertyBoolean("sub-ass-justify", false)
+  preferences.bold.deleteAndGet()
+  preferences.italic.deleteAndGet()
+  preferences.justification.deleteAndGet()
+  preferences.font.deleteAndGet()
+  preferences.fontSize.deleteAndGet()
+  preferences.borderSize.deleteAndGet()
+  preferences.shadowOffset.deleteAndGet()
+  preferences.borderStyle.deleteAndGet()
+  // Not part of the live style cascade: the ASS justification flag is its own option.
+  PlaybackSession.setSubtitleStyleProperty("sub-ass-justify", false)
+  // The caller's refreshAssStyleOverrides() pushes every field this changed exactly once through
+  // the live style cache; writing them here as well made each Reset cost twenty hard reloads.
 }
 
 enum class SubtitlesBorderStyle(

@@ -342,30 +342,12 @@ object PlaylistScreen : Screen {
           if (result.isSuccess) viewModel.refresh()
         }
       },
-      context = context,
-      onPlayZipFile = { uri ->
-        scope.launch {
-          val archive =
-            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-              app.infinity.mpvz.domain.archive.ZipArchiveMedia.openForPlayback(context, uri)
-            }
-          if (archive != null) {
-            app.infinity.mpvz.utils.media.MediaUtils.playFile(
-              source = archive.absolutePath,
-              context = context,
-              launchSource = "zip_archive",
-              title = archive.nameWithoutExtension,
-            )
-          } else {
-            android.widget.Toast
-              .makeText(
-                context,
-                context.getString(app.infinity.mpvz.R.string.playlist_zip_option_failed),
-                android.widget.Toast.LENGTH_LONG,
-              ).show()
-          }
+      onCreateZipPlaylist = { uri ->
+        viewModel.createZipPlaylist(uri).also { result ->
+          if (result.isSuccess) viewModel.refresh()
         }
       },
+      context = context,
     )
 
     if (showRenameDialog && selectionManager.isSingleSelection) {

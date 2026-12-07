@@ -17,6 +17,7 @@ import app.infinity.mpvz.database.repository.PlaylistRepository
 import app.infinity.mpvz.repository.MediaFileRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
+import app.infinity.mpvz.domain.archive.ZipArchiveMedia
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
@@ -107,6 +108,12 @@ class PlaylistViewModel(
       return items.size
     }
 
+    // ZIP entries are not files in a media folder: their paths are archive:// selectors, so the
+    // folder check below would report 0 and the card would claim an empty ZIP.
+    if (playlist?.isZipPlaylist == true || items.any { ZipArchiveMedia.isPlaybackUri(it.filePath) }) {
+      return items.size
+    }
+
     // For regular playlists, check if files still exist
     val bucketIds =
       items
@@ -155,6 +162,8 @@ class PlaylistViewModel(
 
   suspend fun createM3UPlaylistFromFile(uri: android.net.Uri, forceRadio: Boolean = false): Result<Long> =
     repository.createM3UPlaylistFromFile(getApplication(), uri, forceRadio)
+
+  suspend fun createZipPlaylist(uri: android.net.Uri): Result<Long> = repository.createZipPlaylist(uri)
 
   suspend fun refreshM3UPlaylist(playlistId: Int): Result<Unit> = repository.refreshM3UPlaylist(playlistId)
 

@@ -225,33 +225,35 @@ class PlayerViewModel(
   private val subtitlesPreferences: SubtitlesPreferences by inject()
 
   /**
-   * Re-sends the typography as libass style overrides, so a colour/border/font change shows up on
-   * the current ASS track immediately instead of on the next file load.
+   * Pushes the typography to mpv through its own `sub-*` options.
+   *
+   * `sub-ass-style-overrides` — what this used to write — is a hard subtitle update: every write
+   * re-decodes the cached subtitle packets, which froze the picture for about a second at the end
+   * of a drag, and libass applies it in every override mode, so it also painted the user's colours
+   * onto ASS scripts while the override switch said off. The `sub-*` options are OSD updates: mpv
+   * re-renders the subtitle layer with the new value on the next frame, and ASS tracks only read
+   * them under `sub-ass-override=force` — the override switch itself. With the switch off the
+   * script keeps its own font, colours and border; nothing here flips the mode behind the user.
    */
   fun refreshAssStyleOverrides() {
-    val resolved = app.infinity.mpvz.utils.media.FontFamilyName.resolve(
-      java.io.File(appContext.filesDir, "fonts/"),
-      // A blank preference means the bundled default font: keeping it blank would drop FontName and
-      // leave ASS tracks on the script's own font instead of the typography screen's.
-      subtitlesPreferences.font.get().ifBlank {
-        app.infinity.mpvz.preferences.BUNDLED_DEFAULT_SUBTITLE_FONT_FAMILY
-      },
-    )
-    PlaybackSession.setPropertyString(
-      "sub-ass-style-overrides",
-      assStyleOverrides(
-        font = resolved,
-        bold = subtitlesPreferences.bold.get(),
-        italic = subtitlesPreferences.italic.get(),
-        textColor = subtitlesPreferences.textColor.get(),
-        borderColor = subtitlesPreferences.borderColor.get(),
-        borderSize = subtitlesPreferences.borderSize.get(),
-        borderStyle = subtitlesPreferences.borderStyle.get(),
-        shadowOffset = subtitlesPreferences.shadowOffset.get(),
-        shadowColor = subtitlesPreferences.shadowColor.get(),
-        backgroundColor = subtitlesPreferences.backgroundColor.get(),
-      ),
-    )
+    val fontsDir = java.io.File(appContext.filesDir, "fonts/")
+    PlaybackSession.runOnSubtitleStyleWorker {
+      applySubtitleLiveStyle(subtitlesPreferences, fontsDir)
+      applySubtitleOverrides(subtitlesPreferences.overrideAssSubs.get())
+    }
+  }
+
+  /**
+   * Applies one style field from a slider drag (colour, font size, border size …).
+   *
+   * The cards used to write the property themselves and then call [refreshAssStyleOverrides] on
+   * every slider step: two mpv writes per tick, plus eleven preference reads on the worker, and the
+   * direct write never reached the diff cache so the second write always happened.
+   */
+  fun applySubtitleStyleField(option: String, value: Any) {
+    PlaybackSession.runOnSubtitleStyleWorker {
+      applySubtitleLiveStyleField(option, value)
+    }
   }
   private val aiPreferences: app.infinity.mpvz.preferences.AiPreferences by inject()
   private val advancedPreferences: AdvancedPreferences by inject()
@@ -1965,6 +1967,13 @@ class PlayerViewModel(
       decoderPreferences.useVulkan.changes().collect { enabled ->
         _isVulkanEnabled.value = enabled
         reconcileHdrModeWithRenderer()
+      }
+    }
+    // The override switch lives in three places (sheet, colour card banner, preferences screen);
+    // following the stored value is what keeps the engine's ASS mode in step with any of them.
+    viewModelScope.launch {
+      subtitlesPreferences.overrideAssSubs.changes().drop(1).collect {
+        refreshAssStyleOverrides()
       }
     }
     }
@@ -7400,7 +7409,9 @@ class PlayerViewModel(
       runCatching {
         PlaybackSession.setPropertyDouble("video-scale-x", 1.0)
         PlaybackSession.setPropertyDouble("video-scale-y", 1.0)
-        PlaybackSession.setPropertyString("blend-subtitles", "no")
+        // Queue instead of writing synchronously: the subtitle card writes this property through the
+        // same single worker, so teardown and a switch toggle can no longer land out of order.
+        PlaybackSession.setSubtitleStyleProperty("blend-subtitles", "no")
       }
     }
   }

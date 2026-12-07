@@ -9,53 +9,108 @@ import org.junit.Test
 
 class SubtitlePositioningPolicyTest {
   @Test
+  fun assBackColourFollowsTheActiveBorderStyle() {
+    val shadow = 0xFF000000.toInt()
+    val box = 0xFF00FF00.toInt()
+    // Outline styling (and the untouched default) fills BackColour from the shadow colour; box
+    // styling fills it from the background colour, so neither role borrows the other's colour.
+    assertEquals(shadow, assBackColour(SubtitlesBorderStyle.OutlineAndShadow, shadow, box))
+    assertEquals(shadow, assBackColour(null, shadow, box))
+    assertEquals(box, assBackColour(SubtitlesBorderStyle.BackgroundBox, shadow, box))
+    assertEquals(box, assBackColour(SubtitlesBorderStyle.OpaqueBox, shadow, box))
+    // A field the user never touched stays out of the override string.
+    assertNull(assBackColour(SubtitlesBorderStyle.OutlineAndShadow, null, box))
+    assertNull(assBackColour(SubtitlesBorderStyle.BackgroundBox, shadow, null))
+  }
+
+  @Test
+  fun liveStyleWritesEveryFieldSoResetRestoresDefaults() {
+    val options = liveStyle().toMpvOptions()
+
+    // mpv keeps the last value it was given, so Reset must write the defaults back; a writer that
+    // skipped the untouched fields left the track painted in the colours that had just been cleared.
+    assertEquals(
+      setOf(
+        "sub-font",
+        "sub-font-size",
+        "sub-bold",
+        "sub-italic",
+        "sub-color",
+        "sub-border-color",
+        "sub-border-size",
+        "sub-shadow-offset",
+        "sub-shadow-color",
+        "sub-back-color",
+        "sub-border-style",
+      ),
+      options.keys,
+    )
+    assertEquals("sans-serif", options["sub-font"])
+    assertEquals(55, options["sub-font-size"])
+    assertEquals("no", options["sub-bold"])
+    assertEquals("#FFFFFFFF", options["sub-color"])
+    assertEquals("outline-and-shadow", options["sub-border-style"])
+  }
+
+  @Test
+  fun liveStyleNeverWritesTheAssOverrideString() {
+    // --sub-ass-style-overrides applies in every override mode (so colours landed on ASS scripts
+    // with the switch off) and is a hard subtitle reload, which froze the picture on every drag.
+    assertFalse(liveStyle().toMpvOptions().containsKey("sub-ass-style-overrides"))
+  }
+
+  @Test
+  fun liveStyleCarriesTheChosenTypography() {
+    val options =
+      liveStyle(
+        fontFamily = "Roboto Flex",
+        bold = true,
+        textColor = 0xFFFFFF00.toInt(),
+        borderColor = 0xFF000000.toInt(),
+        borderSize = 4,
+        shadowOffset = 2,
+        backgroundColor = 0xFF00FF00.toInt(),
+        borderStyle = SubtitlesBorderStyle.BackgroundBox,
+      ).toMpvOptions()
+
+    assertEquals("Roboto Flex", options["sub-font"])
+    assertEquals("yes", options["sub-bold"])
+    assertEquals("#FFFFFF00", options["sub-color"])
+    assertEquals("#FF000000", options["sub-border-color"])
+    assertEquals(4, options["sub-border-size"])
+    assertEquals(2, options["sub-shadow-offset"])
+    assertEquals("#FF00FF00", options["sub-back-color"])
+    assertEquals("background-box", options["sub-border-style"])
+  }
+
+  private fun liveStyle(
+    fontFamily: String = "sans-serif",
+    bold: Boolean = false,
+    textColor: Int = 0xFFFFFFFF.toInt(),
+    borderColor: Int = 0xFF000000.toInt(),
+    borderSize: Int = 3,
+    shadowOffset: Int = 0,
+    backgroundColor: Int = 0x64000000,
+    borderStyle: SubtitlesBorderStyle = SubtitlesBorderStyle.OutlineAndShadow,
+  ) = SubtitleLiveStyle(
+    fontFamily = fontFamily,
+    fontSize = 55,
+    bold = bold,
+    italic = false,
+    textColor = textColor,
+    borderColor = borderColor,
+    borderSize = borderSize,
+    shadowOffset = shadowOffset,
+    shadowColor = borderColor,
+    backgroundColor = backgroundColor,
+    borderStyle = borderStyle,
+  )
+
+  @Test
   fun assStyleColorsUseBgrOrderAndInvertedAlpha() {
     // ARGB 0xFF0000FF is opaque red; ASS wants &HAABBGGRR with 00 meaning opaque.
     assertEquals("&H00FF0000", assStyleColor(0xFF0000FF.toInt()))
     assertEquals("&HFF000000", assStyleColor(0x00000000))
-  }
-
-  @Test
-  fun assStyleOverridesCarryTheChosenTypography() {
-    val value =
-      assStyleOverrides(
-        font = "Roboto Flex",
-        bold = true,
-        italic = false,
-        textColor = 0xFFFFFF00.toInt(),
-        borderColor = 0xFF000000.toInt(),
-        borderSize = 3,
-        borderStyle = SubtitlesBorderStyle.OutlineAndShadow,
-        shadowOffset = 2,
-        shadowColor = 0xFF000000.toInt(),
-        backgroundColor = 0x00000000,
-      )
-    assertTrue(value.contains("FontName=Roboto Flex"))
-    assertTrue(value.contains("Bold=1"))
-    assertTrue(value.contains("PrimaryColour=&H0000FFFF"))
-    assertTrue(value.contains("BorderStyle=1"))
-    assertTrue(value.contains("Outline=3"))
-    assertTrue(value.contains("Shadow=2"))
-  }
-
-  @Test
-  fun assStyleOverridesKeepBackgroundBoxAsItsOwnBorderStyle() {
-    val value =
-      assStyleOverrides(
-        font = "",
-        bold = false,
-        italic = false,
-        textColor = 0xFFFFFF00.toInt(),
-        borderColor = 0xFF000000.toInt(),
-        borderSize = 0,
-        borderStyle = SubtitlesBorderStyle.BackgroundBox,
-        shadowOffset = 0,
-        shadowColor = 0xFF000000.toInt(),
-        backgroundColor = 0xFF00FF00.toInt(),
-      )
-    // ASS BorderStyle 4 is the background box; collapsing it to the opaque box loses the setting.
-    assertTrue(value.contains("BorderStyle=4"))
-    assertTrue(value.contains("BackColour=&H0000FF00"))
   }
 
   @Test

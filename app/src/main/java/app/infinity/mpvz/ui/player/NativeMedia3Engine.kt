@@ -387,8 +387,10 @@ class NativeMedia3Engine internal constructor(
         .setBackBuffer(10_000, false)
         // Keep a bounded amount of compressed media buffered; the disk cache handles repeated
         // network reads without forcing a large memory buffer on 4K HDR devices.
-        .setTargetBufferBytes(128 * 1024 * 1024)
-        .setPrioritizeTimeOverSizeThresholds(true)
+        .setTargetBufferBytes(96 * 1024 * 1024)
+        // The byte cap has to win: with time prioritized, a 4K remux buffered past it up to the
+        // 180s time ceiling and the Java heap (512 MB clamp on large-heap devices) hit OOM.
+        .setPrioritizeTimeOverSizeThresholds(false)
         .build(),
     )
     // Xiaomi's 4K HDR decoder can report no loading progress while the SurfaceView and codec are
@@ -422,6 +424,7 @@ class NativeMedia3Engine internal constructor(
   private var subtitleFontFamily = "sans-serif"
   private var subtitleBold = false
   private var subtitleItalic = false
+  private var subtitleStyleFieldMask = 0
   private var subtitleTextColor = android.graphics.Color.WHITE
   private var subtitleBorderColor = android.graphics.Color.BLACK
   private var subtitleBackgroundColor = android.graphics.Color.TRANSPARENT
@@ -448,6 +451,7 @@ class NativeMedia3Engine internal constructor(
             style.borderSize,
             style.bold,
             style.italic,
+            style.fieldMask,
           )
         }
       }
@@ -875,6 +879,7 @@ class NativeMedia3Engine internal constructor(
     attachedView?.player = null
     attachedView = view
     subtitleOverlay = view.rootView.findViewById(R.id.media3_subtitle_overlay)
+    subtitleOverlay?.visibility = View.GONE
     view.subtitleView?.withAssSupport(assHandler)
     ensureLibassRenderer()
     // SurfaceView is composed in a separate layer and can cover normal sibling Views. Mark it as
@@ -1490,7 +1495,9 @@ class NativeMedia3Engine internal constructor(
     fontFamily: String? = null,
     bold: Boolean = false,
     italic: Boolean = false,
+    fieldMask: Int = 0,
   ) {
+    subtitleStyleFieldMask = fieldMask
     subtitleFontSize = fontSize.coerceIn(8, 160)
     // A blank preference means "Default", which the subtitles screen renders with the bundled
     // font; falling back to the system sans-serif here made native playback look different.
@@ -1532,6 +1539,7 @@ class NativeMedia3Engine internal constructor(
     val borderSize: Int,
     val bold: Boolean,
     val italic: Boolean,
+    val fieldMask: Int,
   )
 
   /**
@@ -1550,6 +1558,7 @@ class NativeMedia3Engine internal constructor(
         borderSize = subtitleBorderSize,
         bold = subtitleBold,
         italic = subtitleItalic,
+        fieldMask = subtitleStyleFieldMask,
       ),
     )
     subtitleStyleHandler.removeCallbacks(assStyleRunnable)

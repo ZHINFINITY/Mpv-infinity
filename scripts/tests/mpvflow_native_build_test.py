@@ -110,10 +110,14 @@ for marker in (
     'if "--extra-version=" in ffmpeg_script:',
     'git -C ffmpeg fetch --depth=1 origin {ffmpeg_revision}',
     'git -C ffmpeg remote get-url origin',
-    "dep_mpv=(ffmpeg libass lua libplacebo libbluray)",
+    "dep_mpv=(ffmpeg libass lua libplacebo libbluray libarchive)",
     "v_libbluray=1.4.1",
     "LIBBLURAY_SHA256=76b5dc40097f28dca4ebb009c98ed51321b2927453f75cc72cf74acd09b9f449",
+    "v_libarchive=3.7.7",
+    "LIBARCHIVE_SHA256=879acd83c3399c7caaee73fe5f7418e06087ab2aaf40af3e99b9e29beb29faee",
+    "https://github.com/libarchive/libarchive/releases/download/v$LIBARCHIVE_VERSION/libarchive-$LIBARCHIVE_VERSION.tar.xz",
     "-Dlibbluray=enabled",
+    "-Dlibarchive=enabled",
     "-Ddvdnav=disabled",
     "-Dembed_udfread=false",
     "-Ddefault_library=static",
@@ -132,6 +136,19 @@ safe_udfread_check = r"""readelf -d "$MPV_LIBRARY" | grep -F 'Shared library: [l
 unsafe_udfread_check = r"""readelf -d "$MPV_LIBRARY" | grep -Fq 'Shared library: [libudfread.so]'"""
 assert safe_udfread_check in runtime_builder, "the libudfread dependency check must consume readelf output under pipefail"
 assert unsafe_udfread_check not in runtime_builder, "grep -q may close readelf's pipe early under pipefail"
+safe_archive_check = r"""strings -a "$MPV_LIBRARY" | grep -F 'archive://' >/dev/null"""
+assert safe_archive_check in runtime_builder, "the archive:// stream check must consume strings output under pipefail"
+assert "grep -Fq 'archive://'" not in runtime_builder, "grep -q may close the strings pipe early under pipefail"
+safe_archive_link_check = r"""readelf -d "$MPV_LIBRARY" | grep -F 'Shared library: [libarchive.so]' >/dev/null"""
+assert safe_archive_link_check in runtime_builder, "libarchive must stay statically linked, since the AAR ships no libarchive.so"
+assert "-DBUILD_SHARED_LIBS=OFF" in runtime_builder, "the Android libarchive build must produce a static library"
+assert "-DENABLE_ZLIB=ON" in runtime_builder, "libarchive needs zlib to read deflate-compressed ZIP entries"
+archive_pc_patch = r"""/^Libs:/ s/$/ -lz/"""
+assert archive_pc_patch in runtime_builder, "the installed libarchive pkg-config must expose -lz for static linking into libmpv.so"
+for workflow_name in ("debug-apk.yml", "mpvflow-debug-arm64.yml", "release.yml"):
+    workflow_text = (ROOT / ".github/workflows" / workflow_name).read_text(encoding="utf-8")
+    assert "mpvflow-arm64-runtime-v9-builder-" in workflow_text, f"{workflow_name} must use the libarchive-enabled runtime cache key"
+    assert "--require-archive" in workflow_text, f"{workflow_name} must fail when the packaged libmpv.so has no archive:// stream"
 producer = "python3 -c 'import os; os.write(1,b\"libbluray\\n\"); os.write(1,b\"x\"*1048576)'"
 unsafe_pipeline = subprocess.run(
     ["bash", "-c", f"set -o pipefail; {producer} | grep -Fq libbluray"],
@@ -754,7 +771,7 @@ version_guard = build.split(version_guard_start, 1)[1].split("\nPY\n", 1)[0]
 with tempfile.TemporaryDirectory(prefix="mpvflow-placebo-version-test-") as temporary:
     dependencies_file = Path(temporary) / "intro-dependencies.json"
     dependencies_file.write_text(
-        json.dumps([{"name": "libplacebo", "version": "7.387.0"}]),
+        json.dumps([{"name": "libplacebo", "version": "7.387.0"}, {"name": "libarchive", "version": "3.7.7"}]),
         encoding="utf-8",
     )
     matching = subprocess.run(
@@ -782,6 +799,20 @@ with tempfile.TemporaryDirectory(prefix="mpvflow-placebo-version-test-") as temp
         text=True,
     )
     assert missing.returncode != 0, "missing MPV libplacebo dependency metadata must fail closed"
+    dependencies_file.write_text(
+        json.dumps([{"name": "libplacebo", "version": "7.387.0"}]),
+        encoding="utf-8",
+    )
+    archive_missing = subprocess.run(
+        [sys.executable, "-", str(dependencies_file), "7.387.0"],
+        input=version_guard,
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    assert archive_missing.returncode != 0, (
+        "MPV Meson metadata without libarchive must fail closed, or archive:// ZIP playback silently disappears from the runtime"
+    )
 
 session_source = PLAYBACK_SESSION.read_text(encoding="utf-8")
 assert "fun surfaceFrameRateHintHz(): Double? = activeSurfaceFrameRateHintHz" in session_source
@@ -1397,6 +1428,7 @@ with tempfile.TemporaryDirectory(prefix="mpvflow-builder-patch-test-") as tempor
     mpv = fixture / "mpv.sh"
     ffmpeg = fixture / "ffmpeg.sh"
     libbluray_script = fixture / "libbluray.sh"
+    libarchive_script = fixture / "libarchive.sh"
     ci.write_text(
         'msg "Fetching mpv"\n'
         "mkdir -p deps/mpv\n"
@@ -1471,7 +1503,7 @@ with tempfile.TemporaryDirectory(prefix="mpvflow-builder-patch-test-") as tempor
         encoding="utf-8",
     )
     result = subprocess.run(
-        [sys.executable, "-", str(ci), str(depinfo), str(downloads), str(libplacebo), str(android_mk), str(mpv), str(ffmpeg), str(libbluray_script), FFMPEG_SHA, FFMPEG_REPOSITORY],
+        [sys.executable, "-", str(ci), str(depinfo), str(downloads), str(libplacebo), str(android_mk), str(mpv), str(ffmpeg), str(libbluray_script), str(libarchive_script), FFMPEG_SHA, FFMPEG_REPOSITORY],
         input=builder_patcher,
         check=False,
         capture_output=True,
@@ -1508,7 +1540,7 @@ with tempfile.TemporaryDirectory(prefix="mpvflow-builder-patch-test-") as tempor
     assert "LOCAL_SRC_FILES := $(PREFIX)/lib/libudfread.so" in patched_android_mk
     assert "LOCAL_SHARED_LIBRARIES := swscale avcodec mpv udfread placebo" in patched_android_mk
     patched_mpv = mpv.read_text(encoding="utf-8")
-    assert "\t-Dmanpage-build=disabled -Dgpl=false -Dvulkan=enabled -Dlibbluray=enabled -Ddvdnav=disabled -Dstrip=true\n" in patched_mpv, (
+    assert "\t-Dmanpage-build=disabled -Dgpl=false -Dvulkan=enabled -Dlibbluray=enabled -Dlibarchive=enabled -Ddvdnav=disabled -Dstrip=true\n" in patched_mpv, (
         "MPV must retain its LGPL-only feature set, Vulkan and Blu-ray support, and install-time symbol stripping"
     )
     for marker in (
@@ -1530,12 +1562,28 @@ with tempfile.TemporaryDirectory(prefix="mpvflow-builder-patch-test-") as tempor
     ):
         assert marker in native_symbol_workflow, f"arm64 APK must verify JNI-preserving symbol hygiene: missing {marker!r}"
     patched_depinfo = depinfo.read_text(encoding="utf-8")
-    assert "dep_mpv=(ffmpeg libass lua libplacebo libbluray)" in patched_depinfo
+    assert "dep_mpv=(ffmpeg libass lua libplacebo libbluray libarchive)" in patched_depinfo
     assert "v_libbluray=1.4.1" in patched_depinfo and "dep_libbluray=()" in patched_depinfo
-    assert "-libbluray-${v_libbluray}-fontconfig-" in patched_depinfo, "dependency cache key must include libbluray"
+    assert "v_libarchive=3.7.7" in patched_depinfo and "dep_libarchive=()" in patched_depinfo
+    assert "-libbluray-${v_libbluray}-libarchive-${v_libarchive}-fontconfig-" in patched_depinfo, (
+        "dependency cache key must include libbluray and libarchive"
+    )
     assert f"v_ci_ffmpeg={FFMPEG_SHA}" in patched_depinfo, "dependency-prefix identity must include the immutable FFmpeg source commit"
     patched_libbluray = libbluray_script.read_text(encoding="utf-8")
     assert libbluray_script.stat().st_mode & 0o111, "generated libbluray build script must be executable"
+    patched_libarchive = libarchive_script.read_text(encoding="utf-8")
+    assert libarchive_script.stat().st_mode & 0o111, "generated libarchive build script must be executable"
+    for marker in (
+        "-DBUILD_SHARED_LIBS=OFF",
+        "-DENABLE_ZLIB=ON",
+        "-DENABLE_OPENSSL=OFF",
+        "-DCMAKE_POLICY_VERSION_MINIMUM=3.5",
+        "libarchive.pc",
+        "HAVE_ZLIB_H 1",
+        "/^Libs:/ s/$/ -lz/",
+    ):
+        assert marker in patched_libarchive, f"static libarchive build is missing {marker!r}"
+    assert "-Dlibarchive=enabled" in mpv.read_text(encoding="utf-8"), "MPV must configure the archive:// stream in"
     for marker in ("-Dembed_udfread=false", "-Ddefault_library=static", "-Dlibxml2=enabled", "-ludfread"):
         assert marker in patched_libbluray, f"LGPL Blu-ray build is missing {marker!r}"
     patched_ffmpeg = ffmpeg.read_text(encoding="utf-8")

@@ -55,7 +55,7 @@ fun VideoSettingsFiltersCard(modifier: Modifier = Modifier) {
       Row(
         horizontalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.medium),
       ) {
-        Icon(Icons.RoundedFilled.Tune, null)
+        Icon(Icons.RoundedFilled.AutoFixHigh, null)
         Text(stringResource(R.string.player_sheets_filters_title))
       }
     },

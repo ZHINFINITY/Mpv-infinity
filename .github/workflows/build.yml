@@ -204,8 +204,26 @@ jobs:
       - name: Test download validator migration
         run: python3 scripts/tests/download_validator_migration_test.py
 
+      - name: Restore Robolectric Android artifacts
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.m2/repository/org/robolectric
+            ~/.cache/robolectric
+          key: robolectric-${{ runner.os }}-${{ hashFiles('gradle/libs.versions.toml') }}
+          restore-keys: |
+            robolectric-${{ runner.os }}-
+
       - name: Run Standard debug JVM regression tests
-        run: ./gradlew :app:testStandardDebugUnitTest -PtargetAbi=arm64-v8a --stacktrace --no-daemon --max-workers=2
+        shell: bash
+        run: |
+          set -uo pipefail
+          test_args=(-PtargetAbi=arm64-v8a --stacktrace --no-daemon --max-workers=2)
+          if ./gradlew :app:testStandardDebugUnitTest "${test_args[@]}"; then
+            exit 0
+          fi
+          echo "::warning::Unit tests failed on the first attempt (Robolectric artifact fetch is a known flake); retrying once"
+          ./gradlew :app:testStandardDebugUnitTest "${test_args[@]}"
 
       - name: Upload download validation evidence
         if: always()
@@ -219,7 +237,7 @@ jobs:
 
       - name: Verify LGPL-only MPV runtimes
         run: |
-          python3 scripts/verify-mpv-aar-lgpl.py app/libs/mpvlib.aar --abis arm64-v8a,armeabi-v7a,x86,x86_64 --only-selected-abis --require-vulkan
+          python3 scripts/verify-mpv-aar-lgpl.py app/libs/mpvlib.aar --abis arm64-v8a,armeabi-v7a,x86,x86_64 --only-selected-abis --require-vulkan --require-archive
           python3 scripts/verify-mpv-aar-lgpl.py app/libs/mpvlib-no-vulkun.aar --abis arm64-v8a,armeabi-v7a,x86,x86_64 --only-selected-abis --forbid-vulkan
 
       - name: Build selected release APKs

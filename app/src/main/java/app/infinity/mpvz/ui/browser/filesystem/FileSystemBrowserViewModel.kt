@@ -12,6 +12,7 @@ import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import app.infinity.mpvz.domain.archive.ZipArchiveMedia
 import app.infinity.mpvz.domain.browser.FileSystemItem
 import app.infinity.mpvz.domain.browser.PathComponent
 import app.infinity.mpvz.domain.media.model.Video
@@ -46,6 +47,7 @@ import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
 import java.io.File
@@ -466,9 +468,59 @@ class FileSystemBrowserViewModel(
   }
 
   /**
+   * Probes the entries of the open ZIP folder on a background thread and re-emits the list with
+   * their duration and resolution. The first scan stays cheap so a large archive opens instantly.
+   */
+  private fun loadZipEntryMetadata(path: String) {
+    viewModelScope.launch(Dispatchers.IO) {
+      val enriched =
+        ZipArchiveMedia
+          .scan(getApplication(), path, includeAudio = false, withMetadata = true)
+          .getOrNull()
+          ?: return@launch
+      val probed = enriched.filterIsInstance<FileSystemItem.VideoFile>().associateBy { it.path }
+      if (probed.isEmpty()) return@launch
+      withContext(Dispatchers.Main) {
+        // The user may have left the archive while the probe ran.
+        if (_currentPath.value != path || _isLoading.value) return@withContext
+        val updated =
+          _unsortedItems.value.map { item ->
+            if (item is FileSystemItem.VideoFile) probed[item.path] ?: item else item
+          }
+        _unsortedItems.value = updated
+        applyPlaybackState(updated)
+      }
+    }
+  }
+
+  /**
    * Load current directory contents
    * Main loading logic based on Fossify's getItems() and getRegularItemsOf()
    */
+  private fun zipFolderItems(
+    context: android.content.Context,
+    directory: String,
+  ): List<FileSystemItem> {
+    val folder = File(directory)
+    if (!folder.isDirectory) return emptyList()
+    return folder
+      .listFiles()
+      ?.filter { it.isFile && it.name.lowercase().let { name -> name.endsWith(".zip") || name.endsWith(".cbz") } }
+      ?.mapNotNull { file ->
+        val virtualPath = ZipArchiveMedia.browserPath(file.absolutePath)
+        val count = ZipArchiveMedia.scan(context, virtualPath, includeAudio = false).getOrNull()?.size ?: 0
+        if (count <= 0) return@mapNotNull null
+        FileSystemItem.Folder(
+          name = file.name,
+          path = virtualPath,
+          lastModified = file.lastModified(),
+          videoCount = count,
+          totalSize = file.length(),
+        )
+      }
+      ?: emptyList()
+  }
+
   private fun loadCurrentDirectory(forceFileSystemCheck: Boolean = false) {
     viewModelScope.launch(Dispatchers.IO) {
       _isLoading.value = true
@@ -492,20 +544,33 @@ class FileSystemBrowserViewModel(
         } else {
           // Update breadcrumbs for real paths
           // Similar to Fossify's Breadcrumbs.setBreadcrumb()
-          _breadcrumbs.value = MediaFileRepository.getPathComponents(path)
+          _breadcrumbs.value =
+            if (ZipArchiveMedia.isBrowserPath(path)) {
+              // Inside a ZIP the real path is a virtual one, so the bar shows archive name + folders.
+              ZipArchiveMedia.breadcrumbs(getApplication(), path)
+            } else {
+              MediaFileRepository.getPathComponents(path)
+            }
           Log.d(TAG, "Breadcrumbs updated: ${_breadcrumbs.value.size} components")
 
           // Get hidden files preference
           // Scan directory - equivalent to Fossify's getRegularItemsOf()
           // Always show only videos (showAllFileTypes = false)
-          MediaFileRepository
-            .scanDirectory(
-              getApplication(),
-              path,
-              showAllFileTypes = false,
-              useFastCount = true,
-              forceFileSystemCheck = forceFileSystemCheck,
-            ).onSuccess { items ->
+          val directoryScan =
+            if (ZipArchiveMedia.isBrowserPath(path)) {
+              // A ZIP opens as a folder of its own entries instead of being added to playlists.
+              ZipArchiveMedia.scan(getApplication(), path, includeAudio = false)
+            } else {
+              MediaFileRepository
+                .scanDirectory(
+                  getApplication(),
+                  path,
+                  showAllFileTypes = false,
+                  useFastCount = true,
+                  forceFileSystemCheck = forceFileSystemCheck,
+                ).map { items -> items + zipFolderItems(getApplication(), path) }
+            }
+          directoryScan.onSuccess { items ->
               // Get previous count for this path
               val previousCount = itemCountByPath[path] ?: 0
 
@@ -564,6 +629,12 @@ class FileSystemBrowserViewModel(
 
               // Load playback info and NEW-state data for videos in the current tree view.
               applyPlaybackState(enrichedItems)
+
+              if (ZipArchiveMedia.isBrowserPath(path)) {
+                // Cached entries already carry duration from scan(); the rest are probed here so the
+                // folder opens instantly and fills its durations in a moment later.
+                loadZipEntryMetadata(path)
+              }
             }.onFailure { error ->
               _error.value = error.message
               _unsortedItems.value = emptyList()

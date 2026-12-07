@@ -41,13 +41,14 @@ python3 - \
   "$BUILDSCRIPTS/scripts/mpv.sh" \
   "$BUILDSCRIPTS/scripts/ffmpeg.sh" \
   "$BUILDSCRIPTS/scripts/libbluray.sh" \
+  "$BUILDSCRIPTS/scripts/libarchive.sh" \
   "$EXPECTED_FFMPEG_REVISION" \
   "$EXPECTED_FFMPEG_REPOSITORY" <<'PY'
 from pathlib import Path
 import sys
 
-ci_path, depinfo_path, download_path, libplacebo_path, android_mk_path, mpv_script_path, ffmpeg_script_path, libbluray_script_path = map(Path, sys.argv[1:9])
-ffmpeg_revision, ffmpeg_repository = sys.argv[9:11]
+ci_path, depinfo_path, download_path, libplacebo_path, android_mk_path, mpv_script_path, ffmpeg_script_path, libbluray_script_path, libarchive_script_path = map(Path, sys.argv[1:10])
+ffmpeg_revision, ffmpeg_repository = sys.argv[10:12]
 lines = ci_path.read_text().splitlines()
 expected = [
     'msg "Fetching mpv"',
@@ -255,7 +256,7 @@ if mpv_script.count(mpv_vulkan_option) != 1:
     raise SystemExit(f"Expected one MPV Meson options block in {mpv_script_path}")
 mpv_script_path.write_text(mpv_script.replace(
     mpv_vulkan_option,
-    mpv_vulkan_option.rstrip("\n") + " -Dgpl=false -Dvulkan=enabled -Dlibbluray=enabled -Ddvdnav=disabled -Dstrip=true\n",
+    mpv_vulkan_option.rstrip("\n") + " -Dgpl=false -Dvulkan=enabled -Dlibbluray=enabled -Dlibarchive=enabled -Ddvdnav=disabled -Dstrip=true\n",
     1,
 ))
 print("Disabled MPV's GPL/DVD-navigation features; required Vulkan and LGPL Blu-ray support")
@@ -296,15 +297,15 @@ depinfo = depinfo_path.read_text()
 qairt_dependency = "dep_mpv=(ffmpeg libass lua libplacebo qairt)"
 if depinfo.count(qairt_dependency) != 1:
     raise SystemExit(f"Expected one MPV dependency list containing QAIRT in {depinfo_path}")
-depinfo = depinfo.replace(qairt_dependency, "dep_mpv=(ffmpeg libass lua libplacebo libbluray)", 1)
+depinfo = depinfo.replace(qairt_dependency, "dep_mpv=(ffmpeg libass lua libplacebo libbluray libarchive)", 1)
 libxml2_version = "v_libxml2=2.15.2\n"
-if depinfo.count(libxml2_version) != 1 or "v_libbluray=" in depinfo:
-    raise SystemExit(f"Unexpected libbluray or libxml2 version metadata in {depinfo_path}")
-depinfo = depinfo.replace(libxml2_version, libxml2_version + "v_libbluray=1.4.1\n", 1)
+if depinfo.count(libxml2_version) != 1 or "v_libbluray=" in depinfo or "v_libarchive=" in depinfo:
+    raise SystemExit(f"Unexpected libarchive, libbluray or libxml2 version metadata in {depinfo_path}")
+depinfo = depinfo.replace(libxml2_version, libxml2_version + "v_libbluray=1.4.1\nv_libarchive=3.7.7\n", 1)
 placebo_dependency = "dep_libplacebo=()\n"
-if depinfo.count(placebo_dependency) != 1 or "dep_libbluray=" in depinfo:
-    raise SystemExit(f"Unexpected libbluray dependency metadata in {depinfo_path}")
-depinfo = depinfo.replace(placebo_dependency, placebo_dependency + "dep_libbluray=()\n", 1)
+if depinfo.count(placebo_dependency) != 1 or "dep_libbluray=" in depinfo or "dep_libarchive=" in depinfo:
+    raise SystemExit(f"Unexpected libarchive or libbluray dependency metadata in {depinfo_path}")
+depinfo = depinfo.replace(placebo_dependency, placebo_dependency + "dep_libbluray=()\ndep_libarchive=()\n", 1)
 if depinfo.count("v_ci_ffmpeg=n8.0.1") != 1:
     raise SystemExit(f"Expected the pinned FFmpeg 8.0.1 line in {depinfo_path}")
 depinfo = depinfo.replace("v_ci_ffmpeg=n8.0.1", f"v_ci_ffmpeg={ffmpeg_revision}", 1)
@@ -313,10 +314,10 @@ if depinfo.count(cache_marker) != 1:
     raise SystemExit(f"Expected one dependency-cache key marker in {depinfo_path}")
 depinfo_path.write_text(depinfo.replace(
     cache_marker,
-    "-libxml2-${v_libxml2}-libbluray-${v_libbluray}-fontconfig-",
+    "-libxml2-${v_libxml2}-libbluray-${v_libbluray}-libarchive-${v_libarchive}-fontconfig-",
     1,
 ))
-print(f"Excluded unused QAIRT; pinned Pinned FFmpeg {ffmpeg_revision} and LGPL libbluray 1.4.1 for the arm64 AAR ABI")
+print(f"Excluded unused QAIRT; pinned Pinned FFmpeg {ffmpeg_revision}, LGPL libbluray 1.4.1 and libarchive 3.7.7 for the arm64 AAR ABI")
 
 libbluray_build_script = '''#!/bin/bash -e
 . ../../include/path.sh
@@ -353,6 +354,55 @@ if libbluray_script_path.exists() and libbluray_script_path.read_text() != libbl
 libbluray_script_path.write_text(libbluray_build_script)
 libbluray_script_path.chmod(0o755)
 print(f"Prepared the pinned libbluray 1.4.1 Meson build with separate LGPL libudfread: {libbluray_script_path}")
+
+libarchive_build_script = '''#!/bin/bash -e
+. ../../include/path.sh
+build=_build$ndk_suffix
+if [ "$1" == "build" ]; then
+	true
+elif [ "$1" == "clean" ]; then
+	rm -rf "$build"
+	exit 0
+else
+	exit 255
+fi
+unset CC CXX
+cmake -S . -B "$build" -G Ninja \\
+	-DCMAKE_POLICY_VERSION_MINIMUM=3.5 \\
+	-DCMAKE_TOOLCHAIN_FILE="$DIR/sdk/android-ndk-${v_ndk}/build/cmake/android.toolchain.cmake" \\
+	-DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-28 \\
+	-DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$prefix_dir" \\
+	-DCMAKE_INSTALL_LIBDIR=lib -DCMAKE_INSTALL_INCLUDEDIR=include \\
+	-DCMAKE_POSITION_INDEPENDENT_CODE=ON -DBUILD_SHARED_LIBS=OFF \\
+	-DENABLE_ZLIB=ON -DENABLE_BZip2=OFF -DENABLE_LZMA=OFF -DENABLE_ZSTD=OFF \\
+	-DENABLE_LZ4=OFF -DENABLE_LZO=OFF -DENABLE_LIBB2=OFF \\
+	-DENABLE_OPENSSL=OFF -DENABLE_MBEDTLS=OFF -DENABLE_NETTLE=OFF \\
+	-DENABLE_LIBXML2=OFF -DENABLE_EXPAT=OFF \\
+	-DENABLE_PCREPOSIX=OFF -DENABLE_PCRE2POSIX=OFF -DENABLE_LIBGCC=OFF \\
+	-DENABLE_ICONV=OFF -DENABLE_ACL=OFF -DENABLE_XATTR=OFF \\
+	-DENABLE_TAR=OFF -DENABLE_CPIO=OFF -DENABLE_CAT=OFF -DENABLE_UNZIP=OFF \\
+	-DENABLE_TEST=OFF -DENABLE_COVERAGE=OFF -DENABLE_WERROR=OFF
+cmake --build "$build" --parallel "$cores"
+cmake --install "$build"
+if ! grep -F '#define HAVE_ZLIB_H 1' "$build/config.h" >/dev/null; then
+	echo "libarchive was configured without zlib; deflate-compressed ZIP entries would fail to read" >&2
+	exit 1
+fi
+pc="$prefix_dir/lib/pkgconfig/libarchive.pc"
+if [ ! -f "$pc" ]; then
+	echo "libarchive install produced no pkg-config file: $pc" >&2
+	exit 1
+fi
+if ! grep -q -- "-lz" "$pc"; then
+	"${SED:-sed}" -i.bak '/^Libs:/ s/$/ -lz/' "$pc"
+	rm -f "$pc.bak"
+fi
+'''
+if libarchive_script_path.exists() and libarchive_script_path.read_text() != libarchive_build_script:
+    raise SystemExit(f"Refusing to overwrite an unexpected libarchive builder: {libarchive_script_path}")
+libarchive_script_path.write_text(libarchive_build_script)
+libarchive_script_path.chmod(0o755)
+print(f"Prepared the pinned static libarchive 3.7.7 CMake build that supplies MPV's archive:// stream: {libarchive_script_path}")
 PY
 
 LIBBLURAY_VERSION=1.4.1
@@ -366,6 +416,17 @@ echo "$LIBBLURAY_SHA256  $LIBBLURAY_ARCHIVE" | sha256sum -c -
 tar -xJf "$LIBBLURAY_ARCHIVE" -C "$LIBBLURAY_SOURCE" --strip-components=1
 "$ROOT/scripts/patches/mpvlibandroid-pinned/patch-libbluray.sh" "$LIBBLURAY_SOURCE"
 rm -f "$LIBBLURAY_ARCHIVE"
+
+LIBARCHIVE_VERSION=3.7.7
+LIBARCHIVE_SHA256=879acd83c3399c7caaee73fe5f7418e06087ab2aaf40af3e99b9e29beb29faee
+LIBARCHIVE_SOURCE="$BUILDSCRIPTS/deps/libarchive"
+LIBARCHIVE_ARCHIVE="$BUILDSCRIPTS/deps/libarchive-$LIBARCHIVE_VERSION.tar.xz"
+[[ ! -e "$LIBARCHIVE_SOURCE" ]] || { echo "Refusing to reuse an existing libarchive source tree: $LIBARCHIVE_SOURCE" >&2; exit 1; }
+mkdir -p "$LIBARCHIVE_SOURCE"
+curl -fsSL "https://github.com/libarchive/libarchive/releases/download/v$LIBARCHIVE_VERSION/libarchive-$LIBARCHIVE_VERSION.tar.xz" -o "$LIBARCHIVE_ARCHIVE"
+echo "$LIBARCHIVE_SHA256  $LIBARCHIVE_ARCHIVE" | sha256sum -c -
+tar -xJf "$LIBARCHIVE_ARCHIVE" -C "$LIBARCHIVE_SOURCE" --strip-components=1
+rm -f "$LIBARCHIVE_ARCHIVE"
 
 cd "$BUILDSCRIPTS"
 ./include/ci.sh install
@@ -407,6 +468,15 @@ if readelf -W -S "$MPV_LIBRARY" | grep -Eq '\.(symtab|debug_|gnu_debugdata)'; th
   exit 1
 fi
 echo "Verified libmpv.so strips local/debug symbols and hides all MPVFlow dynamic API names"
+if ! strings -a "$MPV_LIBRARY" | grep -F 'archive://' >/dev/null; then
+  echo "MPVFlow libmpv.so has no libarchive stream: archive:// ZIP playback would fail on device" >&2
+  exit 1
+fi
+if readelf -d "$MPV_LIBRARY" | grep -F 'Shared library: [libarchive.so]' >/dev/null; then
+  echo "MPVFlow libmpv.so must statically link libarchive; the AAR bundles no libarchive.so" >&2
+  exit 1
+fi
+echo "Verified libmpv.so statically provides the archive:// stream used for in-place ZIP playback"
 PLACEBO_VERSION="$(sed -n 's/^Version: *//p' "$PLACEBO_PC")"
 [[ -n "$PLACEBO_VERSION" ]] || { echo "Could not read the installed libplacebo version" >&2; exit 1; }
 if ! readelf -d "$MPV_LIBRARY" | grep -Eq 'Shared library: \[libplacebo\.so([.][0-9]+)*\]'; then
@@ -445,6 +515,13 @@ if actual_version != expected_version:
         f"{actual_version}, but the shared runtime is {expected_version}"
     )
 print(f"Verified MPV Meson libplacebo dependency version {actual_version}")
+archive_dependencies = [dependency for dependency in dependencies if dependency.get("name") == "libarchive"]
+if len(archive_dependencies) != 1:
+    raise SystemExit(
+        "MPVFlow MPV Meson metadata must report exactly one libarchive dependency so archive:// ZIP "
+        f"playback stays compiled in; found {len(archive_dependencies)} in {metadata_path}"
+    )
+print(f"Verified MPV Meson libarchive dependency {archive_dependencies[0].get('version')}")
 PY
 echo "Verified libmpv.so dynamically uses shared libplacebo $PLACEBO_VERSION, matching Native Media3 Flow"
 # Native Media3 must compile against the exact API-391 headers that built libplacebo.so.

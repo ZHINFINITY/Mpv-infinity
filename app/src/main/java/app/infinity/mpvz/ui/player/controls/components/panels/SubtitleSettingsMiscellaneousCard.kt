@@ -8,6 +8,7 @@
 package app.infinity.mpvz.ui.player.controls.components.panels
 
 import app.infinity.mpvz.ui.player.PlaybackSession
+import app.infinity.mpvz.ui.player.PlayerViewModel
 import app.infinity.mpvz.ui.player.SubtitleLane
 
 import androidx.compose.foundation.layout.Arrangement
@@ -32,12 +33,14 @@ import androidx.compose.ui.res.stringResource
 import app.infinity.mpvz.R
 import app.infinity.mpvz.preferences.PlayerPreferences
 import app.infinity.mpvz.preferences.SubtitlesPreferences
+import app.infinity.mpvz.preferences.preference.collectAsState
 import app.infinity.mpvz.preferences.preference.deleteAndGet
 import app.infinity.mpvz.presentation.components.ExpandableCard
 import app.infinity.mpvz.presentation.components.SliderItem
 import app.infinity.mpvz.ui.icons.Icon
 import app.infinity.mpvz.ui.icons.Icons
 import app.infinity.mpvz.ui.player.applySubtitleLayout
+import app.infinity.mpvz.ui.player.applySubtitlePositions
 import app.infinity.mpvz.ui.player.calculateSecondarySubtitlePosition
 import app.infinity.mpvz.ui.player.controls.CARDS_MAX_WIDTH
 import app.infinity.mpvz.ui.player.controls.components.sheets.toFixed
@@ -50,7 +53,10 @@ import me.zhanghai.compose.preference.ProvidePreferenceLocals
 import org.koin.compose.koinInject
 
 @Composable
-fun SubtitlesMiscellaneousCard(modifier: Modifier = Modifier) {
+fun SubtitlesMiscellaneousCard(
+  viewModel: PlayerViewModel,
+  modifier: Modifier = Modifier,
+) {
   val preferences = koinInject<SubtitlesPreferences>()
   val playerPreferences = koinInject<PlayerPreferences>()
   val configOwnedOptions = currentMpvConfigOverrideOptions()
@@ -74,19 +80,17 @@ fun SubtitlesMiscellaneousCard(modifier: Modifier = Modifier) {
   ) {
     ProvidePreferenceLocals {
       Column {
-        var overrideAssSubs by remember {
-          mutableStateOf(preferences.overrideAssSubs.get())
-        }
-        LaunchedEffect(preferences.overrideAssSubs.get()) {
-          overrideAssSubs = preferences.overrideAssSubs.get()
-        }
+        val overrideAssSubs by preferences.overrideAssSubs.collectAsState()
         SwitchPreference(
           overrideAssSubs,
-          enabled = layoutOptions.none(configOwnedOptions::contains),
+          // sub-pos is a separate option; letting a config that owns it disable this switch was
+          // why the toggle stayed greyed out after the popup turned the override on.
+          enabled = setOf("sub-ass-override", "secondary-sub-ass-override").none(configOwnedOptions::contains),
           onValueChange = {
-            overrideAssSubs = it
             preferences.overrideAssSubs.set(it)
-            applySubtitleLayout(PlaybackSession.getPropertyInt("sub-pos") ?: preferences.subPos.get(), it)
+            // No position work here: it re-pushed an unchanged sub-pos (another hard subtitle
+            // reload) and reading it took the mpv core lock on the UI thread.
+            viewModel.refreshAssStyleOverrides()
           },
           title = { Text(stringResource(R.string.player_sheets_sub_override_ass)) },
         )
@@ -100,10 +104,10 @@ fun SubtitlesMiscellaneousCard(modifier: Modifier = Modifier) {
             scaleByWindow = it
             preferences.scaleByWindow.set(it)
             val value = if (it) "yes" else "no"
-            PlaybackSession.setPropertyString("sub-scale-by-window", value)
-            PlaybackSession.setPropertyString("sub-use-margins", value)
-            PlaybackSession.setPropertyString("sub-ass-scale-with-window", value)
-            PlaybackSession.setPropertyString("sub-ass-force-margins", value)
+            PlaybackSession.setSubtitleStyleProperty("sub-scale-by-window", value)
+            PlaybackSession.setSubtitleStyleProperty("sub-use-margins", value)
+            PlaybackSession.setSubtitleStyleProperty("sub-ass-scale-with-window", value)
+            PlaybackSession.setSubtitleStyleProperty("sub-ass-force-margins", value)
           },
           title = { Text(stringResource(R.string.player_sheets_sub_scale_by_window)) },
           summary = { Text(stringResource(R.string.player_sheets_sub_scale_by_window_summary)) },
@@ -118,7 +122,7 @@ fun SubtitlesMiscellaneousCard(modifier: Modifier = Modifier) {
             blendSubtitlesWithVideo = it
             preferences.blendSubtitlesWithVideo.set(it)
             val blendMode = if (it && playerPreferences.isAmbientEnabled.get()) "video" else "no"
-            PlaybackSession.setPropertyString("blend-subtitles", blendMode)
+            PlaybackSession.setSubtitleStyleProperty("blend-subtitles", blendMode)
           },
           title = { Text(stringResource(R.string.player_sheets_sub_blend_with_video)) },
           summary = { Text(stringResource(R.string.player_sheets_sub_blend_with_video_summary)) },
@@ -153,7 +157,7 @@ fun SubtitlesMiscellaneousCard(modifier: Modifier = Modifier) {
           valueText = (currentScale ?: scaleFallback).toFixed(2).toString(),
           onChange = {
             if (isPrimaryLane) preferences.subScale.set(it) else preferences.secondarySubScale.set(it)
-            PlaybackSession.setPropertyFloat(scaleProperty, it)
+            PlaybackSession.setSubtitleStyleProperty(scaleProperty, it)
           },
           max = 5f,
           enabled = scaleProperty !in configOwnedOptions,
@@ -171,10 +175,12 @@ fun SubtitlesMiscellaneousCard(modifier: Modifier = Modifier) {
           onChange = {
             if (isPrimaryLane) {
               preferences.subPos.set(it)
-              applySubtitleLayout(it, preferences.overrideAssSubs.get())
+              // Position only: the layout path also rewrites sub-ass-override, which mpv treats as
+              // a hard subtitle reload, so dragging the slider hitched the video on every tick.
+              applySubtitlePositions(it)
             } else {
               preferences.secondarySubPos.set(it)
-              PlaybackSession.setPropertyInt("secondary-sub-pos", it)
+              PlaybackSession.setSubtitleStyleProperty("secondary-sub-pos", it)
             }
           },
           max = 150,
@@ -200,25 +206,25 @@ fun SubtitlesMiscellaneousCard(modifier: Modifier = Modifier) {
               val defaultSubScale = preferences.subScale.deleteAndGet()
               preferences.secondarySubPos.deleteAndGet()
               val defaultSecondarySubScale = preferences.secondarySubScale.deleteAndGet()
-              PlaybackSession.setPropertyFloat("sub-scale", defaultSubScale)
-              PlaybackSession.setPropertyFloat(
+              PlaybackSession.setSubtitleStyleProperty("sub-scale", defaultSubScale)
+              PlaybackSession.setSubtitleStyleProperty(
                 "secondary-sub-scale",
                 defaultSecondarySubScale.takeIf { it > 0f } ?: defaultSubScale,
               )
               val defaultOverride = preferences.overrideAssSubs.deleteAndGet()
-              overrideAssSubs = defaultOverride
               applySubtitleLayout(defaultSubPos, defaultOverride)
+              viewModel.refreshAssStyleOverrides()
               val defaultScaleByWindow = preferences.scaleByWindow.deleteAndGet()
               scaleByWindow = defaultScaleByWindow
               val scaleValue = if (defaultScaleByWindow) "yes" else "no"
-              PlaybackSession.setPropertyString("sub-scale-by-window", scaleValue)
-              PlaybackSession.setPropertyString("sub-use-margins", scaleValue)
-              PlaybackSession.setPropertyString("sub-ass-scale-with-window", scaleValue)
-              PlaybackSession.setPropertyString("sub-ass-force-margins", scaleValue)
+              PlaybackSession.setSubtitleStyleProperty("sub-scale-by-window", scaleValue)
+              PlaybackSession.setSubtitleStyleProperty("sub-use-margins", scaleValue)
+              PlaybackSession.setSubtitleStyleProperty("sub-ass-scale-with-window", scaleValue)
+              PlaybackSession.setSubtitleStyleProperty("sub-ass-force-margins", scaleValue)
               val defaultBlendSubtitles = preferences.blendSubtitlesWithVideo.deleteAndGet()
               blendSubtitlesWithVideo = defaultBlendSubtitles
               val blendMode = if (defaultBlendSubtitles && playerPreferences.isAmbientEnabled.get()) "video" else "no"
-              PlaybackSession.setPropertyString("blend-subtitles", blendMode)
+              PlaybackSession.setSubtitleStyleProperty("blend-subtitles", blendMode)
             },
           ) {
             Row {

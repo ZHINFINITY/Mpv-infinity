@@ -1570,6 +1570,12 @@ private fun FileSystemBrowserContent(
 
                   FolderCard(
                     folder = folderModel,
+                    customIcon =
+                      if (app.infinity.mpvz.domain.archive.ZipArchiveMedia.isArchiveRoot(folder.path)) {
+                        Icons.RoundedFilled.FolderZip
+                      } else {
+                        null
+                      },
                     isSelected = selectionManager.isSelected(folder),
                     isRecentlyPlayed = false,
                     onClick = { onFolderClick(folder) },
@@ -1689,6 +1695,12 @@ private fun FileSystemBrowserContent(
 
                 FolderCard(
                   folder = folderModel,
+                  customIcon =
+                    if (app.infinity.mpvz.domain.archive.ZipArchiveMedia.isArchiveRoot(folder.path)) {
+                      Icons.RoundedFilled.FolderZip
+                    } else {
+                      null
+                    },
                   isSelected = selectionManager.isSelected(folder),
                   isRecentlyPlayed = false,
                   onClick = { onFolderClick(folder) },
@@ -1978,6 +1990,12 @@ private fun FileSystemSearchContent(
 
                   FolderCard(
                     folder = folderModel,
+                    customIcon =
+                      if (app.infinity.mpvz.domain.archive.ZipArchiveMedia.isArchiveRoot(folder.path)) {
+                        Icons.RoundedFilled.FolderZip
+                      } else {
+                        null
+                      },
                     isSelected = false,
                     isRecentlyPlayed = false,
                     onClick = { onFolderClick(folder) },
@@ -2059,6 +2077,12 @@ private fun FileSystemSearchContent(
 
                 FolderCard(
                   folder = folderModel,
+                  customIcon =
+                    if (app.infinity.mpvz.domain.archive.ZipArchiveMedia.isArchiveRoot(folder.path)) {
+                      Icons.RoundedFilled.FolderZip
+                    } else {
+                      null
+                    },
                   isSelected = false,
                   isRecentlyPlayed = false,
                   onClick = { onFolderClick(folder) },

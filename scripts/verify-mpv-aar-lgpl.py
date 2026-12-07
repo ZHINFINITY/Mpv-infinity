@@ -146,6 +146,7 @@ def verify_mpv(
     forbid_vulkan: bool,
     placebo_path: Path | None = None,
     require_fork_subprocess: bool = False,
+    require_archive: bool = False,
 ) -> None:
     text = run_tool(["strings", "-a", str(path)])
     if re.search(r"--enable-gpl\b", text):
@@ -175,6 +176,10 @@ def verify_mpv(
             verify_placebo_logger_export(abi, path, "libmpv.so")
     if forbid_vulkan and has_vulkan:
         raise SystemExit(f"No-Vulkan {abi}/libmpv.so still enables Vulkan")
+    if require_archive and "archive://" not in text:
+        raise SystemExit(
+            f"{abi}/libmpv.so is missing the libarchive stream, so archive:// ZIP playback is disabled"
+        )
 
 
 def verify_ffmpeg(abi: str, name: str, path: Path) -> None:
@@ -208,6 +213,11 @@ def main() -> None:
         "--require-fork-subprocess",
         action="store_true",
         help="Fail if MPV enables clone or rfork shared-address subprocesses instead of fork/exec.",
+    )
+    parser.add_argument(
+        "--require-archive",
+        action="store_true",
+        help="Fail if libmpv.so lacks the libarchive stream that serves archive:// ZIP playback.",
     )
     parser.add_argument(
         "--only-selected-abis",

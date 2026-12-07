@@ -78,6 +78,7 @@ import app.infinity.mpvz.R
 import app.infinity.mpvz.database.entities.PlaylistEntity
 import app.infinity.mpvz.database.entities.PlaylistItemEntity
 import app.infinity.mpvz.database.repository.PlaylistRepository
+import app.infinity.mpvz.domain.archive.ZipArchiveMedia
 import app.infinity.mpvz.domain.media.model.Video
 import app.infinity.mpvz.preferences.AppearancePreferences
 import app.infinity.mpvz.preferences.BrowserPreferences
@@ -93,6 +94,7 @@ import app.infinity.mpvz.ui.browser.cards.VideoCardUiConfig
 import app.infinity.mpvz.ui.browser.components.BrowserTopBar
 import app.infinity.mpvz.ui.browser.components.ExpressiveScrollBar
 import app.infinity.mpvz.ui.browser.components.fastScrollGlyph
+import app.infinity.mpvz.ui.browser.filesystem.FileSystemBrowserScreen
 import app.infinity.mpvz.ui.browser.music.MusicPlaybackLauncher
 import app.infinity.mpvz.ui.browser.selection.rememberSelectionManager
 import app.infinity.mpvz.ui.preferences.components.settingsGlassContainerColor
@@ -171,6 +173,25 @@ data class PlaylistDetailScreen(
       it.isM3uPlaylist && app.infinity.mpvz.utils.media.RadioM3uPlaylistPolicy.isStoredRadioName(it.name)
     } == true
     val isLoading by viewModel.isLoading.collectAsState()
+
+    // A ZIP playlist is a folder, not a flat list: it opens on the archive root so the archive's
+    // own directories show, the same way the file browser and mpvRx present one.
+    if (playlist?.isZipPlaylist == true) {
+      val archiveRoot =
+        remember(playlist, videos) {
+          ZipArchiveMedia.browserRootFor(playlist?.m3uSourceUrl, videos.map { it.path })
+        }
+      if (archiveRoot != null) {
+        FileSystemBrowserScreen(path = archiveRoot)
+        return
+      }
+      if (isLoading) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+          CircularProgressIndicator()
+        }
+        return
+      }
+    }
     val isRefreshing = remember { mutableStateOf(false) }
     val playlistTitle =
       when {

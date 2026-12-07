@@ -110,9 +110,27 @@ jobs:
       - name: Fail-fast compile of all main and unit-test Kotlin
         if: ${{ inputs.flavor == 'standard' && inputs.target_abi == 'arm64-v8a' }}
         run: ./gradlew :app:compileStandardDebugKotlin :app:compileStandardDebugUnitTestKotlin -PtargetAbi=arm64-v8a -PmpvFlowMpvBuild=true --build-cache --stacktrace --no-daemon
+      - name: Restore Robolectric Android artifacts
+        if: ${{ inputs.flavor == 'standard' && inputs.target_abi == 'arm64-v8a' }}
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.m2/repository/org/robolectric
+            ~/.cache/robolectric
+          key: robolectric-${{ runner.os }}-${{ hashFiles('gradle/libs.versions.toml') }}
+          restore-keys: |
+            robolectric-${{ runner.os }}-
       - name: Run Standard arm64 debug unit tests
         if: ${{ inputs.flavor == 'standard' && inputs.target_abi == 'arm64-v8a' }}
-        run: ./gradlew testStandardDebugUnitTest -PtargetAbi=arm64-v8a -PmpvFlowMpvBuild=true --build-cache --stacktrace --no-daemon --max-workers=2
+        shell: bash
+        run: |
+          set -uo pipefail
+          test_args=(-PtargetAbi=arm64-v8a -PmpvFlowMpvBuild=true --build-cache --stacktrace --no-daemon --max-workers=2)
+          if ./gradlew testStandardDebugUnitTest "${test_args[@]}"; then
+            exit 0
+          fi
+          echo "::warning::Unit tests failed on the first attempt (Robolectric artifact fetch is a known flake); retrying once"
+          ./gradlew testStandardDebugUnitTest "${test_args[@]}"
       - name: Upload combined validation evidence
         if: always()
         uses: actions/upload-artifact@v4
@@ -212,7 +230,7 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: native-builder/app/build/outputs/apk
-          key: mpvflow-arm64-runtime-v8-builder-1efc82739f6f7034-mpv-pinned-645f8ecdd3c94379048e9ee3e7014e174de0bd02-libplacebo-pinned-63659d96d1bff7d7a5a1368e9538056a193fc6fb-ffmpeg-pinned-f2c5162b7c4b3e8835de270ff78cecc524decad1-vulkan-headers-khronos-a4f8ada9f4f97c45b8c89c57997be9cebaae65d2-cores2-${{ hashFiles('scripts/build-mpvflow-mpv-runtime.sh', 'scripts/mpvrx_motion_source.py', 'scripts/patch_audiotrack_device.py', 'scripts/patch_paired_color_mask.py', 'scripts/prepare-mpvflow.py', 'scripts/prepare-mpvflow-vulkan-headers.py', 'scripts/patch-ffmpeg-symver.py', 'scripts/patches/mpvlibandroid-pinned/**', 'app/src/main/cpp/**', 'THIRD_PARTY_LICENSES/**', 'app/src/main/assets/mpv/licenses/**') }}
+          key: mpvflow-arm64-runtime-v9-builder-1efc82739f6f7034-mpv-pinned-645f8ecdd3c94379048e9ee3e7014e174de0bd02-libplacebo-pinned-63659d96d1bff7d7a5a1368e9538056a193fc6fb-ffmpeg-pinned-f2c5162b7c4b3e8835de270ff78cecc524decad1-vulkan-headers-khronos-a4f8ada9f4f97c45b8c89c57997be9cebaae65d2-cores2-${{ hashFiles('scripts/build-mpvflow-mpv-runtime.sh', 'scripts/mpvrx_motion_source.py', 'scripts/patch_audiotrack_device.py', 'scripts/patch_paired_color_mask.py', 'scripts/prepare-mpvflow.py', 'scripts/prepare-mpvflow-vulkan-headers.py', 'scripts/patch-ffmpeg-symver.py', 'scripts/patches/mpvlibandroid-pinned/**', 'app/src/main/cpp/**', 'THIRD_PARTY_LICENSES/**', 'app/src/main/assets/mpv/licenses/**') }}
       - name: Checkout pinned Android MPV build tools
         if: ${{ inputs.flavor == 'standard' && inputs.target_abi == 'arm64-v8a' && steps.mpvflow-runtime-cache.outputs.cache-hit != 'true' }}
         uses: actions/checkout@v6
@@ -276,7 +294,7 @@ jobs:
         run: python3 scripts/package-mpv-runtime-aar.py --runtime-apk "$MPVFLOW_RUNTIME_APK" --mpv-aar app/libs/mpvlib.aar --abis arm64-v8a
       - name: Verify Flow-only LGPL MPV runtime
         if: ${{ inputs.flavor == 'standard' && inputs.target_abi == 'arm64-v8a' }}
-        run: python3 scripts/verify-mpv-aar-lgpl.py app/libs/mpvlib.aar --abis arm64-v8a,armeabi-v7a,x86,x86_64 --require-vulkan --require-fork-subprocess
+        run: python3 scripts/verify-mpv-aar-lgpl.py app/libs/mpvlib.aar --abis arm64-v8a,armeabi-v7a,x86,x86_64 --require-vulkan --require-fork-subprocess --require-archive
       - name: Save verified Flow-only MPVFlow arm64 runtime
         if: ${{ success() && inputs.flavor == 'standard' && inputs.target_abi == 'arm64-v8a' && steps.mpvflow-runtime-cache.outputs.cache-hit != 'true' }}
         uses: actions/cache/save@v4

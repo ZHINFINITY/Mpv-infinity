@@ -25,6 +25,8 @@ import android.util.Log
 import android.util.LruCache
 import app.infinity.mpvz.data.network.client.NetworkMimeTypes
 import app.infinity.mpvz.data.network.proxy.NetworkStreamingProxy
+import app.infinity.mpvz.domain.archive.ZipArchiveMedia
+import app.infinity.mpvz.domain.archive.ZipEntryMediaMetadata
 import app.infinity.mpvz.domain.media.model.Video
 import app.infinity.mpvz.domain.network.NetworkConnection
 import app.infinity.mpvz.preferences.ThumbnailMode
@@ -209,6 +211,10 @@ class ThumbnailRepository(
             getOrCreateNetworkVideoThumbnail(video, widthPx, heightPx)
           }
           isNetworkUrl(video.path) -> null
+          ZipArchiveMedia.isPlaybackUri(video.path) ->
+            ZipEntryMediaMetadata.thumbnail(context, video)?.let { frame ->
+              runCatching { scaleBitmap(frame, widthPx, heightPx) }.getOrNull()
+            }
           else -> localGenerationSemaphore.withPermit {
             generateLocalThumbnail(video, widthPx, heightPx)
           }
@@ -236,6 +242,15 @@ class ThumbnailRepository(
       synchronized(memoryCache) {
         memoryCache.get(key)
       }?.let { return@withContext it }
+
+      if (ZipArchiveMedia.isPlaybackUri(video.path)) {
+        val frame = ZipEntryMediaMetadata.thumbnail(context, video) ?: return@withContext null
+        val scaled = scaleBitmap(frame, widthPx, heightPx)
+        currentCoroutineContext().ensureActive()
+        synchronized(memoryCache) { memoryCache.put(key, scaled) }
+        retainVideoPreview(video, scaled)
+        return@withContext scaled
+      }
 
       val decoded =
         readBitmapFromDisk(

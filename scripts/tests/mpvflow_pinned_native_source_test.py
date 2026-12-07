@@ -100,7 +100,7 @@ assert "unpatch_paired_color_mask(source)" in DOWNSAMPLE_TEST
 
 for marker in (
     "MPVFLOW_MPV_BUILD_CORES",
-    "dep_mpv=(ffmpeg libass lua libplacebo libbluray)",
+    "dep_mpv=(ffmpeg libass lua libplacebo libbluray libarchive)",
     "v_libbluray=1.4.1",
     "-Dgpl=false",
     "-Ddvdnav=disabled",
@@ -118,7 +118,7 @@ for workflow in WORKFLOWS:
         "scripts/patch_paired_color_mask.py",
         "scripts/prepare-mpvflow.py",
         "scripts/patches/mpvlibandroid-pinned/**",
-        "mpvflow-arm64-runtime-v8",
+        "mpvflow-arm64-runtime-v9",
     ):
         assert marker in workflow, marker
     assert "scripts/patch_motion_artifact.py" not in workflow
