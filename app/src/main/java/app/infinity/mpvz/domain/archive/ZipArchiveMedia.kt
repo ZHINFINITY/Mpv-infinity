@@ -52,6 +52,8 @@ object ZipArchiveMedia {
   private const val CENTRAL_HEADER_SIGNATURE = 0x02014b50
   private const val CENTRAL_HEADER_LENGTH = 46
   private const val STAGING_DIRECTORY = "zip-archive-staging"
+  private const val IMPORT_DIRECTORY = "zip-archives"
+  private const val MAX_IMPORTED_ARCHIVES = 8
   private const val STAGED_ARCHIVE_LIMIT = 3
   private const val STAGED_ARCHIVE_MAX_AGE_MS = 3L * 24L * 60L * 60L * 1000L
   private const val COPY_BUFFER_BYTES = 64 * 1024
@@ -87,12 +89,65 @@ object ZipArchiveMedia {
   ): List<Video> =
     withContext(Dispatchers.IO) {
       retainReadPermission(context, uri)
-      val source = resolveArchiveSource(uri) ?: throw IOException("Unsupported ZIP source")
+      val picked = resolveArchiveSource(uri) ?: throw IOException("Unsupported ZIP source")
+      // A SAF grant is per-process on several pickers (ExternalStorageProvider refuses the URI
+      // after a restart), so an imported ZIP is copied into app storage once and the playlist
+      // keeps pointing at that copy: it stays playable without the picker grant.
+      val source = if (picked.startsWith("content://")) importArchive(context, uri) else picked
       val videos = allMedia(context, source, includeAudio = true).getOrThrow()
       currentCoroutineContext().ensureActive()
       require(videos.isNotEmpty()) { "ZIP archive contains no playable media" }
       videos
     }
+
+  private fun importArchive(
+    context: Context,
+    uri: Uri,
+  ): String {
+    val directory = File(context.filesDir, IMPORT_DIRECTORY).apply { mkdirs() }
+    val displayName = archiveDisplayName(context, uri, null)
+    val stem = displayName.substringBeforeLast('.').ifBlank { "archive" }
+    val extension = displayName.substringAfterLast('.', "zip").ifBlank { "zip" }
+    val digest = MessageDigest.getInstance("SHA-256")
+    digest.update("${uri}\u0000$displayName".toByteArray(Charsets.UTF_8))
+    val hash = digest.digest().joinToString("") { String.format(Locale.ROOT, "%02x", it) }.take(16)
+    val target = File(directory, "$stem-$hash.$extension")
+    val expectedSize = runCatching { archiveSize(context, uri) }.getOrDefault(0L)
+    if (target.isFile && target.length() > 0L && (expectedSize <= 0L || target.length() == expectedSize)) {
+      return target.absolutePath
+    }
+    val temporary = File(directory, "${target.name}.part")
+    try {
+      val input =
+        context.contentResolver.openInputStream(uri) ?: throw IOException("ZIP source is unavailable")
+      input.use { source ->
+        temporary.outputStream().use { sink -> source.copyTo(sink, 1 shl 16) }
+      }
+      if (!temporary.renameTo(target)) {
+        target.delete()
+        if (!temporary.renameTo(target)) throw IOException("Could not store ZIP archive")
+      }
+    } catch (error: Exception) {
+      temporary.delete()
+      throw error
+    }
+    directory
+      .listFiles()
+      ?.filter { it.isFile && it.name != target.name }
+      ?.sortedByDescending { it.lastModified() }
+      ?.drop(MAX_IMPORTED_ARCHIVES - 1)
+      ?.forEach { it.delete() }
+    return target.absolutePath
+  }
+
+  private fun archiveSize(
+    context: Context,
+    uri: Uri,
+  ): Long =
+    context.contentResolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use { cursor ->
+      if (!cursor.moveToFirst()) return 0L
+      cursor.getLong(0)
+    } ?: 0L
 
   /**
    * Keeps the picked archive readable after the process restarts: a SAF grant is per-process

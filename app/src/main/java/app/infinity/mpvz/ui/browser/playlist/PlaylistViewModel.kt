@@ -17,6 +17,7 @@ import app.infinity.mpvz.database.repository.PlaylistRepository
 import app.infinity.mpvz.repository.MediaFileRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
+import app.infinity.mpvz.domain.archive.ZipArchiveMedia
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
@@ -104,6 +105,12 @@ class PlaylistViewModel(
 
     // For M3U playlists, return item count directly (URLs don't need file system check)
     if (playlist?.isM3uPlaylist == true) {
+      return items.size
+    }
+
+    // ZIP entries are not files in a media folder: their paths are archive:// selectors, so the
+    // folder check below would report 0 and the card would claim an empty ZIP.
+    if (playlist?.isZipPlaylist == true || items.any { ZipArchiveMedia.isPlaybackUri(it.filePath) }) {
       return items.size
     }
 
