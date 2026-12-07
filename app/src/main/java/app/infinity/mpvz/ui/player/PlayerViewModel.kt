@@ -251,9 +251,9 @@ class PlayerViewModel(
    * direct write never reached the diff cache so the second write always happened.
    */
   fun applySubtitleStyleField(option: String, value: Any) {
-    PlaybackSession.runOnSubtitleStyleWorker {
-      applySubtitleLiveStyleField(option, value)
-    }
+    // setSubtitleStyleProperty already coalesces per option, so a drag tick applies immediately
+    // instead of queueing one worker task per frame behind the previous ones.
+    applySubtitleLiveStyleField(option, value)
   }
   private val aiPreferences: app.infinity.mpvz.preferences.AiPreferences by inject()
   private val advancedPreferences: AdvancedPreferences by inject()

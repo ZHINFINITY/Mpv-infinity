@@ -1028,8 +1028,25 @@ class PlayerFollowupUiContractTest {
 
     // Only write a hard subtitle option when the value actually changed.
     assertTrue(positioning.contains("if (appliedSubtitlePositions[option] == value) return"))
-    // The secondary override option is a second hard reload: only worth it with a secondary track.
-    assertTrue(positioning.contains("if (hasSecondarySubtitleTrack())"))
+
+    // mpvRx's rule: with a secondary lane loaded the secondary override stays "force", so the
+    // switch flips one hard option instead of two and the secondary keeps rendering.
+    assertTrue(
+      positioning.contains("val secondaryValue = if (overrideAssSubs || hasSecondarySubtitleTrack()) \"force\" else \"scale\""),
+    )
+    // Those properties do not exist in the shipped libmpv (0.41): writing them was a native error
+    // per call, on the main thread, during picture transform updates.
+    val activity = read("app/src/main/java/app/infinity/mpvz/ui/player/PlayerActivity.kt")
+    assertFalse(activity.contains("secondary-sub-margin-x"))
+    assertFalse(activity.contains("\"secondary-sub-scale\""))
+    assertFalse(positioning.contains("secondary-sub-margin-x"))
+
+    // A drag tick applies straight away: setSubtitleStyleProperty coalesces, so no worker task
+    // per frame is queued behind the previous ones.
+    val viewModel = read("app/src/main/java/app/infinity/mpvz/ui/player/PlayerViewModel.kt")
+    val styleField = viewModel.substringAfter("fun applySubtitleStyleField(").substringBefore("\n  }")
+    assertFalse(styleField.contains("runOnSubtitleStyleWorker"))
+    assertTrue(styleField.contains("applySubtitleLiveStyleField(option, value)"))
 
     // ZIP folder entries carry duration and resolution from the probe cache, and a background pass
     // probes the rest, so the folder list is not left with blank durations.

@@ -45,8 +45,8 @@ internal fun getSubtitleHitboxBounds(
   lane: SubtitleLane = SubtitleLane.Primary,
 ): Pair<Float, Float> {
   val isSecondary = lane == SubtitleLane.Secondary
-  val subScaleProperty = if (isSecondary) "secondary-sub-scale" else "sub-scale"
-  val subScale = PlaybackSession.getPropertyFloat(subScaleProperty)
+  // mpv 0.41 has one scale property for both lanes; a per-lane one does not exist.
+  val subScale = PlaybackSession.getPropertyFloat("sub-scale")
     ?: if (isSecondary) {
       subtitlesPreferences.secondarySubScale.get().takeIf { it > 0f } ?: subtitlesPreferences.subScale.get()
     } else {
@@ -69,9 +69,9 @@ internal fun getSubtitleHitboxBounds(
 
       // Estimate wrapping per explicit line based on available width
       // Subtitles typically use ~80% of screen width (sub-margin-x on each side)
-      val marginProperty = if (isSecondary) "secondary-sub-margin-x" else "sub-margin-x"
-      val subMarginX =
-        (PlaybackSession.getPropertyInt(marginProperty) ?: PlaybackSession.getPropertyInt("sub-margin-x") ?: 25).toFloat()
+      // mpv has no per-lane margin property: `sub-margin-x` models both lanes, and it is only an
+      // option, so read it as one. Probing a secondary margin property failed on every call.
+      val subMarginX = PlaybackSession.getPropertyFloat("options/sub-margin-x") ?: 25f
       val availableWidth = screenWidth * (1f - 2f * subMarginX / screenWidth.coerceAtLeast(1f))
 
       // Estimate character width: roughly fontSize * scale * 0.55 (typical char width ratio)
@@ -138,7 +138,7 @@ internal fun getSubtitleHorizontalHitboxBounds(
   lane: SubtitleLane,
 ): Pair<Float, Float> {
   val isSecondary = lane == SubtitleLane.Secondary
-  val scaleProperty = if (isSecondary) "secondary-sub-scale" else "sub-scale"
+  val scaleProperty = "sub-scale"
   val scale =
     PlaybackSession.getPropertyFloat(scaleProperty)
       ?: if (isSecondary) {
@@ -149,9 +149,7 @@ internal fun getSubtitleHorizontalHitboxBounds(
   val fontSize = (PlaybackSession.getPropertyInt("sub-font-size") ?: subtitlesPreferences.fontSize.get()).toFloat()
   val textProperty = if (isSecondary) "secondary-sub-text" else "sub-text"
   val text = PlaybackSession.getPropertyString(textProperty).orEmpty()
-  val marginProperty = if (isSecondary) "secondary-sub-margin-x" else "sub-margin-x"
-  val marginX =
-    (PlaybackSession.getPropertyInt(marginProperty) ?: PlaybackSession.getPropertyInt("sub-margin-x") ?: 25).toFloat()
+  val marginX = PlaybackSession.getPropertyFloat("options/sub-margin-x") ?: 25f
   return estimateSubtitleHorizontalHitboxBounds(text, fontSize, scale, screenWidth, screenHeight, marginX)
 }
 
@@ -248,19 +246,26 @@ fun subtitleAssOverrideValue(overrideAssSubs: Boolean): String =
 /**
  * Switches the mode that decides whether the script keeps its own styling.
  *
- * `sub-ass-override` is mpv's `UPDATE_SUB_HARD` option: every write reloads the subtitle track
- * and freezes the picture for about a second, even when the value did not change. Callers apply it
- * from sliders and switches, so the write only happens on a real transition of the mode.
+ * `sub-ass-override` and `secondary-sub-ass-override` are mpv's `UPDATE_SUB_HARD` options: a write
+ * re-decodes every cached subtitle packet of every loaded track (`sub_redecode_cached_packets`), so
+ * one tap used to freeze the picture for about a second — twice, because both lanes were written.
+ * Each value is compared against what that lane was last told, so a tap writes only the lane whose
+ * mode actually changes.
  */
 fun applySubtitleOverrides(overrideAssSubs: Boolean) {
-  val overrideValue = subtitleAssOverrideValue(overrideAssSubs)
-  if (overrideValue == appliedAssOverrideValue) return
-  appliedAssOverrideValue = overrideValue
-  PlaybackSession.setPropertyString("sub-ass-override", overrideValue)
-  // The secondary option is a hard subtitle update of its own: writing it with no secondary track
-  // loaded bought a second track reload and nothing else, which is half the toggle's freeze.
-  if (hasSecondarySubtitleTrack()) {
-    PlaybackSession.setPropertyString("secondary-sub-ass-override", overrideValue)
+  val primaryValue = subtitleAssOverrideValue(overrideAssSubs)
+  // mpvRx's rule: the secondary lane is forced whenever one is loaded, whatever the switch says.
+  // Two reasons, both visible here: a "scale" secondary loses the script's own styling and drops
+  // out of the picture on some tracks, and flipping its mode is a second hard reload of both
+  // subtitle tracks on top of the primary's.
+  val secondaryValue = if (overrideAssSubs || hasSecondarySubtitleTrack()) "force" else "scale"
+  if (primaryValue != appliedAssOverrideValue) {
+    appliedAssOverrideValue = primaryValue
+    PlaybackSession.setPropertyString("sub-ass-override", primaryValue)
+  }
+  if (secondaryValue != appliedSecondaryAssOverrideValue) {
+    appliedSecondaryAssOverrideValue = secondaryValue
+    PlaybackSession.setPropertyString("secondary-sub-ass-override", secondaryValue)
   }
 }
 
@@ -272,12 +277,18 @@ private fun hasSecondarySubtitleTrack(): Boolean {
 @Volatile
 private var appliedAssOverrideValue: String? = null
 
+@Volatile
+private var appliedSecondaryAssOverrideValue: String? = null
+
 /**
  * Records the mode a freshly created core was initialised with, so the first slider-driven
  * [applySubtitleOverrides] call does not skip the write on a core whose per-file option was reset.
  */
 fun noteAppliedSubtitleOverride(overrideAssSubs: Boolean) {
   appliedAssOverrideValue = subtitleAssOverrideValue(overrideAssSubs)
+  // The core is initialised with the same value on both lanes, and no secondary track is loaded
+  // yet, so this is also what the secondary cache holds.
+  appliedSecondaryAssOverrideValue = appliedAssOverrideValue
 }
 
 /** mpv colour literal: `#AARRGGBB`. */
