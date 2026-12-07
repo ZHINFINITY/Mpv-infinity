@@ -47,6 +47,7 @@ import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
 import java.io.File
@@ -467,6 +468,32 @@ class FileSystemBrowserViewModel(
   }
 
   /**
+   * Probes the entries of the open ZIP folder on a background thread and re-emits the list with
+   * their duration and resolution. The first scan stays cheap so a large archive opens instantly.
+   */
+  private fun loadZipEntryMetadata(path: String) {
+    viewModelScope.launch(Dispatchers.IO) {
+      val enriched =
+        ZipArchiveMedia
+          .scan(getApplication(), path, includeAudio = false, withMetadata = true)
+          .getOrNull()
+          ?: return@launch
+      val probed = enriched.filterIsInstance<FileSystemItem.VideoFile>().associateBy { it.path }
+      if (probed.isEmpty()) return@launch
+      withContext(Dispatchers.Main) {
+        // The user may have left the archive while the probe ran.
+        if (_currentPath.value != path || _isLoading.value) return@withContext
+        val updated =
+          _unsortedItems.value.map { item ->
+            if (item is FileSystemItem.VideoFile) probed[item.path] ?: item else item
+          }
+        _unsortedItems.value = updated
+        applyPlaybackState(updated)
+      }
+    }
+  }
+
+  /**
    * Load current directory contents
    * Main loading logic based on Fossify's getItems() and getRegularItemsOf()
    */
@@ -602,6 +629,12 @@ class FileSystemBrowserViewModel(
 
               // Load playback info and NEW-state data for videos in the current tree view.
               applyPlaybackState(enrichedItems)
+
+              if (ZipArchiveMedia.isBrowserPath(path)) {
+                // Cached entries already carry duration from scan(); the rest are probed here so the
+                // folder opens instantly and fills its durations in a moment later.
+                loadZipEntryMetadata(path)
+              }
             }.onFailure { error ->
               _error.value = error.message
               _unsortedItems.value = emptyList()

@@ -88,7 +88,8 @@ fun SubtitlesMiscellaneousCard(
           enabled = setOf("sub-ass-override", "secondary-sub-ass-override").none(configOwnedOptions::contains),
           onValueChange = {
             preferences.overrideAssSubs.set(it)
-            applySubtitleLayout(PlaybackSession.getPropertyInt("sub-pos") ?: preferences.subPos.get(), it)
+            // No position work here: it re-pushed an unchanged sub-pos (another hard subtitle
+            // reload) and reading it took the mpv core lock on the UI thread.
             viewModel.refreshAssStyleOverrides()
           },
           title = { Text(stringResource(R.string.player_sheets_sub_override_ass)) },

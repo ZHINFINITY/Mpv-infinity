@@ -1855,8 +1855,9 @@ class PlayerActivity :
           subtitlesPreferences.font.changes(),
           subtitlesPreferences.bold.changes(),
           subtitlesPreferences.italic.changes(),
-          subtitlesPreferences.overrideAssSubs.changes(),
-        ) { font, bold, italic, _ -> font to (bold to italic) }
+          // overrideAssSubs is not repeated here: the style collector above already re-applies the
+          // whole style on it, and a second setStyle rebuilt the ASS tracks twice per toggle.
+        ) { font, bold, italic -> font to (bold to italic) }
           .collect { (font, flags) ->
             nativeEngineOrNull()?.setSubtitleStyle(
               textColor = subtitlesPreferences.textColor.get(),

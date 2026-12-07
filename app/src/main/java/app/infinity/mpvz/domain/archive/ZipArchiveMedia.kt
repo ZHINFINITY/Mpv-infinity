@@ -543,6 +543,7 @@ object ZipArchiveMedia {
     context: Context,
     virtualPath: String,
     includeAudio: Boolean,
+    withMetadata: Boolean = false,
   ): Result<List<FileSystemItem>> =
     runCatching {
       val location = parseBrowserPath(virtualPath) ?: throw IOException("Invalid ZIP folder")
@@ -574,8 +575,11 @@ object ZipArchiveMedia {
         }
         if (entry.isDirectory || !isPlayable(fullPath, includeAudio)) return@forEachIndexed
         val selector = playbackEntryPath(entry.name) ?: return@forEachIndexed
-        val video =
+        val base =
           videoItem(context, location.archivePath, archiveName, archiveModified, entry, fullPath, selector, index)
+        // A cached probe costs one small file read, so the folder view shows duration and
+        // resolution for entries that were probed before instead of a blank duration.
+        val video = ZipEntryMediaMetadata.metadata(context, base)?.let { base.withZipMetadata(it) } ?: base
         videos +=
           FileSystemItem.VideoFile(
             name = fullPath.substringAfterLast('/'),
@@ -584,21 +588,29 @@ object ZipArchiveMedia {
             video = video,
           )
       }
-      buildList {
-        folders.forEach { (name, stats) ->
-          if (stats.first == 0) return@forEach
-          val childDirectory = if (location.directory.isEmpty()) name else "${location.directory}/$name"
-          add(
-            FileSystemItem.Folder(
-              name = name,
-              path = browserPath(location.archivePath, childDirectory),
-              lastModified = stats.third.takeIf { it > 0L } ?: archiveModified,
-              videoCount = stats.first,
-              totalSize = stats.second,
-            ),
-          )
+      val items =
+        buildList {
+          folders.forEach { (name, stats) ->
+            if (stats.first == 0) return@forEach
+            val childDirectory = if (location.directory.isEmpty()) name else "${location.directory}/$name"
+            add(
+              FileSystemItem.Folder(
+                name = name,
+                path = browserPath(location.archivePath, childDirectory),
+                lastModified = stats.third.takeIf { it > 0L } ?: archiveModified,
+                videoCount = stats.first,
+                totalSize = stats.second,
+              ),
+            )
+          }
+          addAll(videos)
         }
-        addAll(videos)
+      if (!withMetadata) return@runCatching items
+      val probed = ZipEntryMediaMetadata.probeArchive(context, location.archivePath, videos.map { it.video })
+      items.map { item ->
+        if (item !is FileSystemItem.VideoFile) return@map item
+        val entryMetadata = entryPathOf(item.video.path)?.let { probed[it] } ?: return@map item
+        item.copy(video = item.video.withZipMetadata(entryMetadata))
       }
     }
 

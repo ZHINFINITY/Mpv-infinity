@@ -58,6 +58,8 @@ import app.infinity.mpvz.ui.player.applySubtitleLayout
 import app.infinity.mpvz.ui.player.controls.CARDS_MAX_WIDTH
 import app.infinity.mpvz.ui.player.controls.panelCardsColors
 import app.infinity.mpvz.ui.player.controls.components.playerGlassPane
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import app.infinity.mpvz.ui.theme.spacing
 import app.infinity.mpvz.ui.utils.currentMpvConfigOverrideOptions
 import org.koin.compose.koinInject
@@ -88,9 +90,11 @@ fun SubtitleSettingsColorsCard(
       AssOverrideWarningBanner(viewModel = viewModel, preferences = preferences)
 
       var currentColorType by remember { mutableStateOf(SubColorType.Text) }
-      var currentColor by remember { mutableIntStateOf(getCurrentMPVColor(currentColorType)) }
+      // The property lives on the mpv core, and reading it takes the core lock the decode loop
+      // holds: doing it in composition stalled the card open on a 4K file.
+      var currentColor by remember { mutableIntStateOf(0xFFFFFFFF.toInt()) }
       LaunchedEffect(currentColorType) {
-        currentColor = getCurrentMPVColor(currentColorType)
+        currentColor = withContext(Dispatchers.IO) { getCurrentMPVColor(currentColorType) }
       }
       val colorEditingEnabled = currentColorType.property !in configOwnedOptions
       Row(
@@ -142,9 +146,7 @@ fun SubtitleSettingsColorsCard(
         onColorChange = {
           currentColor = it
           currentColorType.preference(preferences).set(it)
-          val hexColor = it.toColorHexString()
-          PlaybackSession.setSubtitleStyleProperty(currentColorType.property, hexColor)
-          viewModel.refreshAssStyleOverrides()
+          viewModel.applySubtitleStyleField(currentColorType.property, it.toColorHexString())
         },
       )
     }
@@ -198,9 +200,8 @@ fun resetColors(
       SubColorType.Border -> preferences.borderColor.deleteAndGet().toColorHexString()
       SubColorType.Shadow -> preferences.shadowColor.deleteAndGet().toColorHexString()
   }
-  PlaybackSession.setSubtitleStyleProperty(type.property, hexColor)
-  // Hand the default back: reading the property here races the worker write and repaints the
-  // swatch with the colour that was just reset.
+  // The caller re-pushes through the live style cache: writing here as well repainted the
+  // subtitle layer twice for one tap.
   return hexColor.toColorInt()
 }
 

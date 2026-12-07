@@ -257,7 +257,16 @@ fun applySubtitleOverrides(overrideAssSubs: Boolean) {
   if (overrideValue == appliedAssOverrideValue) return
   appliedAssOverrideValue = overrideValue
   PlaybackSession.setPropertyString("sub-ass-override", overrideValue)
-  PlaybackSession.setPropertyString("secondary-sub-ass-override", overrideValue)
+  // The secondary option is a hard subtitle update of its own: writing it with no secondary track
+  // loaded bought a second track reload and nothing else, which is half the toggle's freeze.
+  if (hasSecondarySubtitleTrack()) {
+    PlaybackSession.setPropertyString("secondary-sub-ass-override", overrideValue)
+  }
+}
+
+private fun hasSecondarySubtitleTrack(): Boolean {
+  val sid = PlaybackSession.getPropertyString("secondary-sid") ?: return false
+  return sid.isNotBlank() && sid != "no" && sid != "0"
 }
 
 @Volatile
@@ -359,12 +368,38 @@ fun applySubtitleLiveStyle(
 @Volatile
 private var appliedSubtitleLiveStyle: Map<String, Any> = emptyMap()
 
+@Volatile
+private var appliedSubtitlePositions: Map<String, Int> = emptyMap()
+
 /**
  * Forgets what the current core was told, so the next apply pushes every field again. A new core
  * starts from the defaults, and skipping "unchanged" values would leave it on the defaults.
  */
 fun resetAppliedSubtitleLiveStyle() {
   appliedSubtitleLiveStyle = emptyMap()
+  appliedSubtitlePositions = emptyMap()
+}
+
+/**
+ * Writes one style field from a colour drag.
+ *
+ * `sub-*` options re-render the subtitle layer on every write, so a drag must write the field
+ * exactly once: the old path wrote it directly and then ran a full [applySubtitleLiveStyle], which
+ * did not see the direct write in its cache and pushed the same colour a second time per tick.
+ *
+ * With the override switch off mpv would repaint ASS scripts with a colour it is not allowed to
+ * apply, so the field is dropped from the cache instead — the next apply (turning the switch on)
+ * sees it as changed and pushes it then.
+ */
+fun applySubtitleLiveStyleField(option: String, value: Any) {
+  // The mode is already cached from the last apply, so a drag tick does no preference I/O.
+  val applies = appliedAssOverrideValue != "scale" && !MpvConfigOverridePolicy.isOwnedByMpvConf(option)
+  if (!applies) {
+    appliedSubtitleLiveStyle = appliedSubtitleLiveStyle - option
+    return
+  }
+  appliedSubtitleLiveStyle = appliedSubtitleLiveStyle + (option to value)
+  PlaybackSession.setSubtitleStyleProperty(option, value)
 }
 
 /**
@@ -453,7 +488,7 @@ fun applySubtitlePositions(
 ) {
   PlaybackSession.runOnSubtitleStyleWorker {
     val primary = clampSubtitlePosition(primaryPosition)
-    PlaybackSession.setSubtitleStyleProperty("sub-pos", primary)
+    writeSubtitlePosition("sub-pos", primary)
 
     // Retrieve OSD or display dimensions as fallbacks if null
     val width =
@@ -473,12 +508,23 @@ fun applySubtitlePositions(
 
     val automaticPosition = calculateSecondarySubtitlePosition(primary, width, height)
     val manualPosition = subtitlesPreferences.secondarySubPos.get()
-    PlaybackSession.setSubtitleStyleProperty(
+    writeSubtitlePosition(
       "secondary-sub-pos",
       secondaryPositionOverride?.let(::clampSubtitlePosition)
         ?: resolveSecondarySubtitlePosition(automaticPosition, manualPosition),
     )
   }
+}
+
+/**
+ * `sub-pos` and `secondary-sub-pos` are hard subtitle updates too, so a write with an unchanged
+ * value reloaded the track for nothing. The override switch used to write both of them on its way
+ * to `sub-ass-override`: three full subtitle reloads for one tap, which is the freeze it showed.
+ */
+private fun writeSubtitlePosition(option: String, value: Int) {
+  if (appliedSubtitlePositions[option] == value) return
+  appliedSubtitlePositions = appliedSubtitlePositions + (option to value)
+  PlaybackSession.setSubtitleStyleProperty(option, value)
 }
 
 fun applySubtitleLayout(

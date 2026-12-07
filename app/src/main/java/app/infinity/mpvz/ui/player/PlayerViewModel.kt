@@ -242,6 +242,19 @@ class PlayerViewModel(
       applySubtitleOverrides(subtitlesPreferences.overrideAssSubs.get())
     }
   }
+
+  /**
+   * Applies one style field from a slider drag (colour, font size, border size …).
+   *
+   * The cards used to write the property themselves and then call [refreshAssStyleOverrides] on
+   * every slider step: two mpv writes per tick, plus eleven preference reads on the worker, and the
+   * direct write never reached the diff cache so the second write always happened.
+   */
+  fun applySubtitleStyleField(option: String, value: Any) {
+    PlaybackSession.runOnSubtitleStyleWorker {
+      applySubtitleLiveStyleField(option, value)
+    }
+  }
   private val aiPreferences: app.infinity.mpvz.preferences.AiPreferences by inject()
   private val advancedPreferences: AdvancedPreferences by inject()
   private val decoderPreferences: DecoderPreferences by inject()

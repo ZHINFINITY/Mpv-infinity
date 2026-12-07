@@ -613,7 +613,10 @@ class PlayerFollowupUiContractTest {
       assertTrue(!preferencesScreen.contains("\"$option\""))
       assertTrue(!configOverride.contains("\"$option\""))
     }
-    assertTrue(colorsCard.contains("PlaybackSession.setSubtitleStyleProperty(currentColorType.property, hexColor)"))
+    // One write per drag tick through the diff cache; writing the property here as well pushed the
+    // same colour twice, which is the lag the colour sliders showed.
+    assertTrue(colorsCard.contains("viewModel.applySubtitleStyleField(currentColorType.property, it.toColorHexString())"))
+    assertFalse(colorsCard.contains("PlaybackSession.setSubtitleStyleProperty(currentColorType.property, hexColor)"))
     assertFalse(colorsCard.contains("property.replace(\"sub-\", \"secondary-sub-\")"))
     assertTrue(subtitlePositioning.contains("PlaybackSession.setPropertyString(\"secondary-sub-ass-override\""))
     assertTrue(playerActivity.contains("overrideAssSubs = subtitlesPreferences.overrideAssSubs.get()"))
@@ -731,7 +734,9 @@ class PlayerFollowupUiContractTest {
     // Flipping the switch has to re-push the style, otherwise the overlay keeps the old mask until
     // some unrelated colour changes.
     assertTrue(stylePush.contains("subtitlesPreferences.overrideAssSubs.changes()"))
-    assertTrue(
+    // The typography collector must not repeat it: two setStyle calls per flip rebuilt the ASS
+    // tracks twice, which is the lag the switch showed.
+    assertFalse(
       activity.contains("subtitlesPreferences.italic.changes(),\n          subtitlesPreferences.overrideAssSubs.changes(),"),
     )
     // A slider step must write only the field it changed: eleven hard subtitle updates per tick
@@ -980,5 +985,60 @@ class PlayerFollowupUiContractTest {
 
     // The card writes the mode itself; without a refresh the viewmodel cache keeps the old mode.
     assertTrue(reset.contains("viewModel.refreshAssStyleOverrides()"))
+  }
+
+  @Test
+  fun subtitleSlidersWriteOneFieldOnceAndZipFoldersShowDuration() {
+    val positioning = read("app/src/main/java/app/infinity/mpvz/ui/player/SubtitlePositioning.kt")
+    val colors = read(
+      "app/src/main/java/app/infinity/mpvz/ui/player/controls/components/panels/SubtitleSettingsColorsCard.kt",
+    )
+    val typography = read(
+      "app/src/main/java/app/infinity/mpvz/ui/player/controls/components/panels/SubtitleSettingsTypographyCard.kt",
+    )
+    val misc = read(
+      "app/src/main/java/app/infinity/mpvz/ui/player/controls/components/panels/SubtitleSettingsMiscellaneousCard.kt",
+    )
+    val colorDrag = colors.substringAfter("onColorChange = {").substringBefore("},")
+    val fieldWriter = positioning.substringAfter("fun applySubtitleLiveStyleField(").substringBefore("\n}\n")
+
+    // A colour tick must write the property once and keep the diff cache in step; the old path
+    // wrote it directly and then ran a full refresh, which pushed the same colour a second time.
+    assertTrue(colorDrag.contains("viewModel.applySubtitleStyleField(currentColorType.property,"))
+    assertFalse(colorDrag.contains("refreshAssStyleOverrides()"))
+    assertTrue(fieldWriter.contains("appliedSubtitleLiveStyle = appliedSubtitleLiveStyle + (option to value)"))
+    assertTrue(fieldWriter.contains("PlaybackSession.setSubtitleStyleProperty(option, value)"))
+    // With the override off the field is dropped from the cache, so turning it on pushes the colour.
+    assertTrue(fieldWriter.contains("appliedSubtitleLiveStyle = appliedSubtitleLiveStyle - option"))
+    // Opening the card must not read an mpv property on the UI thread.
+    assertFalse(colors.contains("mutableIntStateOf(getCurrentMPVColor("))
+    assertTrue(colors.contains("withContext(Dispatchers.IO) { getCurrentMPVColor("))
+
+    // Slider and switch handlers in the typography card go through the same single-field writer.
+    val fontSizeTick = typography.substringAfter("preferences.fontSize.set(it)")
+      .substringBefore("},")
+    assertTrue(fontSizeTick.contains("applySubtitleStyleField(\"sub-font-size\", it)"))
+    assertFalse(fontSizeTick.contains("refreshAssStyleOverrides()"))
+
+    // The override switch used to re-push sub-pos (a hard subtitle reload) and read sub-pos from
+    // mpv on the UI thread on its way to the one option it actually changes.
+    val overrideSwitch = misc.substringAfter("preferences.overrideAssSubs.set(it)").substringBefore("},")
+    assertFalse(overrideSwitch.contains("getPropertyInt(\"sub-pos\")"))
+    assertTrue(overrideSwitch.contains("viewModel.refreshAssStyleOverrides()"))
+
+    // Only write a hard subtitle option when the value actually changed.
+    assertTrue(positioning.contains("if (appliedSubtitlePositions[option] == value) return"))
+    // The secondary override option is a second hard reload: only worth it with a secondary track.
+    assertTrue(positioning.contains("if (hasSecondarySubtitleTrack())"))
+
+    // ZIP folder entries carry duration and resolution from the probe cache, and a background pass
+    // probes the rest, so the folder list is not left with blank durations.
+    val zip = read("app/src/main/java/app/infinity/mpvz/domain/archive/ZipArchiveMedia.kt")
+    val browser = read("app/src/main/java/app/infinity/mpvz/ui/browser/filesystem/FileSystemBrowserViewModel.kt")
+    assertTrue(zip.contains("withMetadata: Boolean = false"))
+    assertTrue(zip.contains("ZipEntryMediaMetadata.metadata(context, base)"))
+    assertTrue(zip.contains("ZipEntryMediaMetadata.probeArchive("))
+    assertTrue(browser.contains("loadZipEntryMetadata(path)"))
+    assertTrue(browser.contains("withMetadata = true"))
   }
 }
