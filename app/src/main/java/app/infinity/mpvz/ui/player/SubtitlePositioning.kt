@@ -39,6 +39,44 @@ fun clampSubtitlePosition(position: Int): Int = position.coerceIn(MIN_SUBTITLE_P
  * Accounts for sub-text content, font size, sub-scale, and screen width to handle
  * multi-line wrapping in both portrait and landscape.
  */
+/**
+ * Last runtime geometry the hitbox saw.
+ *
+ * A lock-busy read returns null, and the stored preference is the uncompensated value (`sub-scale`
+ * 1 while a 2× zoom writes 0.5), so falling back to preferences moved the touch bounds of a
+ * stationary subtitle. The last real value is used instead.
+ */
+private var lastRuntimeSubScale = Float.NaN
+private var lastRuntimeSecondarySubScale = Float.NaN
+private var lastRuntimeFontSize = Int.MIN_VALUE
+private var lastRuntimeMarginX = Float.NaN
+
+private fun runtimeSubScale(lane: SubtitleLane): Float {
+  val isSecondary = lane == SubtitleLane.Secondary
+  if (isSecondary) {
+    PlaybackSession.getPropertyFloatNow("secondary-sub-scale")?.let { lastRuntimeSecondarySubScale = it }
+    if (!lastRuntimeSecondarySubScale.isNaN()) return lastRuntimeSecondarySubScale
+  }
+  PlaybackSession.getPropertyFloatNow("sub-scale")?.let { lastRuntimeSubScale = it }
+  if (!lastRuntimeSubScale.isNaN()) return lastRuntimeSubScale
+  return if (isSecondary) {
+    subtitlesPreferences.secondarySubScale.get().takeIf { it > 0f } ?: subtitlesPreferences.subScale.get()
+  } else {
+    subtitlesPreferences.subScale.get()
+  }
+}
+
+private fun runtimeFontSize(): Float {
+  PlaybackSession.getPropertyIntNow("sub-font-size")?.let { lastRuntimeFontSize = it }
+  val size = if (lastRuntimeFontSize != Int.MIN_VALUE) lastRuntimeFontSize else subtitlesPreferences.fontSize.get()
+  return size.toFloat()
+}
+
+private fun runtimeMarginX(): Float {
+  PlaybackSession.getPropertyFloatNow("options/sub-margin-x")?.let { lastRuntimeMarginX = it }
+  return if (lastRuntimeMarginX.isNaN()) 25f else lastRuntimeMarginX
+}
+
 internal fun getSubtitleHitboxBounds(
   screenWidth: Float,
   screenHeight: Float,
@@ -47,15 +85,8 @@ internal fun getSubtitleHitboxBounds(
   val isSecondary = lane == SubtitleLane.Secondary
   // The shipped libmpv (f5bcfb195) scales each lane separately; fall back to the shared scale if a
   // runtime lacks the secondary property. Touch path, so never wait on the core lock.
-  val subScale =
-    (if (isSecondary) PlaybackSession.getPropertyFloatNow("secondary-sub-scale") else null)
-      ?: PlaybackSession.getPropertyFloatNow("sub-scale")
-      ?: if (isSecondary) {
-        subtitlesPreferences.secondarySubScale.get().takeIf { it > 0f } ?: subtitlesPreferences.subScale.get()
-      } else {
-        subtitlesPreferences.subScale.get()
-      }
-  val fontSize = (PlaybackSession.getPropertyIntNow("sub-font-size") ?: subtitlesPreferences.fontSize.get()).toFloat()
+  val subScale = runtimeSubScale(lane)
+  val fontSize = runtimeFontSize()
   val scaleMultiplier = subScale.coerceIn(0.4f, 3.0f)
 
   // Estimate per-line height in screen pixels.
@@ -74,7 +105,7 @@ internal fun getSubtitleHitboxBounds(
       // Subtitles typically use ~80% of screen width (sub-margin-x on each side)
       // mpv has no per-lane margin property: `sub-margin-x` models both lanes, and it is only an
       // option, so read it as one. Probing a secondary margin property failed on every call.
-      val subMarginX = PlaybackSession.getPropertyFloatNow("options/sub-margin-x") ?: 25f
+      val subMarginX = runtimeMarginX()
       val availableWidth = screenWidth * (1f - 2f * subMarginX / screenWidth.coerceAtLeast(1f))
 
       // Estimate character width: roughly fontSize * scale * 0.55 (typical char width ratio)
@@ -141,18 +172,11 @@ internal fun getSubtitleHorizontalHitboxBounds(
   lane: SubtitleLane,
 ): Pair<Float, Float> {
   val isSecondary = lane == SubtitleLane.Secondary
-  val scale =
-    (if (isSecondary) PlaybackSession.getPropertyFloatNow("secondary-sub-scale") else null)
-      ?: PlaybackSession.getPropertyFloatNow("sub-scale")
-      ?: if (isSecondary) {
-        subtitlesPreferences.secondarySubScale.get().takeIf { it > 0f } ?: subtitlesPreferences.subScale.get()
-      } else {
-        subtitlesPreferences.subScale.get()
-      }
-  val fontSize = (PlaybackSession.getPropertyIntNow("sub-font-size") ?: subtitlesPreferences.fontSize.get()).toFloat()
+  val scale = runtimeSubScale(lane)
+  val fontSize = runtimeFontSize()
   val textProperty = if (isSecondary) "secondary-sub-text" else "sub-text"
   val text = PlaybackSession.getPropertyStringNow(textProperty).orEmpty()
-  val marginX = PlaybackSession.getPropertyFloatNow("options/sub-margin-x") ?: 25f
+  val marginX = runtimeMarginX()
   return estimateSubtitleHorizontalHitboxBounds(text, fontSize, scale, screenWidth, screenHeight, marginX)
 }
 
@@ -369,7 +393,11 @@ fun applySubtitleLiveStyle(
   preferences: SubtitlesPreferences,
   fontsDir: java.io.File? = null,
 ) {
+  // Snapshotted before the style is built: a slider tick that lands while this refresh runs owns the
+  // field it just wrote, and the older snapshot must not put its value back on top of it.
+  val generation = subtitleStyleFieldGeneration
   val options = subtitleLiveStyle(preferences).toMpvOptions(fontsDir)
+  if (generation != subtitleStyleFieldGeneration) return
   val previous = appliedSubtitleLiveStyle
   // Only the field that changed is written. Pushing all eleven on every slider step is what made
   // a drag stutter: each of these properties is a hard subtitle update in mpv, so a tick cost
@@ -379,6 +407,9 @@ fun applySubtitleLiveStyle(
   }
   appliedSubtitleLiveStyle = options
 }
+
+@Volatile
+private var subtitleStyleFieldGeneration = 0L
 
 @Volatile
 private var appliedSubtitleLiveStyle: Map<String, Any> = emptyMap()
@@ -407,6 +438,7 @@ fun resetAppliedSubtitleLiveStyle() {
  * sees it as changed and pushes it then.
  */
 fun applySubtitleLiveStyleField(option: String, value: Any) {
+  subtitleStyleFieldGeneration++
   // The mode is already cached from the last apply, so a drag tick does no preference I/O.
   val applies = appliedAssOverrideValue != "scale" && !MpvConfigOverridePolicy.isOwnedByMpvConf(option)
   if (!applies) {

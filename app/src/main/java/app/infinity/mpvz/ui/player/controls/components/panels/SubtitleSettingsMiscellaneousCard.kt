@@ -49,6 +49,8 @@ import app.infinity.mpvz.ui.player.resolveSecondarySubtitlePosition
 import app.infinity.mpvz.ui.preferences.components.SwitchPreference
 import app.infinity.mpvz.ui.theme.spacing
 import app.infinity.mpvz.ui.utils.currentMpvConfigOverrideOptions
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import me.zhanghai.compose.preference.ProvidePreferenceLocals
 import org.koin.compose.koinInject
 
@@ -100,7 +102,21 @@ fun SubtitlesMiscellaneousCard(
           title = { Text(stringResource(R.string.player_sheets_sub_override_ass)) },
         )
         var scaleByWindow by remember {
-          mutableStateOf(PlaybackSession.getPropertyStringNow("sub-scale-by-window") == "yes")
+          // A lock-busy read returns null; remembering that as "off" left the switch wrong for the
+          // whole visit, so the stored preference is the fallback and the live value is read again
+          // once the card is up.
+          mutableStateOf(
+            PlaybackSession.getPropertyStringNow("sub-scale-by-window")?.let { it == "yes" }
+              ?: preferences.scaleByWindow.get()
+          )
+        }
+        LaunchedEffect(Unit) {
+          if (PlaybackSession.getPropertyStringNow("sub-scale-by-window") == null) {
+            val live = withContext(Dispatchers.IO) {
+              PlaybackSession.getPropertyString("sub-scale-by-window")
+            }
+            if (live != null) scaleByWindow = live == "yes"
+          }
         }
         SwitchPreference(
           scaleByWindow,

@@ -182,6 +182,7 @@ import okhttp3.OkHttpClient
 import java.io.File
 import java.lang.ref.WeakReference
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.abs
 import kotlin.math.pow
@@ -3040,49 +3041,94 @@ class PlayerActivity :
             val h = player.height.takeIf { it > 0 }?.toFloat()
               ?: resources.displayMetrics.heightPixels.toFloat()
             // Every mpv write takes the native lock, and a hard subtitle update can hold it for
-            // hundreds of milliseconds: never do these from the frame callback.
-            PlaybackSession.runOnSubtitleStyleWorker {
-              val scaleByWindow = subtitlesPreferences.scaleByWindow.get()
-              val baseSubScale = subtitlesPreferences.subScale.get()
-              val baseSecondarySubScale = subtitlesPreferences.secondarySubScale.get().takeIf { it > 0f } ?: baseSubScale
-              val baseSubPos = subtitlesPreferences.subPos.get()
-              val baseSecondarySubPos =
-                resolveSecondarySubtitlePosition(
-                  calculateSecondarySubtitlePosition(baseSubPos, w, h),
-                  subtitlesPreferences.secondarySubPos.get(),
-                )
-
-              if (scaleByWindow && (scale != 1f || panX != 0f || panY != 0f)) {
-                val compensatedSubScale = (baseSubScale / scale).coerceIn(0.05f, 10f)
-                val compensatedSecondarySubScale = (baseSecondarySubScale / scale).coerceIn(0.05f, 10f)
-                PlaybackSession.setPropertyFloat("sub-scale", compensatedSubScale)
-                // The shipped libmpv scales each lane on its own, so the secondary needs the same
-                // compensation or it doubles in size on screen while zoomed.
-                PlaybackSession.setPropertyFloat("secondary-sub-scale", compensatedSecondarySubScale)
-
-                val compensatedSubPos =
-                  (50f + ((baseSubPos - 50f) - (panY / h) * 100f) / scale).roundToInt().coerceIn(0, 150)
-                val compensatedSecondarySubPos =
-                  (50f + ((baseSecondarySubPos - 50f) - (panY / h) * 100f) / scale).roundToInt().coerceIn(0, 150)
-
-                val baseMarginX = 25f
-                val extraMarginX = if (scale > 1f) (w * (1f - 1f / scale) / 2f + abs(panX) / scale) else 0f
-                val compensatedMarginX = (baseMarginX + extraMarginX).roundToInt().coerceIn(0, (w / 2f).toInt())
-                // sub-margin-x covers both lanes: the shipped libmpv has no secondary margin
-                // property, and writing it only returned PROPERTY_NOT_FOUND.
-                PlaybackSession.setPropertyInt("sub-margin-x", compensatedMarginX)
-
-                applySubtitlePositions(compensatedSubPos, w, h, secondaryPositionOverride = compensatedSecondarySubPos)
-              } else {
-                PlaybackSession.setPropertyFloat("sub-scale", baseSubScale)
-                PlaybackSession.setPropertyFloat("secondary-sub-scale", baseSecondarySubScale)
-                PlaybackSession.setPropertyInt("sub-margin-x", 25)
-                applySubtitlePositions(baseSubPos, w, h, secondaryPositionOverride = baseSecondarySubPos)
-              }
-            }
+            // hundreds of milliseconds: never do these from the frame callback, and when a sweep
+            // emits per frame keep only the latest snapshot instead of replaying a stale backlog.
+            scheduleSubtitleTransform(SubtitleTransformRequest(w, h, scale, panX, panY))
           }
         }
       }
+    }
+  }
+
+  private data class SubtitleTransformRequest(
+    val width: Float,
+    val height: Float,
+    val scale: Float,
+    val panX: Float,
+    val panY: Float,
+  )
+
+  private val pendingSubtitleTransform = AtomicReference<SubtitleTransformRequest?>(null)
+  private val subtitleTransformQueued = AtomicBoolean(false)
+
+  /**
+   * Queues the latest subtitle transform for the style worker.
+   *
+   * A zoom or pan sweep emits a value per frame; queueing one task per frame buried the worker
+   * behind a hard subtitle update and then replayed every stale snapshot for seconds after the
+   * freeze ended. One drain task replays only the newest request.
+   */
+  private fun scheduleSubtitleTransform(request: SubtitleTransformRequest) {
+    pendingSubtitleTransform.set(request)
+    if (!subtitleTransformQueued.compareAndSet(false, true)) return
+    PlaybackSession.runOnSubtitleStyleWorker {
+      while (true) {
+        val latest = pendingSubtitleTransform.getAndSet(null)
+        if (latest == null) {
+          subtitleTransformQueued.set(false)
+          // A request that landed while the flag was being cleared starts a fresh drain.
+          if (pendingSubtitleTransform.get() != null && subtitleTransformQueued.compareAndSet(false, true)) continue
+          break
+        }
+        // Ownership is re-checked when the task runs: the activity may have left playback.
+        if (!canIssueMpvCommands()) break
+        applySubtitleTransform(latest)
+      }
+    }
+  }
+
+  private fun applySubtitleTransform(request: SubtitleTransformRequest) {
+    val scale = request.scale
+    val panX = request.panX
+    val panY = request.panY
+    val w = request.width
+    val h = request.height
+    val scaleByWindow = subtitlesPreferences.scaleByWindow.get()
+    val baseSubScale = subtitlesPreferences.subScale.get()
+    val baseSecondarySubScale = subtitlesPreferences.secondarySubScale.get().takeIf { it > 0f } ?: baseSubScale
+    val baseSubPos = subtitlesPreferences.subPos.get()
+    val baseSecondarySubPos =
+      resolveSecondarySubtitlePosition(
+        calculateSecondarySubtitlePosition(baseSubPos, w, h),
+        subtitlesPreferences.secondarySubPos.get(),
+      )
+
+    if (scaleByWindow && (scale != 1f || panX != 0f || panY != 0f)) {
+      val compensatedSubScale = (baseSubScale / scale).coerceIn(0.05f, 10f)
+      val compensatedSecondarySubScale = (baseSecondarySubScale / scale).coerceIn(0.05f, 10f)
+      PlaybackSession.setPropertyFloat("sub-scale", compensatedSubScale)
+      // The shipped libmpv scales each lane on its own, so the secondary needs the same
+      // compensation or it doubles in size on screen while zoomed.
+      PlaybackSession.setPropertyFloat("secondary-sub-scale", compensatedSecondarySubScale)
+
+      val compensatedSubPos =
+        (50f + ((baseSubPos - 50f) - (panY / h) * 100f) / scale).roundToInt().coerceIn(0, 150)
+      val compensatedSecondarySubPos =
+        (50f + ((baseSecondarySubPos - 50f) - (panY / h) * 100f) / scale).roundToInt().coerceIn(0, 150)
+
+      val baseMarginX = 25f
+      val extraMarginX = if (scale > 1f) (w * (1f - 1f / scale) / 2f + abs(panX) / scale) else 0f
+      val compensatedMarginX = (baseMarginX + extraMarginX).roundToInt().coerceIn(0, (w / 2f).toInt())
+      // sub-margin-x covers both lanes: the shipped libmpv has no secondary margin property, and
+      // writing it only returned PROPERTY_NOT_FOUND.
+      PlaybackSession.setPropertyInt("sub-margin-x", compensatedMarginX)
+
+      applySubtitlePositions(compensatedSubPos, w, h, secondaryPositionOverride = compensatedSecondarySubPos)
+    } else {
+      PlaybackSession.setPropertyFloat("sub-scale", baseSubScale)
+      PlaybackSession.setPropertyFloat("secondary-sub-scale", baseSecondarySubScale)
+      PlaybackSession.setPropertyInt("sub-margin-x", 25)
+      applySubtitlePositions(baseSubPos, w, h, secondaryPositionOverride = baseSecondarySubPos)
     }
   }
 

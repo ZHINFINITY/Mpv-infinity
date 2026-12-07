@@ -1058,9 +1058,15 @@ class PlayerFollowupUiContractTest {
     assertFalse(positioning.contains("getPropertyFloat(\"sub-scale\")"))
     assertFalse(positioning.contains("getPropertyString(\"sub-text\")"))
     assertTrue(activity.contains("// Every mpv write takes the native lock"))
-    val transform = activity.substringAfter("if (canIssueMpvCommands()) {").substringBefore("}\n          }")
-    assertTrue(transform.contains("PlaybackSession.runOnSubtitleStyleWorker {"))
-    assertFalse(transform.contains("PlaybackSession.setPropertyFloat(\"sub-scale\", compensatedSubScale)\n              if"))
+    // The frame callback only queues; the writes live on the style worker, and a zoom sweep keeps
+    // just the newest snapshot instead of replaying one task per frame.
+    val transformObserver = activity.substringAfter("private fun setupVideoTransformObserver()")
+      .substringBefore("private fun scheduleSubtitleTransform")
+    assertFalse(transformObserver.contains("PlaybackSession.setProperty"))
+    assertTrue(transformObserver.contains("scheduleSubtitleTransform(SubtitleTransformRequest(w, h, scale, panX, panY))"))
+    val transformWriter = activity.substringAfter("private fun applySubtitleTransform(")
+      .substringBefore("\n  }")
+    assertTrue(transformWriter.contains("PlaybackSession.setPropertyFloat(\"sub-scale\", compensatedSubScale)"))
 
     // The switch has to move on the tap rather than on the DataStore round trip.
     val miscSwitch = misc.substringAfter("val overrideAssSubs by preferences.overrideAssSubs.collectAsState()")
@@ -1102,5 +1108,22 @@ class PlayerFollowupUiContractTest {
     assertTrue(automaticSecondary.contains("getPropertyIntNow(\"osd-height\")"))
     assertFalse(automaticSecondary.contains("getPropertyInt(\"osd-width\")"))
     assertFalse(automaticSecondary.contains("getPropertyInt(\"osd-height\")"))
+
+    // A refresh built from preferences must not put its snapshot on top of a slider tick that
+    // landed while the worker was busy.
+    assertTrue(positioning.contains("if (generation != subtitleStyleFieldGeneration) return"))
+    assertTrue(positioning.contains("subtitleStyleFieldGeneration++"))
+
+    // The hitbox keeps the last real runtime value: the stored preference is uncompensated, so a
+    // lock-busy fallback moved the touch bounds of a stationary subtitle.
+    assertTrue(positioning.contains("private fun runtimeSubScale(lane: SubtitleLane): Float"))
+    assertTrue(positioning.contains("lastRuntimeSecondarySubScale = it"))
+    assertTrue(positioning.contains("private fun runtimeMarginX(): Float"))
+
+    // Tapping "enable override" is styling only, on the worker: it must not run a hard subtitle
+    // update on the main thread with the stored (uncompensated) position.
+    val colors = read("app/src/main/java/app/infinity/mpvz/ui/player/controls/components/panels/SubtitleSettingsColorsCard.kt")
+    assertFalse(colors.contains("applySubtitleLayout("))
+    assertTrue(colors.contains("viewModel.refreshAssStyleOverrides()"))
   }
 }
