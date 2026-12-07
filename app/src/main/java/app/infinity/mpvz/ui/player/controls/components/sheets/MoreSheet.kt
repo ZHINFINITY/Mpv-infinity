@@ -192,7 +192,7 @@ fun MoreSheet(
               horizontalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.extraSmall),
             ) {
               Icon(
-                imageVector = Icons.RoundedFilled.Tune,
+                imageVector = Icons.RoundedFilled.AutoFixHigh,
                 contentDescription = stringResource(id = R.string.player_sheets_filters_title),
               )
               if (showActionLabels) {
