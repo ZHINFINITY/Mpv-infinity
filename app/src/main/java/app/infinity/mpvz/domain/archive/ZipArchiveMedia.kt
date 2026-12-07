@@ -481,7 +481,13 @@ object ZipArchiveMedia {
     val separator = rest.indexOf('/')
     val encodedSource = if (separator >= 0) rest.substring(0, separator) else rest
     val directory = if (separator >= 0) Uri.decode(rest.substring(separator + 1)).trim('/') else ""
-    val source = resolveArchiveSource(Uri.parse(Uri.decode(encodedSource))) ?: return null
+    val decodedSource = Uri.decode(encodedSource)
+    // An archive in internal storage is addressed by its absolute path; only a SAF pick has a
+    // content:// URI, and re-opening a plain path needs no grant.
+    val source =
+      resolveArchiveSource(Uri.parse(decodedSource))
+        ?: decodedSource.takeIf { File(it).isAbsolute }
+        ?: return null
     return BrowserLocation(source, directory)
   }
 
@@ -489,6 +495,22 @@ object ZipArchiveMedia {
 
   /** True for the folder that stands for the archive itself, not a directory inside it. */
   fun isArchiveRoot(value: String): Boolean = parseBrowserPath(value)?.directory?.isEmpty() == true
+
+  /**
+   * The archive folder a ZIP playlist opens in.
+   *
+   * The playlist stores its root as a `zip://` browser path. Rows created before that was stored
+   * carry only their queued `archive://` paths, so the archive is taken from the first of them and
+   * the playlist still opens as a folder instead of the flat item list.
+   */
+  fun browserRootFor(
+    m3uSourceUrl: String?,
+    entryPaths: List<String>,
+  ): String? {
+    m3uSourceUrl?.takeIf(::isBrowserPath)?.let { return it }
+    val source = entryPaths.firstNotNullOfOrNull { sourceOf(it) } ?: return null
+    return browserPath(source)
+  }
 
   /**
    * Breadcrumbs for an archive folder: the archive name, then one entry per directory inside it.

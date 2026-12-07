@@ -224,29 +224,22 @@ class PlayerViewModel(
   private val audioPreferences: AudioPreferences by inject()
   private val subtitlesPreferences: SubtitlesPreferences by inject()
 
-  private var lastForcedAssOverride: Boolean? = null
-
   /**
    * Pushes the typography to mpv through its own `sub-*` options.
    *
    * `sub-ass-style-overrides` — what this used to write — is a hard subtitle update: every write
    * re-decodes the cached subtitle packets, which froze the picture for about a second at the end
-   * of a drag. The `sub-*` options are OSD updates: mpv re-renders the subtitle layer with the new
-   * value on the next frame and nothing else happens, so a change lands while the slider moves.
-   *
-   * ASS tracks only honour those options under `sub-ass-override=force`, so that is switched on as
-   * soon as any field is customised and otherwise left to the user's own choice.
+   * of a drag, and libass applies it in every override mode, so it also painted the user's colours
+   * onto ASS scripts while the override switch said off. The `sub-*` options are OSD updates: mpv
+   * re-renders the subtitle layer with the new value on the next frame, and ASS tracks only read
+   * them under `sub-ass-override=force` — the override switch itself. With the switch off the
+   * script keeps its own font, colours and border; nothing here flips the mode behind the user.
    */
   fun refreshAssStyleOverrides() {
     val fontsDir = java.io.File(appContext.filesDir, "fonts/")
     PlaybackSession.runOnSubtitleStyleWorker {
-      val customised = applySubtitleLiveStyle(subtitlesPreferences, fontsDir)
-      val force = customised || subtitlesPreferences.overrideAssSubs.get()
-      if (force != lastForcedAssOverride) {
-        applySubtitleOverrides(force)
-        lastForcedAssOverride = force
-      }
-      if (!force) applyAssStyleOverridesForDefaults(subtitlesPreferences, fontsDir)
+      applySubtitleLiveStyle(subtitlesPreferences, fontsDir)
+      applySubtitleOverrides(subtitlesPreferences.overrideAssSubs.get())
     }
   }
   private val aiPreferences: app.infinity.mpvz.preferences.AiPreferences by inject()
@@ -1961,6 +1954,13 @@ class PlayerViewModel(
       decoderPreferences.useVulkan.changes().collect { enabled ->
         _isVulkanEnabled.value = enabled
         reconcileHdrModeWithRenderer()
+      }
+    }
+    // The override switch lives in three places (sheet, colour card banner, preferences screen);
+    // following the stored value is what keeps the engine's ASS mode in step with any of them.
+    viewModelScope.launch {
+      subtitlesPreferences.overrideAssSubs.changes().drop(1).collect {
+        refreshAssStyleOverrides()
       }
     }
     }

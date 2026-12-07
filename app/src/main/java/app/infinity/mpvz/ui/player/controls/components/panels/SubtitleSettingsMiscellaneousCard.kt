@@ -33,6 +33,7 @@ import androidx.compose.ui.res.stringResource
 import app.infinity.mpvz.R
 import app.infinity.mpvz.preferences.PlayerPreferences
 import app.infinity.mpvz.preferences.SubtitlesPreferences
+import app.infinity.mpvz.preferences.preference.collectAsState
 import app.infinity.mpvz.preferences.preference.deleteAndGet
 import app.infinity.mpvz.presentation.components.ExpandableCard
 import app.infinity.mpvz.presentation.components.SliderItem
@@ -79,17 +80,13 @@ fun SubtitlesMiscellaneousCard(
   ) {
     ProvidePreferenceLocals {
       Column {
-        var overrideAssSubs by remember {
-          mutableStateOf(preferences.overrideAssSubs.get())
-        }
-        LaunchedEffect(preferences.overrideAssSubs.get()) {
-          overrideAssSubs = preferences.overrideAssSubs.get()
-        }
+        val overrideAssSubs by preferences.overrideAssSubs.collectAsState()
         SwitchPreference(
           overrideAssSubs,
-          enabled = layoutOptions.none(configOwnedOptions::contains),
+          // sub-pos is a separate option; letting a config that owns it disable this switch was
+          // why the toggle stayed greyed out after the popup turned the override on.
+          enabled = setOf("sub-ass-override", "secondary-sub-ass-override").none(configOwnedOptions::contains),
           onValueChange = {
-            overrideAssSubs = it
             preferences.overrideAssSubs.set(it)
             applySubtitleLayout(PlaybackSession.getPropertyInt("sub-pos") ?: preferences.subPos.get(), it)
             viewModel.refreshAssStyleOverrides()
@@ -214,7 +211,6 @@ fun SubtitlesMiscellaneousCard(
                 defaultSecondarySubScale.takeIf { it > 0f } ?: defaultSubScale,
               )
               val defaultOverride = preferences.overrideAssSubs.deleteAndGet()
-              overrideAssSubs = defaultOverride
               applySubtitleLayout(defaultSubPos, defaultOverride)
               viewModel.refreshAssStyleOverrides()
               val defaultScaleByWindow = preferences.scaleByWindow.deleteAndGet()

@@ -47,6 +47,7 @@ import androidx.core.graphics.toColorInt
 import app.infinity.mpvz.R
 import app.infinity.mpvz.preferences.SubtitlesPreferences
 import app.infinity.mpvz.preferences.preference.Preference
+import app.infinity.mpvz.preferences.preference.collectAsState
 import app.infinity.mpvz.preferences.preference.deleteAndGet
 import app.infinity.mpvz.presentation.components.ExpandableCard
 import app.infinity.mpvz.presentation.components.TintedSliderItem
@@ -264,21 +265,17 @@ fun AssOverrideWarningBanner(
   modifier: Modifier = Modifier,
 ) {
   val configOwnedOptions = currentMpvConfigOverrideOptions()
-  val layoutOptions = setOf("sub-ass-override", "secondary-sub-ass-override", "sub-pos", "secondary-sub-pos")
-  val overrideEnabled = layoutOptions.none(configOwnedOptions::contains)
+  // Only the ASS override option decides whether the switch may be used; a config that owns
+  // sub-pos (common in shader configs) must not leave the switch stuck off.
+  val overrideOptions = setOf("sub-ass-override", "secondary-sub-ass-override")
+  val overrideEnabled = overrideOptions.none(configOwnedOptions::contains)
   val subtitleTracks by viewModel.subtitleTracks.collectAsState()
   val activeSubTrack = subtitleTracks.find { it.isSelected }
   val isActiveSubAss =
     activeSubTrack?.codec?.contains("ass", ignoreCase = true) == true ||
       activeSubTrack?.codec?.contains("ssa", ignoreCase = true) == true
 
-  var overrideAssSubs by remember {
-    mutableStateOf(preferences.overrideAssSubs.get())
-  }
-
-  LaunchedEffect(preferences.overrideAssSubs.get()) {
-    overrideAssSubs = preferences.overrideAssSubs.get()
-  }
+  val overrideAssSubs by preferences.overrideAssSubs.collectAsState()
 
   if (isActiveSubAss && !overrideAssSubs) {
     androidx.compose.material3.Card(
@@ -319,7 +316,6 @@ fun AssOverrideWarningBanner(
             enabled = overrideEnabled,
             onClick = {
               preferences.overrideAssSubs.set(true)
-              overrideAssSubs = true
               applySubtitleLayout(PlaybackSession.getPropertyInt("sub-pos") ?: preferences.subPos.get(), true)
               viewModel.refreshAssStyleOverrides()
             },

@@ -48,6 +48,9 @@ interface PlaylistDao {
   @Query("SELECT * FROM PlaylistEntity WHERE isM3uPlaylist = 1 AND m3uSourceUrl = :sourceUrl LIMIT 1")
   suspend fun getRemotePlaylistBySourceUrl(sourceUrl: String): PlaylistEntity?
 
+  @Query("SELECT * FROM PlaylistEntity WHERE isZipPlaylist = 1 AND m3uSourceUrl = :sourceUrl LIMIT 1")
+  suspend fun getZipPlaylistBySourceUrl(sourceUrl: String): PlaylistEntity?
+
   @Query("SELECT * FROM PlaylistEntity WHERE id = :playlistId")
   fun observePlaylistById(playlistId: Int): Flow<PlaylistEntity?>
 

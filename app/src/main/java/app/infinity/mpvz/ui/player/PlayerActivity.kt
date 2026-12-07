@@ -1815,6 +1815,8 @@ class PlayerActivity :
         ) { _, _, _, _, _ -> Unit }
           .combine(subtitlesPreferences.fontSize.changes()) { _, _ -> Unit }
           .combine(subtitlesPreferences.borderStyle.changes()) { _, _ -> Unit }
+          // The ASS override switch decides whether libass forces any of these fields at all.
+          .combine(subtitlesPreferences.overrideAssSubs.changes()) { _, _ -> Unit }
           .collectLatest {
             // setStyle re-applies overrides to live ASS tracks natively (ass_process_force_style),
             // which is cheap enough to run per change; collectLatest still drops superseded
@@ -1853,7 +1855,8 @@ class PlayerActivity :
           subtitlesPreferences.font.changes(),
           subtitlesPreferences.bold.changes(),
           subtitlesPreferences.italic.changes(),
-        ) { font, bold, italic -> font to (bold to italic) }
+          subtitlesPreferences.overrideAssSubs.changes(),
+        ) { font, bold, italic, _ -> font to (bold to italic) }
           .collect { (font, flags) ->
             nativeEngineOrNull()?.setSubtitleStyle(
               textColor = subtitlesPreferences.textColor.get(),
@@ -7519,15 +7522,6 @@ class PlayerActivity :
     // "scale with window" silently does nothing for ASS while working for SRT.
     PlaybackSession.setPropertyString("sub-ass-scale-with-window", scaleValue)
     PlaybackSession.setPropertyString("sub-ass-force-margins", scaleValue)
-    // libass only reads --sub-ass-style-overrides unless the mode is `force`, so the colours,
-    // border and font chosen in the sheet are applied here to work with any ASS script.
-    PlaybackSession.setPropertyString(
-      "sub-ass-style-overrides",
-      assStyleOverridesForPreferences(
-        subtitlesPreferences,
-        java.io.File("${filesDir.path}/fonts/"),
-      ),
-    )
     PlaybackSession.setPropertyFloat("sub-scale", subScale)
     PlaybackSession.setPropertyFloat(
       "secondary-sub-scale",

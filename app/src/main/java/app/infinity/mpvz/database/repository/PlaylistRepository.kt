@@ -71,6 +71,7 @@ class PlaylistRepository(
             .removeSuffix(".ZIP")
             .ifBlank { source.substringAfterLast('/').substringBeforeLast('.', source) }
         val now = System.currentTimeMillis()
+        val archiveRoot = ZipArchiveMedia.browserPath(source)
         val playlist =
           PlaylistEntity(
             name = archiveName.ifBlank { "ZIP" },
@@ -78,18 +79,22 @@ class PlaylistRepository(
             updatedAt = now,
             isAudio = videos.all { it.isAudio },
             isZipPlaylist = true,
+            // The playlist opens on this folder, so the entry's directory structure survives.
+            m3uSourceUrl = archiveRoot,
           )
         val items =
           videos.mapIndexed { index, video ->
             PlaylistItemEntity(
               playlistId = 0,
               filePath = video.path,
-              fileName = video.displayName,
+              fileName = ZipArchiveMedia.entryPathOf(video.path) ?: video.displayName,
               position = index,
               addedAt = now,
             )
           }
-        val previous = playlistDao.getRemotePlaylistBySourceUrl(source)
+        val previous =
+          playlistDao.getZipPlaylistBySourceUrl(archiveRoot)
+            ?: playlistDao.getRemotePlaylistBySourceUrl(source)
         if (previous == null) {
           playlistDao.insertPlaylistWithItems(playlist, items)
         } else {

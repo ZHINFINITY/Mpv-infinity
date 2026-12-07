@@ -696,21 +696,52 @@ class PlayerFollowupUiContractTest {
     val activity = read("app/src/main/java/app/infinity/mpvz/ui/player/PlayerActivity.kt")
     val refresh = viewModel.substringAfter("fun refreshAssStyleOverrides() {")
       .substringBefore("\n  private fun ")
-    val live = positioning.substringAfter("fun applySubtitleLiveStyle(")
+    val live = positioning.substringAfter("fun toMpvOptions(")
       .substringBefore("\n/**")
     val overlay = layout.substringAfter("<app.infinity.mpvz.ui.player.LibassSubtitleSurfaceView")
       .substringBefore("/>")
 
     assertTrue(refresh.contains("applySubtitleLiveStyle("))
-    assertTrue(refresh.contains("applySubtitleOverrides("))
+    assertTrue(refresh.contains("applySubtitleOverrides(subtitlesPreferences.overrideAssSubs.get())"))
     assertFalse(refresh.contains("sub-ass-style-overrides"))
     assertTrue(live.contains("\"sub-font\""))
-    assertTrue(live.contains("\"sub-font-size\"") || live.contains("fontSize.isSet()"))
+    assertTrue(live.contains("\"sub-font-size\""))
     assertTrue(live.contains("\"sub-color\""))
     assertTrue(live.contains("\"sub-border-color\""))
     assertFalse(live.contains("sub-ass-style-overrides"))
+    // The live writer must write every field: mpv keeps the last value it was given, so skipping
+    // the untouched ones left a Reset track painted in the colours that had just been cleared.
+    assertFalse(live.contains("isSet()"))
     assertTrue(overlay.contains("android:visibility=\"gone\""))
     assertTrue(activity.contains("if (!visible) nativeEngineOrNull()?.setSubtitlePresentationVisible(false)"))
+  }
+
+  @Test
+  fun assOverrideSwitchGatesTheLibassForceStyleMask() {
+    val positioning = read("app/src/main/java/app/infinity/mpvz/ui/player/SubtitlePositioning.kt")
+    val activity = read("app/src/main/java/app/infinity/mpvz/ui/player/PlayerActivity.kt")
+    val mask = positioning.substringAfter("fun subtitleStyleFieldMask(")
+      .substringBefore("\n/**")
+    val stylePush = activity.substringAfter("subtitlesPreferences.textColor.changes()")
+      .substringBefore(".collect")
+
+    // libass forces the style fields named by the mask; with the switch off none may be forced or
+    // the app's colours repainted an ASS script whose own styling the user asked to keep.
+    assertTrue(mask.contains("if (!preferences.overrideAssSubs.get()) return 0"))
+    // Flipping the switch has to re-push the style, otherwise the overlay keeps the old mask until
+    // some unrelated colour changes.
+    assertTrue(stylePush.contains("subtitlesPreferences.overrideAssSubs.changes()"))
+    assertTrue(
+      activity.contains("subtitlesPreferences.italic.changes(),\n          subtitlesPreferences.overrideAssSubs.changes(),"),
+    )
+    // A slider step must write only the field it changed: eleven hard subtitle updates per tick
+    // is what made the sliders and the picture lag behind.
+    assertTrue(
+      positioning.contains(
+        "if (previous[option] != value) PlaybackSession.setSubtitleStyleProperty(option, value)",
+      ),
+    )
+    assertTrue(read("app/src/main/java/app/infinity/mpvz/ui/player/MPVView.kt").contains("resetAppliedSubtitleLiveStyle()"))
   }
 
   @Test
@@ -928,13 +959,14 @@ class PlayerFollowupUiContractTest {
   }
 
   @Test
-  fun subtitleResetRewritesTheAssStyleOverridesString() {
+  fun subtitleResetRefreshesTheLiveStyleInsteadOfTheAssOverrideString() {
     val viewModel = read("app/src/main/java/app/infinity/mpvz/ui/player/PlayerViewModel.kt")
     val refresh = viewModel.substringAfter("fun refreshAssStyleOverrides() {")
 
-    // Reset clears the preferences; without this the forced mode cache and the override string
-    // stay as they were, so ASS tracks keep the pre-reset font until the next file load.
-    assertTrue(refresh.contains("applyAssStyleOverridesForDefaults("))
+    // Reset clears the preferences; the live writer pushes every field back to its default, and
+    // the mode follows the switch itself — nothing re-asserts a script-level override string.
+    assertTrue(refresh.contains("applySubtitleLiveStyle("))
+    assertFalse(refresh.contains("applyAssStyleOverridesForDefaults("))
   }
 
   @Test

@@ -8,6 +8,7 @@ import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -21,6 +22,10 @@ private data class ItemFixture(val category: String?, val favorite: Boolean)
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = android.app.Application::class)
 class PlaylistPresentationPolicyTest {
+  private val root =
+    generateSequence(File(System.getProperty("user.dir"))) { it.parentFile }
+      .first { File(it, "app/src/main/java/app/infinity/mpvz").isDirectory }
+
   @Test fun filtersPlaylistNamesIgnoringCaseAndWhitespace() {
     val items = listOf(PlaylistFixture("News", false), PlaylistFixture("Rock", false))
     assertEquals(listOf("News"), PlaylistPresentationPolicy.filterPlaylists(items, "  news ") { it.name }.map { it.name })
@@ -84,6 +89,29 @@ class PlaylistPresentationPolicyTest {
     assertEquals(archive, ZipArchiveMedia.sourceOf(uri))
     assertEquals("Season 1/Episode 2.mkv", ZipArchiveMedia.entryPathOf(uri))
     assertEquals("Show › Season 1 › Episode 2", ZipArchiveMedia.displayPath(uri))
+  }
+
+  @Test fun zipPlaylistOpensOnTheArchiveFolderNotTheFlatItemList() {
+    val archive = "/storage/emulated/0/Download/Show.zip"
+    val queued = ZipArchiveMedia.playbackUri(archive, "Season 1/Episode 2.mkv")
+    val storedRoot = ZipArchiveMedia.browserPath(archive)
+
+    // A row created before the root was stored carries only its queued entries; the playlist must
+    // still open on the archive folder so its directory structure survives instead of one flat list.
+    assertEquals(storedRoot, ZipArchiveMedia.browserRootFor(null, listOf(queued)))
+    assertTrue(ZipArchiveMedia.isArchiveRoot(storedRoot))
+    assertEquals(storedRoot, ZipArchiveMedia.browserRootFor(storedRoot, listOf(queued)))
+    assertNull(ZipArchiveMedia.browserRootFor(null, emptyList()))
+
+    val screen = File(root, "app/src/main/java/app/infinity/mpvz/ui/browser/playlist/PlaylistDetailScreen.kt").readText()
+    val branch = screen.substringAfter("if (playlist?.isZipPlaylist == true) {").substringBefore("\n      if (isLoading)")
+    assertTrue(branch.contains("ZipArchiveMedia.browserRootFor("))
+    assertTrue(branch.contains("FileSystemBrowserScreen(path = archiveRoot)"))
+    assertTrue(branch.contains("return"))
+
+    val repository = File(root, "app/src/main/java/app/infinity/mpvz/database/repository/PlaylistRepository.kt").readText()
+    assertTrue(repository.contains("m3uSourceUrl = archiveRoot"))
+    assertTrue(repository.contains("ZipArchiveMedia.browserPath(source)"))
   }
 
   @Test fun zipArchiveDirectoryListsEveryEntryNotJustTheFirst() {
