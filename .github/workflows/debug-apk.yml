@@ -126,11 +126,18 @@ jobs:
         run: |
           set -uo pipefail
           test_args=(-PtargetAbi=arm64-v8a -PmpvFlowMpvBuild=true --build-cache --stacktrace --no-daemon --max-workers=2)
-          if ./gradlew testStandardDebugUnitTest "${test_args[@]}"; then
-            exit 0
-          fi
-          echo "::warning::Unit tests failed on the first attempt (Robolectric artifact fetch is a known flake); retrying once"
-          ./gradlew testStandardDebugUnitTest "${test_args[@]}"
+          # Maven Central rate-limits the shared runner IP (HTTP 429 on the Robolectric
+          # nativeruntime jar), so back off and try the task again instead of failing the job.
+          for attempt in 1 2 3 4; do
+            if ./gradlew testStandardDebugUnitTest "${test_args[@]}"; then
+              exit 0
+            fi
+            if [ "$attempt" -eq 4 ]; then
+              exit 1
+            fi
+            echo "::warning::Unit tests attempt $attempt failed (Robolectric artifact fetch is a known flake); retrying in $((attempt * 30))s"
+            sleep $((attempt * 30))
+          done
       - name: Upload combined validation evidence
         if: always()
         uses: actions/upload-artifact@v4

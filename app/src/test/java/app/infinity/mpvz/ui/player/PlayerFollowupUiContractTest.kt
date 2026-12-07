@@ -1039,7 +1039,8 @@ class PlayerFollowupUiContractTest {
     assertTrue(positioning.contains("if (overrideAssSubs) \"force\" else \"scale\""))
     assertTrue(positioning.contains("if (!force && value == appliedAssOverrideValue) return"))
     assertTrue(positioning.contains("PlaybackSession.setPropertyString(\"sub-ass-override\", value)"))
-    assertTrue(positioning.contains("reselectSecondarySubtitle()"))
+    assertTrue(positioning.contains("reselectSubtitleLane(\"sid\")"))
+    assertTrue(positioning.contains("reselectSubtitleLane(\"secondary-sid\")"))
     // Those properties do not exist in the shipped libmpv: writing them was a native error per
     // call, on the main thread, during picture transform updates. `secondary-sub-scale` does exist
     // and stays (strings on the AAR's libmpv.so export it).

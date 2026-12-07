@@ -290,23 +290,23 @@ fun subtitleAssOverrideValue(overrideAssSubs: Boolean): String =
 fun applySubtitleOverrides(overrideAssSubs: Boolean, force: Boolean = false) {
   val value = subtitleAssOverrideValue(overrideAssSubs)
   if (!force && value == appliedAssOverrideValue) return
-  appliedAssOverrideValue = value
   PlaybackSession.setPropertyString("sub-ass-override", value)
-  reselectSecondarySubtitle()
+  // Only remember the mode when mpv really holds it: an option owned by the user's mpv.conf drops
+  // the write (PlaybackSession.setPropertyString returns early), and caching it anyway left the old
+  // forced styling on screen while the switch read "off".
+  appliedAssOverrideValue = if (PlaybackSession.getPropertyString("sub-ass-override") == value) value else null
+  // A loaded track keeps its previous styling until the renderer is rebuilt, which is why the
+  // forced font/size/border sometimes survived turning the switch off.
+  reselectSubtitleLane("sid")
+  reselectSubtitleLane("secondary-sid")
 }
 
-private fun hasSecondarySubtitleTrack(): Boolean {
-  val sid = PlaybackSession.getPropertyString("secondary-sid") ?: return false
-  return sid.isNotBlank() && sid != "no" && sid != "0"
-}
-
-/** Clears and re-applies the loaded secondary lane so it renders again after a hard mode write. */
-private fun reselectSecondarySubtitle() {
-  if (!hasSecondarySubtitleTrack()) return
-  val secondarySid = getTrackSelectionId("secondary-sid")
-  if (secondarySid <= 0) return
-  setTrackSelectionId("secondary-sid", 0)
-  setTrackSelectionId("secondary-sid", secondarySid)
+/** Clears and re-applies a loaded subtitle lane so it renders with the current mode. */
+private fun reselectSubtitleLane(property: String) {
+  val sid = getTrackSelectionId(property)
+  if (sid <= 0) return
+  setTrackSelectionId(property, 0)
+  setTrackSelectionId(property, sid)
 }
 
 @Volatile
