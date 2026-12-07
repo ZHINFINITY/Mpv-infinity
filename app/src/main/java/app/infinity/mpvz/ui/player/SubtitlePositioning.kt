@@ -45,14 +45,16 @@ internal fun getSubtitleHitboxBounds(
   lane: SubtitleLane = SubtitleLane.Primary,
 ): Pair<Float, Float> {
   val isSecondary = lane == SubtitleLane.Secondary
-  // mpv 0.41 has one scale property for both lanes; a per-lane one does not exist.
-  val subScale = PlaybackSession.getPropertyFloat("sub-scale")
+  // mpv 0.41 has one scale property for both lanes; a per-lane one does not exist. These run on the
+  // touch path, so they never wait for the core lock (a hard subtitle update holds it for hundreds
+  // of milliseconds) and fall back to the stored preferences.
+  val subScale = PlaybackSession.getPropertyFloatNow("sub-scale")
     ?: if (isSecondary) {
       subtitlesPreferences.secondarySubScale.get().takeIf { it > 0f } ?: subtitlesPreferences.subScale.get()
     } else {
       subtitlesPreferences.subScale.get()
     }
-  val fontSize = (PlaybackSession.getPropertyInt("sub-font-size") ?: subtitlesPreferences.fontSize.get()).toFloat()
+  val fontSize = (PlaybackSession.getPropertyIntNow("sub-font-size") ?: subtitlesPreferences.fontSize.get()).toFloat()
   val scaleMultiplier = subScale.coerceIn(0.4f, 3.0f)
 
   // Estimate per-line height in screen pixels.
@@ -61,7 +63,7 @@ internal fun getSubtitleHitboxBounds(
 
   // Estimate how many lines the subtitle actually occupies
   val subTextProperty = if (isSecondary) "secondary-sub-text" else "sub-text"
-  val subText = PlaybackSession.getPropertyString(subTextProperty) ?: ""
+  val subText = PlaybackSession.getPropertyStringNow(subTextProperty) ?: ""
   val estimatedLines =
     if (subText.isNotEmpty()) {
       // Count explicit newlines first
@@ -71,7 +73,7 @@ internal fun getSubtitleHitboxBounds(
       // Subtitles typically use ~80% of screen width (sub-margin-x on each side)
       // mpv has no per-lane margin property: `sub-margin-x` models both lanes, and it is only an
       // option, so read it as one. Probing a secondary margin property failed on every call.
-      val subMarginX = PlaybackSession.getPropertyFloat("options/sub-margin-x") ?: 25f
+      val subMarginX = PlaybackSession.getPropertyFloatNow("options/sub-margin-x") ?: 25f
       val availableWidth = screenWidth * (1f - 2f * subMarginX / screenWidth.coerceAtLeast(1f))
 
       // Estimate character width: roughly fontSize * scale * 0.55 (typical char width ratio)
@@ -140,16 +142,16 @@ internal fun getSubtitleHorizontalHitboxBounds(
   val isSecondary = lane == SubtitleLane.Secondary
   val scaleProperty = "sub-scale"
   val scale =
-    PlaybackSession.getPropertyFloat(scaleProperty)
+    PlaybackSession.getPropertyFloatNow(scaleProperty)
       ?: if (isSecondary) {
         subtitlesPreferences.secondarySubScale.get().takeIf { it > 0f } ?: subtitlesPreferences.subScale.get()
       } else {
         subtitlesPreferences.subScale.get()
       }
-  val fontSize = (PlaybackSession.getPropertyInt("sub-font-size") ?: subtitlesPreferences.fontSize.get()).toFloat()
+  val fontSize = (PlaybackSession.getPropertyIntNow("sub-font-size") ?: subtitlesPreferences.fontSize.get()).toFloat()
   val textProperty = if (isSecondary) "secondary-sub-text" else "sub-text"
-  val text = PlaybackSession.getPropertyString(textProperty).orEmpty()
-  val marginX = PlaybackSession.getPropertyFloat("options/sub-margin-x") ?: 25f
+  val text = PlaybackSession.getPropertyStringNow(textProperty).orEmpty()
+  val marginX = PlaybackSession.getPropertyFloatNow("options/sub-margin-x") ?: 25f
   return estimateSubtitleHorizontalHitboxBounds(text, fontSize, scale, screenWidth, screenHeight, marginX)
 }
 

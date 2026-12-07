@@ -81,12 +81,17 @@ fun SubtitlesMiscellaneousCard(
     ProvidePreferenceLocals {
       Column {
         val overrideAssSubs by preferences.overrideAssSubs.collectAsState()
+        // Flip the switch on the tap, not when the DataStore edit comes back: the stored value
+        // trails the tap by a disk round trip, which read as a laggy toggle.
+        var pendingOverride by remember { mutableStateOf<Boolean?>(null) }
+        LaunchedEffect(overrideAssSubs) { pendingOverride = null }
         SwitchPreference(
-          overrideAssSubs,
+          pendingOverride ?: overrideAssSubs,
           // sub-pos is a separate option; letting a config that owns it disable this switch was
           // why the toggle stayed greyed out after the popup turned the override on.
           enabled = setOf("sub-ass-override", "secondary-sub-ass-override").none(configOwnedOptions::contains),
           onValueChange = {
+            pendingOverride = it
             preferences.overrideAssSubs.set(it)
             // No position work here: it re-pushed an unchanged sub-pos (another hard subtitle
             // reload) and reading it took the mpv core lock on the UI thread.
@@ -95,7 +100,7 @@ fun SubtitlesMiscellaneousCard(
           title = { Text(stringResource(R.string.player_sheets_sub_override_ass)) },
         )
         var scaleByWindow by remember {
-          mutableStateOf(PlaybackSession.getPropertyString("sub-scale-by-window") == "yes")
+          mutableStateOf(PlaybackSession.getPropertyStringNow("sub-scale-by-window") == "yes")
         }
         SwitchPreference(
           scaleByWindow,

@@ -317,7 +317,7 @@ fun AssOverrideWarningBanner(
             enabled = overrideEnabled,
             onClick = {
               preferences.overrideAssSubs.set(true)
-              applySubtitleLayout(PlaybackSession.getPropertyInt("sub-pos") ?: preferences.subPos.get(), true)
+              applySubtitleLayout(PlaybackSession.getPropertyIntNow("sub-pos") ?: preferences.subPos.get(), true)
               viewModel.refreshAssStyleOverrides()
             },
             contentPadding =

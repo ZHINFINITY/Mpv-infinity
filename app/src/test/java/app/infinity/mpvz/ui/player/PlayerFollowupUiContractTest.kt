@@ -1048,6 +1048,24 @@ class PlayerFollowupUiContractTest {
     assertFalse(styleField.contains("runOnSubtitleStyleWorker"))
     assertTrue(styleField.contains("applySubtitleLiveStyleField(option, value)"))
 
+    // One native lock guards every mpv call, and a hard subtitle update holds it while mpv
+    // re-decodes both tracks: UI paths must read without waiting and must not write from the frame
+    // callback.
+    assertTrue(positioning.contains("getPropertyFloatNow(\"sub-scale\")"))
+    assertTrue(positioning.contains("getPropertyStringNow(subTextProperty)"))
+    assertFalse(positioning.contains("getPropertyFloat(\"sub-scale\")"))
+    assertFalse(positioning.contains("getPropertyString(\"sub-text\")"))
+    assertTrue(activity.contains("// Every mpv write takes the native lock"))
+    val transform = activity.substringAfter("if (canIssueMpvCommands()) {").substringBefore("}\n          }")
+    assertTrue(transform.contains("PlaybackSession.runOnSubtitleStyleWorker {"))
+    assertFalse(transform.contains("PlaybackSession.setPropertyFloat(\"sub-scale\", compensatedSubScale)\n              if"))
+
+    // The switch has to move on the tap rather than on the DataStore round trip.
+    val miscSwitch = misc.substringAfter("val overrideAssSubs by preferences.overrideAssSubs.collectAsState()")
+      .substringBefore("title = {")
+    assertTrue(miscSwitch.contains("pendingOverride ?: overrideAssSubs"))
+    assertTrue(miscSwitch.contains("LaunchedEffect(overrideAssSubs) { pendingOverride = null }"))
+
     // ZIP folder entries carry duration and resolution from the probe cache, and a background pass
     // probes the rest, so the folder list is not left with blank durations.
     val zip = read("app/src/main/java/app/infinity/mpvz/domain/archive/ZipArchiveMedia.kt")

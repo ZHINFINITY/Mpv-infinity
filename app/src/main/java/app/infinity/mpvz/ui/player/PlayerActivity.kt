@@ -3035,40 +3035,44 @@ class PlayerActivity :
           }
 
           if (canIssueMpvCommands()) {
-            val scaleByWindow = subtitlesPreferences.scaleByWindow.get()
-            val baseSubScale = subtitlesPreferences.subScale.get()
-            val baseSubPos = subtitlesPreferences.subPos.get()
             val w = player.width.takeIf { it > 0 }?.toFloat()
               ?: resources.displayMetrics.widthPixels.toFloat()
             val h = player.height.takeIf { it > 0 }?.toFloat()
               ?: resources.displayMetrics.heightPixels.toFloat()
-            val baseSecondarySubPos =
-              resolveSecondarySubtitlePosition(
-                calculateSecondarySubtitlePosition(baseSubPos, w, h),
-                subtitlesPreferences.secondarySubPos.get(),
-              )
+            // Every mpv write takes the native lock, and a hard subtitle update can hold it for
+            // hundreds of milliseconds: never do these from the frame callback.
+            PlaybackSession.runOnSubtitleStyleWorker {
+              val scaleByWindow = subtitlesPreferences.scaleByWindow.get()
+              val baseSubScale = subtitlesPreferences.subScale.get()
+              val baseSubPos = subtitlesPreferences.subPos.get()
+              val baseSecondarySubPos =
+                resolveSecondarySubtitlePosition(
+                  calculateSecondarySubtitlePosition(baseSubPos, w, h),
+                  subtitlesPreferences.secondarySubPos.get(),
+                )
 
-            if (scaleByWindow && (scale != 1f || panX != 0f || panY != 0f)) {
-              val compensatedSubScale = (baseSubScale / scale).coerceIn(0.05f, 10f)
-              PlaybackSession.setPropertyFloat("sub-scale", compensatedSubScale)
+              if (scaleByWindow && (scale != 1f || panX != 0f || panY != 0f)) {
+                val compensatedSubScale = (baseSubScale / scale).coerceIn(0.05f, 10f)
+                PlaybackSession.setPropertyFloat("sub-scale", compensatedSubScale)
 
-              val compensatedSubPos =
-                (50f + ((baseSubPos - 50f) - (panY / h) * 100f) / scale).roundToInt().coerceIn(0, 150)
-              val compensatedSecondarySubPos =
-                (50f + ((baseSecondarySubPos - 50f) - (panY / h) * 100f) / scale).roundToInt().coerceIn(0, 150)
+                val compensatedSubPos =
+                  (50f + ((baseSubPos - 50f) - (panY / h) * 100f) / scale).roundToInt().coerceIn(0, 150)
+                val compensatedSecondarySubPos =
+                  (50f + ((baseSecondarySubPos - 50f) - (panY / h) * 100f) / scale).roundToInt().coerceIn(0, 150)
 
-              val baseMarginX = 25f
-              val extraMarginX = if (scale > 1f) (w * (1f - 1f / scale) / 2f + abs(panX) / scale) else 0f
-              val compensatedMarginX = (baseMarginX + extraMarginX).roundToInt().coerceIn(0, (w / 2f).toInt())
-              // mpv 0.41 has no secondary margin or scale property: sub-margin-x/sub-scale cover
-              // both lanes, and writing the secondary ones only returned PROPERTY_NOT_FOUND.
-              PlaybackSession.setPropertyInt("sub-margin-x", compensatedMarginX)
+                val baseMarginX = 25f
+                val extraMarginX = if (scale > 1f) (w * (1f - 1f / scale) / 2f + abs(panX) / scale) else 0f
+                val compensatedMarginX = (baseMarginX + extraMarginX).roundToInt().coerceIn(0, (w / 2f).toInt())
+                // mpv 0.41 has no secondary margin or scale property: sub-margin-x/sub-scale cover
+                // both lanes, and writing the secondary ones only returned PROPERTY_NOT_FOUND.
+                PlaybackSession.setPropertyInt("sub-margin-x", compensatedMarginX)
 
-              applySubtitlePositions(compensatedSubPos, w, h, secondaryPositionOverride = compensatedSecondarySubPos)
-            } else {
-              PlaybackSession.setPropertyFloat("sub-scale", baseSubScale)
-              PlaybackSession.setPropertyInt("sub-margin-x", 25)
-              applySubtitlePositions(baseSubPos, w, h, secondaryPositionOverride = baseSecondarySubPos)
+                applySubtitlePositions(compensatedSubPos, w, h, secondaryPositionOverride = compensatedSecondarySubPos)
+              } else {
+                PlaybackSession.setPropertyFloat("sub-scale", baseSubScale)
+                PlaybackSession.setPropertyInt("sub-margin-x", 25)
+                applySubtitlePositions(baseSubPos, w, h, secondaryPositionOverride = baseSecondarySubPos)
+              }
             }
           }
         }
