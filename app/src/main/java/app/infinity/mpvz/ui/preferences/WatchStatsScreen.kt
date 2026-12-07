@@ -47,7 +47,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
@@ -63,7 +62,6 @@ import app.infinity.mpvz.R
 import app.infinity.mpvz.domain.media.model.Video
 import app.infinity.mpvz.domain.thumbnail.ThumbnailRepository
 import app.infinity.mpvz.presentation.components.RemoteImage
-import app.infinity.mpvz.repository.WatchDayStats
 import app.infinity.mpvz.repository.WatchMediaStats
 import app.infinity.mpvz.repository.WatchStatsRepository
 import app.infinity.mpvz.repository.WatchStatsSnapshot
@@ -79,7 +77,6 @@ import app.infinity.mpvz.ui.theme.ConnectedLayout
 import app.infinity.mpvz.ui.theme.fontFamilyForText as expressiveDisplayFontForText
 import app.infinity.mpvz.ui.theme.rememberConnectedShape
 import java.io.File
-import java.time.LocalDate
 import java.time.format.TextStyle
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
@@ -136,7 +133,6 @@ internal fun ProfileWatchStatistics() {
 
     WatchTimeBentoCard(stats)
     WatchSplitBentoCard(stats)
-    WeeklyActivityBentoCard(stats.days, stats.dayDetails)
 
     val topMedia =
       remember(stats.media, mediaFilter) {
@@ -385,224 +381,6 @@ private fun MediaShareTile(
         fontFamily = expressiveDisplayFontForText(formatHumanDuration(duration)),
         color = color,
       )
-    }
-  }
-}
-
-@Composable
-private fun WeeklyActivityBentoCard(
-  days: Map<String, Long>,
-  dayDetails: Map<String, WatchDayStats>,
-) {
-  val today = LocalDate.now()
-  val dates = remember(today) { (6 downTo 0).map { today.minusDays(it.toLong()) } }
-  val values = dates.map { days[it.toString()] ?: 0L }
-  val max = values.maxOrNull() ?: 0L
-  val chartMax = max.coerceAtLeast(1L)
-  var selectedIndex by rememberSaveable { mutableStateOf(dates.lastIndex) }
-  val safeIndex = selectedIndex.coerceIn(dates.indices)
-  val selectedDate = dates[safeIndex]
-  val selectedWatchTime = values[safeIndex]
-  val selectedDay = dayDetails[selectedDate.toString()]
-
-  val primaryColor = MaterialTheme.colorScheme.primary
-  val trackColor = MaterialTheme.colorScheme.surfaceContainerHighest
-
-  BentoCard(modifier = Modifier.fillMaxWidth()) {
-    Column(
-      modifier = Modifier.padding(20.dp),
-      verticalArrangement = Arrangement.spacedBy(16.dp),
-    ) {
-      Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
-      ) {
-        Row(
-          horizontalArrangement = Arrangement.spacedBy(10.dp),
-          verticalAlignment = Alignment.CenterVertically,
-          modifier = Modifier.weight(1f, fill = false),
-        ) {
-          Surface(
-            shape = CircleShape,
-            color = MaterialTheme.colorScheme.tertiaryContainer,
-            contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
-            modifier = Modifier.size(36.dp),
-          ) {
-            Box(contentAlignment = Alignment.Center) {
-              Icon(
-                imageVector = Icons.RoundedFilled.AccessTime,
-                contentDescription = null,
-                modifier = Modifier.size(18.dp),
-              )
-            }
-          }
-          Text(
-            text = stringResource(R.string.watch_stats_last_seven_days),
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.SemiBold,
-          )
-        }
-
-        Surface(
-          shape = MaterialTheme.shapes.medium,
-          color = MaterialTheme.colorScheme.primaryContainer,
-          contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-        ) {
-          val locale = Locale.getDefault()
-          val dayLabel =
-            if (safeIndex == dates.lastIndex) {
-              stringResource(R.string.watch_stats_today)
-            } else {
-              "${selectedDate.dayOfWeek.getDisplayName(TextStyle.SHORT, locale)} " +
-                "${selectedDate.month.getDisplayName(TextStyle.SHORT, locale)} ${selectedDate.dayOfMonth}"
-            }
-          val selectedText = formatHumanDuration(selectedWatchTime)
-          val headerText = "$dayLabel · $selectedText"
-          Text(
-            text = headerText,
-            style = MaterialTheme.typography.labelLargeEmphasized,
-            fontFamily = expressiveDisplayFontForText(selectedText),
-            maxLines = 1,
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
-          )
-        }
-      }
-
-      // Bar Chart
-      Row(
-        modifier = Modifier
-          .fillMaxWidth()
-          .height(142.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.Bottom,
-      ) {
-        dates.forEachIndexed { index, date ->
-          val value = values[index]
-          val isSelected = index == safeIndex
-          val fraction = if (max > 0L) (value.toFloat() / chartMax.toFloat()).coerceIn(0f, 1f) else 0f
-          val animatedFraction by animateFloatAsState(
-            targetValue = fraction,
-            animationSpec = if (AppMotion.shouldReduceMotion()) snap() else AppMotion.Spatial.Expressive,
-            label = "weeklyWatchBar$index",
-          )
-
-          Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-            modifier = Modifier
-              .weight(1f)
-              .clip(RoundedCornerShape(12.dp))
-              .clickable { selectedIndex = index }
-              .background(
-                color =
-                  if (isSelected) primaryColor.copy(alpha = 0.12f) else Color.Transparent,
-              )
-              .padding(vertical = 6.dp),
-          ) {
-            // Track & Fill bar
-            Box(
-              modifier = Modifier
-                .width(18.dp)
-                .height(96.dp)
-                .clip(CircleShape)
-                .background(trackColor),
-              contentAlignment = Alignment.BottomCenter,
-            ) {
-              if (value > 0L) {
-                Box(
-                  modifier = Modifier
-                    .fillMaxWidth()
-                    .fillMaxHeight(animatedFraction.coerceAtLeast(0.12f))
-                    .clip(CircleShape)
-                    .background(
-                      if (isSelected) {
-                        Brush.verticalGradient(
-                          listOf(
-                            MaterialTheme.colorScheme.tertiary,
-                            MaterialTheme.colorScheme.primary,
-                          ),
-                        )
-                      } else {
-                        Brush.verticalGradient(
-                          listOf(
-                            primaryColor.copy(alpha = 0.85f),
-                            primaryColor,
-                          ),
-                        )
-                      },
-                    ),
-                )
-              }
-            }
-
-            // Day label
-            if (isSelected) {
-              Surface(
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.primary,
-                contentColor = MaterialTheme.colorScheme.onPrimary,
-                modifier = Modifier.size(20.dp),
-              ) {
-                Box(contentAlignment = Alignment.Center) {
-                  Text(
-                    text = date.dayOfWeek.getDisplayName(TextStyle.NARROW, Locale.getDefault()),
-                    style = MaterialTheme.typography.labelSmall,
-                    fontWeight = FontWeight.Bold,
-                  )
-                }
-              }
-            } else {
-              Box(
-                modifier = Modifier.size(20.dp),
-                contentAlignment = Alignment.Center,
-              ) {
-                Text(
-                  text = date.dayOfWeek.getDisplayName(TextStyle.NARROW, Locale.getDefault()),
-                  style = MaterialTheme.typography.labelSmall,
-                  fontWeight = FontWeight.Medium,
-                  color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-              }
-            }
-          }
-        }
-      }
-
-      // Tapped day's own watch data: what was watched that day.
-      val dayMedia = selectedDay?.media?.values.orEmpty().sortedByDescending { it.seconds }
-      if (dayMedia.isNotEmpty()) {
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-          dayMedia.take(4).forEach { item ->
-            Row(
-              modifier = Modifier.fillMaxWidth(),
-              horizontalArrangement = Arrangement.spacedBy(12.dp),
-              verticalAlignment = Alignment.CenterVertically,
-            ) {
-              Icon(
-                imageVector =
-                  if (item.isAudio) Icons.RoundedFilled.Audiotrack else Icons.RoundedFilled.Movie,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(16.dp),
-              )
-              Text(
-                text = item.title,
-                style = MaterialTheme.typography.bodySmall,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
-              )
-              Text(
-                text = formatHumanDuration(item.seconds),
-                style = MaterialTheme.typography.labelMedium,
-                fontFamily = expressiveDisplayFontForText(formatHumanDuration(item.seconds)),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-              )
-            }
-          }
-        }
-      }
     }
   }
 }

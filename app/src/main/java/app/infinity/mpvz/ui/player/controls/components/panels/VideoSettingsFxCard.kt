@@ -25,6 +25,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import app.infinity.mpvz.R
 import app.infinity.mpvz.preferences.DecoderPreferences
 import app.infinity.mpvz.preferences.preference.collectAsState
 import app.infinity.mpvz.presentation.components.ExpandableCard
@@ -54,7 +56,7 @@ fun VideoSettingsFxCard(modifier: Modifier = Modifier) {
     title = {
       Row(horizontalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.medium)) {
         Icon(Icons.RoundedFilled.AutoFixHigh, null)
-        Text("Effects")
+        Text(stringResource(R.string.player_sheets_filters_title))
       }
     },
     onExpand = { isExpanded = !isExpanded },
