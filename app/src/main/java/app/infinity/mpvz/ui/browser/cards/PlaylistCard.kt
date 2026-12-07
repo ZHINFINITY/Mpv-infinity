@@ -80,6 +80,7 @@ fun PlaylistCard(
     val chipText =
       when {
         radioPlaylist -> if (itemCount == 1) "1 station" else "$itemCount stations"
+        playlist.isZipPlaylist -> if (itemCount == 1) "ZIP · 1 entry" else "ZIP · $itemCount entries"
         isOnlinePlaylist -> stringResource(R.string.playlist_online_badge)
         playlist.isM3uPlaylist -> stringResource(R.string.stream_card_playlist_iptv)
         playlist.isAudio -> stringResource(R.string.stream_card_playlist_music)
@@ -119,10 +120,10 @@ fun PlaylistCard(
     onLongClick = onLongClick,
     onThumbClick = onThumbClick,
     showDateModified = true,
-    customIcon = if (isFavorites) {
-      Icons.RoundedFilled.Favorite
-    } else {
-      Icons.RoundedFilled.PlaylistPlay
+    customIcon = when {
+      isFavorites -> Icons.RoundedFilled.Favorite
+      playlist.isZipPlaylist -> Icons.RoundedFilled.FolderZip
+      else -> Icons.RoundedFilled.PlaylistPlay
     },
     modifier = modifier,
     customChipContent = customChipRenderer,

@@ -60,6 +60,9 @@ object ZipArchiveMedia {
     val isDirectory: Boolean,
     val size: Long,
     val time: Long,
+    val compressedSize: Long = 0L,
+    val compressionMethod: Int = 0,
+    val localHeaderOffset: Long = -1L,
   )
 
   private data class PlaybackLocation(
@@ -200,6 +203,7 @@ object ZipArchiveMedia {
     context: Context,
     source: String,
     includeAudio: Boolean,
+    withMetadata: Boolean = false,
   ): Result<List<Video>> =
     runCatching {
       val requestedSource = normalizeArchiveSource(source) ?: throw IOException("Unsupported ZIP source")
@@ -209,13 +213,46 @@ object ZipArchiveMedia {
       // Providers that hand out pipes cannot be seeked, so they are staged into the app cache; the
       // reported archive identity stays the picked URI so rescans and "deleted" detection still work.
       val archiveSource = readableSource(context, requestedSource)
-      readEntries(context, archiveSource).mapIndexedNotNull { index, entry ->
-        val fullPath = normalizedEntryName(entry) ?: return@mapIndexedNotNull null
-        if (entry.isDirectory || !isPlayable(fullPath, includeAudio)) return@mapIndexedNotNull null
-        val selector = playbackEntryPath(entry.name) ?: return@mapIndexedNotNull null
-        videoItem(context, requestedSource, archiveName, archiveModified, entry, fullPath, selector, index)
+      val videos =
+        readEntries(context, archiveSource).mapIndexedNotNull { index, entry ->
+          val fullPath = normalizedEntryName(entry) ?: return@mapIndexedNotNull null
+          if (entry.isDirectory || !isPlayable(fullPath, includeAudio)) return@mapIndexedNotNull null
+          val selector = playbackEntryPath(entry.name) ?: return@mapIndexedNotNull null
+          videoItem(context, requestedSource, archiveName, archiveModified, entry, fullPath, selector, index)
+        }
+      if (!withMetadata) return@runCatching videos
+      val metadata = ZipEntryMediaMetadata.probeArchive(context, archiveSource, videos)
+      videos.map { video ->
+        val entryMetadata = entryPathOf(video.path)?.let { metadata[it] }
+        if (entryMetadata != null) video.withZipMetadata(entryMetadata) else video
       }
     }
+
+  private fun Video.withZipMetadata(metadata: ZipEntryMetadata): Video {
+    if (metadata.durationMs <= 0L && metadata.width <= 0 && metadata.height <= 0) return this
+    val duration = metadata.durationMs.takeIf { it > 0L } ?: duration
+    val width = metadata.width.takeIf { it > 0 } ?: width
+    val height = metadata.height.takeIf { it > 0 } ?: height
+    return copy(
+      duration = duration,
+      durationFormatted = if (duration > 0L) formatArchiveDuration(duration) else durationFormatted,
+      width = width,
+      height = height,
+      resolution = if (height > 0) "${height}p" else resolution,
+    )
+  }
+
+  private fun formatArchiveDuration(durationMs: Long): String {
+    val totalSeconds = durationMs / 1000
+    val hours = totalSeconds / 3600
+    val minutes = (totalSeconds % 3600) / 60
+    val seconds = totalSeconds % 60
+    return if (hours > 0) {
+      String.format(Locale.ROOT, "%d:%02d:%02d", hours, minutes, seconds)
+    } else {
+      String.format(Locale.ROOT, "%d:%02d", minutes, seconds)
+    }
+  }
 
   fun sourceAvailable(
     context: Context,
@@ -360,6 +397,32 @@ object ZipArchiveMedia {
     }
   }
 
+  /** An open, seekable handle on the archive bytes, for reading entries in place. */
+  internal class ArchiveChannel(
+    val channel: FileChannel,
+    private val handle: java.io.Closeable,
+  ) : java.io.Closeable {
+    override fun close() {
+      runCatching { handle.close() }
+      runCatching { channel.close() }
+    }
+  }
+
+  internal fun openArchiveChannel(
+    context: Context,
+    source: String,
+  ): ArchiveChannel? =
+    runCatching {
+      val readable = readableSource(context, source)
+      if (readable.startsWith("content://")) {
+        val stream = ParcelFileDescriptor.AutoCloseInputStream(openDescriptor(context, Uri.parse(readable)))
+        ArchiveChannel(stream.channel, stream)
+      } else {
+        val file = RandomAccessFile(readable, "r")
+        ArchiveChannel(file.channel, file)
+      }
+    }.getOrNull()
+
   private fun readEntries(
     context: Context,
     source: String,
@@ -447,8 +510,11 @@ object ZipArchiveMedia {
       if (next > directory.limit()) throw ZipException("Truncated ZIP central directory")
 
       val name = decodeEntryName(bytes, nameStart, nameLength, directory.u16(position + 8))
+      val compressionMethod = directory.u16(position + 10)
       var size = directory.u32(position + 24)
-      if (size == 0xFFFFFFFFL) {
+      var compressedSize = directory.u32(position + 20)
+      var localHeaderOffset = directory.u32(position + 42)
+      if (size == 0xFFFFFFFFL || compressedSize == 0xFFFFFFFFL || localHeaderOffset == 0xFFFFFFFFL) {
         var extra = nameStart + nameLength
         val extraEnd = extra + extraLength
         while (extra + 4 <= extraEnd) {
@@ -456,8 +522,19 @@ object ZipArchiveMedia {
           val length = directory.u16(extra + 2)
           if (id == 0x0001) {
             // ZIP64 lists only the overflowed fields, in this order: uncompressed, compressed, offset.
-            val field = extra + 4
-            if (field + 8 <= minOf(field + length, extraEnd)) size = directory.getLong(field)
+            var field = extra + 4
+            val fieldEnd = minOf(field + length, extraEnd)
+            if (size == 0xFFFFFFFFL && field + 8 <= fieldEnd) {
+              size = directory.getLong(field)
+              field += 8
+            }
+            if (compressedSize == 0xFFFFFFFFL && field + 8 <= fieldEnd) {
+              compressedSize = directory.getLong(field)
+              field += 8
+            }
+            if (localHeaderOffset == 0xFFFFFFFFL && field + 8 <= fieldEnd) {
+              localHeaderOffset = directory.getLong(field)
+            }
             break
           }
           extra += 4 + length
@@ -469,6 +546,9 @@ object ZipArchiveMedia {
           isDirectory = name.endsWith('/') || name.endsWith('\\'),
           size = size,
           time = dosToJavaTime(directory.u16(position + 14), directory.u16(position + 12)),
+          compressedSize = compressedSize,
+          compressionMethod = compressionMethod,
+          localHeaderOffset = localHeaderOffset,
         )
       position = next
     }

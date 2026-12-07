@@ -3,6 +3,7 @@ package app.infinity.mpvz.ui.browser.playlist
 import app.infinity.mpvz.domain.archive.ZipArchiveMedia
 import java.io.File
 import java.io.RandomAccessFile
+import java.util.zip.CRC32
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 import org.junit.Assert.assertEquals
@@ -100,6 +101,67 @@ class PlaylistPresentationPolicyTest {
 
     val entries = RandomAccessFile(archive, "r").use { ZipArchiveMedia.readCentralDirectory(it.channel) }
     assertEquals(entryNames, entries.map { it.name })
+
+    archive.delete()
+    directory.delete()
+  }
+
+  @Test fun zipCentralDirectoryCarriesWhatInPlaceMetadataProbeNeeds() {
+    val directory = File(System.getProperty("java.io.tmpdir"), "zip-probe-${System.nanoTime()}")
+    directory.mkdirs()
+    val archive = File(directory, "Show.zip")
+    val storedBytes = ByteArray(4096) { (it % 251).toByte() }
+    val deflatedBytes = ByteArray(4096)
+    ZipOutputStream(archive.outputStream()).use { zip ->
+      val stored =
+        ZipEntry("Season 1/stored.mkv").apply {
+          method = ZipEntry.STORED
+          size = storedBytes.size.toLong()
+          compressedSize = storedBytes.size.toLong()
+          crc = CRC32().apply { update(storedBytes) }.value
+        }
+      zip.putNextEntry(stored)
+      zip.write(storedBytes)
+      zip.closeEntry()
+      zip.putNextEntry(ZipEntry("Season 1/deflated.mkv"))
+      zip.write(deflatedBytes)
+      zip.closeEntry()
+    }
+
+    // Duration and frame reads happen inside the archive, so the entry's stored/deflated flag,
+    // compressed size and local header offset must survive parsing.
+    val entries = RandomAccessFile(archive, "r").use { ZipArchiveMedia.readCentralDirectory(it.channel) }
+    val storedEntry = entries.first { it.name == "Season 1/stored.mkv" }
+    val deflatedEntry = entries.first { it.name == "Season 1/deflated.mkv" }
+    assertEquals(0, storedEntry.compressionMethod)
+    assertEquals(storedBytes.size.toLong(), storedEntry.size)
+    assertEquals(storedEntry.size, storedEntry.compressedSize)
+    assertTrue(storedEntry.localHeaderOffset >= 0L)
+    assertEquals(8, deflatedEntry.compressionMethod)
+    assertTrue(deflatedEntry.compressedSize in 1 until deflatedEntry.size)
+
+    archive.delete()
+    directory.delete()
+  }
+
+  @Test fun zipArchiveMediaKeepsEveryEntryWhenMetadataProbeIsUnavailable() {
+    val context = RuntimeEnvironment.getApplication()
+    val directory = File(context.cacheDir, "zip-meta-${System.nanoTime()}").apply { mkdirs() }
+    val archive = File(directory, "Show.zip")
+    ZipOutputStream(archive.outputStream()).use { zip ->
+      listOf("Season 1/Episode 1.mkv", "Season 1/Episode 2.mkv").forEach { name ->
+        zip.putNextEntry(ZipEntry(name))
+        zip.write(ByteArray(64))
+        zip.closeEntry()
+      }
+    }
+
+    // A probe that yields nothing (no platform decoder, unreadable frame) must not cost an entry.
+    val videos =
+      ZipArchiveMedia.allMedia(context, archive.absolutePath, includeAudio = true, withMetadata = true).getOrThrow()
+
+    assertEquals(listOf("Episode 1", "Episode 2"), videos.map { it.title })
+    videos.forEach { video -> assertEquals(0L, video.duration) }
 
     archive.delete()
     directory.delete()

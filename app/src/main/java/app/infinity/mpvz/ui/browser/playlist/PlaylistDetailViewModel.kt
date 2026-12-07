@@ -108,7 +108,10 @@ class PlaylistDetailViewModel(
               Log.d(TAG, "Loaded ${videoItems.size} M3U playlist items")
               _videoItems.value = videoItems
             } else if (playlist?.isZipPlaylist == true || items.any { ZipArchiveMedia.sourceOf(it.filePath) != null }) {
-              val videoItems = buildZipVideoItems(items)
+              // The list shows at once; durations and frames are read inside the archive after that,
+              // so a large ZIP never blocks the screen from opening.
+              _videoItems.value = buildZipVideoItems(items, withMetadata = false)
+              val videoItems = buildZipVideoItems(items, withMetadata = true)
 
               Log.d(TAG, "Loaded ${videoItems.size} ZIP playlist items")
               _videoItems.value = videoItems
@@ -213,7 +216,8 @@ class PlaylistDetailViewModel(
         if (isM3uPlaylist) {
           _videoItems.value = buildM3UVideoItems(playlist, items)
         } else if (playlist?.isZipPlaylist == true || items.any { ZipArchiveMedia.sourceOf(it.filePath) != null }) {
-          _videoItems.value = buildZipVideoItems(items)
+          _videoItems.value = buildZipVideoItems(items, withMetadata = false)
+          _videoItems.value = buildZipVideoItems(items, withMetadata = true)
         } else {
           // For regular playlists, use existing logic
           val bucketIds =
@@ -335,7 +339,10 @@ class PlaylistDetailViewModel(
     playlistRepository.toggleFavorite(itemId)
   }
 
-  private suspend fun buildZipVideoItems(items: List<PlaylistItemEntity>): List<PlaylistVideoItem> =
+  private suspend fun buildZipVideoItems(
+    items: List<PlaylistItemEntity>,
+    withMetadata: Boolean,
+  ): List<PlaylistVideoItem> =
     withContext(Dispatchers.IO) {
       val entriesBySource =
         items
@@ -343,7 +350,9 @@ class PlaylistDetailViewModel(
           .distinct()
           .associateWith { source ->
             runCatching {
-              ZipArchiveMedia.allMedia(getApplication(), source, includeAudio = true).getOrThrow()
+              ZipArchiveMedia
+                .allMedia(getApplication(), source, includeAudio = true, withMetadata = withMetadata)
+                .getOrThrow()
             }.getOrDefault(emptyList())
           }
       items.map { item ->
