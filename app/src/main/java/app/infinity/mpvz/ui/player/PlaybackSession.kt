@@ -264,7 +264,7 @@ object PlaybackSession : MPVLib.EventObserver {
   private var initialized = false
   @Volatile
   private var activeSurfaceFrameRateHintHz: Double? = null
-  private var nativeCoreReady = false
+  @Volatile private var nativeCoreReady = false
   private var applicationContext: Context? = null
   private var desiredVideoOutput = "gpu"
   private var activeCoreConfigurationKey: String? = null
@@ -1543,7 +1543,13 @@ object PlaybackSession : MPVLib.EventObserver {
   ) {
     if (MpvConfigOverridePolicy.isOwnedByMpvConf(property)) return
     subtitleOverrideWorker.execute {
-      withCore(Unit) { MPVLib.setPropertyString(property, value) }
+      // Deliberately not under nativeLock. mpv's own core lock already serialises the call, but the
+      // mode change is a hard subtitle update that can run for most of a second, and holding our
+      // lock across it stopped every callback that needs it: a toggle's log shows the decoder input
+      // starved ("Input time interval reaches 803ms") and mpv reporting A/V desynchronisation while
+      // the picture sat still.
+      if (!nativeCoreReady) return@execute
+      MPVLib.setPropertyString(property, value)
     }
   }
 

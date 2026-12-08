@@ -1199,7 +1199,8 @@ class PlayerFollowupUiContractTest {
     assertTrue(apply.contains("if (isSecondarySubtitleActive() && appliedSecondaryAssOverride != value) {"))
 
     val writer = session.substringAfter("fun setSubtitleOverrideProperty(").substringBefore("\n  }\n")
-    assertTrue(writer.contains("withCore(Unit) { MPVLib.setPropertyString(property, value) }"))
+    assertTrue(writer.contains("MPVLib.setPropertyString(property, value)"))
+    assertFalse(writer.contains("withCore(Unit)"))
     assertTrue(session.contains("Thread(runnable, \"mpvz-subtitle-override\")"))
 
     assertTrue(viewModel.contains("applySubtitleOverrides(enabled)"))
