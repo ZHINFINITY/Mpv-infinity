@@ -76,4 +76,38 @@ class AppLanguageResourcesRuntimeTest {
     listOf("ar", "de", "es", "fr", "hi", "ja", "pt-BR", "ru", "zh-CN")
       .forEach(::assertSettingsAndPopupAreLocalized)
   }
+
+  @Test fun sortAndViewSheetLabelsResolveTheirOwnPackInsteadOfEnglish() {
+    val english = context("en")
+    for (tag in listOf("ar", "de", "es", "fr", "hi", "ja", "pt-BR", "ru", "zh-CN", "fa", "id", "pl", "ta", "vi")) {
+      val localized = context(tag)
+      for (id in listOf(R.string.sort_sheet_sort_by, R.string.sort_sheet_view_mode,
+        R.string.sort_sheet_full_name, R.string.sort_sheet_only_folder_list, R.string.sort_sheet_tree,
+        R.string.sort_sheet_type_recently_added, R.string.sort_sheet_order_newest)) {
+        val actual = localized.getString(id)
+        assertTrue("$tag sort sheet label $id is empty", actual.isNotBlank())
+        assertNotEquals("$tag sort sheet label $id still English", english.getString(id), actual)
+      }
+      val columns = localized.getString(R.string.sort_sheet_columns_label,
+        localized.getString(R.string.ui_folder),
+        localized.getString(R.string.pref_player_orientation_landscape))
+      assertFalse("$tag column label kept a format token: $columns", columns.contains("%1\$s"))
+      assertTrue(
+        "$tag column label lost its subject: $columns",
+        columns.contains(localized.getString(R.string.ui_folder)),
+      )
+      val digits = String.format(localized.resources.configuration.locales[0], "%d", 3)
+      val value = localized.getString(R.string.sort_sheet_value_with_unit, 3, "dp")
+      assertTrue("$tag value lost its number: $value", value.contains(digits))
+    }
+  }
+
+  @Test fun arabicGridColumnCountUsesArabicPluralForms() {
+    val resources = context("ar").resources
+    assertEquals("عمود واحد", resources.getQuantityString(R.plurals.sort_sheet_columns_count, 1, 1))
+    assertEquals("عمودان", resources.getQuantityString(R.plurals.sort_sheet_columns_count, 2, 2))
+    assertTrue(resources.getQuantityString(R.plurals.sort_sheet_columns_count, 3, 3).endsWith("أعمدة"))
+    assertTrue(resources.getQuantityString(R.plurals.sort_sheet_columns_count, 11, 11).endsWith("عمودًا"))
+    assertEquals(View.LAYOUT_DIRECTION_RTL, context("ar").resources.configuration.layoutDirection)
+  }
 }

@@ -93,7 +93,7 @@ fun FolderSortDialog(
   val folderGridColumnSelector =
     if (activeLayoutMode == MediaLayoutMode.GRID && manualGridColumnsEnabled) {
       GridColumnSelector(
-        label = "Folder (${if (isLandscape) "Landscape" else "Portrait"})",
+        label = sortSheetColumnLabel(stringResource(R.string.ui_folder), isLandscape),
         currentValue = folderGridColumns.coerceIn(1, maxColumns),
         onValueChange = {
           if (isLandscape) {
@@ -112,7 +112,7 @@ fun FolderSortDialog(
   val videoGridColumnSelector =
     if (activeLayoutMode == MediaLayoutMode.GRID && manualGridColumnsEnabled) {
       GridColumnSelector(
-        label = "Video (${if (isLandscape) "Landscape" else "Portrait"})",
+        label = sortSheetColumnLabel(stringResource(R.string.sort_sheet_video), isLandscape),
         currentValue = videoGridColumns.coerceIn(1, maxColumns),
         onValueChange = {
           if (isLandscape) {
@@ -377,7 +377,7 @@ fun VideoSortDialog(
   val folderGridColumnSelector =
     if (activeLayoutMode == MediaLayoutMode.GRID && manualGridColumnsEnabled) {
       GridColumnSelector(
-        label = "Folder (${if (isLandscape) "Landscape" else "Portrait"})",
+        label = sortSheetColumnLabel(stringResource(R.string.ui_folder), isLandscape),
         currentValue = folderGridColumns.coerceIn(1, maxColumns),
         onValueChange = {
           if (isLandscape) {
@@ -396,7 +396,7 @@ fun VideoSortDialog(
   val videoGridColumnSelector =
     if (activeLayoutMode == MediaLayoutMode.GRID && manualGridColumnsEnabled) {
       GridColumnSelector(
-        label = "Video (${if (isLandscape) "Landscape" else "Portrait"})",
+        label = sortSheetColumnLabel(stringResource(R.string.sort_sheet_video), isLandscape),
         currentValue = videoGridColumns.coerceIn(1, maxColumns),
         onValueChange = {
           if (isLandscape) {
@@ -672,7 +672,7 @@ fun FileSystemSortDialog(
   val folderGridColumnSelector =
     if (mediaLayoutMode == MediaLayoutMode.GRID && manualGridColumnsEnabled) {
       GridColumnSelector(
-        label = "Folder (${if (isLandscape) "Landscape" else "Portrait"})",
+        label = sortSheetColumnLabel(stringResource(R.string.ui_folder), isLandscape),
         currentValue = folderGridColumns.coerceIn(1, maxColumns),
         onValueChange = {
           if (isLandscape) {
@@ -691,7 +691,7 @@ fun FileSystemSortDialog(
   val videoGridColumnSelector =
     if (mediaLayoutMode == MediaLayoutMode.GRID && manualGridColumnsEnabled) {
       GridColumnSelector(
-        label = "Video (${if (isLandscape) "Landscape" else "Portrait"})",
+        label = sortSheetColumnLabel(stringResource(R.string.sort_sheet_video), isLandscape),
         currentValue = videoGridColumns.coerceIn(1, maxColumns),
         onValueChange = {
           if (isLandscape) {
@@ -938,7 +938,7 @@ fun NetworkSortDialog(
   val videoGridColumnSelector =
     if (networkLayoutMode == MediaLayoutMode.GRID && manualGridColumnsEnabled) {
       GridColumnSelector(
-        label = "Grid Columns (${if (isLandscape) "Landscape" else "Portrait"})",
+        label = sortSheetColumnLabel(stringResource(R.string.sort_sheet_grid_columns), isLandscape),
         currentValue = videoGridColumns.coerceIn(1, maxColumns),
         onValueChange = {
           if (isLandscape) {
