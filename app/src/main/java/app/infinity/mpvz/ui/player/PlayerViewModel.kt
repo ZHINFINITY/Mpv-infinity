@@ -2050,11 +2050,11 @@ class PlayerViewModel(
           // playback tick; it also prevented auto-skip from following Native playback.
           val time =
             if (hostedInBrowser) {
-              PlaybackSession.getPropertyDouble("time-pos") ?: Double.NaN
+              PlaybackSession.getPropertyDoubleNow("time-pos") ?: Double.NaN
             } else if (host.isNativeEngineActive()) {
               host.nativePlaybackPositionSeconds()
             } else {
-              PlaybackSession.getPropertyDouble("time-pos") ?: Double.NaN
+              PlaybackSession.getPropertyDoubleNow("time-pos") ?: Double.NaN
             }
           if (time.isFinite()) {
             val posFloat = time.toFloat()

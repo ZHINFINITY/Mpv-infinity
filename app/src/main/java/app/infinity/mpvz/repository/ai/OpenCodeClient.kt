@@ -54,8 +54,8 @@ class OpenCodeClient(
               .header("Authorization", "Bearer $apiKey")
               .get()
               .build(),
-          ).execute().use { response ->
-            val body = response.body.string()
+          ).awaitText().let { response ->
+            val body = response.bodyText
             if (!response.isSuccessful) {
               throw IllegalStateException("OpenCode API error ${response.code}: ${AiResponseParser.error(json, body)}")
             }

@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.2.8
+
+Small bug fixes and improvements.
+
+- Player no longer keeps its state in memory after you close it: AI subtitle translation and transcription requests are cancelled the moment you leave, instead of running to completion in the background.
+- Position polling never waits on the player engine's lock, so closing the player during heavy subtitle or shader work cannot hold the old screen alive.
+
 ## 2.2.7
 
 Small bug fixes and improvements.

@@ -76,8 +76,8 @@ class GroqClient(
             .get()
             .build()
 
-        val response = apiClient.newCall(request).execute()
-        val body = response.body.string()
+        val response = apiClient.newCall(request).awaitText()
+        val body = response.bodyText
 
         if (!response.isSuccessful) {
           val errorMsg = parseError(body)
@@ -109,9 +109,9 @@ class GroqClient(
             .get()
             .build()
 
-        apiClient.newCall(request).execute().use { response ->
+        apiClient.newCall(request).awaitText().let { response ->
           if (!response.isSuccessful) {
-            val body = response.body.string()
+            val body = response.bodyText
             throw Exception("Invalid API key: ${response.code} $body")
           }
           "API key verified successfully"

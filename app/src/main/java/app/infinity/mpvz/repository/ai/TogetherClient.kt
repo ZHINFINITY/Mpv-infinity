@@ -81,8 +81,8 @@ class TogetherClient(
             .get()
             .build()
 
-        val response = apiClient.newCall(request).execute()
-        val body = response.body.string()
+        val response = apiClient.newCall(request).awaitText()
+        val body = response.bodyText
 
         if (!response.isSuccessful) throw Exception("Together API error ${response.code}: ${parseError(body)}")
 
@@ -112,7 +112,7 @@ class TogetherClient(
             .get()
             .build()
 
-        apiClient.newCall(request).execute().use { response ->
+        apiClient.newCall(request).awaitText().let { response ->
           if (!response.isSuccessful) throw Exception("Invalid API key: ${response.code}")
           "API key verified successfully"
         }
