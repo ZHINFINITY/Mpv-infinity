@@ -428,6 +428,30 @@ fun resetAppliedSubtitleLiveStyle() {
 }
 
 /**
+ * Records the hard subtitle options a fresh core was just pinned with at load.
+ *
+ * Each of them is a hard subtitle update in mpv: it re-inits the subtitle track, and the freeze that
+ * follows leaves the cue already composited on the frozen frame underneath the one the reload draws.
+ * [resetAppliedSubtitleLiveStyle] alone therefore made the first style apply of a session push all of
+ * them back as properties — eleven style fields, two positions and the override mode — so the
+ * previous line stayed behind the current one for the length of those reloads.
+ */
+fun primeAppliedSubtitleOptions(
+  style: Map<String, Any>,
+  primaryPosition: Int,
+  secondaryPosition: Int,
+  overrideValue: String,
+) {
+  subtitleStyleFieldGeneration++
+  appliedSubtitleLiveStyle = style
+  appliedSubtitlePositions = mapOf(
+    "sub-pos" to primaryPosition,
+    "secondary-sub-pos" to secondaryPosition,
+  )
+  appliedSubtitleAssOverride = overrideValue
+}
+
+/**
  * Writes one style field from a colour drag.
  *
  * `sub-*` options re-render the subtitle layer on every write, so a drag must write the field

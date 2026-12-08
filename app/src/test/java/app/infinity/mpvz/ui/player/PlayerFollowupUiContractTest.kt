@@ -1143,4 +1143,33 @@ class PlayerFollowupUiContractTest {
     assertFalse(colors.contains("applySubtitleLayout("))
     assertTrue(colors.contains("viewModel.refreshAssStyleOverrides()"))
   }
+
+  @Test
+  fun coreInitPrimesTheHardSubtitleOptionsItJustPinned() {
+    val mpvView = read("app/src/main/java/app/infinity/mpvz/ui/player/MPVView.kt")
+    val positioning = read("app/src/main/java/app/infinity/mpvz/ui/player/SubtitlePositioning.kt")
+
+    // Every hard subtitle option is pinned as an option at load, and each property write that repeats
+    // one of them re-inits the subtitle track: the first style apply of a session pushed eleven style
+    // fields, both positions and the override mode back as properties, and the previous cue stayed
+    // composited on the frozen frame underneath the current one for the length of those reloads.
+    val initTail = mpvView.substringAfter("PlaybackSession.setOptionString(\"secondary-sub-pos\"")
+    assertTrue(initTail.contains("primeAppliedSubtitleOptions("))
+    assertTrue(initTail.contains("style = subtitleLiveStyle(subtitlesPreferences).toMpvOptions(fontsDir)"))
+    assertTrue(initTail.contains("primaryPosition = subPos"))
+    assertTrue(initTail.contains("secondaryPosition = secondarySubPos"))
+    assertTrue(initTail.contains("overrideValue = assOverride"))
+
+    assertTrue(positioning.contains("fun primeAppliedSubtitleOptions("))
+    assertTrue(positioning.contains("appliedSubtitleLiveStyle = style"))
+    assertTrue(positioning.contains("\"sub-pos\" to primaryPosition"))
+    assertTrue(positioning.contains("\"secondary-sub-pos\" to secondaryPosition"))
+    assertTrue(positioning.contains("appliedSubtitleAssOverride = overrideValue"))
+    // The primer must not stop the writer from pushing a field that really changed.
+    assertTrue(
+      positioning.contains(
+        "if (previous[option] != effective) PlaybackSession.setSubtitleStyleProperty(option, effective)",
+      ),
+    )
+  }
 }

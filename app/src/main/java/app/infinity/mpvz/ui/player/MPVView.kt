@@ -1245,6 +1245,15 @@ class MPVView(
     PlaybackSession.setOptionString("sub-ass-force-margins", scaleByWindow)
     PlaybackSession.setOptionString("secondary-sub-scale", secondarySubScale.toString())
     PlaybackSession.setOptionString("secondary-sub-pos", secondarySubPos.toString())
+    // A fresh core was just pinned with every hard subtitle option above, so record them: the first
+    // apply of the session must not re-push unchanged values, which reload the subtitle track once
+    // per field and leave the previous cue on the frozen frame.
+    primeAppliedSubtitleOptions(
+      style = subtitleLiveStyle(subtitlesPreferences).toMpvOptions(fontsDir),
+      primaryPosition = subPos,
+      secondaryPosition = secondarySubPos,
+      overrideValue = assOverride,
+    )
   }
 
   fun applyAnime4KShaders() {
