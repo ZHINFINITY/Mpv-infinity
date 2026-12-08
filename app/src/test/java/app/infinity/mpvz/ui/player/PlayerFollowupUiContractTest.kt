@@ -618,11 +618,16 @@ class PlayerFollowupUiContractTest {
     assertTrue(colorsCard.contains("viewModel.applySubtitleStyleField(currentColorType.property, it.toColorHexString())"))
     assertFalse(colorsCard.contains("PlaybackSession.setSubtitleStyleProperty(currentColorType.property, hexColor)"))
     assertFalse(colorsCard.contains("property.replace(\"sub-\", \"secondary-sub-\")"))
-    // Both lanes start in the mode the switch says, pinned once at core init before any track
-    // loads. Pinning the secondary lane to `force` is what replaced a script's typesetting while
-    // the override switch still said off.
-    assertTrue(mpvView.contains("PlaybackSession.setOptionString(\"secondary-sub-ass-override\", assOverride)"))
-    assertTrue(subtitlePositioning.contains("PlaybackSession.setSubtitleStyleProperty(\"secondary-sub-ass-override\", value)"))
+    // The switch pins the primary lane at core init. The secondary lane is the read-along
+    // translation, so it always takes the user's typography and never changes on a pick: a value
+    // that changes is a hard subtitle reload, which is the stall on a two-lane selection.
+    assertTrue(mpvView.contains("PlaybackSession.setOptionString(\"sub-ass-override\", assOverride)"))
+    assertTrue(
+      mpvView.contains(
+        "PlaybackSession.setOptionString(\"secondary-sub-ass-override\", SECONDARY_SUBTITLE_ASS_OVERRIDE)",
+      ),
+    )
+    assertTrue(subtitlePositioning.contains("const val SECONDARY_SUBTITLE_ASS_OVERRIDE: String = \"force\""))
     assertTrue(playerActivity.contains("overrideAssSubs = subtitlesPreferences.overrideAssSubs.get()"))
   }
 
@@ -1028,7 +1033,7 @@ class PlayerFollowupUiContractTest {
     // mpv on the UI thread on its way to the one option it actually changes.
     val overrideSwitch = misc.substringAfter("preferences.overrideAssSubs.set(it)").substringBefore("},")
     assertFalse(overrideSwitch.contains("getPropertyInt(\"sub-pos\")"))
-    assertTrue(overrideSwitch.contains("viewModel.refreshAssStyleOverrides()"))
+    assertTrue(overrideSwitch.contains("viewModel.refreshAssOverride()"))
 
     // Only write a hard subtitle option when the value actually changed.
     assertTrue(positioning.contains("if (appliedSubtitlePositions[option] == value) return"))
@@ -1036,13 +1041,14 @@ class PlayerFollowupUiContractTest {
     // The switch alone decides the mode, and it is the only thing that writes it: the device log
     // shows each subtitle pick costing operationMs=2460 with Skipped 126 frames while the layout
     // path still wrote this hard option.
-    // One value for both lanes, `force` only when the switch is on; a selected secondary lane must
-    // not fold itself into `force`, and no write happens when the value is already in effect.
+    // The switch alone decides the primary lane; the secondary lane carries a constant, so picking
+    // a track changes nothing and mpv has no track to re-init. No write when the value is in effect.
     assertTrue(positioning.contains("fun subtitleAssOverrideValue(overrideAssSubs: Boolean): String ="))
-    assertTrue(positioning.contains("if (appliedSubtitleAssOverride == value) return"))
-    assertTrue(positioning.contains("PlaybackSession.setSubtitleStyleProperty(\"sub-ass-override\", value)"))
-    assertTrue(positioning.contains("PlaybackSession.setSubtitleStyleProperty(\"secondary-sub-ass-override\", value)"))
-    assertFalse(positioning.contains("secondarySubtitleActive"))
+    assertTrue(positioning.contains("if (overrideAssSubs) \"force\" else \"scale\""))
+    assertTrue(positioning.contains("const val SECONDARY_SUBTITLE_ASS_OVERRIDE: String = \"force\""))
+    assertTrue(positioning.contains("if (appliedPrimaryAssOverride != primary) {"))
+    assertTrue(positioning.contains("PlaybackSession.setSubtitleOverrideProperty(\"sub-ass-override\", primary)"))
+    assertTrue(positioning.contains("\"secondary-sub-ass-override\","))
     assertFalse(positioning.contains("noteSecondarySubtitleSelection"))
     assertFalse(read("app/src/main/java/app/infinity/mpvz/ui/player/PlayerViewModel.kt")
       .contains("noteSecondarySubtitleSelection"))
@@ -1142,5 +1148,77 @@ class PlayerFollowupUiContractTest {
     val colors = read("app/src/main/java/app/infinity/mpvz/ui/player/controls/components/panels/SubtitleSettingsColorsCard.kt")
     assertFalse(colors.contains("applySubtitleLayout("))
     assertTrue(colors.contains("viewModel.refreshAssStyleOverrides()"))
+  }
+
+  @Test
+  fun coreInitPrimesTheHardSubtitleOptionsItJustPinned() {
+    val mpvView = read("app/src/main/java/app/infinity/mpvz/ui/player/MPVView.kt")
+    val positioning = read("app/src/main/java/app/infinity/mpvz/ui/player/SubtitlePositioning.kt")
+
+    // Every hard subtitle option is pinned as an option at load, and each property write that repeats
+    // one of them re-inits the subtitle track: the first style apply of a session pushed eleven style
+    // fields, both positions and the override mode back as properties, and the previous cue stayed
+    // composited on the frozen frame underneath the current one for the length of those reloads.
+    val initTail = mpvView.substringAfter("PlaybackSession.setOptionString(\"secondary-sub-pos\"")
+    assertTrue(initTail.contains("primeAppliedSubtitleOptions("))
+    assertTrue(initTail.contains("style = subtitleLiveStyle(subtitlesPreferences).toMpvOptions(fontsDir)"))
+    assertTrue(initTail.contains("primaryPosition = subPos"))
+    assertTrue(initTail.contains("secondaryPosition = secondarySubPos"))
+    assertTrue(initTail.contains("overrideValue = assOverride"))
+
+    assertTrue(positioning.contains("fun primeAppliedSubtitleOptions("))
+    assertTrue(positioning.contains("appliedSubtitleLiveStyle = style"))
+    assertTrue(positioning.contains("\"sub-pos\" to primaryPosition"))
+    assertTrue(positioning.contains("\"secondary-sub-pos\" to secondaryPosition"))
+    assertTrue(positioning.contains("appliedPrimaryAssOverride = overrideValue"))
+    // The primer must not stop the writer from pushing a field that really changed.
+    assertTrue(
+      positioning.contains(
+        "if (previous[option] != effective) PlaybackSession.setSubtitleStyleProperty(option, effective)",
+      ),
+    )
+  }
+
+  @Test
+  fun overrideSwitchWritesTheModeImmediatelyOnItsOwnThread() {
+    val positioning = read("app/src/main/java/app/infinity/mpvz/ui/player/SubtitlePositioning.kt")
+    val session = read("app/src/main/java/app/infinity/mpvz/ui/player/PlaybackSession.kt")
+    val viewModel = read("app/src/main/java/app/infinity/mpvz/ui/player/PlayerViewModel.kt")
+    val mpvView = read("app/src/main/java/app/infinity/mpvz/ui/player/MPVView.kt")
+    val misc = read(
+      "app/src/main/java/app/infinity/mpvz/ui/player/controls/components/panels/SubtitleSettingsMiscellaneousCard.kt",
+    )
+
+    // The shared subtitle worker also carries slider ticks and style rebuilds; a mode change queued
+    // behind one of those reached mpv seconds later, so the switch looked dead and the lane kept the
+    // old mode. Both lanes are written on the override's own ordered thread.
+    val apply = positioning.substringAfter("fun applySubtitleOverrides(").substringBefore("\n}\n")
+    assertTrue(apply.contains("PlaybackSession.setSubtitleOverrideProperty(\"sub-ass-override\", primary)"))
+    assertTrue(
+      apply.contains(
+        "PlaybackSession.setSubtitleOverrideProperty(\n      \"secondary-sub-ass-override\",\n      SECONDARY_SUBTITLE_ASS_OVERRIDE,",
+      ),
+    )
+    assertFalse(apply.contains("runOnSubtitleStyleWorker"))
+    assertFalse(apply.contains("setSubtitleStyleProperty"))
+    // A lane already carrying its value is skipped, so the switch writes one property at most.
+    assertTrue(apply.contains("if (appliedPrimaryAssOverride != primary) {"))
+    assertTrue(apply.contains("if (appliedSecondaryAssOverride != SECONDARY_SUBTITLE_ASS_OVERRIDE) {"))
+
+    val writer = session.substringAfter("fun setSubtitleOverrideProperty(").substringBefore("\n  }\n")
+    assertTrue(writer.contains("MPVLib.setPropertyString(property, value)"))
+    assertFalse(writer.contains("withCore(Unit)"))
+    assertTrue(session.contains("Thread(runnable, \"mpvz-subtitle-override\")"))
+
+    assertTrue(viewModel.contains("applySubtitleOverrides(enabled)"))
+    // The `sub-text` observer runs on every cue, also with a single lane: it must answer from the
+    // cached id, because reading `secondary-sid` from mpv takes the core lock and blocked the caller
+    // for the length of any subtitle re-init in flight.
+    val trackSelection = read("app/src/main/java/app/infinity/mpvz/ui/player/TrackSelectionUtils.kt")
+    assertTrue(trackSelection.contains("@Volatile\nprivate var secondarySubtitleId: Int? = null"))
+    assertTrue(trackSelection.contains("internal fun isSecondaryLaneActive(): Boolean"))
+    assertTrue(positioning.contains("fun isSecondarySubtitleActive(): Boolean = isSecondaryLaneActive()"))
+    assertTrue(mpvView.contains("resetSecondaryLaneCache()"))
+    assertTrue(misc.contains("viewModel.refreshAssOverride()"))
   }
 }

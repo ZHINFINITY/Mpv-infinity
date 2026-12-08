@@ -256,7 +256,7 @@ internal fun resolveSecondarySubtitlePosition(
     clampSubtitlePosition(automaticPosition)
   }
 
-fun isSecondarySubtitleActive(): Boolean = getTrackSelectionId("secondary-sid") > 0
+fun isSecondarySubtitleActive(): Boolean = isSecondaryLaneActive()
 
 /**
  * The single mapping from the "override ASS styling" preference to mpv's `sub-ass-override`.
@@ -269,16 +269,31 @@ fun isSecondarySubtitleActive(): Boolean = getTrackSelectionId("secondary-sid") 
  * so the subtitle sliders take effect immediately instead of only after a pinch escalated the
  * mode from `no`.
  *
- * The switch alone decides. An earlier port also forced `force` whenever a secondary lane was
- * selected, and that is what broke ASS playback on a two-lane pick: the primary ASS track lost its
- * typesetting (font, colours, border, positions) while the settings switch and its card still said
- * override was off, because nothing in the UI shows the folded state.
+ * The secondary lane does not fold in here: it carries [SECONDARY_SUBTITLE_ASS_OVERRIDE] on its own
+ * property, so a secondary pick changes no value either way.
  */
 fun subtitleAssOverrideValue(overrideAssSubs: Boolean): String = if (overrideAssSubs) "force" else "scale"
 
-/** The mode the current core was last told to use; null after a core reset. */
+/**
+ * The mode the secondary lane always uses.
+ *
+ * That lane is there to read along in another language, so it takes the user's typography instead of
+ * the script's; keeping its value constant is also what stops picking a second subtitle from
+ * reloading the track, which is what made a pick stall.
+ */
+const val SECONDARY_SUBTITLE_ASS_OVERRIDE: String = "force"
+
+/** The mode each lane was last told to use; both null after a core reset. */
 @Volatile
-private var appliedSubtitleAssOverride: String? = null
+private var appliedPrimaryAssOverride: String? = null
+
+@Volatile
+private var appliedSecondaryAssOverride: String? = null
+
+/** A lane that was just picked must be told the mode before it renders a cue. */
+internal fun resetSecondaryLaneAssOverride() {
+  appliedSecondaryAssOverride = null
+}
 
 /**
  * The scale a lane is currently using, for gesture hitboxes outside this file.
@@ -291,20 +306,27 @@ internal fun subtitleScaleForGesture(secondary: Boolean): Float =
   runtimeSubScale(if (secondary) SubtitleLane.Secondary else SubtitleLane.Primary)
 
 /**
- * Writes the one mode to both lanes, on the subtitle style worker and only when it changes.
+ * Writes each lane's mode, on the override's own thread and only when it changes.
  *
  * `sub-ass-override` is a hard subtitle update: mpv re-inits the subtitle track (re-parses the
- * script, reloads its fonts), which stalls the picture. Every subtitle pick rewrote it for both
- * lanes, which is the one-second freeze while choosing a track; the write also ran on the caller's
- * thread, and the settings cards call this from the UI thread.
+ * script, reloads its fonts), which stalls the picture. It also ran on the caller's thread, and the
+ * settings cards call this from the UI thread. The primary lane follows the switch and the secondary
+ * lane is always overridden, so a subtitle pick changes no value and cannot reload the track.
  */
 fun applySubtitleOverrides(overrideAssSubs: Boolean) {
-  val value = subtitleAssOverrideValue(overrideAssSubs)
-  if (appliedSubtitleAssOverride == value) return
-  appliedSubtitleAssOverride = value
-  PlaybackSession.runOnSubtitleStyleWorker {
-    PlaybackSession.setSubtitleStyleProperty("sub-ass-override", value)
-    PlaybackSession.setSubtitleStyleProperty("secondary-sub-ass-override", value)
+  // The switch decides the primary lane; the secondary lane is always overridden. A lane already on
+  // its value is skipped, so picking a second subtitle writes nothing and cannot stall the picture.
+  val primary = subtitleAssOverrideValue(overrideAssSubs)
+  if (appliedPrimaryAssOverride != primary) {
+    appliedPrimaryAssOverride = primary
+    PlaybackSession.setSubtitleOverrideProperty("sub-ass-override", primary)
+  }
+  if (appliedSecondaryAssOverride != SECONDARY_SUBTITLE_ASS_OVERRIDE) {
+    appliedSecondaryAssOverride = SECONDARY_SUBTITLE_ASS_OVERRIDE
+    PlaybackSession.setSubtitleOverrideProperty(
+      "secondary-sub-ass-override",
+      SECONDARY_SUBTITLE_ASS_OVERRIDE,
+    )
   }
 }
 
@@ -424,7 +446,33 @@ private var appliedSubtitlePositions: Map<String, Int> = emptyMap()
 fun resetAppliedSubtitleLiveStyle() {
   appliedSubtitleLiveStyle = emptyMap()
   appliedSubtitlePositions = emptyMap()
-  appliedSubtitleAssOverride = null
+  appliedPrimaryAssOverride = null
+  appliedSecondaryAssOverride = null
+}
+
+/**
+ * Records the hard subtitle options a fresh core was just pinned with at load.
+ *
+ * Each of them is a hard subtitle update in mpv: it re-inits the subtitle track, and the freeze that
+ * follows leaves the cue already composited on the frozen frame underneath the one the reload draws.
+ * [resetAppliedSubtitleLiveStyle] alone therefore made the first style apply of a session push all of
+ * them back as properties — eleven style fields, two positions and the override mode — so the
+ * previous line stayed behind the current one for the length of those reloads.
+ */
+fun primeAppliedSubtitleOptions(
+  style: Map<String, Any>,
+  primaryPosition: Int,
+  secondaryPosition: Int,
+  overrideValue: String,
+) {
+  subtitleStyleFieldGeneration++
+  appliedSubtitleLiveStyle = style
+  appliedSubtitlePositions = mapOf(
+    "sub-pos" to primaryPosition,
+    "secondary-sub-pos" to secondaryPosition,
+  )
+  appliedPrimaryAssOverride = overrideValue
+  appliedSecondaryAssOverride = SECONDARY_SUBTITLE_ASS_OVERRIDE
 }
 
 /**

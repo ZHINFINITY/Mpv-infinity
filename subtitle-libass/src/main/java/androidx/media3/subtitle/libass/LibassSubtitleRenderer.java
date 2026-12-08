@@ -108,15 +108,19 @@ public final class LibassSubtitleRenderer implements AutoCloseable {
       int outlineColor, int backgroundColor, int borderSize, boolean bold, boolean italic,
       int fieldMask) {
     checkOpen();
+    long startedAtNs = System.nanoTime();
     boolean applied = LibassNative.nativeSetStyle(nativeHandle, fontName, fontSize, primaryColor,
         outlineColor, backgroundColor, borderSize, bold, italic, fieldMask);
     if (!applied) return false;
-    // libass bakes ass_process_force_style into each parsed track, so a field that stops being
-    // forced (Reset, or a default picked again) cannot be un-forced in place. Rebuilding the
-    // tracks from their documents and replaying the samples rebuilds them untouched, which is
-    // what shows the script's original styling again.
-    if ((styleFieldMask & ~fieldMask) != 0) rebuildTracks();
+    // A field that stops being forced is un-forced by the native side, which restores the styles it
+    // captured when the track was parsed: one pass over the styles, no re-parse and no sample
+    // replay. Rebuilding here instead is what stalled the picture for seconds on every override
+    // toggle, on tracks whose sample list had grown with the movie.
     styleFieldMask = fieldMask;
+    long elapsedMs = (System.nanoTime() - startedAtNs) / 1_000_000L;
+    if (elapsedMs >= 50) {
+      Log.i(TAG, "setStyle mask=" + fieldMask + " took " + elapsedMs + "ms");
+    }
     return true;
   }
 

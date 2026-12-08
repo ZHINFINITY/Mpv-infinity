@@ -95,9 +95,9 @@ fun SubtitlesMiscellaneousCard(
           onValueChange = {
             pendingOverride = it
             preferences.overrideAssSubs.set(it)
-            // No position work here: it re-pushed an unchanged sub-pos (another hard subtitle
-            // reload) and reading it took the mpv core lock on the UI thread.
-            viewModel.refreshAssStyleOverrides()
+            // No position or style work here: the mode is one property per lane, written on its own
+            // thread, so the tap lands at once instead of behind the shared style worker.
+            viewModel.refreshAssOverride()
           },
           title = { Text(stringResource(R.string.player_sheets_sub_override_ass)) },
         )

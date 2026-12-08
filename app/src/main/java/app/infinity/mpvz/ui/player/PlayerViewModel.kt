@@ -244,6 +244,17 @@ class PlayerViewModel(
   }
 
   /**
+   * Applies the override switch alone, for a tap on the switch itself.
+   *
+   * The style fields do not depend on the mode, and a tap that went through [refreshAssStyleOverrides]
+   * waited for a style rebuild on the shared worker before the mode reached mpv — the switch then
+   * looked dead and the previous line stayed on screen for the length of that wait.
+   */
+  fun refreshAssOverride() {
+    applySubtitleOverrides(subtitlesPreferences.overrideAssSubs.get())
+  }
+
+  /**
    * Applies one style field from a slider drag (colour, font size, border size …).
    *
    * The cards used to write the property themselves and then call [refreshAssStyleOverrides] on
@@ -1975,10 +1986,9 @@ class PlayerViewModel(
     // mpv.conf-owned option can leave the engine on the old mode with the cache saying otherwise.
     viewModelScope.launch {
       subtitlesPreferences.overrideAssSubs.changes().drop(1).collect { enabled ->
-        PlaybackSession.runOnSubtitleStyleWorker {
-          applySubtitleLiveStyle(subtitlesPreferences, java.io.File(appContext.filesDir, "fonts/"))
-          applySubtitleOverrides(enabled)
-        }
+        // The switch already wrote this on the tap; the cache turns this repeat into a no-op instead
+        // of a second hard subtitle reload in mpv.
+        applySubtitleOverrides(enabled)
       }
     }
     }

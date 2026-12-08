@@ -1186,10 +1186,11 @@ class MPVView(
     // the per-file re-apply can never disagree about which ASS mode is in effect.
     val assOverride = subtitleAssOverrideValue(subtitlesPreferences.overrideAssSubs.get())
     PlaybackSession.setOptionString("sub-ass-override", assOverride)
-    // Both lanes start in the same mode as the switch: pinning the secondary lane to `force` made
-    // a selected secondary replace the script's styling while the override switch said off.
-    PlaybackSession.setOptionString("secondary-sub-ass-override", assOverride)
+    // The switch owns the primary lane only. The secondary lane is a read-along translation, so it
+    // always takes the user's typography; its constant value is also why picking one writes nothing.
+    PlaybackSession.setOptionString("secondary-sub-ass-override", SECONDARY_SUBTITLE_ASS_OVERRIDE)
     resetAppliedSubtitleLiveStyle()
+    resetSecondaryLaneCache()
 
     // Shared MPV typography options plus supported secondary position and scale options.
     val fontSize = subtitlesPreferences.fontSize.get().toString()
@@ -1245,6 +1246,15 @@ class MPVView(
     PlaybackSession.setOptionString("sub-ass-force-margins", scaleByWindow)
     PlaybackSession.setOptionString("secondary-sub-scale", secondarySubScale.toString())
     PlaybackSession.setOptionString("secondary-sub-pos", secondarySubPos.toString())
+    // A fresh core was just pinned with every hard subtitle option above, so record them: the first
+    // apply of the session must not re-push unchanged values, which reload the subtitle track once
+    // per field and leave the previous cue on the frozen frame.
+    primeAppliedSubtitleOptions(
+      style = subtitleLiveStyle(subtitlesPreferences).toMpvOptions(fontsDir),
+      primaryPosition = subPos,
+      secondaryPosition = secondarySubPos,
+      overrideValue = assOverride,
+    )
   }
 
   fun applyAnime4KShaders() {

@@ -264,7 +264,7 @@ object PlaybackSession : MPVLib.EventObserver {
   private var initialized = false
   @Volatile
   private var activeSurfaceFrameRateHintHz: Double? = null
-  private var nativeCoreReady = false
+  @Volatile private var nativeCoreReady = false
   private var applicationContext: Context? = null
   private var desiredVideoOutput = "gpu"
   private var activeCoreConfigurationKey: String? = null
@@ -1522,6 +1522,35 @@ object PlaybackSession : MPVLib.EventObserver {
     // and never re-queued, leaving the slider value the user saw unapplied in mpv.
     synchronized(subtitleStylePendingLock) { subtitleStylePending[property] = value }
     scheduleSubtitleStyleDrain()
+  }
+
+  private val subtitleOverrideWorker =
+    java.util.concurrent.Executors.newSingleThreadExecutor { runnable ->
+      Thread(runnable, "mpvz-subtitle-override").apply { isDaemon = true }
+    }
+
+  /**
+   * Writes an ASS-override property on its own ordered thread.
+   *
+   * [setSubtitleStyleProperty] shares one worker thread with every slider tick and style rebuild, so
+   * a mode change queued behind one of those did not reach mpv for seconds: the switch looked dead
+   * and the lane stayed on the old mode until the queue drained. A mode change is one property per
+   * lane and needs no queue or debounce — only its own thread, which keeps the two lanes in order.
+   */
+  fun setSubtitleOverrideProperty(
+    property: String,
+    value: String,
+  ) {
+    if (MpvConfigOverridePolicy.isOwnedByMpvConf(property)) return
+    subtitleOverrideWorker.execute {
+      // Deliberately not under nativeLock. mpv's own core lock already serialises the call, but the
+      // mode change is a hard subtitle update that can run for most of a second, and holding our
+      // lock across it stopped every callback that needs it: a toggle's log shows the decoder input
+      // starved ("Input time interval reaches 803ms") and mpv reporting A/V desynchronisation while
+      // the picture sat still.
+      if (!nativeCoreReady) return@execute
+      MPVLib.setPropertyString(property, value)
+    }
   }
 
   private fun takePendingSubtitleStyleBatch(): HashMap<String, Any> =
