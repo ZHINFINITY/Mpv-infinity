@@ -276,9 +276,17 @@ fun isSecondarySubtitleActive(): Boolean = isSecondaryLaneActive()
  */
 fun subtitleAssOverrideValue(overrideAssSubs: Boolean): String = if (overrideAssSubs) "force" else "scale"
 
-/** The mode the current core was last told to use; null after a core reset. */
+/** The mode each lane was last told to use; both null after a core reset. */
 @Volatile
-private var appliedSubtitleAssOverride: String? = null
+private var appliedPrimaryAssOverride: String? = null
+
+@Volatile
+private var appliedSecondaryAssOverride: String? = null
+
+/** A lane that was just picked must be told the mode before it renders a cue. */
+internal fun resetSecondaryLaneAssOverride() {
+  appliedSecondaryAssOverride = null
+}
 
 /**
  * The scale a lane is currently using, for gesture hitboxes outside this file.
@@ -300,12 +308,17 @@ internal fun subtitleScaleForGesture(secondary: Boolean): Float =
  */
 fun applySubtitleOverrides(overrideAssSubs: Boolean) {
   val value = subtitleAssOverrideValue(overrideAssSubs)
-  // One write per mode change: the switch and the stored-preference collector both call this, and a
-  // second hard subtitle reload for a value mpv already has is what made a tap freeze the picture.
-  if (appliedSubtitleAssOverride == value) return
-  appliedSubtitleAssOverride = value
-  PlaybackSession.setSubtitleOverrideProperty("sub-ass-override", value)
-  PlaybackSession.setSubtitleOverrideProperty("secondary-sub-ass-override", value)
+  // Each write is one full subtitle re-init, and the switch plus the stored-preference collector both
+  // call this: a lane already on this mode is skipped, and a lane with no track is skipped too — its
+  // write would reload subtitles for nothing.
+  if (appliedPrimaryAssOverride != value) {
+    appliedPrimaryAssOverride = value
+    PlaybackSession.setSubtitleOverrideProperty("sub-ass-override", value)
+  }
+  if (isSecondarySubtitleActive() && appliedSecondaryAssOverride != value) {
+    appliedSecondaryAssOverride = value
+    PlaybackSession.setSubtitleOverrideProperty("secondary-sub-ass-override", value)
+  }
 }
 
 /** mpv colour literal: `#AARRGGBB`. */
@@ -424,7 +437,8 @@ private var appliedSubtitlePositions: Map<String, Int> = emptyMap()
 fun resetAppliedSubtitleLiveStyle() {
   appliedSubtitleLiveStyle = emptyMap()
   appliedSubtitlePositions = emptyMap()
-  appliedSubtitleAssOverride = null
+  appliedPrimaryAssOverride = null
+  appliedSecondaryAssOverride = null
 }
 
 /**
@@ -448,7 +462,8 @@ fun primeAppliedSubtitleOptions(
     "sub-pos" to primaryPosition,
     "secondary-sub-pos" to secondaryPosition,
   )
-  appliedSubtitleAssOverride = overrideValue
+  appliedPrimaryAssOverride = overrideValue
+  appliedSecondaryAssOverride = overrideValue
 }
 
 /**

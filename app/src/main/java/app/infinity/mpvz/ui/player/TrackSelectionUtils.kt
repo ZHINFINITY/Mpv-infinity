@@ -42,7 +42,11 @@ internal fun setTrackSelectionId(
   id: Int?,
 ) {
   val value = id?.takeIf { it > 0 }?.toString() ?: "no"
-  if (property == "secondary-sid") secondarySubtitleId = id?.takeIf { it > 0 } ?: 0
+  if (property == "secondary-sid") {
+    secondarySubtitleId = id?.takeIf { it > 0 } ?: 0
+    // The lane was not rendering before, so it was never told the current mode.
+    resetSecondaryLaneAssOverride()
+  }
   PlaybackSession.setPropertyString(property, value)
 }
 

@@ -23,8 +23,67 @@ struct Track {
   bool enabled = true;
 #if MEDIA3_LIBASS_HAS_NATIVE
   ASS_Track* ass = nullptr;
+  // Style values as the script wrote them, before any forced override was applied. libass bakes a
+  // forced style into the parsed styles and cannot un-force it in place, so restoring these is what
+  // brings the script's own font, colours and border back when the override switch goes off —
+  // without re-parsing the track and replaying every sample, which stalled the picture for seconds.
+  struct StylePristine {
+    std::string fontName;
+    double fontSize = 0;
+    uint32_t primaryColour = 0;
+    uint32_t outlineColour = 0;
+    uint32_t backColour = 0;
+    int bold = 0;
+    int italic = 0;
+    int borderStyle = 0;
+    double outline = 0;
+  };
+  std::vector<StylePristine> pristine;
 #endif
 };
+
+#if MEDIA3_LIBASS_HAS_NATIVE
+// Captures what the script itself asked for, before any forced override is applied.
+void capturePristineStyles(Track& track) {
+  track.pristine.clear();
+  if (!track.ass) return;
+  for (int i = 0; i < track.ass->n_styles; ++i) {
+    ASS_Style& style = track.ass->styles[i];
+    Track::StylePristine pristine;
+    if (style.FontName) pristine.fontName = style.FontName;
+    pristine.fontSize = style.FontSize;
+    pristine.primaryColour = style.PrimaryColour;
+    pristine.outlineColour = style.OutlineColour;
+    pristine.backColour = style.BackColour;
+    pristine.bold = style.Bold;
+    pristine.italic = style.Italic;
+    pristine.borderStyle = style.BorderStyle;
+    pristine.outline = style.Outline;
+    track.pristine.push_back(std::move(pristine));
+  }
+}
+
+// Puts the script's own values back before the current override list is applied again, so a field
+// the user stops forcing returns to the script instead of keeping its last forced value.
+void restorePristineStyles(Track& track) {
+  if (!track.ass || track.pristine.size() != static_cast<size_t>(track.ass->n_styles)) return;
+  for (int i = 0; i < track.ass->n_styles; ++i) {
+    ASS_Style& style = track.ass->styles[i];
+    const Track::StylePristine& pristine = track.pristine[i];
+    free(style.FontName);
+    style.FontName = strdup(pristine.fontName.c_str());
+    style.FontSize = pristine.fontSize;
+    style.PrimaryColour = pristine.primaryColour;
+    style.OutlineColour = pristine.outlineColour;
+    style.BackColour = pristine.backColour;
+    style.Bold = pristine.bold;
+    style.Italic = pristine.italic;
+    style.BorderStyle = pristine.borderStyle;
+    style.Outline = pristine.outline;
+  }
+}
+#endif
+
 struct Renderer {
   // Guards the renderer, tracks and the scratch frame. Held only for rasterisation, never while
   // waiting on the surface: a style update (one per slider tick) must not queue behind a blocked
@@ -389,8 +448,15 @@ Java_androidx_media3_subtitle_libass_LibassNative_nativeSetStyle(JNIEnv* env, jc
   // Overrides are normally consumed when a track is parsed. Tracks here live across style
   // changes, so re-apply them in place; re-parsing every track from its original bytes
   // (the previous approach) dropped all streamed events and blocked the render loop.
+  //
+  // The script's own values go back first: libass cannot un-force a style in place, and the previous
+  // behaviour re-parsed the whole track and replayed every sample on the way from forced back to the
+  // script's styling — the seconds-long stall the override switch showed. Restoring the captured
+  // styles costs one pass over the styles and leaves the events untouched.
   for (auto& track : state->tracks) {
-    if (track.ass) ass_process_force_style(track.ass);
+    if (!track.ass) continue;
+    restorePristineStyles(track);
+    ass_process_force_style(track.ass);
   }
   // A style tick must always reach the screen: repaint on the next frame even when libass
   // happens to report no pixel change.
@@ -420,6 +486,7 @@ Java_androidx_media3_subtitle_libass_LibassNative_nativeAddTrack(JNIEnv* env, jc
   // Style overrides (ass_set_style_overrides) are consumed when a track is parsed, and the
   // app sets them before any track exists; apply them to this track as well so the user's
   // font/size/colours reach subtitles added after the last setStyle call.
+  capturePristineStyles(track);
   ass_process_force_style(track.ass);
 #else
   (void)env;

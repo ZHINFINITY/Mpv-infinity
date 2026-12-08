@@ -1039,7 +1039,7 @@ class PlayerFollowupUiContractTest {
     // One value for both lanes, `force` only when the switch is on; a selected secondary lane must
     // not fold itself into `force`, and no write happens when the value is already in effect.
     assertTrue(positioning.contains("fun subtitleAssOverrideValue(overrideAssSubs: Boolean): String ="))
-    assertTrue(positioning.contains("if (appliedSubtitleAssOverride == value) return"))
+    assertTrue(positioning.contains("if (appliedPrimaryAssOverride != value) {"))
     assertTrue(positioning.contains("PlaybackSession.setSubtitleOverrideProperty(\"sub-ass-override\", value)"))
     assertTrue(positioning.contains("PlaybackSession.setSubtitleOverrideProperty(\"secondary-sub-ass-override\", value)"))
     assertFalse(positioning.contains("secondarySubtitleActive"))
@@ -1164,7 +1164,7 @@ class PlayerFollowupUiContractTest {
     assertTrue(positioning.contains("appliedSubtitleLiveStyle = style"))
     assertTrue(positioning.contains("\"sub-pos\" to primaryPosition"))
     assertTrue(positioning.contains("\"secondary-sub-pos\" to secondaryPosition"))
-    assertTrue(positioning.contains("appliedSubtitleAssOverride = overrideValue"))
+    assertTrue(positioning.contains("appliedPrimaryAssOverride = overrideValue"))
     // The primer must not stop the writer from pushing a field that really changed.
     assertTrue(
       positioning.contains(
@@ -1193,9 +1193,10 @@ class PlayerFollowupUiContractTest {
     )
     assertFalse(apply.contains("runOnSubtitleStyleWorker"))
     assertFalse(apply.contains("setSubtitleStyleProperty"))
-    // One write per mode change: the collector's repeat of the switch's call must be a no-op, not a
-    // second hard subtitle reload.
-    assertTrue(apply.contains("if (appliedSubtitleAssOverride == value) return"))
+    // A lane already on this mode is skipped, and a lane with no track is skipped too; both writes
+    // are one full subtitle re-init each.
+    assertTrue(apply.contains("if (appliedPrimaryAssOverride != value) {"))
+    assertTrue(apply.contains("if (isSecondarySubtitleActive() && appliedSecondaryAssOverride != value) {"))
 
     val writer = session.substringAfter("fun setSubtitleOverrideProperty(").substringBefore("\n  }\n")
     assertTrue(writer.contains("withCore(Unit) { MPVLib.setPropertyString(property, value) }"))
