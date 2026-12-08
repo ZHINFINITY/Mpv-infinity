@@ -747,7 +747,7 @@ class PlayerFollowupUiContractTest {
     // is what made the sliders and the picture lag behind.
     assertTrue(
       positioning.contains(
-        "if (previous[option] != value) PlaybackSession.setSubtitleStyleProperty(option, value)",
+        "if (previous[option] != effective) PlaybackSession.setSubtitleStyleProperty(option, effective)",
       ),
     )
     assertTrue(read("app/src/main/java/app/infinity/mpvz/ui/player/MPVView.kt").contains("resetAppliedSubtitleLiveStyle()"))
