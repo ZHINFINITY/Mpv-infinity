@@ -168,7 +168,7 @@ fun SortDialog(
 
           if (layoutModeSelector != null) {
             HorizontalDivider(modifier = Modifier.padding(top = 10.dp))
-            DialogSectionTitle(text = layoutModeSelector.label)
+            DialogSectionTitle(text = sortSheetText(layoutModeSelector.label))
             SingleChoiceSegmentedButtonRow(
               modifier = Modifier.fillMaxWidth(),
             ) {
