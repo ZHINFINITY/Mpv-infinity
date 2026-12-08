@@ -399,7 +399,7 @@ private fun SortTypeSelector(
           )
         }
         Text(
-          text = type,
+          text = sortSheetText(type),
           style = MaterialTheme.typography.labelSmall,
           fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
           color =

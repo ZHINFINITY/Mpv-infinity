@@ -2500,4 +2500,18 @@
   <item quantity="one">%1$d cột</item>
   <item quantity="other">%1$d cột</item>
 </plurals>
+<string name="home_search_audiobook_placeholder">Tìm thư mục và tệp sách nói</string>
+<string name="home_title_audiobooks">Sách nói</string>
+<string name="home_empty_search_audiobook">Không có thư mục hoặc tệp sách nói nào khớp với tìm kiếm của bạn</string>
+<string name="home_empty_search_audio">Không có thư mục nhạc hoặc bài hát nào khớp với tìm kiếm của bạn</string>
+<string name="home_empty_search_video">Không có thư mục hoặc video nào khớp với tìm kiếm của bạn</string>
+<string name="home_scanning_audiobooks_title">Đang quét sách nói</string>
+<string name="home_scanning_songs_title">Đang quét bài hát</string>
+<string name="home_scanning_audiobook_message">Vui lòng chờ trong khi chúng tôi tìm trong thư mục sách nói đã chọn</string>
+<string name="home_scanning_message">Vui lòng chờ trong khi chúng tôi tìm trên thiết bị của bạn</string>
+<string name="home_empty_audiobook_title">Không tìm thấy thư mục sách nói nào</string>
+<string name="home_empty_songs_title">Không tìm thấy thư mục bài hát nào</string>
+<string name="home_empty_audiobook_message">Chọn một thư mục sách nói để xem các thư mục và tệp của nó tại đây</string>
+<string name="home_empty_audio_message">Thêm tệp âm thanh vào thiết bị để xem tại đây</string>
+<string name="home_empty_video_message">Thêm tệp video vào thiết bị để xem tại đây</string>
 </resources>

@@ -2514,4 +2514,18 @@
   <item quantity="many">%1$d kolumn</item>
   <item quantity="other">%1$d kolumny</item>
 </plurals>
+<string name="home_search_audiobook_placeholder">Szukaj folderów i plików audiobooków</string>
+<string name="home_title_audiobooks">Audiobooki</string>
+<string name="home_empty_search_audiobook">Brak folderów lub plików audiobooków pasujących do wyszukiwania</string>
+<string name="home_empty_search_audio">Brak folderów muzycznych lub utworów pasujących do wyszukiwania</string>
+<string name="home_empty_search_video">Brak folderów lub filmów pasujących do wyszukiwania</string>
+<string name="home_scanning_audiobooks_title">Skanowanie audiobooków</string>
+<string name="home_scanning_songs_title">Skanowanie utworów</string>
+<string name="home_scanning_audiobook_message">Zaczekaj, przeszukujemy wybrany folder audiobooków</string>
+<string name="home_scanning_message">Zaczekaj, przeszukujemy Twoje urządzenie</string>
+<string name="home_empty_audiobook_title">Nie znaleziono folderów audiobooków</string>
+<string name="home_empty_songs_title">Nie znaleziono folderów utworów</string>
+<string name="home_empty_audiobook_message">Wybierz folder audiobooka, aby zobaczyć jego foldery i pliki tutaj</string>
+<string name="home_empty_audio_message">Dodaj pliki audio na urządzenie, aby zobaczyć je tutaj</string>
+<string name="home_empty_video_message">Dodaj pliki wideo na urządzenie, aby zobaczyć je tutaj</string>
 </resources>

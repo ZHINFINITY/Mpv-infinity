@@ -2596,4 +2596,18 @@
   <item quantity="one">%1$d col</item>
   <item quantity="other">%1$d cols</item>
 </plurals>
+<string name="home_search_audiobook_placeholder">Search audiobook folders and files</string>
+<string name="home_title_audiobooks">Audiobooks</string>
+<string name="home_empty_search_audiobook">No audiobook folders or files match your search query</string>
+<string name="home_empty_search_audio">No audio folders or songs match your search query</string>
+<string name="home_empty_search_video">No folders or videos match your search query</string>
+<string name="home_scanning_audiobooks_title">Scanning for audiobooks</string>
+<string name="home_scanning_songs_title">Scanning for songs</string>
+<string name="home_scanning_audiobook_message">Please wait while we search the selected audiobook folder</string>
+<string name="home_scanning_message">Please wait while we search your device</string>
+<string name="home_empty_audiobook_title">No audiobook folders found</string>
+<string name="home_empty_songs_title">No song folders found</string>
+<string name="home_empty_audiobook_message">Choose an audiobook folder to see its folders and files here</string>
+<string name="home_empty_audio_message">Add some audio files to your device to see them here</string>
+<string name="home_empty_video_message">Add some video files to your device to see them here</string>
 </resources>

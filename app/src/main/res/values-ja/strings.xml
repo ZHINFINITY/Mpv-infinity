@@ -2515,4 +2515,18 @@
   <item quantity="one">%1$d 列</item>
   <item quantity="other">%1$d 列</item>
 </plurals>
+<string name="home_search_audiobook_placeholder">オーディオブックのフォルダとファイルを検索</string>
+<string name="home_title_audiobooks">オーディオブック</string>
+<string name="home_empty_search_audiobook">検索に一致するオーディオブックのフォルダやファイルはありません</string>
+<string name="home_empty_search_audio">検索に一致する音楽フォルダや曲はありません</string>
+<string name="home_empty_search_video">検索に一致するフォルダや動画はありません</string>
+<string name="home_scanning_audiobooks_title">オーディオブックをスキャン中</string>
+<string name="home_scanning_songs_title">曲をスキャン中</string>
+<string name="home_scanning_audiobook_message">選択したオーディオブックのフォルダを検索しています</string>
+<string name="home_scanning_message">デバイスを検索しています</string>
+<string name="home_empty_audiobook_title">オーディオブックのフォルダが見つかりません</string>
+<string name="home_empty_songs_title">曲のフォルダが見つかりません</string>
+<string name="home_empty_audiobook_message">オーディオブックのフォルダを選ぶと、そのフォルダやファイルがここに表示されます</string>
+<string name="home_empty_audio_message">音声ファイルをデバイスに追加するとここに表示されます</string>
+<string name="home_empty_video_message">動画ファイルをデバイスに追加するとここに表示されます</string>
 </resources>

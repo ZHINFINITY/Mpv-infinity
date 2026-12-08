@@ -2515,4 +2515,18 @@ Reinicie o aplicativo para que todas as alterações entrem em vigor.</string>
   <item quantity="one">%1$d coluna</item>
   <item quantity="other">%1$d colunas</item>
 </plurals>
+<string name="home_search_audiobook_placeholder">Pesquisar pastas e arquivos de audiolivros</string>
+<string name="home_title_audiobooks">Audiolivros</string>
+<string name="home_empty_search_audiobook">Nenhuma pasta ou arquivo de audiolivro corresponde à sua pesquisa</string>
+<string name="home_empty_search_audio">Nenhuma pasta de músicas ou música corresponde à sua pesquisa</string>
+<string name="home_empty_search_video">Nenhuma pasta ou vídeo corresponde à sua pesquisa</string>
+<string name="home_scanning_audiobooks_title">Verificando audiolivros</string>
+<string name="home_scanning_songs_title">Verificando músicas</string>
+<string name="home_scanning_audiobook_message">Aguarde enquanto procuramos na pasta de audiolivro selecionada</string>
+<string name="home_scanning_message">Aguarde enquanto procuramos no seu dispositivo</string>
+<string name="home_empty_audiobook_title">Nenhuma pasta de audiolivro encontrada</string>
+<string name="home_empty_songs_title">Nenhuma pasta de músicas encontrada</string>
+<string name="home_empty_audiobook_message">Escolha uma pasta de audiolivro para ver as pastas e os arquivos dela aqui</string>
+<string name="home_empty_audio_message">Adicione arquivos de áudio ao seu dispositivo para vê-los aqui</string>
+<string name="home_empty_video_message">Adicione arquivos de vídeo ao seu dispositivo para vê-los aqui</string>
 </resources>

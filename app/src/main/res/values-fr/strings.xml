@@ -2515,4 +2515,18 @@ Veuillez redémarrer l’application pour appliquer toutes les modifications.</s
   <item quantity="one">%1$d colonne</item>
   <item quantity="other">%1$d colonnes</item>
 </plurals>
+<string name="home_search_audiobook_placeholder">Rechercher des dossiers et fichiers de livres audio</string>
+<string name="home_title_audiobooks">Livres audio</string>
+<string name="home_empty_search_audiobook">Aucun dossier ni fichier de livre audio ne correspond à votre recherche</string>
+<string name="home_empty_search_audio">Aucun dossier ni morceau ne correspond à votre recherche</string>
+<string name="home_empty_search_video">Aucun dossier ni vidéo ne correspond à votre recherche</string>
+<string name="home_scanning_audiobooks_title">Analyse des livres audio</string>
+<string name="home_scanning_songs_title">Analyse des morceaux</string>
+<string name="home_scanning_audiobook_message">Veuillez patienter pendant la recherche dans le dossier de livre audio sélectionné</string>
+<string name="home_scanning_message">Veuillez patienter pendant la recherche sur votre appareil</string>
+<string name="home_empty_audiobook_title">Aucun dossier de livre audio trouvé</string>
+<string name="home_empty_songs_title">Aucun dossier de morceaux trouvé</string>
+<string name="home_empty_audiobook_message">Choisissez un dossier de livre audio pour voir ses dossiers et fichiers ici</string>
+<string name="home_empty_audio_message">Ajoutez des fichiers audio à votre appareil pour les voir ici</string>
+<string name="home_empty_video_message">Ajoutez des fichiers vidéo à votre appareil pour les voir ici</string>
 </resources>

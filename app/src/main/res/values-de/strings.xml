@@ -2515,4 +2515,18 @@ Bitte starten Sie die App neu, damit alle Änderungen wirksam werden.</string>
   <item quantity="one">%1$d Spalte</item>
   <item quantity="other">%1$d Spalten</item>
 </plurals>
+<string name="home_search_audiobook_placeholder">Hörbuchordner und -dateien durchsuchen</string>
+<string name="home_title_audiobooks">Hörbücher</string>
+<string name="home_empty_search_audiobook">Keine Hörbuchordner oder -dateien entsprechen deiner Suche</string>
+<string name="home_empty_search_audio">Keine Musikordner oder Songs entsprechen deiner Suche</string>
+<string name="home_empty_search_video">Keine Ordner oder Videos entsprechen deiner Suche</string>
+<string name="home_scanning_audiobooks_title">Hörbücher werden gescannt</string>
+<string name="home_scanning_songs_title">Songs werden gescannt</string>
+<string name="home_scanning_audiobook_message">Bitte warte, während wir den ausgewählten Hörbuchordner durchsuchen</string>
+<string name="home_scanning_message">Bitte warte, während wir dein Gerät durchsuchen</string>
+<string name="home_empty_audiobook_title">Keine Hörbuchordner gefunden</string>
+<string name="home_empty_songs_title">Keine Songordner gefunden</string>
+<string name="home_empty_audiobook_message">Wähle einen Hörbuchordner, um seine Ordner und Dateien hier zu sehen</string>
+<string name="home_empty_audio_message">Füge deinem Gerät Audiodateien hinzu, um sie hier zu sehen</string>
+<string name="home_empty_video_message">Füge deinem Gerät Videodateien hinzu, um sie hier zu sehen</string>
 </resources>

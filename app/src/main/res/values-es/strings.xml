@@ -2515,4 +2515,18 @@ Reinicia la aplicación para que se apliquen todos los cambios.</string>
   <item quantity="one">%1$d columna</item>
   <item quantity="other">%1$d columnas</item>
 </plurals>
+<string name="home_search_audiobook_placeholder">Buscar carpetas y archivos de audiolibros</string>
+<string name="home_title_audiobooks">Audiolibros</string>
+<string name="home_empty_search_audiobook">No hay carpetas ni archivos de audiolibros que coincidan con tu búsqueda</string>
+<string name="home_empty_search_audio">No hay carpetas ni canciones que coincidan con tu búsqueda</string>
+<string name="home_empty_search_video">No hay carpetas ni vídeos que coincidan con tu búsqueda</string>
+<string name="home_scanning_audiobooks_title">Escaneando audiolibros</string>
+<string name="home_scanning_songs_title">Escaneando canciones</string>
+<string name="home_scanning_audiobook_message">Espera mientras buscamos en la carpeta de audiolibros seleccionada</string>
+<string name="home_scanning_message">Espera mientras buscamos en tu dispositivo</string>
+<string name="home_empty_audiobook_title">No se encontraron carpetas de audiolibros</string>
+<string name="home_empty_songs_title">No se encontraron carpetas de canciones</string>
+<string name="home_empty_audiobook_message">Elige una carpeta de audiolibros para ver sus carpetas y archivos aquí</string>
+<string name="home_empty_audio_message">Añade archivos de audio a tu dispositivo para verlos aquí</string>
+<string name="home_empty_video_message">Añade archivos de vídeo a tu dispositivo para verlos aquí</string>
 </resources>

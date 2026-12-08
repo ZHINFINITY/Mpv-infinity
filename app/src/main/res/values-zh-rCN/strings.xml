@@ -2515,4 +2515,18 @@
   <item quantity="one">%1$d 列</item>
   <item quantity="other">%1$d 列</item>
 </plurals>
+<string name="home_search_audiobook_placeholder">搜索有声读物文件夹和文件</string>
+<string name="home_title_audiobooks">有声读物</string>
+<string name="home_empty_search_audiobook">没有与搜索匹配的有声读物文件夹或文件</string>
+<string name="home_empty_search_audio">没有与搜索匹配的音乐文件夹或歌曲</string>
+<string name="home_empty_search_video">没有与搜索匹配的文件夹或视频</string>
+<string name="home_scanning_audiobooks_title">正在扫描有声读物</string>
+<string name="home_scanning_songs_title">正在扫描歌曲</string>
+<string name="home_scanning_audiobook_message">请稍候，正在搜索所选的有声读物文件夹</string>
+<string name="home_scanning_message">请稍候，正在搜索您的设备</string>
+<string name="home_empty_audiobook_title">未找到有声读物文件夹</string>
+<string name="home_empty_songs_title">未找到歌曲文件夹</string>
+<string name="home_empty_audiobook_message">选择一个有声读物文件夹，其文件夹和文件将显示在这里</string>
+<string name="home_empty_audio_message">向设备添加一些音频文件即可在这里查看</string>
+<string name="home_empty_video_message">向设备添加一些视频文件即可在这里查看</string>
 </resources>

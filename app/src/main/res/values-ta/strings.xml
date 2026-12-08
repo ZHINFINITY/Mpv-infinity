@@ -2500,4 +2500,18 @@
   <item quantity="one">%1$d நெடுவரிசை</item>
   <item quantity="other">%1$d நெடுவரிசைகள்</item>
 </plurals>
+<string name="home_search_audiobook_placeholder">ஒலிப்புத்தக கோப்புறைகளையும் கோப்புகளையும் தேடு</string>
+<string name="home_title_audiobooks">ஒலிப்புத்தகங்கள்</string>
+<string name="home_empty_search_audiobook">உங்கள் தேடலுடன் பொருந்தும் ஒலிப்புத்தக கோப்புறை அல்லது கோப்பு இல்லை</string>
+<string name="home_empty_search_audio">உங்கள் தேடலுடன் பொருந்தும் இசை கோப்புறை அல்லது பாடல் இல்லை</string>
+<string name="home_empty_search_video">உங்கள் தேடலுடன் பொருந்தும் கோப்புறை அல்லது வீடியோ இல்லை</string>
+<string name="home_scanning_audiobooks_title">ஒலிப்புத்தகங்களை ஸ்கேன் செய்கிறது</string>
+<string name="home_scanning_songs_title">பாடல்களை ஸ்கேன் செய்கிறது</string>
+<string name="home_scanning_audiobook_message">தேர்ந்தெடுத்த ஒலிப்புத்தக கோப்புறையை தேடும் வரை காத்திருக்கவும்</string>
+<string name="home_scanning_message">உங்கள் சாதனத்தை தேடும் வரை காத்திருக்கவும்</string>
+<string name="home_empty_audiobook_title">ஒலிப்புத்தக கோப்புறைகள் எதுவும் இல்லை</string>
+<string name="home_empty_songs_title">பாடல் கோப்புறைகள் எதுவும் இல்லை</string>
+<string name="home_empty_audiobook_message">அதன் கோப்புறைகளையும் கோப்புகளையும் இங்கே காண ஒரு ஒலிப்புத்தக கோப்புறையைத் தேர்ந்தெடுக்கவும்</string>
+<string name="home_empty_audio_message">இங்கே காண உங்கள் சாதனத்தில் சில ஒலி கோப்புகளைச் சேர்க்கவும்</string>
+<string name="home_empty_video_message">இங்கே காண உங்கள் சாதனத்தில் சில வீடியோ கோப்புகளைச் சேர்க்கவும்</string>
 </resources>

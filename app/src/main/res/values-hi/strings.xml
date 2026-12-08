@@ -2500,4 +2500,18 @@
   <item quantity="one">%1$d कॉलम</item>
   <item quantity="other">%1$d कॉलम</item>
 </plurals>
+<string name="home_search_audiobook_placeholder">ऑडियोबुक फ़ोल्डर और फ़ाइलें खोजें</string>
+<string name="home_title_audiobooks">ऑडियोबुक</string>
+<string name="home_empty_search_audiobook">कोई ऑडियोबुक फ़ोल्डर या फ़ाइल आपकी खोज से मेल नहीं खाती</string>
+<string name="home_empty_search_audio">कोई ऑडियो फ़ोल्डर या गाना आपकी खोज से मेल नहीं खाता</string>
+<string name="home_empty_search_video">कोई फ़ोल्डर या वीडियो आपकी खोज से मेल नहीं खाता</string>
+<string name="home_scanning_audiobooks_title">ऑडियोबुक स्कैन हो रहे हैं</string>
+<string name="home_scanning_songs_title">गाने स्कैन हो रहे हैं</string>
+<string name="home_scanning_audiobook_message">कृपया प्रतीक्षा करें, हम चयनित ऑडियोबुक फ़ोल्डर खोज रहे हैं</string>
+<string name="home_scanning_message">कृपया प्रतीक्षा करें, हम आपके डिवाइस को खोज रहे हैं</string>
+<string name="home_empty_audiobook_title">कोई ऑडियोबुक फ़ोल्डर नहीं मिला</string>
+<string name="home_empty_songs_title">कोई गाना फ़ोल्डर नहीं मिला</string>
+<string name="home_empty_audiobook_message">यहाँ उसके फ़ोल्डर और फ़ाइलें देखने के लिए एक ऑडियोबुक फ़ोल्डर चुनें</string>
+<string name="home_empty_audio_message">यहाँ देखने के लिए अपने डिवाइस में कुछ ऑडियो फ़ाइलें जोड़ें</string>
+<string name="home_empty_video_message">यहाँ देखने के लिए अपने डिवाइस में कुछ वीडियो फ़ाइलें जोड़ें</string>
 </resources>

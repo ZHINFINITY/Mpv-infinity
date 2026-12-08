@@ -2519,4 +2519,18 @@
   <item quantity="many">%1$d عمودًا</item>
   <item quantity="other">%1$d عمود</item>
 </plurals>
+<string name="home_search_audiobook_placeholder">ابحث في مجلدات الكتب الصوتية وملفاتها</string>
+<string name="home_title_audiobooks">كتب صوتية</string>
+<string name="home_empty_search_audiobook">لا توجد مجلدات أو ملفات كتب صوتية تطابق بحثك</string>
+<string name="home_empty_search_audio">لا توجد مجلدات أو أغانٍ تطابق بحثك</string>
+<string name="home_empty_search_video">لا توجد مجلدات أو فيديوهات تطابق بحثك</string>
+<string name="home_scanning_audiobooks_title">جارٍ فحص الكتب الصوتية</string>
+<string name="home_scanning_songs_title">جارٍ فحص الأغاني</string>
+<string name="home_scanning_audiobook_message">يرجى الانتظار أثناء البحث في مجلد الكتاب الصوتي المحدد</string>
+<string name="home_scanning_message">يرجى الانتظار أثناء البحث في جهازك</string>
+<string name="home_empty_audiobook_title">لم يتم العثور على مجلدات كتب صوتية</string>
+<string name="home_empty_songs_title">لم يتم العثور على مجلدات أغانٍ</string>
+<string name="home_empty_audiobook_message">اختر مجلد كتاب صوتي لعرض مجلداته وملفاته هنا</string>
+<string name="home_empty_audio_message">أضِف بعض ملفات الصوت إلى جهازك لتظهر هنا</string>
+<string name="home_empty_video_message">أضِف بعض ملفات الفيديو إلى جهازك لتظهر هنا</string>
 </resources>

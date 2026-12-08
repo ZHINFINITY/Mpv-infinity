@@ -2500,4 +2500,18 @@
   <item quantity="one">%1$d ستون</item>
   <item quantity="other">%1$d ستون</item>
 </plurals>
+<string name="home_search_audiobook_placeholder">جستجوی پوشه‌ها و فایل‌های کتاب صوتی</string>
+<string name="home_title_audiobooks">کتاب‌های صوتی</string>
+<string name="home_empty_search_audiobook">هیچ پوشه یا فایل کتاب صوتی با جستجوی شما مطابقت ندارد</string>
+<string name="home_empty_search_audio">هیچ پوشه یا آهنگی با جستجوی شما مطابقت ندارد</string>
+<string name="home_empty_search_video">هیچ پوشه یا ویدیویی با جستجوی شما مطابقت ندارد</string>
+<string name="home_scanning_audiobooks_title">در حال بررسی کتاب‌های صوتی</string>
+<string name="home_scanning_songs_title">در حال بررسی آهنگ‌ها</string>
+<string name="home_scanning_audiobook_message">لطفاً منتظر بمانید تا در پوشه کتاب صوتی انتخاب‌شده جستجو کنیم</string>
+<string name="home_scanning_message">لطفاً منتظر بمانید تا در دستگاه شما جستجو کنیم</string>
+<string name="home_empty_audiobook_title">هیچ پوشه کتاب صوتی پیدا نشد</string>
+<string name="home_empty_songs_title">هیچ پوشه آهنگی پیدا نشد</string>
+<string name="home_empty_audiobook_message">یک پوشه کتاب صوتی انتخاب کنید تا پوشه‌ها و فایل‌هایش اینجا نمایش داده شود</string>
+<string name="home_empty_audio_message">چند فایل صوتی به دستگاه خود اضافه کنید تا اینجا نمایش داده شوند</string>
+<string name="home_empty_video_message">چند فایل ویدیویی به دستگاه خود اضافه کنید تا اینجا نمایش داده شوند</string>
 </resources>

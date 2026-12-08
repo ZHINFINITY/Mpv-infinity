@@ -2500,4 +2500,18 @@
   <item quantity="one">%1$d kolom</item>
   <item quantity="other">%1$d kolom</item>
 </plurals>
+<string name="home_search_audiobook_placeholder">Cari folder dan file buku audio</string>
+<string name="home_title_audiobooks">Buku audio</string>
+<string name="home_empty_search_audiobook">Tidak ada folder atau file buku audio yang cocok dengan pencarian Anda</string>
+<string name="home_empty_search_audio">Tidak ada folder musik atau lagu yang cocok dengan pencarian Anda</string>
+<string name="home_empty_search_video">Tidak ada folder atau video yang cocok dengan pencarian Anda</string>
+<string name="home_scanning_audiobooks_title">Memindai buku audio</string>
+<string name="home_scanning_songs_title">Memindai lagu</string>
+<string name="home_scanning_audiobook_message">Mohon tunggu, kami sedang mencari di folder buku audio yang dipilih</string>
+<string name="home_scanning_message">Mohon tunggu, kami sedang mencari di perangkat Anda</string>
+<string name="home_empty_audiobook_title">Tidak ada folder buku audio yang ditemukan</string>
+<string name="home_empty_songs_title">Tidak ada folder lagu yang ditemukan</string>
+<string name="home_empty_audiobook_message">Pilih folder buku audio untuk melihat folder dan file di sini</string>
+<string name="home_empty_audio_message">Tambahkan beberapa file audio ke perangkat Anda agar tampil di sini</string>
+<string name="home_empty_video_message">Tambahkan beberapa file video ke perangkat Anda agar tampil di sini</string>
 </resources>
