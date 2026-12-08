@@ -68,6 +68,7 @@ class Arm64WorkflowTest(unittest.TestCase):
             "scripts/mpvrx_motion_source.py",
             "scripts/patch_motion_downsample.py",
             "scripts/patch_paired_color_mask.py",
+            "scripts/patch_subtitle_soft_reinit.py",
             "scripts/prepare-mpvflow-vulkan-headers.py",
             "scripts/prepare-mpvflow.py",
             "scripts/patches/mpvlibandroid-pinned/**",

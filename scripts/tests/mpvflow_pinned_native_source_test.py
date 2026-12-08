@@ -116,6 +116,7 @@ for workflow in WORKFLOWS:
         VULKAN_HEADERS_SHA,
         "scripts/mpvrx_motion_source.py",
         "scripts/patch_paired_color_mask.py",
+        "scripts/patch_subtitle_soft_reinit.py",
         "scripts/prepare-mpvflow.py",
         "scripts/patches/mpvlibandroid-pinned/**",
         "mpvflow-arm64-runtime-v9",
