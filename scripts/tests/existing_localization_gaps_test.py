@@ -8,6 +8,9 @@ import xml.etree.ElementTree as ET
 REPO = Path(__file__).resolve().parents[2]
 ROOT = REPO / 'app/src/main/res'
 BASELINE = '9f6e58127dfa08840ac314da85e4fdbcfdbe6429'
+# Section titles the app renamed on purpose (the Filters panel became Effects), so their
+# translations follow the new canonical text instead of staying pinned to the old one.
+RENAMED_WITH_CANONICAL = {'player_sheets_filters_title'}
 LOCALES = ['ar', 'de', 'es', 'fr', 'hi', 'ja', 'pt-rBR', 'ru', 'zh-rCN']
 TOKEN = re.compile(r'%%|%(?:\d+\$)?[+#\- 0,.(\d]*[a-zA-Z]|<[^>]+>|\{[^}]+\}|@[A-Za-z0-9_./:-]+')
 
@@ -44,7 +47,7 @@ def main():
             assert name in got, (code, name)
             source = canonical.get(name)
             completed = element.tag != 'string' or source is None or (element.text or '') != (source.text or '')
-            if completed:
+            if completed and name not in RENAMED_WITH_CANONICAL:
                 assert signature(element) == signature(got[name]), f'{code}: completed value changed: {name}'
                 preserved += 1
         for name, source in canonical.items():
