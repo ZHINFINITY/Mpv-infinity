@@ -1986,9 +1986,9 @@ class PlayerViewModel(
     // mpv.conf-owned option can leave the engine on the old mode with the cache saying otherwise.
     viewModelScope.launch {
       subtitlesPreferences.overrideAssSubs.changes().drop(1).collect { enabled ->
-        // Force: the cache can agree with the stored value while the engine is still on the other
-        // mode, and that disagreement is what left the switch saying off with the override applied.
-        applySubtitleOverrides(enabled, force = true)
+        // The switch already wrote this on the tap; the cache turns this repeat into a no-op instead
+        // of a second hard subtitle reload in mpv.
+        applySubtitleOverrides(enabled)
       }
     }
     }

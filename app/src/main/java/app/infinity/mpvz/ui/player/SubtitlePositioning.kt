@@ -256,7 +256,7 @@ internal fun resolveSecondarySubtitlePosition(
     clampSubtitlePosition(automaticPosition)
   }
 
-fun isSecondarySubtitleActive(): Boolean = getTrackSelectionId("secondary-sid") > 0
+fun isSecondarySubtitleActive(): Boolean = isSecondaryLaneActive()
 
 /**
  * The single mapping from the "override ASS styling" preference to mpv's `sub-ass-override`.
@@ -298,14 +298,11 @@ internal fun subtitleScaleForGesture(secondary: Boolean): Float =
  * lanes, which is the one-second freeze while choosing a track; the write also ran on the caller's
  * thread, and the settings cards call this from the UI thread.
  */
-fun applySubtitleOverrides(
-  overrideAssSubs: Boolean,
-  force: Boolean = false,
-) {
+fun applySubtitleOverrides(overrideAssSubs: Boolean) {
   val value = subtitleAssOverrideValue(overrideAssSubs)
-  // A stored value that matches the cache can still be a lie — a new file, a core restart or an
-  // mpv.conf-owned option leaves the engine on the old mode — so the preference collector forces it.
-  if (!force && appliedSubtitleAssOverride == value) return
+  // One write per mode change: the switch and the stored-preference collector both call this, and a
+  // second hard subtitle reload for a value mpv already has is what made a tap freeze the picture.
+  if (appliedSubtitleAssOverride == value) return
   appliedSubtitleAssOverride = value
   PlaybackSession.setSubtitleOverrideProperty("sub-ass-override", value)
   PlaybackSession.setSubtitleOverrideProperty("secondary-sub-ass-override", value)

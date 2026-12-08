@@ -1190,6 +1190,7 @@ class MPVView(
     // a selected secondary replace the script's styling while the override switch said off.
     PlaybackSession.setOptionString("secondary-sub-ass-override", assOverride)
     resetAppliedSubtitleLiveStyle()
+    resetSecondaryLaneCache()
 
     // Shared MPV typography options plus supported secondary position and scale options.
     val fontSize = subtitlesPreferences.fontSize.get().toString()
