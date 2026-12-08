@@ -13,6 +13,7 @@ import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.media.MediaMuxer
 import android.net.Uri
+import app.infinity.mpvz.network.awaitText
 import app.infinity.mpvz.preferences.AiPreferences
 import app.infinity.mpvz.preferences.AiProvider
 import kotlinx.coroutines.CoroutineScope
@@ -344,8 +345,8 @@ class RealtimeSubtitleService(
             .post(bodyBuilder.build())
             .build()
 
-        val response = apiClient.newCall(request).execute()
-        val body = response.body.string()
+        val response = apiClient.newCall(request).awaitText()
+        val body = response.bodyText
         if (!response.isSuccessful) {
           throw Exception("STT failed: HTTP ${response.code} ${body.take(240)}")
         }

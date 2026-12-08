@@ -1221,4 +1221,27 @@ class PlayerFollowupUiContractTest {
     assertTrue(mpvView.contains("resetSecondaryLaneCache()"))
     assertTrue(misc.contains("viewModel.refreshAssOverride()"))
   }
+
+  // LeakCanary (OnePlus, API 37): MasterDetailViewModel#onCleared left PlayerViewModel reachable
+  // from a 'DefaultDispatcher-worker' thread. The position poller runs on that pool, and the
+  // blocking read parks the worker on PlaybackSession's fair nativeLock -- held by teardown and by
+  // subtitle hard updates -- so the worker's lambda kept the whole ViewModel alive. The poller now
+  // reads without ever waiting for that lock.
+  @Test
+  fun positionPollerNeverWaitsOnTheNativeLock() {
+    val viewModel = read("app/src/main/java/app/infinity/mpvz/ui/player/PlayerViewModel.kt")
+    val session = read("app/src/main/java/app/infinity/mpvz/ui/player/PlaybackSession.kt")
+
+    val poller = viewModel.substringAfter("viewModelScope.launch(playbackStateDispatcher) {\n      while (isActive) {")
+    val scope = poller.substringBefore("delay(intervalMs)")
+    assertTrue(scope.contains("PlaybackSession.getPropertyDoubleNow(\"time-pos\")"))
+    assertFalse(scope.contains("PlaybackSession.getPropertyDouble(\"time-pos\")"))
+
+    assertTrue(
+      session.contains(
+        "fun getPropertyDoubleNow(property: String): Double? = tryWithReadyCore(null) { MPVLib.getPropertyDouble(property) }",
+      ),
+    )
+    assertFalse(session.contains("fun getPropertyDoubleNow(property: String): Double? = withReadyCore("))
+  }
 }

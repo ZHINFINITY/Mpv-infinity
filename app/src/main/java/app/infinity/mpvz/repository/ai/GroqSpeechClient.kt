@@ -7,6 +7,7 @@
 
 package app.infinity.mpvz.repository.ai
 
+import app.infinity.mpvz.network.awaitText
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
@@ -74,8 +75,8 @@ class GroqSpeechClient(
             .post(bodyBuilder.build())
             .build()
 
-        val response = apiClient.newCall(request).execute()
-        val responseBody = response.body.string()
+        val response = apiClient.newCall(request).awaitText()
+        val responseBody = response.bodyText
         if (!response.isSuccessful) {
           throw Exception("Groq transcription failed: HTTP ${response.code} ${responseBody.take(240)}")
         }

@@ -8,6 +8,7 @@
 package app.infinity.mpvz.repository.ai
 
 import android.util.Base64
+import app.infinity.mpvz.network.awaitText
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
@@ -81,8 +82,8 @@ class OpenRouterSpeechClient(
                 .header("X-OpenRouter-Title", "MpvInfinity")
                 .post(payload.toString().toRequestBody(JSON_MEDIA_TYPE))
                 .build(),
-            ).execute()
-        val body = response.body.string()
+            ).awaitText()
+        val body = response.bodyText
         if (!response.isSuccessful) {
           throw IllegalStateException(
             "OpenRouter transcription failed ${response.code}: ${AiResponseParser.error(json, body)}",

@@ -2793,6 +2793,9 @@ object PlaybackSession : MPVLib.EventObserver {
 
   fun getPropertyStringNow(property: String): String? = tryWithReadyCore(null) { MPVLib.getPropertyString(property) }
 
+  /** Non-blocking read for pollers: never parks a dispatcher worker on [nativeLock] during teardown. */
+  fun getPropertyDoubleNow(property: String): Double? = tryWithReadyCore(null) { MPVLib.getPropertyDouble(property) }
+
   private inline fun updateState(transform: (PlaybackSessionState) -> PlaybackSessionState) {
     _state.update(transform)
   }

@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.2.8
+
+Small bug fixes and improvements.
+
+- Subtitle translation and transcription requests stop when you close the player instead of running to completion in the background. Pulling an embedded subtitle track out of the file can still take a moment, because ffmpeg's pipe read is not interruptible.
+- The player's position read no longer waits on the player engine's lock, so teardown is not held up by that read. An auto-skip seek still waits for that lock.
+
 ## 2.2.7
 
 Small bug fixes and improvements.
