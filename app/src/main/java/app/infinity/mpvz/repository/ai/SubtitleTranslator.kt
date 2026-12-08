@@ -16,6 +16,7 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import java.io.File
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.coroutines.coroutineContext
 
 /**
@@ -39,6 +40,7 @@ class SubtitleTranslator(
     trackFfIndex: Int,
     targetLanguage: String,
     overrideFontFamily: String? = null,
+    onProgress: (Float) -> Unit = {},
     onStage: (String) -> Unit,
   ): Result<File> =
     try {
@@ -67,6 +69,7 @@ class SubtitleTranslator(
         if (assContent.contains("Dialogue:")) {
           val translated =
             translateAss(assContent, targetLanguage) { done ->
+              onProgress(done)
               onStage("Translating ${(done * 100).toInt()}%")
             }
           // Write the user's chosen font into the script styles so the translated track
@@ -102,6 +105,7 @@ class SubtitleTranslator(
           if (supCues.isNotEmpty()) {
             onStage("Translating")
             val translated = translateSrt(supCues.joinToString("\n"), targetLanguage) { done ->
+              onProgress(done)
               onStage("Translating ${(done * 100).toInt()}%")
             }
             val supOut = File(workDir, "track_${streamIndex}_$targetLanguage.translated.srt")
@@ -115,6 +119,7 @@ class SubtitleTranslator(
 
         onStage("Translating")
         val translated = translateSrt(content, targetLanguage) { done ->
+          onProgress(done)
           onStage("Translating ${(done * 100).toInt()}%")
         }
         val outFile = File(workDir, "track_${streamIndex}_$targetLanguage.translated.srt")
@@ -324,7 +329,8 @@ class SubtitleTranslator(
     targetLanguage: String,
     onProgress: (Float) -> Unit,
   ) {
-    var completed = 0
+    val completed = AtomicInteger(0)
+    val published = AtomicInteger(0)
     val total = unique.size
     // Match the reference implementation: 6 workers, a hard per-request timeout and a single
     // quick retry. Aggressive retry loops trip the free endpoint's rate limit and stall runs.
@@ -362,8 +368,13 @@ class SubtitleTranslator(
                   synchronized(results) { task.lineIdxs.forEach { results[it] = value } }
                 }
               }
-              val done = synchronized(unique) { ++completed }
-              onProgress(done.toFloat() / total)
+              // Workers finish out of order, so two completions can reach here at once and
+              // the slower one would report the lower fraction second: publish only when this
+              // completion is the newest one, keeping the bar monotonic.
+              val done = completed.incrementAndGet()
+              if (done > published.getAndUpdate { previous -> maxOf(previous, done) }) {
+                onProgress(done.toFloat() / total)
+              }
             } finally {
               gate.release()
             }

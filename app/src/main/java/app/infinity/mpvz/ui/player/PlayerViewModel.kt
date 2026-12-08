@@ -3365,6 +3365,9 @@ class PlayerViewModel(
 
   private var translationJob: Job? = null
 
+  /** Bumped per translation start: a superseded run must not write progress or clear state. */
+  private val translationRun = java.util.concurrent.atomic.AtomicInteger(0)
+
   private fun translationMatchesOriginal(original: String, translated: String, target: String): Boolean {
     fun normalized(value: String) = value.trim().split(Regex("\\s+")).joinToString(" ")
     if (normalized(original).equals(normalized(translated), ignoreCase = true)) return true
@@ -3541,6 +3544,7 @@ class PlayerViewModel(
       }
 
     translationJob?.cancel()
+    val run = translationRun.incrementAndGet()
     translationJob =
       viewModelScope.launch(Dispatchers.IO) {
         _isTranslatingSub.value = true
@@ -3561,12 +3565,14 @@ class PlayerViewModel(
 
           val result =
             aiService.translateSubtitle(content, targetLanguage, extension) { progress ->
-              _translationProgress.value = progress.progress
-              _translationStatus.value =
-                buildString {
-                  append(if (progress.isResuming) "Resuming" else "Translating")
-                  append(" ${progress.completedChunks}/${progress.totalChunks}")
-                }
+              if (run == translationRun.get()) {
+                _translationProgress.value = progress.progress
+                _translationStatus.value =
+                  buildString {
+                    append(if (progress.isResuming) "Resuming" else "Translating")
+                    append(" ${progress.completedChunks}/${progress.totalChunks}")
+                  }
+              }
             }
 
           result
@@ -3597,12 +3603,15 @@ class PlayerViewModel(
             showToast("Error: ${e.message}")
           }
         } finally {
-          _isTranslatingSub.value = false
-          _translatingTrackId.value = null
-          _translatingTrackName.value = ""
-          _translationProgress.value = 0f
-          _translationStatus.value = ""
-          translationJob = null
+          // A newer run owns the state now: clearing here would blank its progress.
+          if (run == translationRun.get()) {
+            _isTranslatingSub.value = false
+            _translatingTrackId.value = null
+            _translatingTrackName.value = ""
+            _translationProgress.value = 0f
+            _translationStatus.value = ""
+            translationJob = null
+          }
         }
       }
   }
@@ -3628,6 +3637,7 @@ class PlayerViewModel(
     }
 
     translationJob?.cancel()
+    val run = translationRun.incrementAndGet()
     translationJob =
       viewModelScope.launch(Dispatchers.IO) {
         _isTranslatingSub.value = true
@@ -3643,8 +3653,9 @@ class PlayerViewModel(
               ffIndex,
               targetLanguage,
               subtitlesPreferences.font.get().ifBlank { null },
+              onProgress = { if (run == translationRun.get()) _translationProgress.value = it },
             ) { stage ->
-              _translationStatus.value = stage
+              if (run == translationRun.get()) _translationStatus.value = stage
             }
 
           result
@@ -3670,19 +3681,22 @@ class PlayerViewModel(
             showToast("Error: ${e.message}")
           }
         } finally {
-          withContext(Dispatchers.Main) {
-            _isTranslatingSub.value = false
-            _translatingTrackId.value = null
-            _translatingTrackName.value = ""
-            _translationProgress.value = 0f
-            _translationStatus.value = ""
+          if (run == translationRun.get()) {
+            withContext(Dispatchers.Main) {
+              _isTranslatingSub.value = false
+              _translatingTrackId.value = null
+              _translatingTrackName.value = ""
+              _translationProgress.value = 0f
+              _translationStatus.value = ""
+            }
+            translationJob = null
           }
-          translationJob = null
         }
       }
   }
 
   fun cancelTranslation() {
+    translationRun.incrementAndGet()
     translationJob?.cancel()
     translationJob = null
     _isTranslatingSub.value = false

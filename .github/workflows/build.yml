@@ -46,13 +46,37 @@ jobs:
         run: python3 scripts/tests/mpv645_gpu_motion_fixture.py --self-test
 
       - name: Install host build and lavapipe dependencies
+        timeout-minutes: 20
+        env:
+          DEBIAN_FRONTEND: noninteractive
         run: |
-          sudo apt-get update
-          sudo apt-get install --no-install-recommends -y \
-            build-essential git meson ninja-build pkg-config python3 \
-            libass-dev libavcodec-dev libavfilter-dev libavformat-dev libavutil-dev \
-            libswresample-dev libswscale-dev libvulkan-dev libshaderc-dev \
-            mesa-vulkan-drivers
+          set -euo pipefail
+          apt_opts=(
+            -o Acquire::Retries=5
+            -o Acquire::http::Timeout=20
+            -o Acquire::https::Timeout=20
+            -o DPkg::Lock::Timeout=120
+            -o Dpkg::Options::=--force-confdef
+            -o Dpkg::Options::=--force-confnew
+          )
+          install_deps() {
+            sudo -E timeout 720 apt-get "${apt_opts[@]}" update
+            sudo -E timeout 900 apt-get "${apt_opts[@]}" install --no-install-recommends -y \
+              build-essential git meson ninja-build pkg-config python3 \
+              libass-dev libavcodec-dev libavfilter-dev libavformat-dev libavutil-dev \
+              libswresample-dev libswscale-dev libvulkan-dev libshaderc-dev \
+              mesa-vulkan-drivers
+          }
+          for attempt in 1 2 3; do
+            echo "apt install attempt ${attempt}"
+            if install_deps; then
+              exit 0
+            fi
+            echo "apt attempt ${attempt} failed; retrying after 10s"
+            sleep 10
+          done
+          echo "apt dependency install failed three times"
+          exit 1
 
       - name: Checkout pinned MPV 645 source
         uses: actions/checkout@v6

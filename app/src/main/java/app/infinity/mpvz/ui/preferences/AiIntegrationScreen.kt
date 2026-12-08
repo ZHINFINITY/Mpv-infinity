@@ -1091,7 +1091,7 @@ val apiKeyInfo =
                     },
                     values = app.infinity.mpvz.repository.ai.SubtitleTranslationProvider.labels,
                     valueToText = { androidx.compose.ui.text.AnnotatedString(it) },
-                    title = { Text("Embedded subtitle translation provider") },
+                    title = { Text(stringResource(R.string.settings_ai_translation_provider)) },
                     summary = {
                       Text(
                         when (translationProvider) {
@@ -1117,7 +1117,7 @@ val apiKeyInfo =
                     value = embeddedTranslationEndpoint,
                     onValueChange = { preferences.embeddedSubtitleTranslationEndpoint.set(it.trim()) },
                     textToValue = { it.trim() },
-                    title = { Text("Subtitle translation endpoint") },
+                    title = { Text(stringResource(R.string.settings_ai_translation_endpoint)) },
                     summary = {
                       Text(
                         embeddedTranslationEndpoint.ifBlank { "Default: $endpointPlaceholder" },
@@ -1140,7 +1140,7 @@ val apiKeyInfo =
                       value = embeddedTranslationApiKey,
                       onValueChange = { preferences.embeddedSubtitleTranslationApiKey.set(it.trim()) },
                       textToValue = { it.trim() },
-                      title = { Text("Subtitle translation API key") },
+                      title = { Text(stringResource(R.string.settings_ai_translation_api_key)) },
                       summary = {
                         Text(
                           when {
@@ -1156,7 +1156,7 @@ val apiKeyInfo =
                           value = value,
                           onValueChange = onValueChange,
                           modifier = Modifier.fillMaxWidth(),
-                          placeholder = { Text("API key") },
+                          placeholder = { Text(stringResource(R.string.settings_ai_translation_api_key_placeholder)) },
                           singleLine = true,
                           visualTransformation = PasswordVisualTransformation(),
                         )
@@ -1171,7 +1171,7 @@ val apiKeyInfo =
                       value = embeddedTranslationModel,
                       onValueChange = { preferences.embeddedSubtitleTranslationModel.set(it.trim()) },
                       textToValue = { it.trim() },
-                      title = { Text("Subtitle translation model") },
+                      title = { Text(stringResource(R.string.settings_ai_translation_model)) },
                       summary = {
                         Text(
                           embeddedTranslationModel.ifBlank {

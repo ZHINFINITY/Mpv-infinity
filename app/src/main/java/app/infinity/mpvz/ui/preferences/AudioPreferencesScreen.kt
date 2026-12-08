@@ -345,7 +345,7 @@ object AudioPreferencesScreen : Screen {
               SwitchPreference(
                 value = audioImmersiveArtwork,
                 onValueChange = { preferences.audioImmersiveArtwork.set(it) },
-                title = { Text("Full-screen album art") },
+                title = { Text(stringResource(R.string.pref_audio_full_screen_art_title)) },
                 summary = {
                   Text(
                     "Show the album artwork full-bleed behind the player controls",
@@ -403,9 +403,9 @@ object AudioPreferencesScreen : Screen {
                 modifier = Modifier.settingsSearchTarget(R.string.pref_audio_standby_mode_title),
                 value = audioStandbyDelaySeconds.toFloat().coerceIn(1f, 60f),
                 onValueChange = { preferences.audioStandbyDelaySeconds.set(it.toInt().coerceIn(1, 60)) },
-                title = { Text("Standby delay") },
+                title = { Text(stringResource(R.string.settings_audio_standby_delay)) },
                 valueRange = 1f..60f,
-                summary = { Text("Enter standby after $audioStandbyDelaySeconds seconds of inactivity", color = MaterialTheme.colorScheme.outline) },
+                summary = { Text(stringResource(R.string.settings_audio_standby_delay_summary, audioStandbyDelaySeconds), color = MaterialTheme.colorScheme.outline) },
                 onSliderValueChange = { preferences.audioStandbyDelaySeconds.set(it.toInt().coerceIn(1, 60)) },
                 sliderValue = audioStandbyDelaySeconds.toFloat().coerceIn(1f, 60f),
               )

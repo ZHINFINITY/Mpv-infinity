@@ -222,7 +222,7 @@ class PlayerFollowupUiContractTest {
     assertTrue(editor.contains("previewTopRightButtons"))
     assertTrue(editor.contains("previewBottomLeftButtons"))
     assertTrue(editor.contains("position = playbackControlsPosition"))
-    assertTrue(preview.contains("VIDEO PLAYER"))
+    assertTrue(preview.contains("stringResource(R.string.pref_layout_preview_player_label)"))
     assertTrue(preview.contains("BoxWithConstraints("))
     assertTrue(preview.contains("frameWidth = minOf(maxWidth, if (isPortraitPreview) 190.dp else 540.dp)"))
     assertTrue(preview.contains("val sceneWidth = (if (isPortraitPreview) shortScreenEdge else longScreenEdge).dp"))

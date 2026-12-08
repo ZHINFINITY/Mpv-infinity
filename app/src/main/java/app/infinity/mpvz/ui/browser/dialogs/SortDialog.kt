@@ -126,7 +126,7 @@ fun SortDialog(
           verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
           if (showSortOptions) {
-            DialogSectionTitle(text = "Sort by")
+            DialogSectionTitle(text = sortSheetText("Sort by"))
             SortTypeSelector(
               sortType = sortType,
               onSortTypeChange = onSortTypeChange,
@@ -148,7 +148,7 @@ fun SortDialog(
 
           if (viewModeSelector != null) {
             HorizontalDivider(modifier = Modifier.padding(top = 10.dp))
-            DialogSectionTitle(text = viewModeSelector.label)
+            DialogSectionTitle(text = sortSheetText(viewModeSelector.label))
             SingleChoiceSegmentedButtonRow(
               modifier = Modifier.fillMaxWidth(),
             ) {
@@ -160,7 +160,7 @@ fun SortDialog(
                   shape = RoundedCornerShape(50),
                   colors = themedSegmentedButtonColors(borderAlpha = if (glassEnabled) 0f else 0.3f),
                 ) {
-                  Text(text = option.label)
+                  Text(text = sortSheetText(option.label))
                 }
               }
             }
@@ -168,7 +168,7 @@ fun SortDialog(
 
           if (layoutModeSelector != null) {
             HorizontalDivider(modifier = Modifier.padding(top = 10.dp))
-            DialogSectionTitle(text = layoutModeSelector.label)
+            DialogSectionTitle(text = sortSheetText(layoutModeSelector.label))
             SingleChoiceSegmentedButtonRow(
               modifier = Modifier.fillMaxWidth(),
             ) {
@@ -182,12 +182,12 @@ fun SortDialog(
                 icon = {
                   Icon(
                     imageVector = layoutModeSelector.firstOptionIcon,
-                    contentDescription = layoutModeSelector.firstOptionLabel,
+                    contentDescription = sortSheetText(layoutModeSelector.firstOptionLabel),
                     modifier = Modifier.size(16.dp),
                   )
                 },
               ) {
-                Text(text = layoutModeSelector.firstOptionLabel)
+                Text(text = sortSheetText(layoutModeSelector.firstOptionLabel))
               }
               SegmentedButton(
                 modifier = Modifier.padding(horizontal = 3.dp),
@@ -198,12 +198,12 @@ fun SortDialog(
                 icon = {
                   Icon(
                     imageVector = layoutModeSelector.secondOptionIcon,
-                    contentDescription = layoutModeSelector.secondOptionLabel,
+                    contentDescription = sortSheetText(layoutModeSelector.secondOptionLabel),
                     modifier = Modifier.size(16.dp),
                   )
                 },
               ) {
-                Text(text = layoutModeSelector.secondOptionLabel)
+                Text(text = sortSheetText(layoutModeSelector.secondOptionLabel))
               }
             }
             if (layoutModeSelector.checkboxLabel != null && layoutModeSelector.onCheckboxChange != null) {
@@ -231,7 +231,7 @@ fun SortDialog(
                 )
                 Spacer(modifier = Modifier.width(4.dp))
                 Text(
-                  text = layoutModeSelector.checkboxLabel,
+                  text = sortSheetText(layoutModeSelector.checkboxLabel),
                   style = MaterialTheme.typography.bodyMedium,
                 )
               }
@@ -269,7 +269,8 @@ fun SortDialog(
                 )
                 Icon(
                   imageVector = if (isFieldsExpanded) Icons.RoundedFilled.KeyboardArrowUp else Icons.RoundedFilled.KeyboardArrowDown,
-                  contentDescription = if (isFieldsExpanded) "Collapse" else "Expand",
+                  contentDescription =
+                    sortSheetText(if (isFieldsExpanded) "Collapse" else "Expand"),
                   tint = MaterialTheme.colorScheme.onSurfaceVariant,
                   modifier = Modifier.size(20.dp),
                 )
@@ -290,7 +291,7 @@ fun SortDialog(
                       shape = RoundedCornerShape(18.dp),
                       selected = toggle.checked,
                       onClick = { toggle.onCheckedChange(!toggle.checked) },
-                      label = { Text(text = toggle.label) },
+                      label = { Text(text = sortSheetText(toggle.label)) },
                       colors =
                         if (glassEnabled) {
                           FilterChipDefaults.filterChipColors(
@@ -387,7 +388,7 @@ private fun SortTypeSelector(
         ) {
           Icon(
             imageVector = icons[index],
-            contentDescription = type,
+            contentDescription = sortSheetText(type),
             modifier = Modifier.size(30.dp),
             tint =
               if (selected) {
@@ -398,7 +399,7 @@ private fun SortTypeSelector(
           )
         }
         Text(
-          text = type,
+          text = sortSheetText(type),
           style = MaterialTheme.typography.labelSmall,
           fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
           color =
@@ -450,7 +451,7 @@ private fun SortOrderSelector(
           )
         },
       ) {
-        Text(text = label)
+        Text(text = sortSheetText(label))
       }
     }
   }
@@ -478,7 +479,7 @@ private fun GridColumnsNextSection(
   HorizontalDivider(modifier = Modifier.padding(top = 10.dp))
 
   if (folderGridColumnSelector != null && videoGridColumnSelector != null) {
-    DialogSectionTitle(text = "Grid Columns")
+    DialogSectionTitle(text = sortSheetText("Grid Columns"))
     Row(
       modifier = Modifier.fillMaxWidth().popupInnerFill(glassEnabled, 18.dp)
         .padding(horizontal = if (glassEnabled) 12.dp else 0.dp, vertical = if (glassEnabled) 8.dp else 0.dp),
@@ -491,14 +492,14 @@ private fun GridColumnsNextSection(
           verticalAlignment = Alignment.CenterVertically,
         ) {
           Text(
-            text = folderGridColumnSelector.label,
+            text = sortSheetText(folderGridColumnSelector.label),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
           )
           Text(
-            text = if (folderGridColumnSelector.unitSuffix.isEmpty()) "${folderGridColumnSelector.currentValue}" else "${folderGridColumnSelector.currentValue} ${folderGridColumnSelector.unitSuffix}",
+            text = sortSheetColumnValue(folderGridColumnSelector.currentValue, folderGridColumnSelector.unitSuffix),
             style = MaterialTheme.typography.bodySmall,
             fontWeight = FontWeight.SemiBold,
             color = MaterialTheme.colorScheme.primary,
@@ -526,14 +527,14 @@ private fun GridColumnsNextSection(
           verticalAlignment = Alignment.CenterVertically,
         ) {
           Text(
-            text = videoGridColumnSelector.label,
+            text = sortSheetText(videoGridColumnSelector.label),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
           )
           Text(
-            text = if (videoGridColumnSelector.unitSuffix.isEmpty()) "${videoGridColumnSelector.currentValue}" else "${videoGridColumnSelector.currentValue} ${videoGridColumnSelector.unitSuffix}",
+            text = sortSheetColumnValue(videoGridColumnSelector.currentValue, videoGridColumnSelector.unitSuffix),
             style = MaterialTheme.typography.bodySmall,
             fontWeight = FontWeight.SemiBold,
             color = MaterialTheme.colorScheme.primary,
@@ -563,9 +564,9 @@ private fun GridColumnsNextSection(
       horizontalArrangement = Arrangement.SpaceBetween,
       verticalAlignment = Alignment.CenterVertically,
     ) {
-      DialogSectionTitle(text = selector.label)
+      DialogSectionTitle(text = sortSheetText(selector.label))
       Text(
-        text = if (selector.unitSuffix.isEmpty()) "${selector.currentValue}" else "${selector.currentValue} ${selector.unitSuffix}",
+        text = sortSheetColumnValue(selector.currentValue, selector.unitSuffix),
         style = MaterialTheme.typography.bodySmall,
         fontWeight = FontWeight.SemiBold,
         color = MaterialTheme.colorScheme.primary,
@@ -624,8 +625,12 @@ data class GridColumnSelector(
   val onValueChange: (Int) -> Unit,
   val valueRange: ClosedFloatingPointRange<Float> = 1f..4f,
   val steps: Int = 2,
-  val unitSuffix: String = "cols",
-)
+  val unitSuffix: String = COLUMNS_UNIT,
+) {
+  companion object {
+    const val COLUMNS_UNIT = "cols"
+  }
+}
 
 /**
  * Inner controls of a glass popup sit inside its single pane: a rounded translucent fill,

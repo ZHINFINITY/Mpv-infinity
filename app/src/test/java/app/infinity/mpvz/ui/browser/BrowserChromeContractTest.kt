@@ -58,7 +58,7 @@ class BrowserChromeContractTest {
     // The home logo keeps its title modifier, semantics and 40 dp size; it is now also the only
     // infinity mark that follows "Animate infinity logo" (pull-to-refresh always loops).
     assertTrue(topBar.contains("InfinityLoadingIndicator(\n          modifier = titleModifier.semantics { contentDescription = \"Mpv∞\" },\n          size = 40.dp,\n          animate = animateInfinityLogo,\n        )"))
-    assertTrue(folder.contains("title = if (audiobookMode) \"Audiobooks\" else \"∞\""))
+    assertTrue(folder.contains("title = if (audiobookMode) stringResource(app.infinity.mpvz.R.string.home_title_audiobooks) else \"∞\""))
     assertTrue(filesystem.contains("\"∞\""))
     assertFalse(folder.contains("title = if (audiobookMode) \"Audiobooks\" else stringResource(app.infinity.mpvz.R.string.app_name)"))
   }

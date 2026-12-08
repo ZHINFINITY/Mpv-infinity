@@ -30,7 +30,14 @@ OPTIONS = """        {"sub-ass-override", OPT_CHOICE(ass_style_override[0],
             .flags = UPDATE_SUB_HARD},
 """
 
-SD_ASS = """static void assobjects_init(struct sd *sd)
+SD_ASS = """struct sd_ass_priv {
+    struct ass_track *ass_track;
+    struct ass_track *shadow_track; // for --sub-ass=no rendering
+    bool active_event_cache_valid;
+    bool is_converted;
+};
+
+static void assobjects_init(struct sd *sd)
 {
     struct sd_ass_priv *ctx = sd->priv;
     struct mp_subtitle_opts *opts = sd->opts;
@@ -168,12 +175,46 @@ def main() -> None:
     )
     soft = sd_ass.split("if (flags & UPDATE_SUB_SOFT) {")[1].split("}")[0]
     check("assobjects_destroy" not in soft, "the soft path must not destroy the ASS library", failures)
-    check("ass_free_track(ctx->ass_track);" in soft, "the soft path must free the primary track", failures)
-    check("ass_free_track(ctx->shadow_track);" in soft, "the soft path must free the shadow track", failures)
-    check("assobjects_init_tracks(sd);" in soft, "the soft path must rebuild the tracks", failures)
+    for forbidden in ("ass_free_track(", "assobjects_init_tracks(sd);", "reset(sd);"):
+        check(forbidden not in soft, f"the soft path must keep the parsed track: {forbidden}", failures)
     check(
-        "UPDATE_SUB_HARD | UPDATE_SUB_SOFT" in command and command.count("UPDATE_SUB_SOFT") == 2,
-        "player/command.c must run the subtitle update and the packet redecode for the soft flag",
+        "active_event_cache_valid = false;" in soft,
+        "the soft path must invalidate the active event cache so the cue is redrawn",
+        failures,
+    )
+    check(
+        "assobjects_refresh_style(sd);" in soft,
+        "the soft path must re-apply the init-time style state to the retained track",
+        failures,
+    )
+    check(
+        "static void assobjects_refresh_style(struct sd *sd)" in sd_ass
+        and sd_ass.index("static void assobjects_refresh_style(struct sd *sd)")
+        < sd_ass.index("static int control"),
+        "the style refresh helper must be defined before it is used",
+        failures,
+    )
+    refresh = sd_ass.split("static void assobjects_refresh_style(struct sd *sd)")[1].split("\n}\n")[0]
+    check(
+        "ass_set_style_overrides(ctx->ass_library" in refresh,
+        "the refresh must install (or clear) the override list on the retained library",
+        failures,
+    )
+    check(
+        "ass_read_styles(ctx->ass_track" in refresh
+        and "ass_process_force_style(ctx->ass_track)" in refresh,
+        "the refresh must apply --sub-ass-styles and --ass-style-overrides to the retained track",
+        failures,
+    )
+    check(
+        "bool soft_styles_applied;" in sd_ass,
+        "the refresh needs a per-track flag so the styles file is read only once",
+        failures,
+    )
+    check(
+        "if (ret == CONTROL_OK && flags & (UPDATE_SUB_FILT | UPDATE_SUB_HARD)) {" in command
+        and command.count("UPDATE_SUB_SOFT") == 1,
+        "player/command.c must redraw for the soft flag but must not replay the cached packets",
         failures,
     )
 

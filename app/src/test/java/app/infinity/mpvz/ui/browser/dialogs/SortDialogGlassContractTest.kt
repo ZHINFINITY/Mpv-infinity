@@ -38,7 +38,7 @@ class SortDialogGlassContractTest {
 
   @Test fun sortSectionsRemainScrollableAndFieldsUseBalancedPlainLayout() {
     assertTrue(dialog.contains(".verticalScroll(rememberScrollState())"))
-    assertTrue(dialog.contains("DialogSectionTitle(text = \"Sort by\")"))
+    assertTrue(dialog.contains("DialogSectionTitle(text = sortSheetText(\"Sort by\"))"))
     val fields = dialog.substringAfter("if (visibilityToggles.isNotEmpty())").substringBefore("confirmButton =")
     val header = fields.substringBefore("if (isFieldsExpanded)")
     assertFalse(header.contains("liquidGlassPane"))

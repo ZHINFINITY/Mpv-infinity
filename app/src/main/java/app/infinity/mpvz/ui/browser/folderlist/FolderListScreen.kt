@@ -658,7 +658,7 @@ object FolderListScreen : Screen {
               inputFieldModifier = Modifier.focusRequester(focusRequester),
               placeholder = {
                 Text(
-                  if (audiobookMode) "Search audiobook folders and files"
+                  if (audiobookMode) stringResource(app.infinity.mpvz.R.string.home_search_audiobook_placeholder)
                   else stringResource(app.infinity.mpvz.R.string.ui_search_folders_and_videos),
                 )
               },
@@ -692,7 +692,7 @@ object FolderListScreen : Screen {
             )
           } else {
             BrowserTopBar(
-              title = if (audiobookMode) "Audiobooks" else "∞",
+              title = if (audiobookMode) stringResource(app.infinity.mpvz.R.string.home_title_audiobooks) else "∞",
               isInSelectionMode = selectionManager.isInSelectionMode,
               selectedCount = selectionManager.selectedCount,
               totalCount = videoFolders.size,
@@ -941,7 +941,10 @@ object FolderListScreen : Screen {
                     EmptyState(
                       icon = Icons.RoundedFilled.Search,
                       title = stringResource(R.string.ui_no_results_found),
-                      message = if (audiobookMode) "No audiobook folders or files match your search query" else if (audioOnly) "No audio folders or songs match your search query" else "No folders or videos match your search query",
+                      message =
+                        if (audiobookMode) stringResource(app.infinity.mpvz.R.string.home_empty_search_audiobook)
+                        else if (audioOnly) stringResource(app.infinity.mpvz.R.string.home_empty_search_audio)
+                        else stringResource(app.infinity.mpvz.R.string.home_empty_search_video),
                       modifier = Modifier.fillMaxSize(),
                     )
                   } else {
@@ -1474,14 +1477,25 @@ private fun FolderListContent(
         if (showLoading) {
           LoadingState(
             icon = Icons.RoundedFilled.Folder,
-            title = if (audiobookMode) "Scanning for audiobooks" else if (audioOnly) "Scanning for songs" else stringResource(R.string.ui_scanning_for_videos),
-            message = scanStatus ?: if (audiobookMode) "Please wait while we search the selected audiobook folder" else "Please wait while we search your device",
+            title =
+              if (audiobookMode) stringResource(app.infinity.mpvz.R.string.home_scanning_audiobooks_title)
+              else if (audioOnly) stringResource(app.infinity.mpvz.R.string.home_scanning_songs_title)
+              else stringResource(R.string.ui_scanning_for_videos),
+            message =
+              scanStatus ?: if (audiobookMode) stringResource(app.infinity.mpvz.R.string.home_scanning_audiobook_message)
+              else stringResource(app.infinity.mpvz.R.string.home_scanning_message),
           )
         } else if (showEmpty) {
           EmptyState(
             icon = Icons.RoundedFilled.Folder,
-            title = if (audiobookMode) "No audiobook folders found" else if (audioOnly) "No song folders found" else stringResource(R.string.ui_no_video_folders_found),
-            message = if (audiobookMode) "Choose an audiobook folder to see its folders and files here" else if (audioOnly) "Add some audio files to your device to see them here" else "Add some video files to your device to see them here",
+            title =
+              if (audiobookMode) stringResource(app.infinity.mpvz.R.string.home_empty_audiobook_title)
+              else if (audioOnly) stringResource(app.infinity.mpvz.R.string.home_empty_songs_title)
+              else stringResource(R.string.ui_no_video_folders_found),
+            message =
+              if (audiobookMode) stringResource(app.infinity.mpvz.R.string.home_empty_audiobook_message)
+              else if (audioOnly) stringResource(app.infinity.mpvz.R.string.home_empty_audio_message)
+              else stringResource(app.infinity.mpvz.R.string.home_empty_video_message),
           )
         }
       }
