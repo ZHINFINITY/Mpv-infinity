@@ -7,6 +7,9 @@ pluginManagement {
         includeGroupByRegex("androidx.*")
       }
     }
+    // Google's mirror of Maven Central; repo.maven.apache.org answers shared CI
+    // egress IPs with HTTP 429, which Gradle fails on instead of retrying.
+    maven(url = "https://maven-central.storage-download.googleapis.com/maven2/")
     mavenCentral()
     gradlePluginPortal()
   }
@@ -18,6 +21,7 @@ dependencyResolutionManagement {
   repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
   repositories {
     google()
+    maven(url = "https://maven-central.storage-download.googleapis.com/maven2/")
     mavenCentral()
     maven(url = "https://www.jitpack.io") {
       content {
