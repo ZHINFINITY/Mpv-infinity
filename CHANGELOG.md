@@ -2,10 +2,15 @@
 
 ## 2.2.8
 
-Small bug fixes and improvements.
+Subtitles, translations, archive playback and player stability.
 
-- Subtitle translation and transcription requests stop when you close the player instead of running to completion in the background. Pulling an embedded subtitle track out of the file can still take a moment, because ffmpeg's pipe read is not interruptible.
-- The player's position read no longer waits on the player engine's lock, so teardown is not held up by that read. An auto-skip seek still waits for that lock.
+- Subtitles: turning ASS override on or off applies on the tap, without freezing playback or blanking a line, and a selected second subtitle lane keeps its own override.
+- Subtitles: translation progress advances while a track is being translated, and the cue list survives an override toggle.
+- Translations: the Home tab, the Sort & View sheet and further Settings pages follow the chosen app language, and the Persian pack was corrected.
+- ZIP playback: every entry inside an archive plays in place instead of only the first one.
+- Watch history and per-day stats can be backed up, and tapping a day shows its breakdown.
+- Player: closing it cancels in-flight subtitle translation and transcription requests instead of running them to completion in the background. Pulling an embedded subtitle track out of the file can still take a moment, because ffmpeg's pipe read is not interruptible.
+- Player: the position read no longer waits on the player engine's lock, so teardown is not held up by that read. An auto-skip seek still waits for that lock.
 
 ## 2.2.7
 
