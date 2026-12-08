@@ -6,6 +6,7 @@
  */
 
 package app.infinity.mpvz.repository.ai
+import app.infinity.mpvz.network.awaitStatus
 import app.infinity.mpvz.network.awaitText
 
 import kotlinx.coroutines.Dispatchers
@@ -113,7 +114,7 @@ class OpenAiClient(
             .get()
             .build()
 
-        apiClient.newCall(request).awaitText().let { response ->
+        apiClient.newCall(request).awaitStatus().let { response ->
           if (!response.isSuccessful) throw Exception("Invalid API key: ${response.code}")
           "API key verified successfully"
         }

@@ -6,6 +6,7 @@
  */
 
 package app.infinity.mpvz.repository.ai
+import app.infinity.mpvz.network.awaitStatus
 import app.infinity.mpvz.network.awaitText
 
 import kotlinx.coroutines.Dispatchers
@@ -109,7 +110,7 @@ class GroqClient(
             .get()
             .build()
 
-        apiClient.newCall(request).awaitText().let { response ->
+        apiClient.newCall(request).awaitStatus().let { response ->
           if (!response.isSuccessful) {
             val body = response.bodyText
             throw Exception("Invalid API key: ${response.code} $body")

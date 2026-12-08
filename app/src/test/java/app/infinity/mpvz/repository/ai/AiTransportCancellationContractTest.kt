@@ -51,4 +51,23 @@ class AiTransportCancellationContractTest {
       assertFalse("$client reads the body from a live response", text.contains("response.body.string()"))
     }
   }
+
+  /**
+   * A key check only needs the status line: reading the success body cost the whole model catalog,
+   * and a transfer that broke after a 200 turned an accepted key into "Invalid API key".
+   */
+  @Test
+  fun keyVerificationReadsTheStatusOnly() {
+    for (client in listOf("OpenAi", "Anthropic", "OpenRouter", "Groq", "Together")) {
+      val text =
+        code(File(root, "app/src/main/java/app/infinity/mpvz/repository/ai/${client}Client.kt").readText())
+      val start = text.indexOf("fun verifyKey")
+      assertTrue("$client has verifyKey", start >= 0)
+      val end = text.indexOf("verified successfully", start)
+      assertTrue("$client reports a verified key", end > start)
+      val check = text.substring(start, end)
+      assertTrue("$client verifies with awaitStatus()", check.contains(".awaitStatus()"))
+      assertFalse("$client buffers the verified body", check.contains(".awaitText()"))
+    }
+  }
 }
