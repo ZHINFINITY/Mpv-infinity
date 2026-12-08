@@ -573,7 +573,7 @@ Siguiente: NEXT</string>
   <string name="player_sheets_deband_threshold">Umbral</string>
   <string name="player_sheets_deband_range">Rango</string>
   <string name="player_sheets_deband_grain">Grano</string>
-  <string name="player_sheets_filters_title">Filtros</string>
+  <string name="player_sheets_filters_title">Efectos</string>
   <string name="player_sheets_filters_brightness">Brillo</string>
   <string name="player_sheets_filters_contrast">Contraste</string>
   <string name="player_sheets_filters_gamma">Gamma</string>

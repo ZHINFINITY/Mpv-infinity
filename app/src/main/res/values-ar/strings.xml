@@ -573,7 +573,7 @@
   <string name="player_sheets_deband_threshold">الحد</string>
   <string name="player_sheets_deband_range">النطاق</string>
   <string name="player_sheets_deband_grain">التحبب</string>
-  <string name="player_sheets_filters_title">المرشحات</string>
+  <string name="player_sheets_filters_title">التأثيرات</string>
   <string name="player_sheets_filters_brightness">السطوع</string>
   <string name="player_sheets_filters_contrast">التباين</string>
   <string name="player_sheets_filters_gamma">غاما</string>

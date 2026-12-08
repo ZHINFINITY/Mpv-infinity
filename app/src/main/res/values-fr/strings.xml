@@ -573,7 +573,7 @@ Suivant : NEXT</string>
   <string name="player_sheets_deband_threshold">Seuil</string>
   <string name="player_sheets_deband_range">Plage</string>
   <string name="player_sheets_deband_grain">Grain</string>
-  <string name="player_sheets_filters_title">Filtres</string>
+  <string name="player_sheets_filters_title">Effets</string>
   <string name="player_sheets_filters_brightness">Luminosité</string>
   <string name="player_sheets_filters_contrast">Contraste</string>
   <string name="player_sheets_filters_gamma">Gamma</string>

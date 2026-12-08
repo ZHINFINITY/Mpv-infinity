@@ -2739,6 +2739,31 @@ object PlaybackSession : MPVLib.EventObserver {
       block()
     }
 
+  /**
+   * Reads a property only when the native lock is free.
+   *
+   * A subtitle hard update (`sub-ass-override`, `secondary-sub-ass-override`) re-decodes every
+   * cached packet of both tracks and re-selects their demuxer streams while the style worker holds
+   * this lock. UI paths must not queue behind that: they take the value they last wrote instead.
+   */
+  private inline fun <T> tryWithReadyCore(
+    default: T,
+    block: () -> T,
+  ): T {
+    if (!nativeLock.tryLock()) return default
+    return try {
+      if (!nativeCoreReady || retiringCore || (!initialized && !nativeLifecycleLock.isHeldByCurrentThread)) default else block()
+    } finally {
+      nativeLock.unlock()
+    }
+  }
+
+  fun getPropertyIntNow(property: String): Int? = tryWithReadyCore(null) { MPVLib.getPropertyInt(property) }
+
+  fun getPropertyFloatNow(property: String): Float? = tryWithReadyCore(null) { MPVLib.getPropertyFloat(property) }
+
+  fun getPropertyStringNow(property: String): String? = tryWithReadyCore(null) { MPVLib.getPropertyString(property) }
+
   private inline fun updateState(transform: (PlaybackSessionState) -> PlaybackSessionState) {
     _state.update(transform)
   }

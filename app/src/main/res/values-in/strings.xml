@@ -565,7 +565,7 @@
   <string name="player_sheets_deband_threshold">Ambang</string>
   <string name="player_sheets_deband_range">Jangkauan</string>
   <string name="player_sheets_deband_grain">Bulir</string>
-  <string name="player_sheets_filters_title">Filter</string>
+  <string name="player_sheets_filters_title">Efek</string>
   <string name="player_sheets_filters_brightness">Kecerahan</string>
   <string name="player_sheets_filters_contrast">Kontras</string>
   <string name="player_sheets_filters_gamma">Gamma</string>

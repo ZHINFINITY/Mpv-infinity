@@ -573,7 +573,7 @@
   <string name="player_sheets_deband_threshold">Порог</string>
   <string name="player_sheets_deband_range">Диапазон</string>
   <string name="player_sheets_deband_grain">Зернистость</string>
-  <string name="player_sheets_filters_title">Фильтры</string>
+  <string name="player_sheets_filters_title">Эффекты</string>
   <string name="player_sheets_filters_brightness">Яркость</string>
   <string name="player_sheets_filters_contrast">Контраст</string>
   <string name="player_sheets_filters_gamma">Гамма</string>

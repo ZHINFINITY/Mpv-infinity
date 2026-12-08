@@ -573,7 +573,7 @@ Próximo: NEXT</string>
   <string name="player_sheets_deband_threshold">Limite</string>
   <string name="player_sheets_deband_range">Intervalo</string>
   <string name="player_sheets_deband_grain">Granulação</string>
-  <string name="player_sheets_filters_title">Filtros</string>
+  <string name="player_sheets_filters_title">Efeitos</string>
   <string name="player_sheets_filters_brightness">Brilho</string>
   <string name="player_sheets_filters_contrast">Contraste</string>
   <string name="player_sheets_filters_gamma">Gama</string>

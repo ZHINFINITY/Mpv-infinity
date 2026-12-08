@@ -54,7 +54,6 @@ import app.infinity.mpvz.presentation.components.TintedSliderItem
 import app.infinity.mpvz.ui.icons.Icon
 import app.infinity.mpvz.ui.icons.Icons
 import app.infinity.mpvz.ui.player.PlayerViewModel
-import app.infinity.mpvz.ui.player.applySubtitleLayout
 import app.infinity.mpvz.ui.player.controls.CARDS_MAX_WIDTH
 import app.infinity.mpvz.ui.player.controls.panelCardsColors
 import app.infinity.mpvz.ui.player.controls.components.playerGlassPane
@@ -317,7 +316,9 @@ fun AssOverrideWarningBanner(
             enabled = overrideEnabled,
             onClick = {
               preferences.overrideAssSubs.set(true)
-              applySubtitleLayout(PlaybackSession.getPropertyInt("sub-pos") ?: preferences.subPos.get(), true)
+              // Styling only, on the style worker: writing sub-ass-override here ran a hard
+              // subtitle update on the main thread, and the stored position it wrote ignored the
+              // active zoom compensation.
               viewModel.refreshAssStyleOverrides()
             },
             contentPadding =

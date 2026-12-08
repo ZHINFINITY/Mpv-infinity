@@ -39,20 +39,54 @@ fun clampSubtitlePosition(position: Int): Int = position.coerceIn(MIN_SUBTITLE_P
  * Accounts for sub-text content, font size, sub-scale, and screen width to handle
  * multi-line wrapping in both portrait and landscape.
  */
+/**
+ * Last runtime geometry the hitbox saw.
+ *
+ * A lock-busy read returns null, and the stored preference is the uncompensated value (`sub-scale`
+ * 1 while a 2× zoom writes 0.5), so falling back to preferences moved the touch bounds of a
+ * stationary subtitle. The last real value is used instead.
+ */
+private var lastRuntimeSubScale = Float.NaN
+private var lastRuntimeSecondarySubScale = Float.NaN
+private var lastRuntimeFontSize = Int.MIN_VALUE
+private var lastRuntimeMarginX = Float.NaN
+
+private fun runtimeSubScale(lane: SubtitleLane): Float {
+  val isSecondary = lane == SubtitleLane.Secondary
+  if (isSecondary) {
+    PlaybackSession.getPropertyFloatNow("secondary-sub-scale")?.let { lastRuntimeSecondarySubScale = it }
+    if (!lastRuntimeSecondarySubScale.isNaN()) return lastRuntimeSecondarySubScale
+  }
+  PlaybackSession.getPropertyFloatNow("sub-scale")?.let { lastRuntimeSubScale = it }
+  if (!lastRuntimeSubScale.isNaN()) return lastRuntimeSubScale
+  return if (isSecondary) {
+    subtitlesPreferences.secondarySubScale.get().takeIf { it > 0f } ?: subtitlesPreferences.subScale.get()
+  } else {
+    subtitlesPreferences.subScale.get()
+  }
+}
+
+private fun runtimeFontSize(): Float {
+  PlaybackSession.getPropertyIntNow("sub-font-size")?.let { lastRuntimeFontSize = it }
+  val size = if (lastRuntimeFontSize != Int.MIN_VALUE) lastRuntimeFontSize else subtitlesPreferences.fontSize.get()
+  return size.toFloat()
+}
+
+private fun runtimeMarginX(): Float {
+  PlaybackSession.getPropertyFloatNow("options/sub-margin-x")?.let { lastRuntimeMarginX = it }
+  return if (lastRuntimeMarginX.isNaN()) 25f else lastRuntimeMarginX
+}
+
 internal fun getSubtitleHitboxBounds(
   screenWidth: Float,
   screenHeight: Float,
   lane: SubtitleLane = SubtitleLane.Primary,
 ): Pair<Float, Float> {
   val isSecondary = lane == SubtitleLane.Secondary
-  val subScaleProperty = if (isSecondary) "secondary-sub-scale" else "sub-scale"
-  val subScale = PlaybackSession.getPropertyFloat(subScaleProperty)
-    ?: if (isSecondary) {
-      subtitlesPreferences.secondarySubScale.get().takeIf { it > 0f } ?: subtitlesPreferences.subScale.get()
-    } else {
-      subtitlesPreferences.subScale.get()
-    }
-  val fontSize = (PlaybackSession.getPropertyInt("sub-font-size") ?: subtitlesPreferences.fontSize.get()).toFloat()
+  // The shipped libmpv (f5bcfb195) scales each lane separately; fall back to the shared scale if a
+  // runtime lacks the secondary property. Touch path, so never wait on the core lock.
+  val subScale = runtimeSubScale(lane)
+  val fontSize = runtimeFontSize()
   val scaleMultiplier = subScale.coerceIn(0.4f, 3.0f)
 
   // Estimate per-line height in screen pixels.
@@ -61,7 +95,7 @@ internal fun getSubtitleHitboxBounds(
 
   // Estimate how many lines the subtitle actually occupies
   val subTextProperty = if (isSecondary) "secondary-sub-text" else "sub-text"
-  val subText = PlaybackSession.getPropertyString(subTextProperty) ?: ""
+  val subText = PlaybackSession.getPropertyStringNow(subTextProperty) ?: ""
   val estimatedLines =
     if (subText.isNotEmpty()) {
       // Count explicit newlines first
@@ -69,9 +103,9 @@ internal fun getSubtitleHitboxBounds(
 
       // Estimate wrapping per explicit line based on available width
       // Subtitles typically use ~80% of screen width (sub-margin-x on each side)
-      val marginProperty = if (isSecondary) "secondary-sub-margin-x" else "sub-margin-x"
-      val subMarginX =
-        (PlaybackSession.getPropertyInt(marginProperty) ?: PlaybackSession.getPropertyInt("sub-margin-x") ?: 25).toFloat()
+      // mpv has no per-lane margin property: `sub-margin-x` models both lanes, and it is only an
+      // option, so read it as one. Probing a secondary margin property failed on every call.
+      val subMarginX = runtimeMarginX()
       val availableWidth = screenWidth * (1f - 2f * subMarginX / screenWidth.coerceAtLeast(1f))
 
       // Estimate character width: roughly fontSize * scale * 0.55 (typical char width ratio)
@@ -138,20 +172,11 @@ internal fun getSubtitleHorizontalHitboxBounds(
   lane: SubtitleLane,
 ): Pair<Float, Float> {
   val isSecondary = lane == SubtitleLane.Secondary
-  val scaleProperty = if (isSecondary) "secondary-sub-scale" else "sub-scale"
-  val scale =
-    PlaybackSession.getPropertyFloat(scaleProperty)
-      ?: if (isSecondary) {
-        subtitlesPreferences.secondarySubScale.get().takeIf { it > 0f } ?: subtitlesPreferences.subScale.get()
-      } else {
-        subtitlesPreferences.subScale.get()
-      }
-  val fontSize = (PlaybackSession.getPropertyInt("sub-font-size") ?: subtitlesPreferences.fontSize.get()).toFloat()
+  val scale = runtimeSubScale(lane)
+  val fontSize = runtimeFontSize()
   val textProperty = if (isSecondary) "secondary-sub-text" else "sub-text"
-  val text = PlaybackSession.getPropertyString(textProperty).orEmpty()
-  val marginProperty = if (isSecondary) "secondary-sub-margin-x" else "sub-margin-x"
-  val marginX =
-    (PlaybackSession.getPropertyInt(marginProperty) ?: PlaybackSession.getPropertyInt("sub-margin-x") ?: 25).toFloat()
+  val text = PlaybackSession.getPropertyStringNow(textProperty).orEmpty()
+  val marginX = runtimeMarginX()
   return estimateSubtitleHorizontalHitboxBounds(text, fontSize, scale, screenWidth, screenHeight, marginX)
 }
 
@@ -186,15 +211,17 @@ fun calculateSecondarySubtitlePosition(
 ): Int {
   val primary = clampSubtitlePosition(primaryPosition)
 
+  // The settings card recomputes this on every recomposition while a slider moves, so the osd
+  // size is read without waiting for the core lock: a busy lock falls back to the display metrics.
   val width =
-    screenWidth ?: PlaybackSession.getPropertyInt("osd-width")?.toFloat()
+    screenWidth ?: PlaybackSession.getPropertyIntNow("osd-width")?.toFloat()
       ?: GlobalContext
         .get()
         .get<android.content.Context>()
         .resources.displayMetrics.widthPixels
         .toFloat()
   val height =
-    screenHeight ?: PlaybackSession.getPropertyInt("osd-height")?.toFloat()
+    screenHeight ?: PlaybackSession.getPropertyIntNow("osd-height")?.toFloat()
       ?: GlobalContext
         .get()
         .get<android.content.Context>()
@@ -241,43 +268,44 @@ fun isSecondarySubtitleActive(): Boolean = getTrackSelectionId("secondary-sid") 
  * `scale` keeps the script's own look but still applies the user's `--sub-scale` and `--sub-pos`,
  * so the subtitle sliders take effect immediately instead of only after a pinch escalated the
  * mode from `no`.
+ *
+ * The switch alone decides. An earlier port also forced `force` whenever a secondary lane was
+ * selected, and that is what broke ASS playback on a two-lane pick: the primary ASS track lost its
+ * typesetting (font, colours, border, positions) while the settings switch and its card still said
+ * override was off, because nothing in the UI shows the folded state.
  */
-fun subtitleAssOverrideValue(overrideAssSubs: Boolean): String =
-  if (overrideAssSubs) "force" else "scale"
+fun subtitleAssOverrideValue(overrideAssSubs: Boolean): String = if (overrideAssSubs) "force" else "scale"
+
+/** The mode the current core was last told to use; null after a core reset. */
+@Volatile
+private var appliedSubtitleAssOverride: String? = null
 
 /**
- * Switches the mode that decides whether the script keeps its own styling.
+ * The scale a lane is currently using, for gesture hitboxes outside this file.
  *
- * `sub-ass-override` is mpv's `UPDATE_SUB_HARD` option: every write reloads the subtitle track
- * and freezes the picture for about a second, even when the value did not change. Callers apply it
- * from sliders and switches, so the write only happens on a real transition of the mode.
+ * The same "last real runtime value" rule as the hitbox: a lock-busy read returns null and the
+ * stored preference is uncompensated (`sub-scale` 1 while a 2× zoom writes 0.5), so a pinch that
+ * could not read the property back started from 1.0 and jumped to 1.1 instead of 0.55.
+ */
+internal fun subtitleScaleForGesture(secondary: Boolean): Float =
+  runtimeSubScale(if (secondary) SubtitleLane.Secondary else SubtitleLane.Primary)
+
+/**
+ * Writes the one mode to both lanes, on the subtitle style worker and only when it changes.
+ *
+ * `sub-ass-override` is a hard subtitle update: mpv re-inits the subtitle track (re-parses the
+ * script, reloads its fonts), which stalls the picture. Every subtitle pick rewrote it for both
+ * lanes, which is the one-second freeze while choosing a track; the write also ran on the caller's
+ * thread, and the settings cards call this from the UI thread.
  */
 fun applySubtitleOverrides(overrideAssSubs: Boolean) {
-  val overrideValue = subtitleAssOverrideValue(overrideAssSubs)
-  if (overrideValue == appliedAssOverrideValue) return
-  appliedAssOverrideValue = overrideValue
-  PlaybackSession.setPropertyString("sub-ass-override", overrideValue)
-  // The secondary option is a hard subtitle update of its own: writing it with no secondary track
-  // loaded bought a second track reload and nothing else, which is half the toggle's freeze.
-  if (hasSecondarySubtitleTrack()) {
-    PlaybackSession.setPropertyString("secondary-sub-ass-override", overrideValue)
+  val value = subtitleAssOverrideValue(overrideAssSubs)
+  if (appliedSubtitleAssOverride == value) return
+  appliedSubtitleAssOverride = value
+  PlaybackSession.runOnSubtitleStyleWorker {
+    PlaybackSession.setSubtitleStyleProperty("sub-ass-override", value)
+    PlaybackSession.setSubtitleStyleProperty("secondary-sub-ass-override", value)
   }
-}
-
-private fun hasSecondarySubtitleTrack(): Boolean {
-  val sid = PlaybackSession.getPropertyString("secondary-sid") ?: return false
-  return sid.isNotBlank() && sid != "no" && sid != "0"
-}
-
-@Volatile
-private var appliedAssOverrideValue: String? = null
-
-/**
- * Records the mode a freshly created core was initialised with, so the first slider-driven
- * [applySubtitleOverrides] call does not skip the write on a core whose per-file option was reset.
- */
-fun noteAppliedSubtitleOverride(overrideAssSubs: Boolean) {
-  appliedAssOverrideValue = subtitleAssOverrideValue(overrideAssSubs)
 }
 
 /** mpv colour literal: `#AARRGGBB`. */
@@ -354,16 +382,34 @@ fun applySubtitleLiveStyle(
   preferences: SubtitlesPreferences,
   fontsDir: java.io.File? = null,
 ) {
-  val options = subtitleLiveStyle(preferences).toMpvOptions(fontsDir)
+  // Snapshotted before the style is built: a slider tick that lands while this refresh runs owns the
+  // field it just wrote, and the older snapshot must not put its value back on top of it. A tick
+  // during the build used to drop the whole refresh (a Reset wrote nothing but the size); rebuilding
+  // from the preferences picks up the tick's own value, so a superseded refresh is retried.
+  var generation = subtitleStyleFieldGeneration
+  var options = subtitleLiveStyle(preferences).toMpvOptions(fontsDir)
+  if (generation != subtitleStyleFieldGeneration) {
+    options = subtitleLiveStyle(preferences).toMpvOptions(fontsDir)
+  }
   val previous = appliedSubtitleLiveStyle
   // Only the field that changed is written. Pushing all eleven on every slider step is what made
   // a drag stutter: each of these properties is a hard subtitle update in mpv, so a tick cost
   // eleven track re-renders. mpvRx writes the one property the control owns.
+  // A tick that lands after the rebuild still owns the field it wrote: its direct write is already
+  // in the cache, so for that field the cache's newer value is pushed and the snapshot's value
+  // never lands on top of it, while the independent fields complete their writes.
+  val superseded = generation != subtitleStyleFieldGeneration
   options.forEach { (option, value) ->
-    if (previous[option] != value) PlaybackSession.setSubtitleStyleProperty(option, value)
+    val effective = if (superseded) appliedSubtitleLiveStyle[option] ?: value else value
+    if (previous[option] != effective) PlaybackSession.setSubtitleStyleProperty(option, effective)
   }
-  appliedSubtitleLiveStyle = options
+  appliedSubtitleLiveStyle =
+    if (superseded) options + (appliedSubtitleLiveStyle.filter { (option, value) -> options[option] != value })
+    else options
 }
+
+@Volatile
+private var subtitleStyleFieldGeneration = 0L
 
 @Volatile
 private var appliedSubtitleLiveStyle: Map<String, Any> = emptyMap()
@@ -378,6 +424,7 @@ private var appliedSubtitlePositions: Map<String, Int> = emptyMap()
 fun resetAppliedSubtitleLiveStyle() {
   appliedSubtitleLiveStyle = emptyMap()
   appliedSubtitlePositions = emptyMap()
+  appliedSubtitleAssOverride = null
 }
 
 /**
@@ -392,9 +439,10 @@ fun resetAppliedSubtitleLiveStyle() {
  * sees it as changed and pushes it then.
  */
 fun applySubtitleLiveStyleField(option: String, value: Any) {
-  // The mode is already cached from the last apply, so a drag tick does no preference I/O.
-  val applies = appliedAssOverrideValue != "scale" && !MpvConfigOverridePolicy.isOwnedByMpvConf(option)
-  if (!applies) {
+  subtitleStyleFieldGeneration++
+  // mpvRx applies typography in every mode, so a drag always lands now; the only reason to skip a
+  // write is an option the user's mpv.conf owns.
+  if (MpvConfigOverridePolicy.isOwnedByMpvConf(option)) {
     appliedSubtitleLiveStyle = appliedSubtitleLiveStyle - option
     return
   }
@@ -487,33 +535,47 @@ fun applySubtitlePositions(
   secondaryPositionOverride: Int? = null,
 ) {
   PlaybackSession.runOnSubtitleStyleWorker {
-    val primary = clampSubtitlePosition(primaryPosition)
-    writeSubtitlePosition("sub-pos", primary)
-
-    // Retrieve OSD or display dimensions as fallbacks if null
-    val width =
-      screenWidth ?: PlaybackSession.getPropertyInt("osd-width")?.toFloat()
-        ?: GlobalContext
-          .get()
-          .get<android.content.Context>()
-          .resources.displayMetrics.widthPixels
-          .toFloat()
-    val height =
-      screenHeight ?: PlaybackSession.getPropertyInt("osd-height")?.toFloat()
-        ?: GlobalContext
-          .get()
-          .get<android.content.Context>()
-          .resources.displayMetrics.heightPixels
-          .toFloat()
-
-    val automaticPosition = calculateSecondarySubtitlePosition(primary, width, height)
-    val manualPosition = subtitlesPreferences.secondarySubPos.get()
-    writeSubtitlePosition(
-      "secondary-sub-pos",
-      secondaryPositionOverride?.let(::clampSubtitlePosition)
-        ?: resolveSecondarySubtitlePosition(automaticPosition, manualPosition),
-    )
+    applySubtitlePositionsNow(primaryPosition, screenWidth, screenHeight, secondaryPositionOverride)
   }
+}
+
+/**
+ * [applySubtitlePositions] without the worker hop, for callers that already run on the subtitle
+ * style worker. The zoom transform is one of them, and queueing from inside its drain put every
+ * position write one batch behind the transform that produced it.
+ */
+fun applySubtitlePositionsNow(
+  primaryPosition: Int,
+  screenWidth: Float? = null,
+  screenHeight: Float? = null,
+  secondaryPositionOverride: Int? = null,
+) {
+  val primary = clampSubtitlePosition(primaryPosition)
+  writeSubtitlePosition("sub-pos", primary)
+
+  // Retrieve OSD or display dimensions as fallbacks if null
+  val width =
+    screenWidth ?: PlaybackSession.getPropertyInt("osd-width")?.toFloat()
+      ?: GlobalContext
+        .get()
+        .get<android.content.Context>()
+        .resources.displayMetrics.widthPixels
+        .toFloat()
+  val height =
+    screenHeight ?: PlaybackSession.getPropertyInt("osd-height")?.toFloat()
+      ?: GlobalContext
+        .get()
+        .get<android.content.Context>()
+        .resources.displayMetrics.heightPixels
+        .toFloat()
+
+  val automaticPosition = calculateSecondarySubtitlePosition(primary, width, height)
+  val manualPosition = subtitlesPreferences.secondarySubPos.get()
+  writeSubtitlePosition(
+    "secondary-sub-pos",
+    secondaryPositionOverride?.let(::clampSubtitlePosition)
+      ?: resolveSecondarySubtitlePosition(automaticPosition, manualPosition),
+  )
 }
 
 /**

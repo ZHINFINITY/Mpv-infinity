@@ -63,7 +63,6 @@ import app.infinity.mpvz.R
 import app.infinity.mpvz.domain.media.model.Video
 import app.infinity.mpvz.domain.thumbnail.ThumbnailRepository
 import app.infinity.mpvz.presentation.components.RemoteImage
-import app.infinity.mpvz.repository.WatchDayStats
 import app.infinity.mpvz.repository.WatchMediaStats
 import app.infinity.mpvz.repository.WatchStatsRepository
 import app.infinity.mpvz.repository.WatchStatsSnapshot
@@ -136,7 +135,7 @@ internal fun ProfileWatchStatistics() {
 
     WatchTimeBentoCard(stats)
     WatchSplitBentoCard(stats)
-    WeeklyActivityBentoCard(stats.days, stats.dayDetails)
+    WeeklyActivityBentoCard(stats.days)
 
     val topMedia =
       remember(stats.media, mediaFilter) {
@@ -390,10 +389,7 @@ private fun MediaShareTile(
 }
 
 @Composable
-private fun WeeklyActivityBentoCard(
-  days: Map<String, Long>,
-  dayDetails: Map<String, WatchDayStats>,
-) {
+private fun WeeklyActivityBentoCard(days: Map<String, Long>) {
   val today = LocalDate.now()
   val dates = remember(today) { (6 downTo 0).map { today.minusDays(it.toLong()) } }
   val values = dates.map { days[it.toString()] ?: 0L }
@@ -403,7 +399,6 @@ private fun WeeklyActivityBentoCard(
   val safeIndex = selectedIndex.coerceIn(dates.indices)
   val selectedDate = dates[safeIndex]
   val selectedWatchTime = values[safeIndex]
-  val selectedDay = dayDetails[selectedDate.toString()]
 
   val primaryColor = MaterialTheme.colorScheme.primary
   val trackColor = MaterialTheme.colorScheme.surfaceContainerHighest
@@ -469,7 +464,6 @@ private fun WeeklyActivityBentoCard(
         }
       }
 
-      // Bar Chart
       Row(
         modifier = Modifier
           .fillMaxWidth()
@@ -500,7 +494,6 @@ private fun WeeklyActivityBentoCard(
               )
               .padding(vertical = 6.dp),
           ) {
-            // Track & Fill bar
             Box(
               modifier = Modifier
                 .width(18.dp)
@@ -536,7 +529,6 @@ private fun WeeklyActivityBentoCard(
               }
             }
 
-            // Day label
             if (isSelected) {
               Surface(
                 shape = CircleShape,
@@ -564,41 +556,6 @@ private fun WeeklyActivityBentoCard(
                   color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
               }
-            }
-          }
-        }
-      }
-
-      // Tapped day's own watch data: what was watched that day.
-      val dayMedia = selectedDay?.media?.values.orEmpty().sortedByDescending { it.seconds }
-      if (dayMedia.isNotEmpty()) {
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-          dayMedia.take(4).forEach { item ->
-            Row(
-              modifier = Modifier.fillMaxWidth(),
-              horizontalArrangement = Arrangement.spacedBy(12.dp),
-              verticalAlignment = Alignment.CenterVertically,
-            ) {
-              Icon(
-                imageVector =
-                  if (item.isAudio) Icons.RoundedFilled.Audiotrack else Icons.RoundedFilled.Movie,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(16.dp),
-              )
-              Text(
-                text = item.title,
-                style = MaterialTheme.typography.bodySmall,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
-              )
-              Text(
-                text = formatHumanDuration(item.seconds),
-                style = MaterialTheme.typography.labelMedium,
-                fontFamily = expressiveDisplayFontForText(formatHumanDuration(item.seconds)),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-              )
             }
           }
         }

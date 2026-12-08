@@ -573,7 +573,7 @@ Weiter: NEXT</string>
   <string name="player_sheets_deband_threshold">Schwellenwert</string>
   <string name="player_sheets_deband_range">Bereich</string>
   <string name="player_sheets_deband_grain">Körnung</string>
-  <string name="player_sheets_filters_title">Filter</string>
+  <string name="player_sheets_filters_title">Effekte</string>
   <string name="player_sheets_filters_brightness">Helligkeit</string>
   <string name="player_sheets_filters_contrast">Kontrast</string>
   <string name="player_sheets_filters_gamma">Gamma</string>

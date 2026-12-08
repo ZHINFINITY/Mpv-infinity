@@ -115,11 +115,9 @@ class SubtitlePositioningPolicyTest {
 
   @Test
   fun assOverridePreferenceMapsToOneModeWithLiveSliders() {
-    // With the preference off the script keeps its own font/size, but "scale" still applies the
-    // user's sub-scale and sub-pos, so the sliders work without a pinch first.
+    // The switch alone decides the mode for both lanes. Folding "a secondary track is selected"
+    // into `force` replaced a script's own typesetting while the switch still said override was off.
     assertEquals("scale", subtitleAssOverrideValue(overrideAssSubs = false))
-    // The explicit "Override ASS/SSA subtitles" preference is the only mode in which mpv applies
-    // sub-font/sub-font-size/colours to ASS scripts.
     assertEquals("force", subtitleAssOverrideValue(overrideAssSubs = true))
   }
 

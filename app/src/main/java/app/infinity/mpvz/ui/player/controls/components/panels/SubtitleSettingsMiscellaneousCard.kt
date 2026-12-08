@@ -49,6 +49,8 @@ import app.infinity.mpvz.ui.player.resolveSecondarySubtitlePosition
 import app.infinity.mpvz.ui.preferences.components.SwitchPreference
 import app.infinity.mpvz.ui.theme.spacing
 import app.infinity.mpvz.ui.utils.currentMpvConfigOverrideOptions
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import me.zhanghai.compose.preference.ProvidePreferenceLocals
 import org.koin.compose.koinInject
 
@@ -81,12 +83,17 @@ fun SubtitlesMiscellaneousCard(
     ProvidePreferenceLocals {
       Column {
         val overrideAssSubs by preferences.overrideAssSubs.collectAsState()
+        // Flip the switch on the tap, not when the DataStore edit comes back: the stored value
+        // trails the tap by a disk round trip, which read as a laggy toggle.
+        var pendingOverride by remember { mutableStateOf<Boolean?>(null) }
+        LaunchedEffect(overrideAssSubs) { pendingOverride = null }
         SwitchPreference(
-          overrideAssSubs,
+          pendingOverride ?: overrideAssSubs,
           // sub-pos is a separate option; letting a config that owns it disable this switch was
           // why the toggle stayed greyed out after the popup turned the override on.
           enabled = setOf("sub-ass-override", "secondary-sub-ass-override").none(configOwnedOptions::contains),
           onValueChange = {
+            pendingOverride = it
             preferences.overrideAssSubs.set(it)
             // No position work here: it re-pushed an unchanged sub-pos (another hard subtitle
             // reload) and reading it took the mpv core lock on the UI thread.
@@ -95,12 +102,30 @@ fun SubtitlesMiscellaneousCard(
           title = { Text(stringResource(R.string.player_sheets_sub_override_ass)) },
         )
         var scaleByWindow by remember {
-          mutableStateOf(PlaybackSession.getPropertyString("sub-scale-by-window") == "yes")
+          // A lock-busy read returns null; remembering that as "off" left the switch wrong for the
+          // whole visit, so the stored preference is the fallback and the live value is read again
+          // once the card is up.
+          mutableStateOf(
+            PlaybackSession.getPropertyStringNow("sub-scale-by-window")?.let { it == "yes" }
+              ?: preferences.scaleByWindow.get()
+          )
+        }
+        var scaleByWindowTouched by remember { mutableStateOf(false) }
+        LaunchedEffect(Unit) {
+          if (PlaybackSession.getPropertyStringNow("sub-scale-by-window") == null) {
+            val live = withContext(Dispatchers.IO) {
+              PlaybackSession.getPropertyString("sub-scale-by-window")
+            }
+            // A tap that lands while the read is in flight owns the switch now; putting the
+            // pre-tap value back left the switch showing the old state for the whole visit.
+            if (live != null && !scaleByWindowTouched) scaleByWindow = live == "yes"
+          }
         }
         SwitchPreference(
           scaleByWindow,
           enabled = scaleByWindowOptions.none(configOwnedOptions::contains),
           onValueChange = {
+            scaleByWindowTouched = true
             scaleByWindow = it
             preferences.scaleByWindow.set(it)
             val value = if (it) "yes" else "no"
@@ -212,7 +237,9 @@ fun SubtitlesMiscellaneousCard(
                 defaultSecondarySubScale.takeIf { it > 0f } ?: defaultSubScale,
               )
               val defaultOverride = preferences.overrideAssSubs.deleteAndGet()
-              applySubtitleLayout(defaultSubPos, defaultOverride)
+              PlaybackSession.runOnSubtitleStyleWorker {
+                applySubtitleLayout(defaultSubPos, defaultOverride)
+              }
               viewModel.refreshAssStyleOverrides()
               val defaultScaleByWindow = preferences.scaleByWindow.deleteAndGet()
               scaleByWindow = defaultScaleByWindow
