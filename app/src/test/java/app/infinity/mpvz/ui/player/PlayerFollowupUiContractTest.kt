@@ -622,7 +622,7 @@ class PlayerFollowupUiContractTest {
     // loads. Pinning the secondary lane to `force` is what replaced a script's typesetting while
     // the override switch still said off.
     assertTrue(mpvView.contains("PlaybackSession.setOptionString(\"secondary-sub-ass-override\", assOverride)"))
-    assertTrue(subtitlePositioning.contains("PlaybackSession.setSubtitleStyleProperty(\"secondary-sub-ass-override\", value)"))
+    assertTrue(subtitlePositioning.contains("PlaybackSession.setSubtitleOverrideProperty(\"secondary-sub-ass-override\", value)"))
     assertTrue(playerActivity.contains("overrideAssSubs = subtitlesPreferences.overrideAssSubs.get()"))
   }
 
@@ -1028,7 +1028,7 @@ class PlayerFollowupUiContractTest {
     // mpv on the UI thread on its way to the one option it actually changes.
     val overrideSwitch = misc.substringAfter("preferences.overrideAssSubs.set(it)").substringBefore("},")
     assertFalse(overrideSwitch.contains("getPropertyInt(\"sub-pos\")"))
-    assertTrue(overrideSwitch.contains("viewModel.refreshAssStyleOverrides()"))
+    assertTrue(overrideSwitch.contains("viewModel.refreshAssOverride()"))
 
     // Only write a hard subtitle option when the value actually changed.
     assertTrue(positioning.contains("if (appliedSubtitlePositions[option] == value) return"))
@@ -1039,9 +1039,9 @@ class PlayerFollowupUiContractTest {
     // One value for both lanes, `force` only when the switch is on; a selected secondary lane must
     // not fold itself into `force`, and no write happens when the value is already in effect.
     assertTrue(positioning.contains("fun subtitleAssOverrideValue(overrideAssSubs: Boolean): String ="))
-    assertTrue(positioning.contains("if (appliedSubtitleAssOverride == value) return"))
-    assertTrue(positioning.contains("PlaybackSession.setSubtitleStyleProperty(\"sub-ass-override\", value)"))
-    assertTrue(positioning.contains("PlaybackSession.setSubtitleStyleProperty(\"secondary-sub-ass-override\", value)"))
+    assertTrue(positioning.contains("if (!force && appliedSubtitleAssOverride == value) return"))
+    assertTrue(positioning.contains("PlaybackSession.setSubtitleOverrideProperty(\"sub-ass-override\", value)"))
+    assertTrue(positioning.contains("PlaybackSession.setSubtitleOverrideProperty(\"secondary-sub-ass-override\", value)"))
     assertFalse(positioning.contains("secondarySubtitleActive"))
     assertFalse(positioning.contains("noteSecondarySubtitleSelection"))
     assertFalse(read("app/src/main/java/app/infinity/mpvz/ui/player/PlayerViewModel.kt")
@@ -1171,5 +1171,35 @@ class PlayerFollowupUiContractTest {
         "if (previous[option] != effective) PlaybackSession.setSubtitleStyleProperty(option, effective)",
       ),
     )
+  }
+
+  @Test
+  fun overrideSwitchWritesTheModeImmediatelyOnItsOwnThread() {
+    val positioning = read("app/src/main/java/app/infinity/mpvz/ui/player/SubtitlePositioning.kt")
+    val session = read("app/src/main/java/app/infinity/mpvz/ui/player/PlaybackSession.kt")
+    val viewModel = read("app/src/main/java/app/infinity/mpvz/ui/player/PlayerViewModel.kt")
+    val misc = read(
+      "app/src/main/java/app/infinity/mpvz/ui/player/controls/components/panels/SubtitleSettingsMiscellaneousCard.kt",
+    )
+
+    // The shared subtitle worker also carries slider ticks and style rebuilds; a mode change queued
+    // behind one of those reached mpv seconds later, so the switch looked dead and the lane kept the
+    // old mode. Both lanes are written on the override's own ordered thread.
+    val apply = positioning.substringAfter("fun applySubtitleOverrides(").substringBefore("\n}\n")
+    assertTrue(apply.contains("PlaybackSession.setSubtitleOverrideProperty(\"sub-ass-override\", value)"))
+    assertTrue(
+      apply.contains("PlaybackSession.setSubtitleOverrideProperty(\"secondary-sub-ass-override\", value)"),
+    )
+    assertFalse(apply.contains("runOnSubtitleStyleWorker"))
+    assertFalse(apply.contains("setSubtitleStyleProperty"))
+    // A stored value that matches the cache can still be stale: the collector forces the write.
+    assertTrue(apply.contains("if (!force && appliedSubtitleAssOverride == value) return"))
+
+    val writer = session.substringAfter("fun setSubtitleOverrideProperty(").substringBefore("\n  }\n")
+    assertTrue(writer.contains("withCore(Unit) { MPVLib.setPropertyString(property, value) }"))
+    assertTrue(session.contains("Thread(runnable, \"mpvz-subtitle-override\")"))
+
+    assertTrue(viewModel.contains("applySubtitleOverrides(enabled, force = true)"))
+    assertTrue(misc.contains("viewModel.refreshAssOverride()"))
   }
 }

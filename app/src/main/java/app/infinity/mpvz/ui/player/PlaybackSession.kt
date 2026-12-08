@@ -1524,6 +1524,29 @@ object PlaybackSession : MPVLib.EventObserver {
     scheduleSubtitleStyleDrain()
   }
 
+  private val subtitleOverrideWorker =
+    java.util.concurrent.Executors.newSingleThreadExecutor { runnable ->
+      Thread(runnable, "mpvz-subtitle-override").apply { isDaemon = true }
+    }
+
+  /**
+   * Writes an ASS-override property on its own ordered thread.
+   *
+   * [setSubtitleStyleProperty] shares one worker thread with every slider tick and style rebuild, so
+   * a mode change queued behind one of those did not reach mpv for seconds: the switch looked dead
+   * and the lane stayed on the old mode until the queue drained. A mode change is one property per
+   * lane and needs no queue or debounce — only its own thread, which keeps the two lanes in order.
+   */
+  fun setSubtitleOverrideProperty(
+    property: String,
+    value: String,
+  ) {
+    if (MpvConfigOverridePolicy.isOwnedByMpvConf(property)) return
+    subtitleOverrideWorker.execute {
+      withCore(Unit) { MPVLib.setPropertyString(property, value) }
+    }
+  }
+
   private fun takePendingSubtitleStyleBatch(): HashMap<String, Any> =
     synchronized(subtitleStylePendingLock) {
       if (subtitleStylePending.isEmpty()) {

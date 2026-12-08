@@ -298,14 +298,17 @@ internal fun subtitleScaleForGesture(secondary: Boolean): Float =
  * lanes, which is the one-second freeze while choosing a track; the write also ran on the caller's
  * thread, and the settings cards call this from the UI thread.
  */
-fun applySubtitleOverrides(overrideAssSubs: Boolean) {
+fun applySubtitleOverrides(
+  overrideAssSubs: Boolean,
+  force: Boolean = false,
+) {
   val value = subtitleAssOverrideValue(overrideAssSubs)
-  if (appliedSubtitleAssOverride == value) return
+  // A stored value that matches the cache can still be a lie — a new file, a core restart or an
+  // mpv.conf-owned option leaves the engine on the old mode — so the preference collector forces it.
+  if (!force && appliedSubtitleAssOverride == value) return
   appliedSubtitleAssOverride = value
-  PlaybackSession.runOnSubtitleStyleWorker {
-    PlaybackSession.setSubtitleStyleProperty("sub-ass-override", value)
-    PlaybackSession.setSubtitleStyleProperty("secondary-sub-ass-override", value)
-  }
+  PlaybackSession.setSubtitleOverrideProperty("sub-ass-override", value)
+  PlaybackSession.setSubtitleOverrideProperty("secondary-sub-ass-override", value)
 }
 
 /** mpv colour literal: `#AARRGGBB`. */
