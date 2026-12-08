@@ -17,6 +17,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.SocketPolicy
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -101,6 +102,25 @@ class OkHttpAwaitCancellationTest {
       withTimeout(3_000) { job.join() }
       assertTrue(job.isCancelled)
       scope.cancel()
+    }
+
+  /**
+   * A key check reads the status line first: a rejection whose body breaks off mid-transfer must
+   * still report the 401 it carried, not an IOException, or a revoked key reads as a network error.
+   */
+  @Test
+  fun unreadableRejectionBodyStillReportsTheStatus() =
+    runBlocking {
+      server.enqueue(
+        MockResponse()
+          .setResponseCode(401)
+          .setBody("""{"error":{"message":"Incorrect API key provided"}}""")
+          .setSocketPolicy(SocketPolicy.DISCONNECT_DURING_RESPONSE_BODY),
+      )
+      val response = call().awaitStatus()
+      assertFalse(response.isSuccessful)
+      assertEquals(401, response.code)
+      assertEquals("", response.bodyText)
     }
 
   @Test

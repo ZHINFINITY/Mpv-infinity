@@ -4,8 +4,8 @@
 
 Small bug fixes and improvements.
 
-- Player no longer keeps its state in memory after you close it: the AI clients' HTTP calls are cancellable, so subtitle translation and transcription requests stop when you leave instead of running to completion in the background.
-- The position read behind the player's poller never waits on the player engine's lock, so closing the player during heavy subtitle or shader work cannot hold the old screen alive.
+- Subtitle translation and transcription requests stop when you close the player instead of running to completion in the background. Pulling an embedded subtitle track out of the file can still take a moment, because ffmpeg's pipe read is not interruptible.
+- The player's position poller reads the engine through a non-waiting accessor, so it no longer stalls behind the player engine's lock during teardown.
 
 ## 2.2.7
 

@@ -85,7 +85,18 @@ internal suspend fun Call.awaitText(): HttpTextResponse = awaitUse { response ->
  * slow success payload (a full model catalog) costs nothing and a transfer that breaks after the
  * status line cannot turn an accepted answer into a failure.
  */
-internal suspend fun Call.awaitStatus(): HttpTextResponse = awaitUse { response -> HttpTextResponse(response.code, if (response.isSuccessful) "" else response.body.string()) }
+internal suspend fun Call.awaitStatus(): HttpTextResponse =
+  awaitUse { response ->
+    HttpTextResponse(response.code, if (response.isSuccessful) "" else response.rejectionText())
+  }
+
+/** Best effort: a rejection whose body breaks off still reports the status the server sent. */
+private fun Response.rejectionText(): String =
+  try {
+    body.string()
+  } catch (_: IOException) {
+    ""
+  }
 
 /** Transient server or network failures worth retrying: timeouts, throttling and 5xx. */
 private fun isTransientStatus(code: Int): Boolean = code == 408 || code == 429 || code in 500..599
