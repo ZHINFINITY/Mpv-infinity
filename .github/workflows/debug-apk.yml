@@ -69,6 +69,7 @@ jobs:
           python3 scripts/tests/settings_glass_contract_test.py
           python3 scripts/tests/settings_options_glass_contract_test.py
           python3 scripts/tests/audiotrack_device_patch_test.py
+          python3 scripts/tests/subtitle_soft_reinit_patch_test.py
           python3 scripts/tests/thumbnail_cache_policy_test.py
           python3 scripts/tests/scene_stability_contract_test.py
           python3 scripts/tests/browser_glass_route_content_contract_test.py

@@ -67,6 +67,10 @@ The Native app's `app/src/main/cpp/third_party/libplacebo/include-api-387/` publ
 The pinned runtime ABI is selected from its ordinary `pl_log_create_<API>` export.
 
 
+## App-owned FongMi ASS style-override soft re-init
+
+`scripts/patch_subtitle_soft_reinit.py` gives `sub-ass-override` and `secondary-sub-ass-override` a lighter `UPDATE_SUB_SOFT` flag in the pinned FongMi source. Upstream marks both `UPDATE_SUB_HARD`, so one write while a file plays runs `assobjects_destroy()`/`assobjects_init()` in `sub/sd_ass.c`: the ASS library and renderer are rebuilt, the fontconfig setup re-runs, every embedded font is extracted again and the cached subtitle packets are replayed. That starves the video decoder for up to a second on a phone. The flag keeps the library, renderer and font provider and rebuilds only the two ASS tracks. This is an app-owned modification to the pinned FongMi source, not a replacement for it; preserve FongMi's GPL-2.0 attribution, upstream per-file notices, and corresponding source obligations.
+
 ## App-owned FongMi refinement aperture handling
 
 The pinned arm64 runtime's version-guarded motion patch also handles the aperture problem in flow refinement. It derives the principal gradient direction from the local 2×2 structure tensor and only canonicalizes candidates when the tensor is strongly anisotropic (`lambda_min < 0.12 * lambda_max`). Ambiguous flow candidates follow that measured direction instead of being restricted to horizontal or vertical axes; well-textured and corner patches keep their full two-component motion. The marker is required by `scripts/prepare-mpvflow.py`; the source snapshot, CPU policy regression, and GPU oblique-translation regression cover the change. This is an app-owned modification to the pinned FongMi source, not a replacement for it; preserve FongMi's GPL-2.0 attribution, upstream per-file notices, and corresponding source obligations.

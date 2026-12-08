@@ -18,6 +18,7 @@ from patch_paired_color_mask import (
     apply_patch as apply_motion_paired_color_mask_patch,
     strip_patch as strip_motion_paired_color_mask_patch,
 )
+from patch_subtitle_soft_reinit import apply_patch as apply_subtitle_soft_reinit_patch
 
 ROOT = SCRIPT_DIR.parent
 VENDOR = ROOT / "app/src/main/cpp/mpvflow"
@@ -483,6 +484,16 @@ def main() -> None:
         "Applied AudioTrack preferred-device routing"
         if audiotrack_device_applied
         else "AudioTrack preferred-device routing already present"
+    )
+
+    try:
+        subtitle_soft_reinit_applied = apply_subtitle_soft_reinit_patch(mpv_dir)
+    except (OSError, ValueError) as exc:
+        raise SystemExit(f"Mpv-infinity ASS style-override soft re-init failed: {exc}") from exc
+    print(
+        "Applied ASS style-override soft re-init"
+        if subtitle_soft_reinit_applied
+        else "ASS style-override soft re-init already present"
     )
 
     native_pinned_markers = (
