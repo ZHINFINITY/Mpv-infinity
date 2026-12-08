@@ -1122,15 +1122,20 @@ class PlayerFollowupUiContractTest {
     assertFalse(automaticSecondary.contains("getPropertyInt(\"osd-height\")"))
 
     // A refresh built from preferences must not put its snapshot on top of a slider tick that
-    // landed while the worker was busy.
-    assertTrue(positioning.contains("if (generation != subtitleStyleFieldGeneration) return"))
+    // landed while the worker was busy, and a tick during the build must not drop the rest of the
+    // refresh (a Reset then wrote only the size): the refresh rebuilds from the preferences.
+    assertTrue(positioning.contains("if (generation != subtitleStyleFieldGeneration) {"))
     assertTrue(positioning.contains("subtitleStyleFieldGeneration++"))
 
     // The hitbox keeps the last real runtime value: the stored preference is uncompensated, so a
-    // lock-busy fallback moved the touch bounds of a stationary subtitle.
+    // lock-busy fallback moved the touch bounds of a stationary subtitle and started a zoomed
+    // pinch from 1.0.
     assertTrue(positioning.contains("private fun runtimeSubScale(lane: SubtitleLane): Float"))
     assertTrue(positioning.contains("lastRuntimeSecondarySubScale = it"))
     assertTrue(positioning.contains("private fun runtimeMarginX(): Float"))
+    assertTrue(positioning.contains("internal fun subtitleScaleForGesture(secondary: Boolean): Float"))
+    assertTrue(gestures.contains("?: subtitleScaleForGesture(secondary = false)"))
+    assertTrue(gestures.contains("?: subtitleScaleForGesture(secondary = true)"))
 
     // Tapping "enable override" is styling only, on the worker: it must not run a hard subtitle
     // update on the main thread with the stored (uncompensated) position.

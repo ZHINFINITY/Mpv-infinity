@@ -110,18 +110,22 @@ fun SubtitlesMiscellaneousCard(
               ?: preferences.scaleByWindow.get()
           )
         }
+        var scaleByWindowTouched by remember { mutableStateOf(false) }
         LaunchedEffect(Unit) {
           if (PlaybackSession.getPropertyStringNow("sub-scale-by-window") == null) {
             val live = withContext(Dispatchers.IO) {
               PlaybackSession.getPropertyString("sub-scale-by-window")
             }
-            if (live != null) scaleByWindow = live == "yes"
+            // A tap that lands while the read is in flight owns the switch now; putting the
+            // pre-tap value back left the switch showing the old state for the whole visit.
+            if (live != null && !scaleByWindowTouched) scaleByWindow = live == "yes"
           }
         }
         SwitchPreference(
           scaleByWindow,
           enabled = scaleByWindowOptions.none(configOwnedOptions::contains),
           onValueChange = {
+            scaleByWindowTouched = true
             scaleByWindow = it
             preferences.scaleByWindow.set(it)
             val value = if (it) "yes" else "no"

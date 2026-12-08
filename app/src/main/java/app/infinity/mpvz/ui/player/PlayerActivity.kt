@@ -3123,12 +3123,12 @@ class PlayerActivity :
       // writing it only returned PROPERTY_NOT_FOUND.
       PlaybackSession.setPropertyInt("sub-margin-x", compensatedMarginX)
 
-      applySubtitlePositions(compensatedSubPos, w, h, secondaryPositionOverride = compensatedSecondarySubPos)
+      applySubtitlePositionsNow(compensatedSubPos, w, h, secondaryPositionOverride = compensatedSecondarySubPos)
     } else {
       PlaybackSession.setPropertyFloat("sub-scale", baseSubScale)
       PlaybackSession.setPropertyFloat("secondary-sub-scale", baseSecondarySubScale)
       PlaybackSession.setPropertyInt("sub-margin-x", 25)
-      applySubtitlePositions(baseSubPos, w, h, secondaryPositionOverride = baseSecondarySubPos)
+      applySubtitlePositionsNow(baseSubPos, w, h, secondaryPositionOverride = baseSecondarySubPos)
     }
   }
 
@@ -7559,11 +7559,9 @@ class PlayerActivity :
     // "scale with window" silently does nothing for ASS while working for SRT.
     PlaybackSession.setPropertyString("sub-ass-scale-with-window", scaleValue)
     PlaybackSession.setPropertyString("sub-ass-force-margins", scaleValue)
+    val secondarySubScaleValue = subtitlesPreferences.secondarySubScale.get().takeIf { it > 0f } ?: subScale
     PlaybackSession.setPropertyFloat("sub-scale", subScale)
-    PlaybackSession.setPropertyFloat(
-      "secondary-sub-scale",
-      subtitlesPreferences.secondarySubScale.get().takeIf { it > 0f } ?: subScale,
-    )
+    PlaybackSession.setPropertyFloat("secondary-sub-scale", secondarySubScaleValue)
     // ASS positioning only honours --sub-justify/--sub-pos when justification is enabled; keep this
     // in step with the preference so a file load cannot leave ASS subtitles justified as Auto.
     PlaybackSession.setPropertyBoolean(

@@ -281,6 +281,16 @@ fun subtitleAssOverrideValue(overrideAssSubs: Boolean): String = if (overrideAss
 private var appliedSubtitleAssOverride: String? = null
 
 /**
+ * The scale a lane is currently using, for gesture hitboxes outside this file.
+ *
+ * The same "last real runtime value" rule as the hitbox: a lock-busy read returns null and the
+ * stored preference is uncompensated (`sub-scale` 1 while a 2× zoom writes 0.5), so a pinch that
+ * could not read the property back started from 1.0 and jumped to 1.1 instead of 0.55.
+ */
+internal fun subtitleScaleForGesture(secondary: Boolean): Float =
+  runtimeSubScale(if (secondary) SubtitleLane.Secondary else SubtitleLane.Primary)
+
+/**
  * Writes the one mode to both lanes, on the subtitle style worker and only when it changes.
  *
  * `sub-ass-override` is a hard subtitle update: mpv re-inits the subtitle track (re-parses the
@@ -373,10 +383,14 @@ fun applySubtitleLiveStyle(
   fontsDir: java.io.File? = null,
 ) {
   // Snapshotted before the style is built: a slider tick that lands while this refresh runs owns the
-  // field it just wrote, and the older snapshot must not put its value back on top of it.
-  val generation = subtitleStyleFieldGeneration
-  val options = subtitleLiveStyle(preferences).toMpvOptions(fontsDir)
-  if (generation != subtitleStyleFieldGeneration) return
+  // field it just wrote, and the older snapshot must not put its value back on top of it. A tick
+  // during the build used to drop the whole refresh (a Reset wrote nothing but the size); rebuilding
+  // from the preferences picks up the tick's own value, so a superseded refresh is retried.
+  var generation = subtitleStyleFieldGeneration
+  var options = subtitleLiveStyle(preferences).toMpvOptions(fontsDir)
+  if (generation != subtitleStyleFieldGeneration) {
+    options = subtitleLiveStyle(preferences).toMpvOptions(fontsDir)
+  }
   val previous = appliedSubtitleLiveStyle
   // Only the field that changed is written. Pushing all eleven on every slider step is what made
   // a drag stutter: each of these properties is a hard subtitle update in mpv, so a tick cost
@@ -514,33 +528,47 @@ fun applySubtitlePositions(
   secondaryPositionOverride: Int? = null,
 ) {
   PlaybackSession.runOnSubtitleStyleWorker {
-    val primary = clampSubtitlePosition(primaryPosition)
-    writeSubtitlePosition("sub-pos", primary)
-
-    // Retrieve OSD or display dimensions as fallbacks if null
-    val width =
-      screenWidth ?: PlaybackSession.getPropertyInt("osd-width")?.toFloat()
-        ?: GlobalContext
-          .get()
-          .get<android.content.Context>()
-          .resources.displayMetrics.widthPixels
-          .toFloat()
-    val height =
-      screenHeight ?: PlaybackSession.getPropertyInt("osd-height")?.toFloat()
-        ?: GlobalContext
-          .get()
-          .get<android.content.Context>()
-          .resources.displayMetrics.heightPixels
-          .toFloat()
-
-    val automaticPosition = calculateSecondarySubtitlePosition(primary, width, height)
-    val manualPosition = subtitlesPreferences.secondarySubPos.get()
-    writeSubtitlePosition(
-      "secondary-sub-pos",
-      secondaryPositionOverride?.let(::clampSubtitlePosition)
-        ?: resolveSecondarySubtitlePosition(automaticPosition, manualPosition),
-    )
+    applySubtitlePositionsNow(primaryPosition, screenWidth, screenHeight, secondaryPositionOverride)
   }
+}
+
+/**
+ * [applySubtitlePositions] without the worker hop, for callers that already run on the subtitle
+ * style worker. The zoom transform is one of them, and queueing from inside its drain put every
+ * position write one batch behind the transform that produced it.
+ */
+fun applySubtitlePositionsNow(
+  primaryPosition: Int,
+  screenWidth: Float? = null,
+  screenHeight: Float? = null,
+  secondaryPositionOverride: Int? = null,
+) {
+  val primary = clampSubtitlePosition(primaryPosition)
+  writeSubtitlePosition("sub-pos", primary)
+
+  // Retrieve OSD or display dimensions as fallbacks if null
+  val width =
+    screenWidth ?: PlaybackSession.getPropertyInt("osd-width")?.toFloat()
+      ?: GlobalContext
+        .get()
+        .get<android.content.Context>()
+        .resources.displayMetrics.widthPixels
+        .toFloat()
+  val height =
+    screenHeight ?: PlaybackSession.getPropertyInt("osd-height")?.toFloat()
+      ?: GlobalContext
+        .get()
+        .get<android.content.Context>()
+        .resources.displayMetrics.heightPixels
+        .toFloat()
+
+  val automaticPosition = calculateSecondarySubtitlePosition(primary, width, height)
+  val manualPosition = subtitlesPreferences.secondarySubPos.get()
+  writeSubtitlePosition(
+    "secondary-sub-pos",
+    secondaryPositionOverride?.let(::clampSubtitlePosition)
+      ?: resolveSecondarySubtitlePosition(automaticPosition, manualPosition),
+  )
 }
 
 /**

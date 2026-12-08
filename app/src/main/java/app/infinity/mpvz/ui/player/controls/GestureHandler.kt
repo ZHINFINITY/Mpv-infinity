@@ -8,6 +8,7 @@
 package app.infinity.mpvz.ui.player.controls
 
 import app.infinity.mpvz.ui.player.PlaybackSession
+import app.infinity.mpvz.ui.player.subtitleScaleForGesture
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationVector1D
@@ -191,12 +192,12 @@ fun GestureHandler(
   fun getSubtitleScale(lane: SubtitleLane): Float =
     if (lane == SubtitleLane.Secondary && (!viewModel.isNativeEngineActive() || translationOverlayActive)) {
       PlaybackSession.getPropertyFloatNow("secondary-sub-scale")
-        ?: subtitlesPreferences.secondarySubScale.get().takeIf { it > 0f }
-        ?: subtitlesPreferences.subScale.get()
+        ?: subtitleScaleForGesture(secondary = true)
     } else if (viewModel.isNativeEngineActive()) {
       subtitlesPreferences.subScale.get()
     } else {
-      PlaybackSession.getPropertyFloatNow("sub-scale") ?: subtitlesPreferences.subScale.get()
+      PlaybackSession.getPropertyFloatNow("sub-scale")
+        ?: subtitleScaleForGesture(secondary = false)
     }
 
   fun subtitleTouchAt(
