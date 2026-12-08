@@ -25,6 +25,16 @@ RENAMED_TITLES = {
     },
 }
 LOCALES = ['ar', 'de', 'es', 'fr', 'hi', 'ja', 'pt-rBR', 'ru', 'zh-rCN']
+SORT_SHEET_DIR = REPO / 'app/src/main/java/app/infinity/mpvz/ui/browser/dialogs'
+# The sort / view sheet carries its labels as source strings; SortSheetLabels.kt turns them into
+# translated resources at render time, so every literal the sheet renders must appear there.
+SORT_SHEET_SOURCES = ('BrowserSortDialogs.kt', 'SortDialog.kt')
+SORT_SHEET_MAP = 'SortSheetLabels.kt'
+SORT_SHEET_LITERALS = (
+    r'(?:label|firstOptionLabel|secondOptionLabel|checkboxLabel)\s*=\s*(?:if\s*\([^)]*\)\s*)?"([^"]+)"',
+    r'Pair\(\s*"([^"]+)"\s*,\s*"([^"]+)"\s*\)',
+    r'sortSheetText\(\s*"([^"]+)"\s*\)',
+)
 TOKEN = re.compile(r'%%|%(?:\d+\$)?[+#\- 0,.(\d]*[a-zA-Z]|<[^>]+>|\{[^}]+\}|@[A-Za-z0-9_./:-]+')
 
 def tokens(element):
@@ -84,7 +94,26 @@ def main():
             for name, element in got.items():
                 if name.startswith('pref_custom_theme_'):
                     assert not english_fragments.search(element.text or ''), (code, name, 'mixed-English popup')
-    print(f'PASS: {len(LOCALES)} existing locales cover {len(canonical)} canonical keys; {preserved} completed values preserved')
+    mapped = check_sort_sheet_labels()
+    print(
+        f'PASS: {len(LOCALES)} existing locales cover {len(canonical)} canonical keys; '
+        f'{preserved} completed values preserved; {mapped} sort-sheet labels translated'
+    )
+
+
+def check_sort_sheet_labels():
+    """Every label the sort / view sheet renders must be mapped to a translated resource."""
+    label_map = (SORT_SHEET_DIR / SORT_SHEET_MAP).read_text(encoding='utf-8')
+    mapped = set(re.findall(r'^\s*"((?:[^"\\]|\\.)+)"\s*->', label_map, re.M))
+    used = set()
+    for name in SORT_SHEET_SOURCES:
+        source = (SORT_SHEET_DIR / name).read_text(encoding='utf-8')
+        for pattern in SORT_SHEET_LITERALS:
+            for hit in re.findall(pattern, source):
+                used.update(part for part in (hit if isinstance(hit, tuple) else (hit,)) if part)
+    missing = sorted(used - mapped)
+    assert not missing, f'sort sheet labels without a translation: {missing}'
+    return len(used)
 
 
 if __name__ == '__main__':
