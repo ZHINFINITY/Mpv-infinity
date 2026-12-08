@@ -269,12 +269,15 @@ fun isSecondarySubtitleActive(): Boolean = isSecondaryLaneActive()
  * so the subtitle sliders take effect immediately instead of only after a pinch escalated the
  * mode from `no`.
  *
- * The switch alone decides. An earlier port also forced `force` whenever a secondary lane was
- * selected, and that is what broke ASS playback on a two-lane pick: the primary ASS track lost its
- * typesetting (font, colours, border, positions) while the settings switch and its card still said
- * override was off, because nothing in the UI shows the folded state.
+ * mpvRx's rule, on purpose: a selected secondary lane folds `force` in. `sub-ass-override` is a hard
+ * subtitle update that re-inits the track (re-parses the script, reloads its fonts) and stalls the
+ * picture, and this fold is what keeps the switch from asking mpv for a different value while two
+ * lanes are on screen — mpv then has nothing to reload and nothing stalls.
  */
-fun subtitleAssOverrideValue(overrideAssSubs: Boolean): String = if (overrideAssSubs) "force" else "scale"
+fun subtitleAssOverrideValue(
+  overrideAssSubs: Boolean,
+  secondarySubtitleActive: Boolean = isSecondarySubtitleActive(),
+): String = if (overrideAssSubs || secondarySubtitleActive) "force" else "scale"
 
 /** The mode each lane was last told to use; both null after a core reset. */
 @Volatile
@@ -308,14 +311,14 @@ internal fun subtitleScaleForGesture(secondary: Boolean): Float =
  */
 fun applySubtitleOverrides(overrideAssSubs: Boolean) {
   val value = subtitleAssOverrideValue(overrideAssSubs)
-  // Each write is one full subtitle re-init, and the switch plus the stored-preference collector both
-  // call this: a lane already on this mode is skipped, and a lane with no track is skipped too — its
-  // write would reload subtitles for nothing.
+  // Both lanes carry the same value, as in mpvRx. The guard is what makes the fold pay off: once a
+  // secondary lane is on screen the folded value is `force` for any switch position, so flipping the
+  // switch writes nothing and mpv has no track to re-init.
   if (appliedPrimaryAssOverride != value) {
     appliedPrimaryAssOverride = value
     PlaybackSession.setSubtitleOverrideProperty("sub-ass-override", value)
   }
-  if (isSecondarySubtitleActive() && appliedSecondaryAssOverride != value) {
+  if (appliedSecondaryAssOverride != value) {
     appliedSecondaryAssOverride = value
     PlaybackSession.setSubtitleOverrideProperty("secondary-sub-ass-override", value)
   }

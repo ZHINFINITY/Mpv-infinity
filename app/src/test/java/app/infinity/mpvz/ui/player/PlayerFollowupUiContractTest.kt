@@ -1036,13 +1036,15 @@ class PlayerFollowupUiContractTest {
     // The switch alone decides the mode, and it is the only thing that writes it: the device log
     // shows each subtitle pick costing operationMs=2460 with Skipped 126 frames while the layout
     // path still wrote this hard option.
-    // One value for both lanes, `force` only when the switch is on; a selected secondary lane must
-    // not fold itself into `force`, and no write happens when the value is already in effect.
-    assertTrue(positioning.contains("fun subtitleAssOverrideValue(overrideAssSubs: Boolean): String ="))
+    // mpvRx's rule: one value for both lanes, and a selected secondary lane folds `force` in. That
+    // fold is what leaves the switch with nothing to change while two lanes are on screen, so mpv
+    // has no track to re-init and the picture does not stall. No write when the value is in effect.
+    assertTrue(positioning.contains("fun subtitleAssOverrideValue("))
+    assertTrue(positioning.contains("secondarySubtitleActive: Boolean = isSecondarySubtitleActive(),"))
+    assertTrue(positioning.contains("if (overrideAssSubs || secondarySubtitleActive) \"force\" else \"scale\""))
     assertTrue(positioning.contains("if (appliedPrimaryAssOverride != value) {"))
     assertTrue(positioning.contains("PlaybackSession.setSubtitleOverrideProperty(\"sub-ass-override\", value)"))
     assertTrue(positioning.contains("PlaybackSession.setSubtitleOverrideProperty(\"secondary-sub-ass-override\", value)"))
-    assertFalse(positioning.contains("secondarySubtitleActive"))
     assertFalse(positioning.contains("noteSecondarySubtitleSelection"))
     assertFalse(read("app/src/main/java/app/infinity/mpvz/ui/player/PlayerViewModel.kt")
       .contains("noteSecondarySubtitleSelection"))
@@ -1193,10 +1195,9 @@ class PlayerFollowupUiContractTest {
     )
     assertFalse(apply.contains("runOnSubtitleStyleWorker"))
     assertFalse(apply.contains("setSubtitleStyleProperty"))
-    // A lane already on this mode is skipped, and a lane with no track is skipped too; both writes
-    // are one full subtitle re-init each.
+    // Both lanes carry the folded value; a lane already on it is skipped.
     assertTrue(apply.contains("if (appliedPrimaryAssOverride != value) {"))
-    assertTrue(apply.contains("if (isSecondarySubtitleActive() && appliedSecondaryAssOverride != value) {"))
+    assertTrue(apply.contains("if (appliedSecondaryAssOverride != value) {"))
 
     val writer = session.substringAfter("fun setSubtitleOverrideProperty(").substringBefore("\n  }\n")
     assertTrue(writer.contains("MPVLib.setPropertyString(property, value)"))
