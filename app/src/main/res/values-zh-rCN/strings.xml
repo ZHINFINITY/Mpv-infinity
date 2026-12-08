@@ -573,7 +573,7 @@
   <string name="player_sheets_deband_threshold">阈值</string>
   <string name="player_sheets_deband_range">范围</string>
   <string name="player_sheets_deband_grain">颗粒</string>
-  <string name="player_sheets_filters_title">滤镜</string>
+  <string name="player_sheets_filters_title">特效</string>
   <string name="player_sheets_filters_brightness">亮度</string>
   <string name="player_sheets_filters_contrast">对比度</string>
   <string name="player_sheets_filters_gamma">伽马</string>

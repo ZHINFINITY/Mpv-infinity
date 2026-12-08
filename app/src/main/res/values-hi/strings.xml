@@ -565,7 +565,7 @@
   <string name="player_sheets_deband_threshold">थ्रेशोल्ड</string>
   <string name="player_sheets_deband_range">रेंज</string>
   <string name="player_sheets_deband_grain">ग्रेन</string>
-  <string name="player_sheets_filters_title">फिल्टर</string>
+  <string name="player_sheets_filters_title">इफ़ेक्ट</string>
   <string name="player_sheets_filters_brightness">ब्राइटनेस</string>
   <string name="player_sheets_filters_contrast">कंट्रास्ट</string>
   <string name="player_sheets_filters_gamma">गामा</string>

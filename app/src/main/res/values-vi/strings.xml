@@ -565,7 +565,7 @@
   <string name="player_sheets_deband_threshold">Ngưỡng</string>
   <string name="player_sheets_deband_range">Phạm vi</string>
   <string name="player_sheets_deband_grain">Ngũ cốc</string>
-  <string name="player_sheets_filters_title">Bộ lọc</string>
+  <string name="player_sheets_filters_title">Hiệu ứng</string>
   <string name="player_sheets_filters_brightness">Độ sáng</string>
   <string name="player_sheets_filters_contrast">Sự tương phản</string>
   <string name="player_sheets_filters_gamma">Gamma</string>

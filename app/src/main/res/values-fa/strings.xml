@@ -565,7 +565,7 @@
   <string name="player_sheets_deband_threshold">Threshold</string>
   <string name="player_sheets_deband_range">محدوده</string>
   <string name="player_sheets_deband_grain">دانه دانه دانه</string>
-  <string name="player_sheets_filters_title">فیلتر فیلتر</string>
+  <string name="player_sheets_filters_title">افکت‌ها</string>
   <string name="player_sheets_filters_brightness">روشنایی</string>
   <string name="player_sheets_filters_contrast">کنتراست کنتراست</string>
   <string name="player_sheets_filters_gamma">گاما گاما گاما</string>

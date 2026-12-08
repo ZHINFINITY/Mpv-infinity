@@ -573,7 +573,7 @@
   <string name="player_sheets_deband_threshold">しきい値</string>
   <string name="player_sheets_deband_range">範囲</string>
   <string name="player_sheets_deband_grain">粒状感</string>
-  <string name="player_sheets_filters_title">フィルター</string>
+  <string name="player_sheets_filters_title">エフェクト</string>
   <string name="player_sheets_filters_brightness">明るさ</string>
   <string name="player_sheets_filters_contrast">コントラスト</string>
   <string name="player_sheets_filters_gamma">ガンマ</string>

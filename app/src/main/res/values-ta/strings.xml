@@ -565,7 +565,7 @@
   <string name="player_sheets_deband_threshold">விருப்பம்: Threshold</string>
   <string name="player_sheets_deband_range">வரம்பு</string>
   <string name="player_sheets_deband_grain">விருப்பம்: Grain</string>
-  <string name="player_sheets_filters_title">விருப்பம்: Filters</string>
+  <string name="player_sheets_filters_title">விளைவுகள்</string>
   <string name="player_sheets_filters_brightness">பிரகாசம்</string>
   <string name="player_sheets_filters_contrast">விருப்பம்: Contrast</string>
   <string name="player_sheets_filters_gamma">விருப்பம்: Gamma</string>

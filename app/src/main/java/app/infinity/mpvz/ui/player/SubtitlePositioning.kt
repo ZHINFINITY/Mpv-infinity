@@ -395,10 +395,17 @@ fun applySubtitleLiveStyle(
   // Only the field that changed is written. Pushing all eleven on every slider step is what made
   // a drag stutter: each of these properties is a hard subtitle update in mpv, so a tick cost
   // eleven track re-renders. mpvRx writes the one property the control owns.
+  // A tick that lands after the rebuild still owns the field it wrote: its direct write is already
+  // in the cache, so for that field the cache's newer value is pushed and the snapshot's value
+  // never lands on top of it, while the independent fields complete their writes.
+  val superseded = generation != subtitleStyleFieldGeneration
   options.forEach { (option, value) ->
-    if (previous[option] != value) PlaybackSession.setSubtitleStyleProperty(option, value)
+    val effective = if (superseded) appliedSubtitleLiveStyle[option] ?: value else value
+    if (previous[option] != effective) PlaybackSession.setSubtitleStyleProperty(option, effective)
   }
-  appliedSubtitleLiveStyle = options
+  appliedSubtitleLiveStyle =
+    if (superseded) options + (appliedSubtitleLiveStyle.filter { (option, value) -> options[option] != value })
+    else options
 }
 
 @Volatile

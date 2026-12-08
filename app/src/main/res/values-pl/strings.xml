@@ -565,7 +565,7 @@
   <string name="player_sheets_deband_threshold">Próg</string>
   <string name="player_sheets_deband_range">Zakres</string>
   <string name="player_sheets_deband_grain">Ziarno</string>
-  <string name="player_sheets_filters_title">Filtry</string>
+  <string name="player_sheets_filters_title">Efekty</string>
   <string name="player_sheets_filters_brightness">Jasność</string>
   <string name="player_sheets_filters_contrast">Kontrast</string>
   <string name="player_sheets_filters_gamma">Gamma</string>
