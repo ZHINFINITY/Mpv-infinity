@@ -618,12 +618,11 @@ class PlayerFollowupUiContractTest {
     assertTrue(colorsCard.contains("viewModel.applySubtitleStyleField(currentColorType.property, it.toColorHexString())"))
     assertFalse(colorsCard.contains("PlaybackSession.setSubtitleStyleProperty(currentColorType.property, hexColor)"))
     assertFalse(colorsCard.contains("property.replace(\"sub-\", \"secondary-sub-\")"))
-    // The secondary lane is pinned once at core init, before any track loads. Writing it at runtime
-    // is what dropped the lane and stalled the picture on every selection.
-    // mpvRx writes it at runtime too, with the same value as the primary lane, so a selected
-    // secondary always renders; the init pin keeps the lane forced before any track loads.
-    assertTrue(mpvView.contains("PlaybackSession.setOptionString(\"secondary-sub-ass-override\", \"force\")"))
-    assertTrue(subtitlePositioning.contains("PlaybackSession.setPropertyString(\"secondary-sub-ass-override\", value)"))
+    // Both lanes start in the mode the switch says, pinned once at core init before any track
+    // loads. Pinning the secondary lane to `force` is what replaced a script's typesetting while
+    // the override switch still said off.
+    assertTrue(mpvView.contains("PlaybackSession.setOptionString(\"secondary-sub-ass-override\", assOverride)"))
+    assertTrue(subtitlePositioning.contains("PlaybackSession.setSubtitleStyleProperty(\"secondary-sub-ass-override\", value)"))
     assertTrue(playerActivity.contains("overrideAssSubs = subtitlesPreferences.overrideAssSubs.get()"))
   }
 
@@ -1036,13 +1035,17 @@ class PlayerFollowupUiContractTest {
 
     // The switch alone decides the mode, and it is the only thing that writes it: the device log
     // shows each subtitle pick costing operationMs=2460 with Skipped 126 frames while the layout
-    // path still wrote this hard option. A tap forces the write; a layout pass writes only on a
-    // real change, and a loaded secondary lane is re-applied after it so it never stays blank.
-    // mpvRx's writer: one value for both lanes, `force` whenever the switch is on or a secondary
-    // subtitle is selected, written with no cache and no lane re-selection.
-    assertTrue(positioning.contains("if (overrideAssSubs || secondarySubtitleActive) \"force\" else \"scale\""))
-    assertTrue(positioning.contains("PlaybackSession.setPropertyString(\"sub-ass-override\", value)"))
-    assertTrue(positioning.contains("PlaybackSession.setPropertyString(\"secondary-sub-ass-override\", value)"))
+    // path still wrote this hard option.
+    // One value for both lanes, `force` only when the switch is on; a selected secondary lane must
+    // not fold itself into `force`, and no write happens when the value is already in effect.
+    assertTrue(positioning.contains("fun subtitleAssOverrideValue(overrideAssSubs: Boolean): String ="))
+    assertTrue(positioning.contains("if (appliedSubtitleAssOverride == value) return"))
+    assertTrue(positioning.contains("PlaybackSession.setSubtitleStyleProperty(\"sub-ass-override\", value)"))
+    assertTrue(positioning.contains("PlaybackSession.setSubtitleStyleProperty(\"secondary-sub-ass-override\", value)"))
+    assertFalse(positioning.contains("secondarySubtitleActive"))
+    assertFalse(positioning.contains("noteSecondarySubtitleSelection"))
+    assertFalse(read("app/src/main/java/app/infinity/mpvz/ui/player/PlayerViewModel.kt")
+      .contains("noteSecondarySubtitleSelection"))
     // Those properties do not exist in the shipped libmpv: writing them was a native error per
     // call, on the main thread, during picture transform updates. `secondary-sub-scale` does exist
     // and stays (strings on the AAR's libmpv.so export it).

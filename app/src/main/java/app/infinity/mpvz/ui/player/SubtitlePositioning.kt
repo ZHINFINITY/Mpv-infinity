@@ -269,39 +269,33 @@ fun isSecondarySubtitleActive(): Boolean = getTrackSelectionId("secondary-sid") 
  * so the subtitle sliders take effect immediately instead of only after a pinch escalated the
  * mode from `no`.
  *
- * Ported from mpvRx: the value follows the switch *and* the secondary lane — `force` whenever
- * either is true — so both lanes always carry the same mode and a selected secondary is never left
- * scaled (which loses its styling and drops out on many tracks).
+ * The switch alone decides. An earlier port also forced `force` whenever a secondary lane was
+ * selected, and that is what broke ASS playback on a two-lane pick: the primary ASS track lost its
+ * typesetting (font, colours, border, positions) while the settings switch and its card still said
+ * override was off, because nothing in the UI shows the folded state.
  */
-fun subtitleAssOverrideValue(
-  overrideAssSubs: Boolean,
-  secondarySubtitleActive: Boolean,
-): String = if (overrideAssSubs || secondarySubtitleActive) "force" else "scale"
+fun subtitleAssOverrideValue(overrideAssSubs: Boolean): String = if (overrideAssSubs) "force" else "scale"
+
+/** The mode the current core was last told to use; null after a core reset. */
+@Volatile
+private var appliedSubtitleAssOverride: String? = null
 
 /**
- * mpvRx's writer, ported: one value, written to both lanes, no cache and no lane re-selection.
+ * Writes the one mode to both lanes, on the subtitle style worker and only when it changes.
  *
- * mpv skips a write that matches the current value, so writing unconditionally costs nothing when
- * nothing changed and can never leave the engine on a mode the switch no longer reflects (an
- * mpv.conf-owned option drops the property write inside `setPropertyString`, and a cache would
- * record it as applied anyway).
- *
- * The secondary-active flag is tracked from the app's own track selection instead of reading
- * `secondary-sid` here: that read takes mpv's core lock on whatever thread calls this, and the
- * settings sheet calls it from the UI thread — the 03:01 ANR.
+ * `sub-ass-override` is a hard subtitle update: mpv re-inits the subtitle track (re-parses the
+ * script, reloads its fonts), which stalls the picture. Every subtitle pick rewrote it for both
+ * lanes, which is the one-second freeze while choosing a track; the write also ran on the caller's
+ * thread, and the settings cards call this from the UI thread.
  */
 fun applySubtitleOverrides(overrideAssSubs: Boolean) {
-  val value = subtitleAssOverrideValue(overrideAssSubs, secondarySubtitleSelected)
-  PlaybackSession.setPropertyString("sub-ass-override", value)
-  PlaybackSession.setPropertyString("secondary-sub-ass-override", value)
-}
-
-@Volatile
-private var secondarySubtitleSelected = false
-
-/** Records whether a secondary subtitle track is selected, so the writer needs no native read. */
-fun noteSecondarySubtitleSelection(selected: Boolean) {
-  secondarySubtitleSelected = selected
+  val value = subtitleAssOverrideValue(overrideAssSubs)
+  if (appliedSubtitleAssOverride == value) return
+  appliedSubtitleAssOverride = value
+  PlaybackSession.runOnSubtitleStyleWorker {
+    PlaybackSession.setSubtitleStyleProperty("sub-ass-override", value)
+    PlaybackSession.setSubtitleStyleProperty("secondary-sub-ass-override", value)
+  }
 }
 
 /** mpv colour literal: `#AARRGGBB`. */
@@ -409,6 +403,7 @@ private var appliedSubtitlePositions: Map<String, Int> = emptyMap()
 fun resetAppliedSubtitleLiveStyle() {
   appliedSubtitleLiveStyle = emptyMap()
   appliedSubtitlePositions = emptyMap()
+  appliedSubtitleAssOverride = null
 }
 
 /**

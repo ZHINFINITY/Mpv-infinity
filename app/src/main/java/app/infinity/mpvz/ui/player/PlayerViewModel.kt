@@ -4942,7 +4942,6 @@ class PlayerViewModel(
         if (wasOff && !subtitlesPreferences.autoEnableSubtitles.get()) {
           subtitlesPreferences.autoEnableSubtitles.set(true)
         }
-        noteSecondarySubtitleSelection(nextSelection.secondaryId > 0)
         syncSubtitleLayout()
         Log.i(
           TAG,

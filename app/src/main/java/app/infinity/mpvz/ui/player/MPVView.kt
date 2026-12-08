@@ -1184,14 +1184,11 @@ class MPVView(
 
     // One mapping, shared with the runtime writer in SubtitlePositioning, so the initial option and
     // the per-file re-apply can never disagree about which ASS mode is in effect.
-    val assOverride = subtitleAssOverrideValue(
-      subtitlesPreferences.overrideAssSubs.get(),
-      secondarySubtitleActive = false,
-    )
+    val assOverride = subtitleAssOverrideValue(subtitlesPreferences.overrideAssSubs.get())
     PlaybackSession.setOptionString("sub-ass-override", assOverride)
-    // The secondary lane is pinned to `force` here, once, before any track is loaded (mpvRx's rule:
-    // a scaled secondary loses the script's styling and drops out on many tracks).
-    PlaybackSession.setOptionString("secondary-sub-ass-override", "force")
+    // Both lanes start in the same mode as the switch: pinning the secondary lane to `force` made
+    // a selected secondary replace the script's styling while the override switch said off.
+    PlaybackSession.setOptionString("secondary-sub-ass-override", assOverride)
     resetAppliedSubtitleLiveStyle()
 
     // Shared MPV typography options plus supported secondary position and scale options.

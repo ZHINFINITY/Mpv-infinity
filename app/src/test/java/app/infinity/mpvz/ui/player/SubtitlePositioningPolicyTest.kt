@@ -115,12 +115,10 @@ class SubtitlePositioningPolicyTest {
 
   @Test
   fun assOverridePreferenceMapsToOneModeWithLiveSliders() {
-    // mpvRx's rule: both lanes share one value, and a selected secondary forces it, so the
-    // secondary never sits in "scale" (where it loses the script's styling and drops out).
-    assertEquals("scale", subtitleAssOverrideValue(overrideAssSubs = false, secondarySubtitleActive = false))
-    assertEquals("force", subtitleAssOverrideValue(overrideAssSubs = true, secondarySubtitleActive = false))
-    assertEquals("force", subtitleAssOverrideValue(overrideAssSubs = false, secondarySubtitleActive = true))
-    assertEquals("force", subtitleAssOverrideValue(overrideAssSubs = true, secondarySubtitleActive = true))
+    // The switch alone decides the mode for both lanes. Folding "a secondary track is selected"
+    // into `force` replaced a script's own typesetting while the switch still said override was off.
+    assertEquals("scale", subtitleAssOverrideValue(overrideAssSubs = false))
+    assertEquals("force", subtitleAssOverrideValue(overrideAssSubs = true))
   }
 
   @Test
