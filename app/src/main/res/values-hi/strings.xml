@@ -701,6 +701,8 @@
   <string name="pref_folders_clear_all_confirm_message">इससे ब्लैकलिस्ट से सभी फोल्डर हट जाएंगे। आप उन्हें बाद में फिर जोड़ सकते हैं।</string>
   <string name="pref_folders_blacklist">ब्लैकलिस्ट</string>
   <string name="pref_folders_blacklisted">फोल्डर ब्लैकलिस्ट किए गए</string>
+  <string name="pref_folders_blacklist_scope">इसके लिए ब्लैकलिस्ट</string>
+  <string name="pref_layout_preview_player_label">वीडियो प्लेयर</string>
   <string name="pref_subtitles_searching">खोजा जा रहा है…</string>
   <string name="pref_subtitles_found">%d सबटाइटल मिले</string>
   <string name="pref_subtitles_online_search_title">ऑनलाइन सबटाइटल खोज</string>

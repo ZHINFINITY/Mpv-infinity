@@ -703,6 +703,8 @@
   <string name="pref_folders_clear_all_confirm_message">Ten będzie Usuń Wszystkie foldery z ten blacklist. Ty można Dodaj them z powrotem later.</string>
   <string name="pref_folders_blacklist">Czarna lista</string>
   <string name="pref_folders_blacklisted">Folder(y) na czarnej liście</string>
+  <string name="pref_folders_blacklist_scope">Czarna lista dla</string>
+  <string name="pref_layout_preview_player_label">ODTWARZACZ WIDEO</string>
   <string name="pref_subtitles_searching">Wyszukiwanie…</string>
   <string name="pref_subtitles_found">%d napisy znaleziono</string>
   <string name="pref_subtitles_online_search_title">Online Wyszukiwanie napisów</string>

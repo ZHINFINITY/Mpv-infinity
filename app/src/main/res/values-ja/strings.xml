@@ -709,6 +709,8 @@
   <string name="pref_folders_clear_all_confirm_message">すべてのフォルダーが除外リストから削除されます。後から再追加できます。</string>
   <string name="pref_folders_blacklist">除外リスト</string>
   <string name="pref_folders_blacklisted">フォルダーを除外リストに追加しました</string>
+  <string name="pref_folders_blacklist_scope">除外リストの対象</string>
+  <string name="pref_layout_preview_player_label">動画プレーヤー</string>
   <string name="pref_subtitles_searching">検索中…</string>
   <string name="pref_subtitles_found">%d件の字幕が見つかりました</string>
   <string name="pref_subtitles_online_search_title">オンライン字幕検索</string>

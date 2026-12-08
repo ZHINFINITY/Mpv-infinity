@@ -701,6 +701,8 @@
   <string name="pref_folders_clear_all_confirm_message">இந்த க்கும் அகற்று அனைத்தும் கோப்புறைகள் இருந்து blacklist. நீங்கள் முடியும் சேர் them பின் பின்னர்.</string>
   <string name="pref_folders_blacklist">விருப்பம்: Blacklist</string>
   <string name="pref_folders_blacklisted">கோப்புறை(s) blacklisted</string>
+  <string name="pref_folders_blacklist_scope">இதற்கான தடுப்புப் பட்டியல்</string>
+  <string name="pref_layout_preview_player_label">வீடியோ பிளேயர்</string>
   <string name="pref_subtitles_searching">விருப்பம்: Searching…</string>
   <string name="pref_subtitles_found">%d வசன வரிகள் கிடைத்தது</string>
   <string name="pref_subtitles_online_search_title">ஆன்லைன் வசன வரி தேடு</string>

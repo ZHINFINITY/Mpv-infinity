@@ -709,6 +709,8 @@
   <string name="pref_folders_clear_all_confirm_message">سيؤدي هذا إلى إزالة جميع المجلدات من القائمة السوداء. يمكنك إضافتها لاحقًا.</string>
   <string name="pref_folders_blacklist">القائمة السوداء</string>
   <string name="pref_folders_blacklisted">تم إدراج المجلد/المجلدات في القائمة السوداء</string>
+  <string name="pref_folders_blacklist_scope">القائمة السوداء لـ</string>
+  <string name="pref_layout_preview_player_label">مشغل الفيديو</string>
   <string name="pref_subtitles_searching">جارٍ البحث…</string>
   <string name="pref_subtitles_found">تم العثور على %d ترجمة</string>
   <string name="pref_subtitles_online_search_title">البحث عن ترجمة عبر الإنترنت</string>

@@ -709,6 +709,8 @@
   <string name="pref_folders_clear_all_confirm_message">这将从黑名单中移除所有文件夹。之后可以重新添加。</string>
   <string name="pref_folders_blacklist">黑名单</string>
   <string name="pref_folders_blacklisted">文件夹已加入黑名单</string>
+  <string name="pref_folders_blacklist_scope">黑名单范围</string>
+  <string name="pref_layout_preview_player_label">视频播放器</string>
   <string name="pref_subtitles_searching">正在搜索…</string>
   <string name="pref_subtitles_found">找到 %d 条字幕</string>
   <string name="pref_subtitles_online_search_title">在线字幕搜索</string>

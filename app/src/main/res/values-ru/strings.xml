@@ -709,6 +709,8 @@
   <string name="pref_folders_clear_all_confirm_message">Все папки будут удалены из чёрного списка. Позже их можно добавить снова.</string>
   <string name="pref_folders_blacklist">Чёрный список</string>
   <string name="pref_folders_blacklisted">Папки добавлены в чёрный список</string>
+  <string name="pref_folders_blacklist_scope">Чёрный список для</string>
+  <string name="pref_layout_preview_player_label">ВИДЕОПЛЕЕР</string>
   <string name="pref_subtitles_searching">Поиск…</string>
   <string name="pref_subtitles_found">Найдено субтитров: %d</string>
   <string name="pref_subtitles_online_search_title">Поиск субтитров в интернете</string>

@@ -709,6 +709,8 @@ Siguiente: NEXT</string>
   <string name="pref_folders_clear_all_confirm_message">Esto quitará todas las carpetas de la lista negra. Podrás volver a añadirlas después.</string>
   <string name="pref_folders_blacklist">Lista negra</string>
   <string name="pref_folders_blacklisted">Carpeta(s) añadida(s) a la lista negra</string>
+  <string name="pref_folders_blacklist_scope">Lista negra para</string>
+  <string name="pref_layout_preview_player_label">REPRODUCTOR DE VÍDEO</string>
   <string name="pref_subtitles_searching">Buscando…</string>
   <string name="pref_subtitles_found">Se encontraron %d subtítulos</string>
   <string name="pref_subtitles_online_search_title">Búsqueda de subtítulos en línea</string>

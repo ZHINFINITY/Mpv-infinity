@@ -64,6 +64,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -77,6 +78,7 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.infinity.mpvz.R
 import app.infinity.mpvz.preferences.PlayerButton
 import app.infinity.mpvz.preferences.PlaybackControlsPosition
 import app.infinity.mpvz.ui.icons.AppIcon
@@ -150,7 +152,7 @@ fun PlayerLayoutPreview(
                 Text("‹", color = Color.White, fontSize = 20.sp, lineHeight = 20.sp)
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                   Text(
-                    text = "VIDEO PLAYER",
+                    text = stringResource(R.string.pref_layout_preview_player_label),
                     color = Color.White.copy(alpha = 0.68f),
                     fontSize = 9.sp,
                     fontWeight = FontWeight.Bold,

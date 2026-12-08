@@ -244,6 +244,7 @@
   <string name="pref_layout_bottom_left_controls">Bottom Left Controls</string>
   <string name="pref_layout_portrait_bottom_controls">Portrait Bottom Controls</string>
   <string name="pref_layout_preview">Preview</string>
+  <string name="pref_layout_preview_player_label">VIDEO PLAYER</string>
   <string name="pref_layout_reset_title">Reset layout?</string>
   <string name="pref_layout_reset_summary">All customized player control layouts will be reset to default positions</string>
   <string name="pref_player">Player</string>
@@ -725,6 +726,7 @@
   <string name="pref_folders_clear_all_confirm_message">This will remove all folders from the blacklist. You can add them back later.</string>
   <string name="pref_folders_blacklist">Blacklist</string>
   <string name="pref_folders_blacklisted">Folder(s) blacklisted</string>
+  <string name="pref_folders_blacklist_scope">Blacklist for</string>
   <!-- M3U Playlist Strings -->
   <string name="pref_subtitles_searching">Searching…</string>
   <string name="pref_subtitles_found">%d subtitles found</string>

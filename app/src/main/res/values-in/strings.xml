@@ -701,6 +701,8 @@
   <string name="pref_folders_clear_all_confirm_message">Ini akan menghapus semua folder dari daftar hitam. Anda dapat menambahkannya kembali nanti.</string>
   <string name="pref_folders_blacklist">Daftar Hitam</string>
   <string name="pref_folders_blacklisted">Folder masuk daftar hitam</string>
+  <string name="pref_folders_blacklist_scope">Daftar hitam untuk</string>
+  <string name="pref_layout_preview_player_label">PEMUTAR VIDEO</string>
   <string name="pref_subtitles_searching">Mencari…</string>
   <string name="pref_subtitles_found">Subtitle %d ditemukan</string>
   <string name="pref_subtitles_online_search_title">Pencarian Subtitle Online</string>

@@ -701,6 +701,8 @@
   <string name="pref_folders_clear_all_confirm_message">این همه پوشه ها را از لیست سیاه حذف می کند. می توانید بعدا آنها را اضافه کنید.</string>
   <string name="pref_folders_blacklist">Blacklist</string>
   <string name="pref_folders_blacklisted">Folder (s) لیست سیاه</string>
+  <string name="pref_folders_blacklist_scope">لیست سیاه برای</string>
+  <string name="pref_layout_preview_player_label">پخش‌کننده ویدیو</string>
   <string name="pref_subtitles_searching">جستجو ...</string>
   <string name="pref_subtitles_found">%dزیرنویس های پیدا شده</string>
   <string name="pref_subtitles_online_search_title">جستجوی آنلاین</string>
