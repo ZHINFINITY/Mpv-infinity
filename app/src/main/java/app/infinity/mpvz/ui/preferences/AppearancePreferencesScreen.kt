@@ -362,7 +362,7 @@ object AppearancePreferencesScreen : Screen {
                       if (on) app.infinity.mpvz.ui.theme.GlassDeviceSupport.clearCrashRecord(glassContext)
                       preferences.liquidGlassSurfaces.set(on)
                     },
-                    title = { Text("Liquid glass surfaces") },
+                    title = { Text(stringResource(R.string.settings_appearance_liquid_glass)) },
                     summary = {
                       val engineText =
                         if (liquidGlassSurfaces && app.infinity.mpvz.ui.theme.lens.LocalLensGlassEnabled.current) {
@@ -392,17 +392,17 @@ object AppearancePreferencesScreen : Screen {
                   val lensDepth by preferences.lensDepth.collectAsState()
                   val colourEdge by preferences.colourEdge.collectAsState()
                   GlassCustomizationPreference(
-                    title = "Frost / blur strength", summary = "Smooth shared frost; lower settings use less work",
+                    title = stringResource(R.string.settings_appearance_frost_strength), summary = stringResource(R.string.settings_appearance_frost_strength_summary),
                     value = app.infinity.mpvz.ui.theme.GlassCustomizationPolicy.strength(frostStrength),
                     enabled = liquidGlassSurfaces, onValueChange = preferences.glassFrostStrength::set,
                   )
                   GlassCustomizationPreference(
-                    title = "Refraction strength", summary = "Background lens bending on Android 13+; text stays sharp",
+                    title = stringResource(R.string.settings_appearance_refraction_strength), summary = stringResource(R.string.settings_appearance_refraction_strength_summary),
                     value = app.infinity.mpvz.ui.theme.GlassCustomizationPolicy.strength(refractionStrength),
                     enabled = liquidGlassSurfaces, onValueChange = preferences.glassRefractionStrength::set,
                   )
                   GlassCustomizationPreference(
-                    title = "Glass depth", summary = "Raised rims, inset highlights and soft shadows",
+                    title = stringResource(R.string.settings_appearance_glass_depth), summary = stringResource(R.string.settings_appearance_glass_depth_summary),
                     value = app.infinity.mpvz.ui.theme.GlassCustomizationPolicy.strength(depthStrength),
                     enabled = liquidGlassSurfaces, onValueChange = preferences.glassDepthStrength::set,
                   )
@@ -418,7 +418,7 @@ object AppearancePreferencesScreen : Screen {
                     title = { Text(stringResource(R.string.pref_glass_colour_edge)) },
                     summary = { Text(stringResource(R.string.pref_glass_colour_edge_summary)) }, enabled = liquidGlassSurfaces)
                   GlassCustomizationPreference(
-                    title = "Glass motion", summary = "Navigation-lens stretch and bounce; system reduced motion takes priority",
+                    title = stringResource(R.string.settings_appearance_glass_motion), summary = stringResource(R.string.settings_appearance_glass_motion_summary),
                     value = app.infinity.mpvz.ui.theme.GlassCustomizationPolicy.motion(motionIntensity), maximum = 1f,
                     enabled = liquidGlassSurfaces, onValueChange = preferences.glassMotionIntensity::set,
                   )
@@ -436,7 +436,7 @@ object AppearancePreferencesScreen : Screen {
                     onValueChange = { preferences.glassSurfaceOpacity.set(GlassSurfacePolicy.opacity(it)) },
                     sliderValue = GlassSurfacePolicy.opacity(glassOpacity),
                     onSliderValueChange = {},
-                    title = { Text("Surface opacity") },
+                    title = { Text(stringResource(R.string.settings_appearance_surface_opacity)) },
                     summary = { app.infinity.mpvz.ui.components.SliderValueSummary("${(GlassSurfacePolicy.opacity(glassOpacity) * 100).toInt()}%",
                       "${(GlassSurfacePolicy.MinOpacity * 100).toInt()}%", "${(GlassSurfacePolicy.MaxOpacity * 100).toInt()}%", "keeps text readable") },
                     valueRange = GlassSurfacePolicy.MinOpacity..GlassSurfacePolicy.MaxOpacity,
@@ -447,7 +447,7 @@ object AppearancePreferencesScreen : Screen {
                     onValueChange = { preferences.glassSurfaceHighlight.set(GlassSurfacePolicy.highlight(it)) },
                     sliderValue = GlassSurfacePolicy.highlight(glassHighlight),
                     onSliderValueChange = {},
-                    title = { Text("Highlight strength") },
+                    title = { Text(stringResource(R.string.settings_appearance_highlight_strength)) },
                     summary = { app.infinity.mpvz.ui.components.SliderValueSummary("${(GlassSurfacePolicy.highlight(glassHighlight) * 100).toInt()}%",
                       "${(GlassSurfacePolicy.MinHighlight * 100).toInt()}%", "${(GlassSurfacePolicy.MaxHighlight * 100).toInt()}%", "edge reflections; text and icons stay sharp") },
                     valueRange = GlassSurfacePolicy.MinHighlight..GlassSurfacePolicy.MaxHighlight,

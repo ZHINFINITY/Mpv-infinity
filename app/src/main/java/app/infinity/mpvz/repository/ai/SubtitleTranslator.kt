@@ -39,6 +39,7 @@ class SubtitleTranslator(
     trackFfIndex: Int,
     targetLanguage: String,
     overrideFontFamily: String? = null,
+    onProgress: (Float) -> Unit = {},
     onStage: (String) -> Unit,
   ): Result<File> =
     try {
@@ -67,6 +68,7 @@ class SubtitleTranslator(
         if (assContent.contains("Dialogue:")) {
           val translated =
             translateAss(assContent, targetLanguage) { done ->
+              onProgress(done)
               onStage("Translating ${(done * 100).toInt()}%")
             }
           // Write the user's chosen font into the script styles so the translated track
@@ -102,6 +104,7 @@ class SubtitleTranslator(
           if (supCues.isNotEmpty()) {
             onStage("Translating")
             val translated = translateSrt(supCues.joinToString("\n"), targetLanguage) { done ->
+              onProgress(done)
               onStage("Translating ${(done * 100).toInt()}%")
             }
             val supOut = File(workDir, "track_${streamIndex}_$targetLanguage.translated.srt")
@@ -115,6 +118,7 @@ class SubtitleTranslator(
 
         onStage("Translating")
         val translated = translateSrt(content, targetLanguage) { done ->
+          onProgress(done)
           onStage("Translating ${(done * 100).toInt()}%")
         }
         val outFile = File(workDir, "track_${streamIndex}_$targetLanguage.translated.srt")

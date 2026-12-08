@@ -3643,6 +3643,7 @@ class PlayerViewModel(
               ffIndex,
               targetLanguage,
               subtitlesPreferences.font.get().ifBlank { null },
+              onProgress = { _translationProgress.value = it },
             ) { stage ->
               _translationStatus.value = stage
             }

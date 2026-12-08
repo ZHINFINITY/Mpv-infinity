@@ -431,7 +431,7 @@ object DecoderPreferencesScreen : Screen {
                   )
                 },
                 title = { Text(stringResource(R.string.pref_decoder_mpvflow_target_fps_title)) },
-                summary = { Text("Stored target: ${mpvFlowTargetFps} fps", color = MaterialTheme.colorScheme.outline) },
+                summary = { Text(stringResource(R.string.settings_decoder_stored_target, mpvFlowTargetFps), color = MaterialTheme.colorScheme.outline) },
               )
 
               PreferenceDivider()

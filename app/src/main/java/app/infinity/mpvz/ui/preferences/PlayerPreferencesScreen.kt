@@ -942,7 +942,7 @@ object PlayerPreferencesScreen : Screen {
               PreferenceDivider()
 
               Preference(
-                title = { Text("Screenshot save folder") },
+                title = { Text(stringResource(R.string.settings_player_screenshot_folder)) },
                 summary = {
                   Text(
                     screenshotFolderUri.ifBlank { "Pictures/mpvSnaps (default)" },
@@ -954,7 +954,7 @@ object PlayerPreferencesScreen : Screen {
 
               if (screenshotFolderUri.isNotBlank()) {
                 TextButton(onClick = { preferences.screenshotFolderUri.set("") }) {
-                  Text("Use default Pictures folder")
+                  Text(stringResource(R.string.settings_player_screenshot_default_folder))
                 }
               }
 

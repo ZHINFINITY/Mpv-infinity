@@ -168,12 +168,17 @@ def main() -> None:
     )
     soft = sd_ass.split("if (flags & UPDATE_SUB_SOFT) {")[1].split("}")[0]
     check("assobjects_destroy" not in soft, "the soft path must not destroy the ASS library", failures)
-    check("ass_free_track(ctx->ass_track);" in soft, "the soft path must free the primary track", failures)
-    check("ass_free_track(ctx->shadow_track);" in soft, "the soft path must free the shadow track", failures)
-    check("assobjects_init_tracks(sd);" in soft, "the soft path must rebuild the tracks", failures)
+    for forbidden in ("ass_free_track(", "assobjects_init_tracks(sd);", "reset(sd);"):
+        check(forbidden not in soft, f"the soft path must keep the parsed track: {forbidden}", failures)
     check(
-        "UPDATE_SUB_HARD | UPDATE_SUB_SOFT" in command and command.count("UPDATE_SUB_SOFT") == 2,
-        "player/command.c must run the subtitle update and the packet redecode for the soft flag",
+        "active_event_cache_valid = false;" in soft,
+        "the soft path must invalidate the active event cache so the cue is redrawn",
+        failures,
+    )
+    check(
+        "if (ret == CONTROL_OK && flags & (UPDATE_SUB_FILT | UPDATE_SUB_HARD)) {" in command
+        and command.count("UPDATE_SUB_SOFT") == 1,
+        "player/command.c must redraw for the soft flag but must not replay the cached packets",
         failures,
     )
 

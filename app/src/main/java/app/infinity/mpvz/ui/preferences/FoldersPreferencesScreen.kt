@@ -689,7 +689,7 @@ private fun AddFolderDialog(
                 selected = selectedScope == BlacklistScope.BOTH,
                 onClick = { selectedScope = BlacklistScope.BOTH },
               )
-              Text("Both", style = MaterialTheme.typography.bodyMedium)
+              Text(stringResource(R.string.settings_folder_filter_both), style = MaterialTheme.typography.bodyMedium)
             }
             Row(
               verticalAlignment = Alignment.CenterVertically,
@@ -699,7 +699,7 @@ private fun AddFolderDialog(
                 selected = selectedScope == BlacklistScope.VIDEO_ONLY,
                 onClick = { selectedScope = BlacklistScope.VIDEO_ONLY },
               )
-              Text("Video", style = MaterialTheme.typography.bodyMedium)
+              Text(stringResource(R.string.settings_folder_filter_video), style = MaterialTheme.typography.bodyMedium)
             }
             Row(
               verticalAlignment = Alignment.CenterVertically,
@@ -709,7 +709,7 @@ private fun AddFolderDialog(
                 selected = selectedScope == BlacklistScope.AUDIO_ONLY,
                 onClick = { selectedScope = BlacklistScope.AUDIO_ONLY },
               )
-              Text("Audio", style = MaterialTheme.typography.bodyMedium)
+              Text(stringResource(R.string.settings_folder_filter_audio), style = MaterialTheme.typography.bodyMedium)
             }
           }
         }

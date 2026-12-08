@@ -287,7 +287,7 @@ object PlayerControlsPreferencesScreen : Screen {
                 onValueChange = { appearancePrefs.playerControlsTheme.set(it) },
                 values = app.infinity.mpvz.preferences.PlayerControlsTheme.entries,
                 valueToText = { AnnotatedString(it.displayName) },
-                title = { Text("Player controls theme") },
+                title = { Text(stringResource(R.string.settings_controls_theme)) },
                 summary = { Text(playerControlsTheme.displayName) },
               )
 
@@ -296,8 +296,8 @@ object PlayerControlsPreferencesScreen : Screen {
               SwitchPreference(
                 value = showSeekbarOuterContainer,
                 onValueChange = { appearancePrefs.showSeekbarOuterContainer.set(it) },
-                title = { Text("Show seekbar outer container") },
-                summary = { Text("Show a compact transparent/glass layer around the seekbar") },
+                title = { Text(stringResource(R.string.settings_controls_seekbar_container)) },
+                summary = { Text(stringResource(R.string.settings_controls_seekbar_container_summary)) },
               )
 
               PreferenceDivider()

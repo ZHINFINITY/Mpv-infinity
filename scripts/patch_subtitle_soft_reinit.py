@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Make an ASS style-override change rebuild only the subtitle track.
+"""Make an ASS style-override change reconfigure the renderer only.
 
 mpv marks `sub-ass-override` and `secondary-sub-ass-override` as `UPDATE_SUB_HARD`, so writing one
 while a file plays runs `assobjects_destroy()`/`assobjects_init()` in `sub/sd_ass.c`: the ASS library
@@ -8,9 +8,11 @@ every embedded font of the track is extracted again, and `sub_redecode_cached_pa
 cached events. On a phone that tears the video decoder down for the length of the rebuild, so the
 picture freezes on the previous cue for up to a second whenever the override switch is flipped.
 
-Both values only change how `mp_ass_add_default_styles()` treats a track, so the library, renderer
-and font provider can survive: this patch gives the two options a lighter `UPDATE_SUB_SOFT` flag
-that frees and rebuilds the two ASS tracks alone, leaving the expensive state in place.
+Both options only steer the selective style override that `configure_ass()` hands to libass at draw
+time, so nothing has to be rebuilt at all: this patch gives the two options an `UPDATE_SUB_SOFT`
+flag that leaves the parsed track (and the cue on screen) alone and lets the next frame redraw it
+with the new style. The cached packets are deliberately not replayed, or every visible cue would be
+added a second time.
 """
 from __future__ import annotations
 
@@ -106,14 +108,10 @@ UPDATE_OPTS_ANCHOR = """        if (flags & UPDATE_SUB_HARD) {
 """
 
 UPDATE_OPTS_PATCH = UPDATE_OPTS_ANCHOR + """        if (flags & UPDATE_SUB_SOFT) {
-            // Only the ASS style override changed: rebuild the tracks, keep the library and fonts.
-            ctx->clear_once = true;
-            reset(sd);
-            ass_free_track(ctx->ass_track);
-            ass_free_track(ctx->shadow_track);
-            ctx->ass_track = NULL;
-            ctx->shadow_track = NULL;
-            assobjects_init_tracks(sd);
+            // Only the render-time style override changed: the parsed track keeps its events,
+            // so the line on screen stays up, and the renderer (reconfigured below) draws it
+            // with the new style on the next frame.
+            ctx->active_event_cache_valid = false;
         }
 """
 
@@ -128,10 +126,8 @@ REDECODE_ANCHOR = (
     "                if (ret == CONTROL_OK && flags & (UPDATE_SUB_FILT | UPDATE_SUB_HARD)) {\n"
 )
 
-REDECODE_PATCH = (
-    "                if (ret == CONTROL_OK &&\n"
-    "                    flags & (UPDATE_SUB_FILT | UPDATE_SUB_HARD | UPDATE_SUB_SOFT)) {\n"
-)
+# The soft flag must not ride on the redecode: the track kept its events, so replaying the
+# cached packets would add every visible cue a second time.
 
 
 def _replace_once(source: str, anchor: str, patch: str, label: str) -> str:
@@ -186,7 +182,6 @@ def _patch_command(mpv_dir: Path) -> None:
     if MARKER in source:
         return
     patched = _replace_once(source, CALLBACK_ANCHOR, CALLBACK_PATCH, "option callback")
-    patched = _replace_once(patched, REDECODE_ANCHOR, REDECODE_PATCH, "subtitle redecode")
     path.write_text(patched, encoding="utf-8")
 
 
