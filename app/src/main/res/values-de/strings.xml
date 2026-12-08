@@ -2424,7 +2424,7 @@ Bitte starten Sie die App neu, damit alle Änderungen wirksam werden.</string>
     <string name="watch_stats_top_media">Top-Medien</string>
     <string name="watch_stats_total_time">Gesamtzeit</string>
     <string name="watch_stats_video">Video</string>
-  <string name="settings_ai_translation_provider">Eingebetteter Anbieter für Untertitelübersetzung</string>
+  <string name="settings_ai_translation_provider">Anbieter für die Übersetzung eingebetteter Untertitel</string>
   <string name="settings_ai_translation_endpoint">Endpunkt für Untertitelübersetzung</string>
   <string name="settings_ai_translation_api_key">API-Schlüssel für Untertitelübersetzung</string>
   <string name="settings_ai_translation_api_key_placeholder">API-Schlüssel</string>

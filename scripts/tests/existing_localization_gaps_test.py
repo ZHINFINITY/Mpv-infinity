@@ -34,7 +34,16 @@ SORT_SHEET_LITERALS = (
     r'(?:label|firstOptionLabel|secondOptionLabel|checkboxLabel)\s*=\s*(?:if\s*\([^)]*\)\s*)?"([^"]+)"',
     r'Pair\(\s*"([^"]+)"\s*,\s*"([^"]+)"\s*\)',
     r'sortSheetText\(\s*"([^"]+)"\s*\)',
+    # Conditional labels: both branches render, so both need a translation.
+    r'sortSheetText\(\s*if\s*\([^)]*\)\s*"([^"]+)"\s*else\s*"([^"]+)"\s*\)',
 )
+SORT_TYPE_ENUMS = REPO / 'app/src/main/java/app/infinity/mpvz/preferences/BrowserPreferences.kt'
+# Sort type names reach the sheet as enum display names rather than as sheet-source literals.
+SORT_TYPE_ENUM_BLOCK = re.compile(
+    r'enum class (?:Folder|Video)SortType\b.*?val displayName: String\s*get\(\)\s*=\s*when \(this\) \{(.*?)\}',
+    re.S,
+)
+SORT_TYPE_DISPLAY_NAME = re.compile(r'->\s*"((?:[^"\\]|\\.)+)"')
 TOKEN = re.compile(r'%%|%(?:\d+\$)?[+#\- 0,.(\d]*[a-zA-Z]|<[^>]+>|\{[^}]+\}|@[A-Za-z0-9_./:-]+')
 
 def tokens(element):
@@ -101,16 +110,42 @@ def main():
     )
 
 
-def check_sort_sheet_labels():
-    """Every label the sort / view sheet renders must be mapped to a translated resource."""
-    label_map = (SORT_SHEET_DIR / SORT_SHEET_MAP).read_text(encoding='utf-8')
-    mapped = set(re.findall(r'^\s*"((?:[^"\\]|\\.)+)"\s*->', label_map, re.M))
+def sort_sheet_labels_used():
+    """Every label the sort / view sheet renders, from sheet literals and sort-type enums."""
     used = set()
     for name in SORT_SHEET_SOURCES:
         source = (SORT_SHEET_DIR / name).read_text(encoding='utf-8')
         for pattern in SORT_SHEET_LITERALS:
             for hit in re.findall(pattern, source):
                 used.update(part for part in (hit if isinstance(hit, tuple) else (hit,)) if part)
+    blocks = SORT_TYPE_ENUM_BLOCK.findall(SORT_TYPE_ENUMS.read_text(encoding='utf-8'))
+    assert len(blocks) == 2, f'expected the folder and video sort type enums, found {len(blocks)}'
+    for block in blocks:
+        used.update(SORT_TYPE_DISPLAY_NAME.findall(block))
+    return used
+
+
+def verify_negative_cases(used):
+    """Dropping any one mapping must make this guard fail, so the check proves itself."""
+    assert {'Collapse', 'Expand'} <= used, 'conditional sheet labels are not extracted'
+    enum_names = set()
+    for block in SORT_TYPE_ENUM_BLOCK.findall(SORT_TYPE_ENUMS.read_text(encoding='utf-8')):
+        enum_names.update(SORT_TYPE_DISPLAY_NAME.findall(block))
+    assert enum_names <= used, f'sort type names are not extracted: {sorted(enum_names - used)}'
+    label_map = (SORT_SHEET_DIR / SORT_SHEET_MAP).read_text(encoding='utf-8')
+    for probe in sorted({'Collapse', 'Expand'} | enum_names):
+        stripped = re.sub(rf'^\s*"{re.escape(probe)}"\s*->.*$', '', label_map, count=1, flags=re.M)
+        assert stripped != label_map, f'{probe!r} is not mapped'
+        remaining = set(re.findall(r'^\s*"((?:[^"\\]|\\.)+)"\s*->', stripped, re.M))
+        assert sorted(used - remaining) == [probe], f'removing {probe!r} would not fail the guard'
+
+
+def check_sort_sheet_labels():
+    """Every label the sort / view sheet renders must be mapped to a translated resource."""
+    label_map = (SORT_SHEET_DIR / SORT_SHEET_MAP).read_text(encoding='utf-8')
+    mapped = set(re.findall(r'^\s*"((?:[^"\\]|\\.)+)"\s*->', label_map, re.M))
+    used = sort_sheet_labels_used()
+    verify_negative_cases(used)
     missing = sorted(used - mapped)
     assert not missing, f'sort sheet labels without a translation: {missing}'
     return len(used)

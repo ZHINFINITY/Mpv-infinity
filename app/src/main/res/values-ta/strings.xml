@@ -2434,7 +2434,7 @@
   <string name="settings_controls_theme">இயக்கி கட்டுப்பாட்டு தீம்</string>
   <string name="settings_controls_seekbar_container">தேடல் பட்டையின் வெளி கொள்கலனைக் காட்டு</string>
   <string name="settings_controls_seekbar_container_summary">தேடல் பட்டையைச் சுற்றி சிறிய ஒளிபுகும்/கண்ணாடி அடுக்கைக் காட்டு</string>
-  <string name="settings_player_screenshot_folder">திரைப்படச் சேமிப்பு கோப்புறை</string>
+  <string name="settings_player_screenshot_folder">திரைப்பிடிப்புகளைச் சேமிக்கும் கோப்புறை</string>
   <string name="settings_player_screenshot_default_folder">இயல்புநிலை Pictures கோப்புறையைப் பயன்படுத்து</string>
 <string name="sort_sheet_sort_by">வரிசைப்படுத்து</string>
 <string name="sort_sheet_view_mode">பார்வை பயன்முறை</string>

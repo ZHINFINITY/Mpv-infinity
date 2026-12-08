@@ -2441,7 +2441,7 @@
   <string name="settings_appearance_surface_opacity">عتامة السطح</string>
   <string name="settings_appearance_highlight_strength">قوة الإبراز</string>
   <string name="settings_audio_standby_delay">تأخير الاستعداد</string>
-  <string name="settings_audio_standby_delay_summary">الدخول في الاستعداد بعد %1$d ثانية من عدم النشاط</string>
+  <string name="settings_audio_standby_delay_summary">الدخول في الاستعداد بعد %1$d ث من عدم النشاط</string>
   <string name="settings_decoder_stored_target">الهدف المحفوظ: %1$d إطار/ث</string>
   <string name="settings_folder_filter_both">كلاهما</string>
   <string name="settings_folder_filter_video">فيديو</string>

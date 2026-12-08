@@ -2430,8 +2430,8 @@
   <string name="settings_ai_translation_api_key_placeholder">Ключ API</string>
   <string name="settings_ai_translation_model">Модель перевода субтитров</string>
   <string name="settings_appearance_liquid_glass">Поверхности жидкого стекла</string>
-  <string name="settings_appearance_frost_strength">Сила мороза / размытия</string>
-  <string name="settings_appearance_frost_strength_summary">Плавный общий мороз; низкие значения требуют меньше ресурсов</string>
+  <string name="settings_appearance_frost_strength">Сила размытия / матирования</string>
+  <string name="settings_appearance_frost_strength_summary">Плавное общее размытие; низкие значения требуют меньше ресурсов</string>
   <string name="settings_appearance_refraction_strength">Сила преломления</string>
   <string name="settings_appearance_refraction_strength_summary">Изгиб линзы фона на Android 13+; текст остаётся чётким</string>
   <string name="settings_appearance_glass_depth">Глубина стекла</string>
@@ -2441,7 +2441,7 @@
   <string name="settings_appearance_surface_opacity">Непрозрачность поверхности</string>
   <string name="settings_appearance_highlight_strength">Сила подсветки</string>
   <string name="settings_audio_standby_delay">Задержка ожидания</string>
-  <string name="settings_audio_standby_delay_summary">Переходить в ожидание после %1$d секунд бездействия</string>
+  <string name="settings_audio_standby_delay_summary">Переходить в ожидание через %1$d с бездействия</string>
   <string name="settings_decoder_stored_target">Сохранённая цель: %1$d кадр/с</string>
   <string name="settings_folder_filter_both">Оба</string>
   <string name="settings_folder_filter_video">Видео</string>

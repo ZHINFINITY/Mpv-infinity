@@ -1394,7 +1394,7 @@
   <string name="ui_h_265" translatable="false">H.265</string>
   <string name="ui_h_264" translatable="false">H.264</string>
   <string name="ui_resolution">قطعنامه</string>
-  <string name="ui_framerate">Framerate</string>
+  <string name="ui_framerate">نرخ فریم</string>
   <string name="ui_60fps" translatable="false">60fps</string>
   <string name="ui_30fps" translatable="false">30fps</string>
   <string name="ui_24fps" translatable="false">24fps</string>
@@ -2435,7 +2435,7 @@
   <string name="settings_controls_seekbar_container">نمایش قاب بیرونی نوار پیشرفت</string>
   <string name="settings_controls_seekbar_container_summary">نمایش لایه شیشه‌ای یا شفاف فشرده پیرامون نوار پیشرفت</string>
   <string name="settings_player_screenshot_folder">پوشه ذخیره تصاویر</string>
-  <string name="settings_player_screenshot_default_folder">استفاده از پوشه پیش‌فرض Images</string>
+  <string name="settings_player_screenshot_default_folder">استفاده از پوشه پیش‌فرض Pictures</string>
 <string name="sort_sheet_sort_by">مرتب‌سازی بر اساس</string>
 <string name="sort_sheet_view_mode">حالت نمایش</string>
 <string name="sort_sheet_tree">درختی</string>

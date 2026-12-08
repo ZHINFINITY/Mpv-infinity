@@ -2438,7 +2438,7 @@
   <string name="settings_appearance_surface_opacity">Krycie powierzchni</string>
   <string name="settings_appearance_highlight_strength">Siła podświetlenia</string>
   <string name="settings_audio_standby_delay">Opóźnienie czuwania</string>
-  <string name="settings_audio_standby_delay_summary">Przejdź w czuwanie po %1$d sekundach bezczynności</string>
+  <string name="settings_audio_standby_delay_summary">Przejdź w czuwanie po %1$d s bezczynności</string>
   <string name="settings_decoder_stored_target">Zapisany cel: %1$d fps</string>
   <string name="settings_folder_filter_both">Oba</string>
   <string name="settings_folder_filter_video">Wideo</string>

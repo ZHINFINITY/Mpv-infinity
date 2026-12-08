@@ -2441,7 +2441,7 @@ Reinicie o aplicativo para que todas as alterações entrem em vigor.</string>
   <string name="settings_appearance_surface_opacity">Opacidade da superfície</string>
   <string name="settings_appearance_highlight_strength">Intensidade do realce</string>
   <string name="settings_audio_standby_delay">Atraso de espera</string>
-  <string name="settings_audio_standby_delay_summary">Entrar em espera após %1$d segundos de inatividade</string>
+  <string name="settings_audio_standby_delay_summary">Entrar em espera após %1$d s de inatividade</string>
   <string name="settings_decoder_stored_target">Meta salva: %1$d fps</string>
   <string name="settings_folder_filter_both">Ambos</string>
   <string name="settings_folder_filter_video">Vídeo</string>

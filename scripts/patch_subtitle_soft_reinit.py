@@ -13,6 +13,13 @@ time, so nothing has to be rebuilt at all: this patch gives the two options an `
 flag that leaves the parsed track (and the cue on screen) alone and lets the next frame redraw it
 with the new style. The cached packets are deliberately not replayed, or every visible cue would be
 added a second time.
+
+The style state that track init bakes into the track itself (`--ass-style-overrides` and the
+`--sub-ass-styles` file) is re-applied to the retained track when the switch goes on, so turning
+the override on at runtime has the same effect as starting the file with it on. Turning it off
+does not un-bake a style already written into the track: the render-time override (position, scale,
+margins) still switches back instantly, and a full track rebuild happens on the next hard option
+change or when the file is reopened.
 """
 from __future__ import annotations
 
@@ -76,7 +83,18 @@ static void assobjects_init_tracks(struct sd *sd)
                                 : NULL);
 
     ctx->ass_track = ass_new_track(ctx->ass_library);
+    // The rest of the original body adds the styles: remember whether the styles file goes in.
+    ctx->soft_styles_applied =
+        opts->ass_styles_file && shared_opts->ass_style_override[sd->order];
 """
+
+STRUCT_ANCHOR = "    bool active_event_cache_valid;\n"
+
+# The styles file is read *into* the track, and reading it twice would append a second copy of
+# every style, so the refresh below remembers that it is already part of this track.
+STRUCT_PATCH = STRUCT_ANCHOR + (
+    "    bool soft_styles_applied;  /* " + MARKER + ": styles file already in the track */\n"
+)
 
 TRACK_INIT_TAIL_ANCHOR = """    enable_output(sd, true);
     ass_set_cache_limits(ctx->ass_renderer, sd->opts->sub_glyph_limit, sd->opts->sub_bitmap_max_size);
@@ -96,6 +114,35 @@ static void assobjects_init(struct sd *sd)
 
     assobjects_init_tracks(sd);
 }
+
+/* """ + MARKER + """: redo the init-time style writes on the retained track, events untouched. */
+static void assobjects_refresh_style(struct sd *sd)
+{
+    struct sd_ass_priv *ctx = sd->priv;
+    struct mp_subtitle_opts *opts = sd->opts;
+    struct mp_subtitle_shared_opts *shared_opts = sd->shared_opts;
+    bool override = shared_opts->ass_style_override[sd->order];
+
+    // Track init installs the override list on the library only when the mode is on; do the same
+    // here so switching the override on applies --ass-style-overrides to the track already parsed.
+    ass_set_style_overrides(ctx->ass_library,
+                            override ? opts->ass_style_override_list : NULL);
+    if (!override || !ctx->ass_track)
+        return;
+
+    if (opts->ass_styles_file && !ctx->soft_styles_applied) {
+        char *file = mp_get_user_path(NULL, sd->global, opts->ass_styles_file);
+        ass_read_styles(ctx->ass_track, file, NULL);
+        if (ctx->shadow_track)
+            ass_read_styles(ctx->shadow_track, file, NULL);
+        talloc_free(file);
+        ctx->soft_styles_applied = true;
+    }
+
+    ass_process_force_style(ctx->ass_track);
+    if (ctx->shadow_track)
+        ass_process_force_style(ctx->shadow_track);
+}
 """
 
 UPDATE_OPTS_ANCHOR = """        if (flags & UPDATE_SUB_HARD) {
@@ -110,7 +157,9 @@ UPDATE_OPTS_ANCHOR = """        if (flags & UPDATE_SUB_HARD) {
 UPDATE_OPTS_PATCH = UPDATE_OPTS_ANCHOR + """        if (flags & UPDATE_SUB_SOFT) {
             // Only the render-time style override changed: the parsed track keeps its events,
             // so the line on screen stays up, and the renderer (reconfigured below) draws it
-            // with the new style on the next frame.
+            // with the new style on the next frame. The style state track init writes into the
+            // track is re-applied here, the way a re-init would do it.
+            assobjects_refresh_style(sd);
             ctx->active_event_cache_valid = false;
         }
 """
@@ -168,7 +217,8 @@ def _patch_sd_ass(mpv_dir: Path) -> None:
     source = path.read_text(encoding="utf-8")
     if MARKER in source:
         return
-    patched = _replace_once(source, TRACK_INIT_ANCHOR, TRACK_INIT_PATCH, "ASS object init")
+    patched = _replace_once(source, STRUCT_ANCHOR, STRUCT_PATCH, "ASS track style state")
+    patched = _replace_once(patched, TRACK_INIT_ANCHOR, TRACK_INIT_PATCH, "ASS object init")
     patched = _replace_once(
         patched, TRACK_INIT_TAIL_ANCHOR, TRACK_INIT_TAIL_PATCH, "ASS object init tail"
     )
