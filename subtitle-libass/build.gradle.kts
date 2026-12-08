@@ -9,6 +9,7 @@ val requestedAbis = providers.gradleProperty("targetAbi").orNull
 android {
     namespace = "androidx.media3.subtitle.libass"
     compileSdk = 37
+    ndkVersion = "27.3.13750724"
 
     defaultConfig {
         minSdk = 23
