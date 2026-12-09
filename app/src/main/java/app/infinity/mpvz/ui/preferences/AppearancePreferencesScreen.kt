@@ -1195,6 +1195,9 @@ private fun LensGlassPreview(opacity: Float, highlight: Float, modifier: Modifie
   val surface = MaterialTheme.colorScheme.surface
   val surfaceAlpha = GlassPreviewPolicy.surfaceAlpha(GlassSurfacePolicy.opacity(opacity))
   val rimAlpha = GlassSurfacePolicy.highlight(highlight).coerceIn(0f, 1f)
+  // rimStrength scales the highlight so the rim slider is visible in the preview.
+  val rim = com.kyant.backdrop.highlight.Highlight.Default
+    .copy(alpha = rimAlpha * tuning.rimStrength.coerceIn(0f, 2f) / 2f)
   Box(modifier.height(GlassPreviewPolicy.HeightDp.dp).clip(RoundedCornerShape(20.dp)).testTag("glass_preview_lens")) {
     GlassPreviewCheckerboard(Modifier.matchParentSize().layerBackdrop(checker))
     Box(
@@ -1215,7 +1218,7 @@ private fun LensGlassPreview(opacity: Float, highlight: Float, modifier: Modifie
               chromaticAberration = tuning.colourEdge,
             )
           },
-          highlight = { com.kyant.backdrop.highlight.Highlight.Default.copy(alpha = rimAlpha) },
+          highlight = { rim },
           onDrawSurface = { drawRect(surface.copy(alpha = surfaceAlpha)) },
         ),
     ) {
