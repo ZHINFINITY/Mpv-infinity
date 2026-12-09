@@ -224,7 +224,7 @@ internal fun CustomThemeEditor(
   }
   GlassModalBottomSheet(
       paneModifier = androidx.compose.ui.Modifier.settingsGlassSurface(cornerRadius = 28.dp, independent = true),onDismissRequest = onDismiss, sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = settingsGlassContainerColor(MaterialTheme.colorScheme.surfaceContainerLow),) {
-    BoxWithConstraints(
+    Column(
       modifier = Modifier
         .fillMaxWidth()
         .fillMaxHeight()
@@ -233,17 +233,17 @@ internal fun CustomThemeEditor(
     ) {
       // The live preview is pinned above the options: the settings scroll under it instead of
       // pushing it off screen, so the applied look stays visible while the sliders move.
-      val previewWidthDp = ThemeEditorLayoutPolicy.pinnedPreviewWidthDp(maxHeight.value)
-      Column(modifier = Modifier.fillMaxSize()) {
-        Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+      Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
       Text(stringResource(if (isNew) R.string.pref_custom_theme_create else R.string.pref_custom_theme_edit_title), style = MaterialTheme.typography.titleLarge)
       Text(stringResource(R.string.pref_custom_theme_preview), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-      // The preview keeps the phone viewport ratio at the width the sheet can spare, so a
-      // short sheet (landscape, or the keyboard over the name field) shrinks it, not the settings.
-      Box(modifier = Modifier.fillMaxWidth().clip(MaterialTheme.shapes.large).background(MaterialTheme.colorScheme.surfaceContainer).padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
+      }
+      // The preview may take at most half of the height left after the title and the Save row,
+      // so a short sheet (landscape, or the keyboard over the name field) shrinks the preview
+      // instead of squeezing the options or pushing Save off the sheet.
+      Box(modifier = Modifier.fillMaxWidth().weight(1f, fill = false).heightIn(max = ThemeEditorLayoutPolicy.PinnedPreviewMaxHeightDp.dp).padding(vertical = 10.dp).clip(MaterialTheme.shapes.large).background(MaterialTheme.colorScheme.surfaceContainer).padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
           ThemeMediaPreview(
             theme = edited,
-            modifier = Modifier.width(previewWidthDp.dp).aspectRatio(ThemeEditorLayoutPolicy.PreviewAspectRatio).testTag(ThemeLivePreviewTag),
+            modifier = Modifier.fillMaxHeight().aspectRatio(ThemeEditorLayoutPolicy.PreviewAspectRatio).testTag(ThemeLivePreviewTag),
             onTransform = { zoom, panX, panY, focusX, focusY ->
               val oldScale = scale
               val newScale = (oldScale * zoom).coerceIn(0.5f, 4f)
@@ -256,9 +256,8 @@ internal fun CustomThemeEditor(
             },
         )
       }
-        }
       Column(
-        modifier = Modifier.weight(1f).padding(top = 10.dp).verticalScroll(rememberScrollState()),
+        modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(10.dp),
       ) {
       Button(onClick = { showEditor = !showEditor }, modifier = Modifier.fillMaxWidth()) {
@@ -350,7 +349,6 @@ internal fun CustomThemeEditor(
       }
     }
   }
-}
 
 @Composable
 private fun ThemeAdjustmentSlider(

@@ -38,21 +38,13 @@ class ThemeEditorLayoutPolicyTest {
     assertTrue(ThemeEditorLayoutPolicy.bottomSpacingDp(24f, true) >= 32f)
   }
 
-  @Test fun pinnedPreviewNeverGrowsPastItsThumbnailWidth() {
-    // A tall sheet keeps the editor's familiar 150dp-wide live preview.
-    assertEquals(ThemeEditorLayoutPolicy.PinnedPreviewMaxWidthDp, ThemeEditorLayoutPolicy.pinnedPreviewWidthDp(2_000f), 0.001f)
-    assertEquals(ThemeEditorLayoutPolicy.PinnedPreviewMaxWidthDp, ThemeEditorLayoutPolicy.pinnedPreviewWidthDp(Float.POSITIVE_INFINITY), 0.001f)
-  }
-
-  @Test fun pinnedPreviewShrinksWithTheSheetSoTheOptionsKeepSpace() {
-    val phone = ThemeEditorLayoutPolicy.pinnedPreviewWidthDp(660f)
-    val keyboardOpen = ThemeEditorLayoutPolicy.pinnedPreviewWidthDp(360f)
-    val landscape = ThemeEditorLayoutPolicy.pinnedPreviewWidthDp(344f)
-    assertTrue(phone < ThemeEditorLayoutPolicy.PinnedPreviewMaxWidthDp)
-    assertTrue(keyboardOpen < phone)
-    assertTrue(landscape < keyboardOpen)
-    // The preview's own height never takes more than 42% of the sheet, whatever the size.
-    assertTrue(phone / ThemeEditorLayoutPolicy.PreviewAspectRatio <= 660f * 0.42f + 0.5f)
-    assertTrue(landscape / ThemeEditorLayoutPolicy.PreviewAspectRatio <= 344f * 0.42f + 0.5f)
+  @Test fun pinnedPreviewHeaderCapsAtTheThumbnailHeight() {
+    // The pinned header keeps the editor's familiar 150dp-wide preview at most; below that the
+    // weight layout shrinks it, which BrowserGlassRuntimeTest checks in landscape.
+    assertEquals(
+      ThemeEditorLayoutPolicy.PinnedPreviewMaxWidthDp,
+      ThemeEditorLayoutPolicy.PinnedPreviewMaxHeightDp * ThemeEditorLayoutPolicy.PreviewAspectRatio,
+      0.5f,
+    )
   }
 }
