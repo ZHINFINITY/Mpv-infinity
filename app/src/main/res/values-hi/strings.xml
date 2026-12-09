@@ -2280,7 +2280,7 @@
 <string name="pref_glass_status_lens">चालू — लेंस रिफ्रैक्शन सक्रिय (Android 13+)</string>
 <string name="pref_glass_status_frost">चालू — इस डिवाइस पर फ़्रॉस्ट फ़ॉलबैक</string>
 <string name="pref_glass_opacity_summary">पाठ पठनीय रहता है</string>
-<string name="pref_glass_highlight_summary">किनारों की परछाईं; पाठ और आइकन स्पष्ट रहते हैं</string>
+<string name="pref_glass_highlight_summary">किनारों की चमक; पाठ और आइकन स्पष्ट रहते हैं</string>
 <string name="pref_glass_rim_strength">किनारे की तीव्रता</string>
 <string name="pref_glass_rim_strength_summary">साझा चमकीले किनारे की चमक</string>
 <string name="pref_glass_rim_width">किनारे की चौड़ाई</string>

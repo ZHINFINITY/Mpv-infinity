@@ -1119,11 +1119,12 @@ internal fun GlassCustomizationPreference(
   enabled: Boolean,
   maximum: Float = 2f,
   onValueChange: (Float) -> Unit,
+  onSliderValueChange: (Float) -> Unit = {},
 ) {
   val bounded = value.coerceIn(0f, maximum)
   SliderPreference(
     value = bounded, onValueChange = { onValueChange(it.coerceIn(0f, maximum)) },
-    sliderValue = bounded, onSliderValueChange = {},
+    sliderValue = bounded, onSliderValueChange = { onSliderValueChange(it.coerceIn(0f, maximum)) },
     title = { Text(title) }, summary = { app.infinity.mpvz.ui.components.SliderValueSummary("${(bounded * 100).toInt()}%", "0%", "${(maximum * 100).toInt()}%", summary) },
     valueRange = 0f..maximum, enabled = enabled,
   )
