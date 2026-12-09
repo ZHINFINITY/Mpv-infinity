@@ -15,6 +15,15 @@ object ThemeEditorLayoutPolicy {
   const val MinLabelSp = 11f
   private const val LabelStepSp = 0.5f
 
+  /** Widest the pinned preview gets: a phone-shaped thumbnail, the editor's current look. */
+  const val PinnedPreviewMaxWidthDp = 150f
+
+  /** The preview shows one phone viewport; its box follows this ratio. */
+  const val PreviewAspectRatio = 320f / 693f
+
+  /** Height of that widest preview; the pinned header never exceeds it. */
+  const val PinnedPreviewMaxHeightDp = PinnedPreviewMaxWidthDp / PreviewAspectRatio
+
   /**
    * Next font size for a single-line button label, or null once it fits (or has reached
    * [MinLabelSp], after which the ellipsis is the last resort).

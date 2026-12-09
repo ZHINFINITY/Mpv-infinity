@@ -211,6 +211,12 @@ object PreferencesScreen : Screen {
               icon = Icons.RoundedFilled.Palette,
               screen = AppearancePreferencesScreen,
             ),
+            SettingsDestination(
+              title = stringResource(R.string.settings_appearance_liquid_glass),
+              summary = stringResource(R.string.pref_glass_summary),
+              icon = Icons.RoundedFilled.BlurOn,
+              screen = GlassPreferencesScreen,
+            ),
           ),
       ),
       SettingsSection(

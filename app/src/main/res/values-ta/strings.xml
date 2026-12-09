@@ -2282,6 +2282,11 @@
 <string name="pref_appearance_animate_infinity_logo_title">முடிவிலி லோகோவை அனிமேட் செய்</string>
 <string name="pref_appearance_animate_infinity_logo_summary">நூலகத்தின் முடிவிலி குறியீட்டைத் தொடர்ந்து அனிமேட் செய்யும். நிலையான குறியைக் காட்ட இதை அணைக்கவும்.</string>
 <string name="pref_glass_preview">நேரடி கண்ணாடி முன்னோட்டம்</string>
+<string name="pref_glass_summary">உறை, ஒளிவிலகல், லென்ஸ் மற்றும் விளிம்பின் நேரடி முன்னோட்டம்</string>
+<string name="pref_glass_status_lens">இயக்கத்தில் — லென்ஸ் ஒளிவிலகல் செயலில் (Android 13+)</string>
+<string name="pref_glass_status_frost">இயக்கத்தில் — இந்தச் சாதனத்தில் உறை மாற்று</string>
+<string name="pref_glass_opacity_summary">உரை படிக்கக்கூடியதாக உள்ளது</string>
+<string name="pref_glass_highlight_summary">விளிம்பு பிரதிபலிப்புகள்; உரையும் ஐகான்களும் தெளிவாக இருக்கும்</string>
 <string name="pref_glass_rim_strength">விளிம்பு வலிமை</string>
 <string name="pref_glass_rim_strength_summary">பொது ஒளிரும் விளிம்பின் பிரகாசம்</string>
 <string name="pref_glass_rim_width">விளிம்பு அகலம்</string>

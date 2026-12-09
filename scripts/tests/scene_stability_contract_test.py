@@ -29,10 +29,14 @@ class SceneStabilityContracts(unittest.TestCase):
 
     def test_all_six_appearance_sliders_commit_only_on_release(self):
         appearance = source('ui/preferences/AppearancePreferencesScreen.kt')
+        glass = source('ui/preferences/GlassPreferencesScreen.kt')
         wrappers = source('ui/preferences/components/SettingsPreferenceWrappers.kt')
-        self.assertEqual(7, appearance.count('GlassCustomizationPreference('))  # six calls (incl. lens refraction/depth) + declaration
-        self.assertGreaterEqual(appearance.count('onSliderValueChange = {}'), 3)  # opacity, highlight, four-control helper
-        self.assertNotRegex(appearance, r'onSliderValueChange\s*=\s*\{[^}]*glassSurface(?:Opacity|Highlight)\.set')
+        self.assertEqual(1, appearance.count('GlassCustomizationPreference('))  # declaration only; the controls live on the Liquid glass screen
+        self.assertEqual(6, glass.count('GlassCustomizationPreference('))  # six calls (incl. lens refraction/depth)
+        # Committed values still land only on release; a drag may update the preview's transient
+        # map but never writes a preference itself.
+        self.assertNotRegex(glass, r'onSliderValueChange\s*=\s*\{[^}]*preferences\.[^}]*\.set')
+        self.assertNotRegex(appearance + glass, r'onSliderValueChange\s*=\s*\{[^}]*glassSurface(?:Opacity|Highlight)\.set')
         self.assertIn('value = latest, onValueChange = { latest = it }', wrappers)
         self.assertIn('onValueChangeFinished = { onValueChange(latest) }', wrappers)
 

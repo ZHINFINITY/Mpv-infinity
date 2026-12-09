@@ -2294,6 +2294,11 @@
 <string name="pref_appearance_animate_infinity_logo_title">Animuj logo nieskończoności</string>
 <string name="pref_appearance_animate_infinity_logo_summary">Zapętla animację symbolu nieskończoności w bibliotece. Wyłącz, aby pokazać nieruchomy znak.</string>
 <string name="pref_glass_preview">Podgląd szkła na żywo</string>
+<string name="pref_glass_summary">Podgląd na żywo szronu, załamania, soczewki i krawędzi</string>
+<string name="pref_glass_status_lens">Wł. — załamanie soczewki aktywne (Android 13+)</string>
+<string name="pref_glass_status_frost">Wł. — zastępczy szron na tym urządzeniu</string>
+<string name="pref_glass_opacity_summary">zachowuje czytelność tekstu</string>
+<string name="pref_glass_highlight_summary">odbicia na krawędziach; tekst i ikony pozostają ostre</string>
 <string name="pref_glass_rim_strength">Siła krawędzi</string>
 <string name="pref_glass_rim_strength_summary">Jasność wspólnej podświetlonej krawędzi</string>
 <string name="pref_glass_rim_width">Szerokość krawędzi</string>

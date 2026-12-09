@@ -41,6 +41,7 @@ import app.infinity.mpvz.preferences.CustomThemeData
 import app.infinity.mpvz.preferences.preference.AndroidPreferenceStore
 import app.infinity.mpvz.ui.player.controls.components.GlassSlider
 import app.infinity.mpvz.ui.preferences.components.CustomThemeEditor
+import app.infinity.mpvz.ui.preferences.components.ThemeLivePreviewTag
 import app.infinity.mpvz.ui.preferences.components.settingsGlassEnabled
 import app.infinity.mpvz.ui.preferences.components.settingsGlassSurface
 import org.junit.After
@@ -263,6 +264,29 @@ class BrowserGlassRuntimeTest {
   @Test @Config(qualifiers = "w320dp-h480dp")
   fun actualThemeEditorKeepsSaveAndResetReachableInNarrowWindow() {
     exerciseActualThemeEditor()
+  }
+
+  @Test @Config(qualifiers = "w360dp-h640dp")
+  fun actualThemeEditorKeepsLivePreviewPinnedWhileOptionsScroll() {
+    var visible by mutableStateOf(true)
+    val initial = CustomThemeData(name = "Pinned preview", mediaPath = "/missing-test-theme.jpg", isVideo = false)
+    composeRule.setContent {
+      MaterialTheme {
+        BrowserGlassSceneHost(enabled = true) {
+          if (visible) {
+            CustomThemeEditor(initial = initial, isNew = true, onDismiss = { visible = false }, onSave = { visible = false })
+          }
+        }
+      }
+    }
+    val pinned = node(ThemeLivePreviewTag).fetchSemanticsNode().boundsInRoot
+    node(ThemeLivePreviewTag).assertIsDisplayed()
+    composeRule.onNodeWithText("Edit theme").performScrollTo().performClick()
+    composeRule.onNodeWithText("Custom text colour").performScrollTo().assertIsDisplayed()
+    // Scrolling the options must not move the live preview off its pinned spot.
+    node(ThemeLivePreviewTag).assertIsDisplayed()
+    assertSameBounds(pinned, node(ThemeLivePreviewTag).fetchSemanticsNode().boundsInRoot)
+    composeRule.onNodeWithText("Save").assertIsDisplayed()
   }
 
   @Test @Config(qualifiers = "w640dp-h360dp-land")

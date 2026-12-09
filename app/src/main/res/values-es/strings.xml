@@ -2291,6 +2291,11 @@ Reinicia la aplicación para que se apliquen todos los cambios.</string>
 <string name="pref_appearance_animate_infinity_logo_title">Animar el logotipo de infinito</string>
 <string name="pref_appearance_animate_infinity_logo_summary">Repite la animación del símbolo de infinito de la biblioteca. Desactívalo para mostrar una marca fija.</string>
 <string name="pref_glass_preview">Vista previa del cristal en vivo</string>
+<string name="pref_glass_summary">Vista previa en vivo de escarcha, refracción, lente y borde</string>
+<string name="pref_glass_status_lens">Activado: refracción de lente activa (Android 13+)</string>
+<string name="pref_glass_status_frost">Activado: alternativa de escarcha en este dispositivo</string>
+<string name="pref_glass_opacity_summary">mantiene el texto legible</string>
+<string name="pref_glass_highlight_summary">reflejos en los bordes; el texto y los iconos siguen nítidos</string>
 <string name="pref_glass_rim_strength">Intensidad del borde</string>
 <string name="pref_glass_rim_strength_summary">Brillo del borde iluminado compartido</string>
 <string name="pref_glass_rim_width">Ancho del borde</string>

@@ -2291,6 +2291,11 @@ Bitte starten Sie die App neu, damit alle Änderungen wirksam werden.</string>
 <string name="pref_appearance_animate_infinity_logo_title">Unendlich-Logo animieren</string>
 <string name="pref_appearance_animate_infinity_logo_summary">Das Unendlich-Symbol der Mediathek in Schleife animieren. Deaktivieren, um ein statisches Zeichen zu zeigen.</string>
 <string name="pref_glass_preview">Live-Glasvorschau</string>
+<string name="pref_glass_summary">Live-Vorschau von Frost, Brechung, Linse und Rand</string>
+<string name="pref_glass_status_lens">An – Linsenbrechung aktiv (Android 13+)</string>
+<string name="pref_glass_status_frost">An – Frost-Ersatz auf diesem Gerät</string>
+<string name="pref_glass_opacity_summary">hält Text lesbar</string>
+<string name="pref_glass_highlight_summary">Kantenreflexionen; Text und Symbole bleiben scharf</string>
 <string name="pref_glass_rim_strength">Randstärke</string>
 <string name="pref_glass_rim_strength_summary">Helligkeit der gemeinsamen Lichtkante</string>
 <string name="pref_glass_rim_width">Randbreite</string>

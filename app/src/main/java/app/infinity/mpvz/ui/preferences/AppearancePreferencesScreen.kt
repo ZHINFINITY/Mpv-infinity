@@ -281,7 +281,6 @@ object AppearancePreferencesScreen : Screen {
                   PreferenceDivider()
 
                   val amoledMode by preferences.amoledMode.collectAsState()
-                  val liquidGlassSurfaces by preferences.liquidGlassSurfaces.collectAsState()
                   ThemePicker(
                     currentTheme = appTheme,
                     isDarkMode = isDarkMode,
@@ -349,116 +348,6 @@ object AppearancePreferencesScreen : Screen {
                     enabled = darkMode != DarkMode.Light,
                   )
 
-                  PreferenceDivider()
-
-                  val glassContext = androidx.compose.ui.platform.LocalContext.current
-                  val glassVerdict = remember(glassContext, liquidGlassSurfaces) {
-                    app.infinity.mpvz.ui.theme.GlassDeviceSupport.verdict(glassContext)
-                  }
-                  SwitchPreference(
-                    value = liquidGlassSurfaces && !glassVerdict.hard,
-                    onValueChange = { on ->
-                      // Switching it back on after a recorded glass crash is the user's retry.
-                      if (on) app.infinity.mpvz.ui.theme.GlassDeviceSupport.clearCrashRecord(glassContext)
-                      preferences.liquidGlassSurfaces.set(on)
-                    },
-                    title = { Text(stringResource(R.string.settings_appearance_liquid_glass)) },
-                    summary = {
-                      val engineText =
-                        if (liquidGlassSurfaces && app.infinity.mpvz.ui.theme.lens.LocalLensGlassEnabled.current) {
-                          "On — lens refraction active (Android 13+)"
-                        } else if (liquidGlassSurfaces) {
-                          "On — frost fallback on this device"
-                        } else {
-                          app.infinity.mpvz.ui.theme.GlassDeviceSupportText.summary(glassVerdict)
-                        }
-                      Text(engineText)
-                    },
-                    enabled = !glassVerdict.hard,
-                  )
-
-                  PreferenceDivider()
-
-                  val glassOpacity by preferences.glassSurfaceOpacity.collectAsState()
-                  val glassHighlight by preferences.glassSurfaceHighlight.collectAsState()
-                  val frostStrength by preferences.glassFrostStrength.collectAsState()
-                  val refractionStrength by preferences.glassRefractionStrength.collectAsState()
-                  val depthStrength by preferences.glassDepthStrength.collectAsState()
-                  val motionIntensity by preferences.glassMotionIntensity.collectAsState()
-                  val glassRimStrength by preferences.glassRimStrength.collectAsState()
-                  val glassRimWidth by preferences.glassRimWidth.collectAsState()
-                  val glassRimSoftness by preferences.glassRimSoftness.collectAsState()
-                  val lensRefraction by preferences.lensRefraction.collectAsState()
-                  val lensDepth by preferences.lensDepth.collectAsState()
-                  val colourEdge by preferences.colourEdge.collectAsState()
-                  GlassCustomizationPreference(
-                    title = stringResource(R.string.settings_appearance_frost_strength), summary = stringResource(R.string.settings_appearance_frost_strength_summary),
-                    value = app.infinity.mpvz.ui.theme.GlassCustomizationPolicy.strength(frostStrength),
-                    enabled = liquidGlassSurfaces, onValueChange = preferences.glassFrostStrength::set,
-                  )
-                  GlassCustomizationPreference(
-                    title = stringResource(R.string.settings_appearance_refraction_strength), summary = stringResource(R.string.settings_appearance_refraction_strength_summary),
-                    value = app.infinity.mpvz.ui.theme.GlassCustomizationPolicy.strength(refractionStrength),
-                    enabled = liquidGlassSurfaces, onValueChange = preferences.glassRefractionStrength::set,
-                  )
-                  GlassCustomizationPreference(
-                    title = stringResource(R.string.settings_appearance_glass_depth), summary = stringResource(R.string.settings_appearance_glass_depth_summary),
-                    value = app.infinity.mpvz.ui.theme.GlassCustomizationPolicy.strength(depthStrength),
-                    enabled = liquidGlassSurfaces, onValueChange = preferences.glassDepthStrength::set,
-                  )
-                  GlassCustomizationPreference(
-                    title = stringResource(R.string.pref_glass_lens_refraction), summary = stringResource(R.string.pref_glass_lens_refraction_summary),
-                    value = lensRefraction, enabled = liquidGlassSurfaces, onValueChange = preferences.lensRefraction::set,
-                  )
-                  GlassCustomizationPreference(
-                    title = stringResource(R.string.pref_glass_lens_depth), summary = stringResource(R.string.pref_glass_lens_depth_summary),
-                    value = lensDepth, enabled = liquidGlassSurfaces, onValueChange = preferences.lensDepth::set,
-                  )
-                  SwitchPreference(value = colourEdge, onValueChange = preferences.colourEdge::set,
-                    title = { Text(stringResource(R.string.pref_glass_colour_edge)) },
-                    summary = { Text(stringResource(R.string.pref_glass_colour_edge_summary)) }, enabled = liquidGlassSurfaces)
-                  GlassCustomizationPreference(
-                    title = stringResource(R.string.settings_appearance_glass_motion), summary = stringResource(R.string.settings_appearance_glass_motion_summary),
-                    value = app.infinity.mpvz.ui.theme.GlassCustomizationPolicy.motion(motionIntensity), maximum = 1f,
-                    enabled = liquidGlassSurfaces, onValueChange = preferences.glassMotionIntensity::set,
-                  )
-                  SliderPreference(value = glassRimStrength, onValueChange = { preferences.glassRimStrength.set(it) },
-                    sliderValue = glassRimStrength, onSliderValueChange = {}, title = { Text(stringResource(R.string.pref_glass_rim_strength)) },
-                    summary = { Text(stringResource(R.string.pref_glass_rim_strength_summary)) }, valueRange = 0f..2f, enabled = liquidGlassSurfaces)
-                  SliderPreference(value = glassRimWidth, onValueChange = { preferences.glassRimWidth.set(it) },
-                    sliderValue = glassRimWidth, onSliderValueChange = {}, title = { Text(stringResource(R.string.pref_glass_rim_width)) },
-                    summary = { Text(stringResource(R.string.pref_glass_rim_width_summary)) }, valueRange = 0.5f..3f, enabled = liquidGlassSurfaces)
-                  SliderPreference(value = glassRimSoftness, onValueChange = { preferences.glassRimSoftness.set(it) },
-                    sliderValue = glassRimSoftness, onSliderValueChange = {}, title = { Text(stringResource(R.string.pref_glass_rim_softness)) },
-                    summary = { Text(stringResource(R.string.pref_glass_rim_softness_summary)) }, valueRange = 0f..1f, enabled = liquidGlassSurfaces)
-                  SliderPreference(
-                    value = GlassSurfacePolicy.opacity(glassOpacity),
-                    onValueChange = { preferences.glassSurfaceOpacity.set(GlassSurfacePolicy.opacity(it)) },
-                    sliderValue = GlassSurfacePolicy.opacity(glassOpacity),
-                    onSliderValueChange = {},
-                    title = { Text(stringResource(R.string.settings_appearance_surface_opacity)) },
-                    summary = { app.infinity.mpvz.ui.components.SliderValueSummary("${(GlassSurfacePolicy.opacity(glassOpacity) * 100).toInt()}%",
-                      "${(GlassSurfacePolicy.MinOpacity * 100).toInt()}%", "${(GlassSurfacePolicy.MaxOpacity * 100).toInt()}%", "keeps text readable") },
-                    valueRange = GlassSurfacePolicy.MinOpacity..GlassSurfacePolicy.MaxOpacity,
-                    enabled = liquidGlassSurfaces,
-                  )
-                  SliderPreference(
-                    value = GlassSurfacePolicy.highlight(glassHighlight),
-                    onValueChange = { preferences.glassSurfaceHighlight.set(GlassSurfacePolicy.highlight(it)) },
-                    sliderValue = GlassSurfacePolicy.highlight(glassHighlight),
-                    onSliderValueChange = {},
-                    title = { Text(stringResource(R.string.settings_appearance_highlight_strength)) },
-                    summary = { app.infinity.mpvz.ui.components.SliderValueSummary("${(GlassSurfacePolicy.highlight(glassHighlight) * 100).toInt()}%",
-                      "${(GlassSurfacePolicy.MinHighlight * 100).toInt()}%", "${(GlassSurfacePolicy.MaxHighlight * 100).toInt()}%", "edge reflections; text and icons stay sharp") },
-                    valueRange = GlassSurfacePolicy.MinHighlight..GlassSurfacePolicy.MaxHighlight,
-                    enabled = liquidGlassSurfaces,
-                  )
-                  GlassLivePreview(
-                    enabled = liquidGlassSurfaces,
-                    opacity = glassOpacity,
-                    highlight = glassHighlight,
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-                  )
                   PreferenceDivider()
                   val useSystemFont by preferences.useSystemFont.collectAsState()
                   SwitchPreference(
@@ -1223,25 +1112,26 @@ object AppearancePreferencesScreen : Screen {
 }
 
 @Composable
-private fun GlassCustomizationPreference(
+internal fun GlassCustomizationPreference(
   title: String,
   summary: String,
   value: Float,
   enabled: Boolean,
   maximum: Float = 2f,
   onValueChange: (Float) -> Unit,
+  onSliderValueChange: (Float) -> Unit = {},
 ) {
   val bounded = value.coerceIn(0f, maximum)
   SliderPreference(
     value = bounded, onValueChange = { onValueChange(it.coerceIn(0f, maximum)) },
-    sliderValue = bounded, onSliderValueChange = {},
+    sliderValue = bounded, onSliderValueChange = { onSliderValueChange(it.coerceIn(0f, maximum)) },
     title = { Text(title) }, summary = { app.infinity.mpvz.ui.components.SliderValueSummary("${(bounded * 100).toInt()}%", "0%", "${(maximum * 100).toInt()}%", summary) },
     valueRange = 0f..maximum, enabled = enabled,
   )
 }
 
 @Composable
-private fun GlassLivePreview(enabled: Boolean, opacity: Float, highlight: Float, modifier: Modifier = Modifier) {
+internal fun GlassLivePreview(enabled: Boolean, opacity: Float, highlight: Float, modifier: Modifier = Modifier) {
   val lens = enabled && app.infinity.mpvz.ui.theme.lens.LocalLensGlassEnabled.current
   if (lens) {
     LensGlassPreview(opacity, highlight, modifier)
@@ -1305,6 +1195,9 @@ private fun LensGlassPreview(opacity: Float, highlight: Float, modifier: Modifie
   val surface = MaterialTheme.colorScheme.surface
   val surfaceAlpha = GlassPreviewPolicy.surfaceAlpha(GlassSurfacePolicy.opacity(opacity))
   val rimAlpha = GlassSurfacePolicy.highlight(highlight).coerceIn(0f, 1f)
+  // rimStrength scales the highlight so the rim slider is visible in the preview.
+  val rim = com.kyant.backdrop.highlight.Highlight.Default
+    .copy(alpha = rimAlpha * tuning.rimStrength.coerceIn(0f, 2f) / 2f)
   Box(modifier.height(GlassPreviewPolicy.HeightDp.dp).clip(RoundedCornerShape(20.dp)).testTag("glass_preview_lens")) {
     GlassPreviewCheckerboard(Modifier.matchParentSize().layerBackdrop(checker))
     Box(
@@ -1325,7 +1218,7 @@ private fun LensGlassPreview(opacity: Float, highlight: Float, modifier: Modifie
               chromaticAberration = tuning.colourEdge,
             )
           },
-          highlight = { com.kyant.backdrop.highlight.Highlight.Default.copy(alpha = rimAlpha) },
+          highlight = { rim },
           onDrawSurface = { drawRect(surface.copy(alpha = surfaceAlpha)) },
         ),
     ) {

@@ -28,6 +28,9 @@ concurrency:
 env:
   SELECTED_FLAVOR: ${{ inputs.build_flavor || 'standard' }}
   ARM64_ONLY: ${{ github.event_name == 'pull_request' || github.ref == 'refs/heads/fix/native-local-direct-source-4ef92fe' }}
+  # Pull requests only need one installable arm64-v8a debug APK to test on a phone; release
+  # APKs for every ABI are built on pushes and manual dispatches.
+  PR_DEBUG_ONLY: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   host-vulkan-motion:
@@ -271,7 +274,23 @@ jobs:
           python3 scripts/verify-mpv-aar-lgpl.py app/libs/mpvlib.aar --abis arm64-v8a,armeabi-v7a,x86,x86_64 --only-selected-abis --require-vulkan --require-archive
           python3 scripts/verify-mpv-aar-lgpl.py app/libs/mpvlib-no-vulkun.aar --abis arm64-v8a,armeabi-v7a,x86,x86_64 --only-selected-abis --forbid-vulkan
 
+      - name: Build arm64-v8a debug APK for pull requests
+        if: ${{ env.PR_DEBUG_ONLY == 'true' }}
+        shell: bash
+        run: ./gradlew assembleStandardDebug -PtargetAbi=arm64-v8a --build-cache --stacktrace --no-daemon --max-workers=2
+
+      - name: Upload arm64-v8a debug APK
+        if: ${{ env.PR_DEBUG_ONLY == 'true' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: app-standard-arm64-v8a-debug-${{ env.SHORT_SHA }}
+          path: app/build/outputs/apk/standard/debug/app-standard-arm64-v8a-debug*.apk
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 0
+
       - name: Build selected release APKs
+        if: ${{ env.PR_DEBUG_ONLY != 'true' }}
         shell: bash
         run: |
           set -euo pipefail
@@ -285,6 +304,7 @@ jobs:
           fi
 
       - name: Sign APKs when signing secrets are available
+        if: ${{ env.PR_DEBUG_ONLY != 'true' }}
         shell: bash
         run: |
           set -euo pipefail
@@ -349,6 +369,7 @@ jobs:
           fi
 
       - name: Verify expected flavor outputs
+        if: ${{ env.PR_DEBUG_ONLY != 'true' }}
         shell: bash
         run: |
           set -euo pipefail
@@ -378,7 +399,7 @@ jobs:
           fi
 
       - name: Upload arm64-v8a APK
-        if: ${{ env.SELECTED_FLAVOR == 'all' || env.SELECTED_FLAVOR == 'standard' }}
+        if: ${{ env.PR_DEBUG_ONLY != 'true' && (env.SELECTED_FLAVOR == 'all' || env.SELECTED_FLAVOR == 'standard') }}
         uses: actions/upload-artifact@v7
         with:
           name: app-standard-arm64-v8a-release-${{ env.SHORT_SHA }}
@@ -388,7 +409,7 @@ jobs:
           compression-level: 0
 
       - name: Upload armeabi-v7a APK
-        if: ${{ env.ARM64_ONLY != 'true' && (env.SELECTED_FLAVOR == 'all' || env.SELECTED_FLAVOR == 'standard') }}
+        if: ${{ env.PR_DEBUG_ONLY != 'true' && env.ARM64_ONLY != 'true' && (env.SELECTED_FLAVOR == 'all' || env.SELECTED_FLAVOR == 'standard') }}
         uses: actions/upload-artifact@v7
         with:
           name: app-standard-armeabi-v7a-release-${{ env.SHORT_SHA }}
@@ -398,7 +419,7 @@ jobs:
           compression-level: 0
 
       - name: Upload universal APK
-        if: ${{ env.ARM64_ONLY != 'true' && (env.SELECTED_FLAVOR == 'all' || env.SELECTED_FLAVOR == 'standard') }}
+        if: ${{ env.PR_DEBUG_ONLY != 'true' && env.ARM64_ONLY != 'true' && (env.SELECTED_FLAVOR == 'all' || env.SELECTED_FLAVOR == 'standard') }}
         uses: actions/upload-artifact@v7
         with:
           name: app-standard-universal-release-${{ env.SHORT_SHA }}
@@ -408,7 +429,7 @@ jobs:
           compression-level: 0
 
       - name: Upload x86 APK
-        if: ${{ env.ARM64_ONLY != 'true' && (env.SELECTED_FLAVOR == 'all' || env.SELECTED_FLAVOR == 'standard') }}
+        if: ${{ env.PR_DEBUG_ONLY != 'true' && env.ARM64_ONLY != 'true' && (env.SELECTED_FLAVOR == 'all' || env.SELECTED_FLAVOR == 'standard') }}
         uses: actions/upload-artifact@v7
         with:
           name: app-standard-x86-release-${{ env.SHORT_SHA }}
@@ -418,7 +439,7 @@ jobs:
           compression-level: 0
 
       - name: Upload x86_64 APK
-        if: ${{ env.ARM64_ONLY != 'true' && (env.SELECTED_FLAVOR == 'all' || env.SELECTED_FLAVOR == 'standard') }}
+        if: ${{ env.PR_DEBUG_ONLY != 'true' && env.ARM64_ONLY != 'true' && (env.SELECTED_FLAVOR == 'all' || env.SELECTED_FLAVOR == 'standard') }}
         uses: actions/upload-artifact@v7
         with:
           name: app-standard-x86_64-release-${{ env.SHORT_SHA }}
@@ -428,7 +449,7 @@ jobs:
           compression-level: 0
 
       - name: Upload non-Vulkan universal APK
-        if: ${{ env.SELECTED_FLAVOR == 'all' || env.SELECTED_FLAVOR == 'no_vulkan' }}
+        if: ${{ env.PR_DEBUG_ONLY != 'true' && (env.SELECTED_FLAVOR == 'all' || env.SELECTED_FLAVOR == 'no_vulkan') }}
         uses: actions/upload-artifact@v7
         with:
           name: app-no-vulkan-release-${{ env.SHORT_SHA }}

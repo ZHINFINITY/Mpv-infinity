@@ -37,4 +37,14 @@ class ThemeEditorLayoutPolicyTest {
     assertTrue(ThemeEditorLayoutPolicy.bottomSpacingDp(24f, false) >= 24f)
     assertTrue(ThemeEditorLayoutPolicy.bottomSpacingDp(24f, true) >= 32f)
   }
+
+  @Test fun pinnedPreviewHeaderCapsAtTheThumbnailHeight() {
+    // The pinned header keeps the editor's familiar 150dp-wide preview at most; below that the
+    // weight layout shrinks it, which BrowserGlassRuntimeTest checks in landscape.
+    assertEquals(
+      ThemeEditorLayoutPolicy.PinnedPreviewMaxWidthDp,
+      ThemeEditorLayoutPolicy.PinnedPreviewMaxHeightDp * ThemeEditorLayoutPolicy.PreviewAspectRatio,
+      0.5f,
+    )
+  }
 }

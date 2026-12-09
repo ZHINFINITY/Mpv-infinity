@@ -94,10 +94,14 @@ class Round1944LensContractTest {
 
   @Test fun sliderSummariesUseTheFixedValueBox() {
     val a = src("ui/preferences/AppearancePreferencesScreen.kt")
+    val glass = src("ui/preferences/GlassPreferencesScreen.kt")
+    assertFalse(glass.contains("% · keeps text readable"))
+    assertFalse(glass.contains("% · edge reflections"))
+    assertFalse(glass.contains("% · \$summary"))
     assertFalse(a.contains("% · keeps text readable"))
     assertFalse(a.contains("% · edge reflections"))
     assertFalse(a.contains("% · \$summary"))
-    assertEquals(3, Regex("SliderValueSummary\\(").findAll(a).count())
+    assertEquals(3, Regex("SliderValueSummary\\(").findAll(a + glass).count())
   }
 
   @Test fun aboutSheetNeverDuplicatesTheAppUpdateSheet() {
