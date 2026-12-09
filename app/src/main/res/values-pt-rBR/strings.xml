@@ -2294,6 +2294,8 @@ Reinicie o aplicativo para que todas as alterações entrem em vigor.</string>
 <string name="pref_glass_summary">Prévia ao vivo de gelo, refração, lente e borda</string>
 <string name="pref_glass_status_lens">Ativado — refração de lente ativa (Android 13+)</string>
 <string name="pref_glass_status_frost">Ativado — alternativa de gelo neste dispositivo</string>
+<string name="pref_glass_opacity_summary">mantém o texto legível</string>
+<string name="pref_glass_highlight_summary">reflexos nas bordas; texto e ícones continuam nítidos</string>
 <string name="pref_glass_rim_strength">Intensidade da borda</string>
 <string name="pref_glass_rim_strength_summary">Brilho da borda iluminada compartilhada</string>
 <string name="pref_glass_rim_width">Largura da borda</string>

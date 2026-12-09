@@ -2394,6 +2394,8 @@
 <string name="pref_glass_summary">Live preview of frost, refraction, lens and rim</string>
 <string name="pref_glass_status_lens">On — lens refraction active (Android 13+)</string>
 <string name="pref_glass_status_frost">On — frost fallback on this device</string>
+<string name="pref_glass_opacity_summary">keeps text readable</string>
+<string name="pref_glass_highlight_summary">edge reflections; text and icons stay sharp</string>
 <string name="pref_glass_rim_strength">Rim strength</string>
 <string name="pref_glass_rim_strength_summary">Brightness of the shared lit edge</string>
 <string name="pref_glass_rim_width">Rim width</string>

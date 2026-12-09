@@ -2294,6 +2294,8 @@ Veuillez redémarrer l’application pour appliquer toutes les modifications.</s
 <string name="pref_glass_summary">Aperçu en direct du givre, de la réfraction, de la lentille et du bord</string>
 <string name="pref_glass_status_lens">Activé — réfraction par lentille active (Android 13+)</string>
 <string name="pref_glass_status_frost">Activé — solution de repli givre sur cet appareil</string>
+<string name="pref_glass_opacity_summary">garde le texte lisible</string>
+<string name="pref_glass_highlight_summary">reflets sur les bords ; le texte et les icônes restent nets</string>
 <string name="pref_glass_rim_strength">Intensité du liseré</string>
 <string name="pref_glass_rim_strength_summary">Luminosité du liseré lumineux commun</string>
 <string name="pref_glass_rim_width">Largeur du liseré</string>

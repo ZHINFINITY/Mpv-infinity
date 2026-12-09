@@ -2285,6 +2285,8 @@
 <string name="pref_glass_summary">پیش‌نمایش زندهٔ شیشه‌یخ، شکست، عدسی و لبه</string>
 <string name="pref_glass_status_lens">روشن — شکست عدسی فعال است (اندروید ۱۳+)</string>
 <string name="pref_glass_status_frost">روشن — جایگزین شیشه‌یخ روی این دستگاه</string>
+<string name="pref_glass_opacity_summary">متن را خوانا نگه می‌دارد</string>
+<string name="pref_glass_highlight_summary">بازتاب لبه‌ها؛ متن و آیکون‌ها واضح می‌مانند</string>
 <string name="pref_glass_rim_strength">شدت لبه</string>
 <string name="pref_glass_rim_strength_summary">روشنایی لبهٔ نورانی مشترک</string>
 <string name="pref_glass_rim_width">پهنای لبه</string>

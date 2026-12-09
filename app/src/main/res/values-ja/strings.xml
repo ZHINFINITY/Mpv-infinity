@@ -2294,6 +2294,8 @@
 <string name="pref_glass_summary">霜・屈折・レンズ・縁のライブプレビュー</string>
 <string name="pref_glass_status_lens">オン — レンズ屈折が有効（Android 13 以降）</string>
 <string name="pref_glass_status_frost">オン — この端末では霜表示にフォールバック</string>
+<string name="pref_glass_opacity_summary">文字を読みやすく保ちます</string>
+<string name="pref_glass_highlight_summary">縁の反射。文字とアイコンは鮮明なまま</string>
 <string name="pref_glass_rim_strength">縁の強さ</string>
 <string name="pref_glass_rim_strength_summary">共通の光る縁の明るさ</string>
 <string name="pref_glass_rim_width">縁の幅</string>

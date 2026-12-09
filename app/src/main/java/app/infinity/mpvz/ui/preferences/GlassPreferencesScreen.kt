@@ -7,6 +7,7 @@
 
 package app.infinity.mpvz.ui.preferences
 
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -20,6 +21,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -92,12 +94,17 @@ object GlassPreferencesScreen : Screen {
     ) { padding ->
       ProvidePreferenceLocals {
         Column(modifier = Modifier.fillMaxSize().padding(padding)) {
-          GlassLivePreview(
-            enabled = liquidGlassSurfaces,
-            opacity = glassOpacity,
-            highlight = glassHighlight,
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).testTag(GlassPreviewPinnedTag),
-          )
+          // The preview and the settings each take at most half of the window, so a short
+          // landscape window still leaves the controls usable; the preview is clipped to its
+          // box rather than pushing the list off screen.
+          Box(modifier = Modifier.fillMaxWidth().weight(1f, fill = false).clipToBounds()) {
+            GlassLivePreview(
+              enabled = liquidGlassSurfaces,
+              opacity = glassOpacity,
+              highlight = glassHighlight,
+              modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).testTag(GlassPreviewPinnedTag),
+            )
+          }
           LazyColumn(modifier = Modifier.weight(1f).fillMaxWidth()) {
             item {
               PreferenceSectionHeader(
@@ -189,7 +196,7 @@ object GlassPreferencesScreen : Screen {
                   onSliderValueChange = {},
                   title = { Text(stringResource(R.string.settings_appearance_surface_opacity)) },
                   summary = { app.infinity.mpvz.ui.components.SliderValueSummary("${(GlassSurfacePolicy.opacity(glassOpacity) * 100).toInt()}%",
-                    "${(GlassSurfacePolicy.MinOpacity * 100).toInt()}%", "${(GlassSurfacePolicy.MaxOpacity * 100).toInt()}%", "keeps text readable") },
+                    "${(GlassSurfacePolicy.MinOpacity * 100).toInt()}%", "${(GlassSurfacePolicy.MaxOpacity * 100).toInt()}%", stringResource(R.string.pref_glass_opacity_summary)) },
                   valueRange = GlassSurfacePolicy.MinOpacity..GlassSurfacePolicy.MaxOpacity,
                   enabled = liquidGlassSurfaces,
                 )
@@ -200,7 +207,7 @@ object GlassPreferencesScreen : Screen {
                   onSliderValueChange = {},
                   title = { Text(stringResource(R.string.settings_appearance_highlight_strength)) },
                   summary = { app.infinity.mpvz.ui.components.SliderValueSummary("${(GlassSurfacePolicy.highlight(glassHighlight) * 100).toInt()}%",
-                    "${(GlassSurfacePolicy.MinHighlight * 100).toInt()}%", "${(GlassSurfacePolicy.MaxHighlight * 100).toInt()}%", "edge reflections; text and icons stay sharp") },
+                    "${(GlassSurfacePolicy.MinHighlight * 100).toInt()}%", "${(GlassSurfacePolicy.MaxHighlight * 100).toInt()}%", stringResource(R.string.pref_glass_highlight_summary)) },
                   valueRange = GlassSurfacePolicy.MinHighlight..GlassSurfacePolicy.MaxHighlight,
                   enabled = liquidGlassSurfaces,
                 )

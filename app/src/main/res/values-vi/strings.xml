@@ -2285,6 +2285,8 @@
 <string name="pref_glass_summary">Xem trước trực tiếp sương mờ, khúc xạ, thấu kính và viền</string>
 <string name="pref_glass_status_lens">Bật — khúc xạ thấu kính đang hoạt động (Android 13+)</string>
 <string name="pref_glass_status_frost">Bật — dùng sương mờ thay thế trên thiết bị này</string>
+<string name="pref_glass_opacity_summary">giữ chữ dễ đọc</string>
+<string name="pref_glass_highlight_summary">phản chiếu viền; chữ và biểu tượng vẫn sắc nét</string>
 <string name="pref_glass_rim_strength">Độ mạnh viền</string>
 <string name="pref_glass_rim_strength_summary">Độ sáng của viền sáng dùng chung</string>
 <string name="pref_glass_rim_width">Độ rộng viền</string>
