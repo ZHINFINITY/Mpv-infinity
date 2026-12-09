@@ -37,10 +37,12 @@ import app.infinity.mpvz.ui.preferences.components.SettingsScaffold as Scaffold
 import app.infinity.mpvz.ui.preferences.components.SettingsTopAppBar as TopAppBar
 import app.infinity.mpvz.ui.preferences.components.SliderPreference
 import app.infinity.mpvz.ui.preferences.components.SwitchPreference
+import app.infinity.mpvz.ui.theme.GlassCustomization
 import app.infinity.mpvz.ui.theme.GlassCustomizationPolicy
 import app.infinity.mpvz.ui.theme.GlassDeviceSupport
 import app.infinity.mpvz.ui.theme.GlassDeviceSupportText
 import app.infinity.mpvz.ui.theme.GlassSurfacePolicy
+import app.infinity.mpvz.ui.theme.LocalGlassCustomization
 import app.infinity.mpvz.ui.theme.lens.LocalLensGlassEnabled
 import app.infinity.mpvz.ui.utils.LocalBackStack
 import app.infinity.mpvz.ui.utils.LocalShowSettingsBackArrow
@@ -98,12 +100,17 @@ object GlassPreferencesScreen : Screen {
           // landscape window still leaves the controls usable; the preview is clipped to its
           // box rather than pushing the list off screen.
           Box(modifier = Modifier.fillMaxWidth().weight(1f, fill = false).clipToBounds()) {
-            GlassLivePreview(
-              enabled = liquidGlassSurfaces,
-              opacity = glassOpacity,
-              highlight = glassHighlight,
-              modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).testTag(GlassPreviewPinnedTag),
-            )
+            // The preview reads these values directly instead of the theme's snapshot, so a
+            // slider drag is visible on the glass in the same frame as the preference change.
+            val previewCustomization = previewGlassCustomization()
+            androidx.compose.runtime.CompositionLocalProvider(LocalGlassCustomization provides previewCustomization) {
+              GlassLivePreview(
+                enabled = liquidGlassSurfaces,
+                opacity = glassOpacity,
+                highlight = glassHighlight,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).testTag(GlassPreviewPinnedTag),
+              )
+            }
           }
           LazyColumn(modifier = Modifier.weight(1f).fillMaxWidth()) {
             item {
@@ -217,5 +224,37 @@ object GlassPreferencesScreen : Screen {
         }
       }
     }
+  }
+
+  /** The preview's glass values, straight from the preferences the sliders below write. */
+  @Composable
+  private fun previewGlassCustomization(): GlassCustomization {
+    val preferences = koinInject<AppearancePreferences>()
+    val frost by preferences.glassFrostStrength.collectAsState()
+    val refraction by preferences.glassRefractionStrength.collectAsState()
+    val depth by preferences.glassDepthStrength.collectAsState()
+    val motion by preferences.glassMotionIntensity.collectAsState()
+    val rimStrength by preferences.glassRimStrength.collectAsState()
+    val rimWidth by preferences.glassRimWidth.collectAsState()
+    val rimSoftness by preferences.glassRimSoftness.collectAsState()
+    val lensRefraction by preferences.lensRefraction.collectAsState()
+    val lensDepth by preferences.lensDepth.collectAsState()
+    val colourEdge by preferences.colourEdge.collectAsState()
+    val opacity by preferences.glassSurfaceOpacity.collectAsState()
+    val highlight by preferences.glassSurfaceHighlight.collectAsState()
+    return GlassCustomization(
+      frost = GlassCustomizationPolicy.strength(frost),
+      refraction = GlassCustomizationPolicy.strength(refraction),
+      depth = GlassCustomizationPolicy.strength(depth),
+      motion = GlassCustomizationPolicy.motion(motion),
+      opacity = GlassSurfacePolicy.opacity(opacity),
+      highlight = GlassSurfacePolicy.highlight(highlight),
+      rimStrength = rimStrength,
+      rimWidthDp = rimWidth,
+      rimSoftness = rimSoftness,
+      lensRefraction = lensRefraction,
+      lensDepth = lensDepth,
+      colourEdge = colourEdge,
+    )
   }
 }
