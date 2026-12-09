@@ -4,6 +4,8 @@
 
 Subtitles, translations, archive playback and player stability.
 
+- Liquid glass has its own Settings tab below Appearance, with the glass preview pinned above the options so a slider's effect is visible while it is dragged.
+- The theme (wallpaper) editor keeps its live preview pinned above the sliders too, and the preview shrinks on short screens instead of squeezing the controls.
 - Subtitles: turning ASS override on or off applies on the tap, without freezing playback or blanking a line, and a selected second subtitle lane keeps its own override.
 - Subtitles: translation progress advances while a track is being translated, and the cue list survives an override toggle.
 - Translations: the Home tab, the Sort & View sheet and further Settings pages follow the chosen app language, and the Persian pack was corrected.
