@@ -2291,6 +2291,9 @@
 <string name="pref_appearance_animate_infinity_logo_title">インフィニティロゴをアニメーション</string>
 <string name="pref_appearance_animate_infinity_logo_summary">ライブラリの無限記号をループ再生します。オフにすると静止したマークを表示します。</string>
 <string name="pref_glass_preview">ガラスのライブプレビュー</string>
+<string name="pref_glass_summary">霜・屈折・レンズ・縁のライブプレビュー</string>
+<string name="pref_glass_status_lens">オン — レンズ屈折が有効（Android 13 以降）</string>
+<string name="pref_glass_status_frost">オン — この端末では霜表示にフォールバック</string>
 <string name="pref_glass_rim_strength">縁の強さ</string>
 <string name="pref_glass_rim_strength_summary">共通の光る縁の明るさ</string>
 <string name="pref_glass_rim_width">縁の幅</string>

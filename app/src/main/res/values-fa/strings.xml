@@ -2282,6 +2282,9 @@
 <string name="pref_appearance_animate_infinity_logo_title">متحرک‌سازی لوگوی بی‌نهایت</string>
 <string name="pref_appearance_animate_infinity_logo_summary">نماد بی‌نهایت کتابخانه به‌صورت پیوسته متحرک می‌شود. برای نمایش نشان ثابت، آن را خاموش کنید.</string>
 <string name="pref_glass_preview">پیش‌نمایش زندهٔ شیشه</string>
+<string name="pref_glass_summary">پیش‌نمایش زندهٔ شیشه‌یخ، شکست، عدسی و لبه</string>
+<string name="pref_glass_status_lens">روشن — شکست عدسی فعال است (اندروید ۱۳+)</string>
+<string name="pref_glass_status_frost">روشن — جایگزین شیشه‌یخ روی این دستگاه</string>
 <string name="pref_glass_rim_strength">شدت لبه</string>
 <string name="pref_glass_rim_strength_summary">روشنایی لبهٔ نورانی مشترک</string>
 <string name="pref_glass_rim_width">پهنای لبه</string>

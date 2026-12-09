@@ -2291,6 +2291,9 @@
 <string name="pref_appearance_animate_infinity_logo_title">Анимировать логотип бесконечности</string>
 <string name="pref_appearance_animate_infinity_logo_summary">Зацикленная анимация символа бесконечности в медиатеке. Отключите, чтобы показывать статичный знак.</string>
 <string name="pref_glass_preview">Живой предпросмотр стекла</string>
+<string name="pref_glass_summary">Живой предпросмотр мороза, преломления, линзы и кромки</string>
+<string name="pref_glass_status_lens">Вкл. — преломление линзы активно (Android 13+)</string>
+<string name="pref_glass_status_frost">Вкл. — запасной режим «мороз» на этом устройстве</string>
 <string name="pref_glass_rim_strength">Яркость кромки</string>
 <string name="pref_glass_rim_strength_summary">Яркость общей светящейся кромки</string>
 <string name="pref_glass_rim_width">Ширина кромки</string>

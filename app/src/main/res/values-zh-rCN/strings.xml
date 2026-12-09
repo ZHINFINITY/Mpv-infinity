@@ -2291,6 +2291,9 @@
 <string name="pref_appearance_animate_infinity_logo_title">无限标志动画</string>
 <string name="pref_appearance_animate_infinity_logo_summary">循环播放媒体库中的无限符号动画。关闭后显示静态标志。</string>
 <string name="pref_glass_preview">实时玻璃预览</string>
+<string name="pref_glass_summary">磨砂、折射、镜头和描边的实时预览</string>
+<string name="pref_glass_status_lens">已开启 — 镜头折射已启用（Android 13+）</string>
+<string name="pref_glass_status_frost">已开启 — 此设备使用磨砂替代</string>
 <string name="pref_glass_rim_strength">边缘强度</string>
 <string name="pref_glass_rim_strength_summary">共享高光边缘的亮度</string>
 <string name="pref_glass_rim_width">边缘宽度</string>

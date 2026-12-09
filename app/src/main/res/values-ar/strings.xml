@@ -2291,6 +2291,9 @@
 <string name="pref_appearance_animate_infinity_logo_title">تحريك شعار اللانهاية</string>
 <string name="pref_appearance_animate_infinity_logo_summary">تكرار حركة رمز اللانهاية في المكتبة. أوقفه لعرض شعار ثابت.</string>
 <string name="pref_glass_preview">معاينة حية للزجاج</string>
+<string name="pref_glass_summary">معاينة حية للصقيع والانكسار والعدسة والحافة</string>
+<string name="pref_glass_status_lens">مفعّل — انكسار العدسة نشط (أندرويد 13+)</string>
+<string name="pref_glass_status_frost">مفعّل — بديل الصقيع على هذا الجهاز</string>
 <string name="pref_glass_rim_strength">قوة الحافة</string>
 <string name="pref_glass_rim_strength_summary">سطوع الحافة المضيئة المشتركة</string>
 <string name="pref_glass_rim_width">عرض الحافة</string>
