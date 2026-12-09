@@ -33,7 +33,9 @@ class SceneStabilityContracts(unittest.TestCase):
         wrappers = source('ui/preferences/components/SettingsPreferenceWrappers.kt')
         self.assertEqual(1, appearance.count('GlassCustomizationPreference('))  # declaration only; the controls live on the Liquid glass screen
         self.assertEqual(6, glass.count('GlassCustomizationPreference('))  # six calls (incl. lens refraction/depth)
-        self.assertGreaterEqual(appearance.count('onSliderValueChange = {}') + glass.count('onSliderValueChange = {}'), 3)  # opacity, highlight, four-control helper
+        # Committed values still land only on release; a drag may update the preview's transient
+        # map but never writes a preference itself.
+        self.assertNotRegex(glass, r'onSliderValueChange\s*=\s*\{[^}]*preferences\.[^}]*\.set')
         self.assertNotRegex(appearance + glass, r'onSliderValueChange\s*=\s*\{[^}]*glassSurface(?:Opacity|Highlight)\.set')
         self.assertIn('value = latest, onValueChange = { latest = it }', wrappers)
         self.assertIn('onValueChangeFinished = { onValueChange(latest) }', wrappers)
