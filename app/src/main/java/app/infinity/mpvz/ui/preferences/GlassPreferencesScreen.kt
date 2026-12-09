@@ -9,8 +9,10 @@ package app.infinity.mpvz.ui.preferences
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -99,7 +101,7 @@ object GlassPreferencesScreen : Screen {
           // The preview and the settings each take at most half of the window, so a short
           // landscape window still leaves the controls usable; the preview is clipped to its
           // box rather than pushing the list off screen.
-          Box(modifier = Modifier.fillMaxWidth().weight(1f, fill = false).clipToBounds()) {
+          Box(modifier = Modifier.fillMaxWidth().heightIn(max = 220.dp).clipToBounds()) {
             // The preview reads these values directly instead of the theme's snapshot, so a
             // slider drag is visible on the glass in the same frame as the preference change.
             val previewCustomization = previewGlassCustomization()
@@ -112,7 +114,12 @@ object GlassPreferencesScreen : Screen {
               )
             }
           }
-          LazyColumn(modifier = Modifier.weight(1f).fillMaxWidth()) {
+          LazyColumn(
+            modifier = Modifier.weight(1f).fillMaxWidth(),
+            // The list owns all the space the preview leaves, and this keeps the last card's
+            // bottom edge clear of the window inset instead of clipping it at the list edge.
+            contentPadding = PaddingValues(top = 4.dp, bottom = 24.dp),
+          ) {
             item {
               PreferenceSectionHeader(
                 title = stringResource(R.string.settings_appearance_liquid_glass),
