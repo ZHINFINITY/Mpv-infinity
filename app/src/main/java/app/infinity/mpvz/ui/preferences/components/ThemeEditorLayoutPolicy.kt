@@ -15,6 +15,28 @@ object ThemeEditorLayoutPolicy {
   const val MinLabelSp = 11f
   private const val LabelStepSp = 0.5f
 
+  /** The live preview is pinned above the scrolling options and never takes more of the
+   *  sheet than this, so the sliders keep a usable scroll area and the field being edited
+   *  stays visible when the keyboard opens. */
+  private const val PinnedPreviewHeightFraction = 0.42f
+
+  /** Widest the pinned preview gets: a phone-shaped thumbnail, the editor's current look. */
+  const val PinnedPreviewMaxWidthDp = 150f
+
+  /** The preview shows one phone viewport; its box follows this ratio. */
+  const val PreviewAspectRatio = 320f / 693f
+
+  /**
+   * Width of the pinned preview for a sheet of [availableHeightDp]. The preview scales with
+   * the space left above the options instead of a fixed 150dp, so a short sheet (landscape,
+   * or the keyboard open over the name field) shrinks the preview rather than the settings.
+   */
+  fun pinnedPreviewWidthDp(availableHeightDp: Float): Float {
+    if (!availableHeightDp.isFinite() || availableHeightDp <= 0f) return PinnedPreviewMaxWidthDp
+    return (availableHeightDp * PinnedPreviewHeightFraction * PreviewAspectRatio)
+      .coerceIn(0f, PinnedPreviewMaxWidthDp)
+  }
+
   /**
    * Next font size for a single-line button label, or null once it fits (or has reached
    * [MinLabelSp], after which the ellipsis is the last resort).

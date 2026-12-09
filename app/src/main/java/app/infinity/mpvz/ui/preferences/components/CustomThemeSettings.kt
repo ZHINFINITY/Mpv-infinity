@@ -13,6 +13,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
@@ -72,6 +73,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import app.infinity.mpvz.R
 import androidx.compose.ui.res.stringResource
 import app.infinity.mpvz.preferences.AppearancePreferences
@@ -163,6 +165,9 @@ fun CustomThemeSettings(
   }
 }
 
+/** Test tag of the pinned live preview in the theme editor. */
+internal const val ThemeLivePreviewTag = "theme_live_preview"
+
 @Composable
 internal fun CustomThemeEditor(
   initial: CustomThemeData,
@@ -219,26 +224,26 @@ internal fun CustomThemeEditor(
   }
   GlassModalBottomSheet(
       paneModifier = androidx.compose.ui.Modifier.settingsGlassSurface(cornerRadius = 28.dp, independent = true),onDismissRequest = onDismiss, sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = settingsGlassContainerColor(MaterialTheme.colorScheme.surfaceContainerLow),) {
-    Column(
+    BoxWithConstraints(
       modifier = Modifier
         .fillMaxWidth()
         .fillMaxHeight()
         .imePadding()
-
         .padding(horizontal = 20.dp, vertical = 8.dp),
     ) {
-      Column(
-        modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-      ) {
+      // The live preview is pinned above the options: the settings scroll under it instead of
+      // pushing it off screen, so the applied look stays visible while the sliders move.
+      val previewWidthDp = ThemeEditorLayoutPolicy.pinnedPreviewWidthDp(maxHeight.value)
+      Column(modifier = Modifier.fillMaxSize()) {
+        Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
       Text(stringResource(if (isNew) R.string.pref_custom_theme_create else R.string.pref_custom_theme_edit_title), style = MaterialTheme.typography.titleLarge)
       Text(stringResource(R.string.pref_custom_theme_preview), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-      // The preview fills the sheet width. Its height is derived from the
-      // phone viewport ratio, so there is no unexplained side box or distortion.
+      // The preview keeps the phone viewport ratio at the width the sheet can spare, so a
+      // short sheet (landscape, or the keyboard over the name field) shrinks it, not the settings.
       Box(modifier = Modifier.fillMaxWidth().clip(MaterialTheme.shapes.large).background(MaterialTheme.colorScheme.surfaceContainer).padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
           ThemeMediaPreview(
             theme = edited,
-            modifier = Modifier.width(150.dp).aspectRatio(320f / 693f),
+            modifier = Modifier.width(previewWidthDp.dp).aspectRatio(ThemeEditorLayoutPolicy.PreviewAspectRatio).testTag(ThemeLivePreviewTag),
             onTransform = { zoom, panX, panY, focusX, focusY ->
               val oldScale = scale
               val newScale = (oldScale * zoom).coerceIn(0.5f, 4f)
@@ -251,6 +256,11 @@ internal fun CustomThemeEditor(
             },
         )
       }
+        }
+      Column(
+        modifier = Modifier.weight(1f).padding(top = 10.dp).verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+      ) {
       Button(onClick = { showEditor = !showEditor }, modifier = Modifier.fillMaxWidth()) {
         Icon(if (showEditor) Icons.RoundedFilled.Edit else Icons.RoundedFilled.Tune, contentDescription = null)
         Text(stringResource(if (showEditor) R.string.pref_custom_theme_hide_options else R.string.pref_custom_theme_edit))
@@ -319,23 +329,24 @@ internal fun CustomThemeEditor(
           }
         }
         OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text(stringResource(R.string.pref_custom_theme_name)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
-      }
-      val density = LocalDensity.current
-      val imeVisible = WindowInsets.ime.getBottom(density) > 0
-      val navigationBarDp = with(density) { WindowInsets.navigationBars.getBottom(this).toDp().value }
-      // Actions sit outside the scroll container so they stay reachable above the inset.
-      Box(
-        modifier = Modifier
-          .fillMaxWidth()
-          .padding(top = 8.dp)
-          .padding(bottom = ThemeEditorLayoutPolicy.bottomSpacingDp(navigationBarDp, imeVisible).dp),
-      ) {
-        ThemeEditorActionRow(
-          saveEnabled = name.isNotBlank(),
-          onReset = { resetVisualSettings() },
-          onCancel = onDismiss,
-          onSave = { onSave(edited.copy(name = name.trim())) },
-        )
+        }
+        val density = LocalDensity.current
+        val imeVisible = WindowInsets.ime.getBottom(density) > 0
+        val navigationBarDp = with(density) { WindowInsets.navigationBars.getBottom(this).toDp().value }
+        // Actions sit outside both scroll areas so they stay reachable above the inset.
+        Box(
+          modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 8.dp)
+            .padding(bottom = ThemeEditorLayoutPolicy.bottomSpacingDp(navigationBarDp, imeVisible).dp),
+        ) {
+          ThemeEditorActionRow(
+            saveEnabled = name.isNotBlank(),
+            onReset = { resetVisualSettings() },
+            onCancel = onDismiss,
+            onSave = { onSave(edited.copy(name = name.trim())) },
+          )
+        }
       }
     }
   }
