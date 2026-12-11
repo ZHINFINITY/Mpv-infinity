@@ -82,3 +82,9 @@
     java.lang.Object writeReplace();
     java.lang.Object readResolve();
 }
+
+# ML Kit discovers ComponentRegistrar implementations reflectively via manifest metadata.
+# R8 full mode removes zero-argument constructors unless explicitly kept.
+-keep class * implements com.google.firebase.components.ComponentRegistrar {
+    <init>();
+}
