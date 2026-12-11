@@ -2065,6 +2065,9 @@ class PlayerViewModel(
             }
             maybeAutoSkipIntro(time)
           }
+          if (!hostedInBrowser && attachedHost?.isNativeEngineActive() != true) {
+            maybeRecoverLocalMpvStall(time)
+          }
         }.onFailure { error ->
           if (isActive) {
             Log.w(TAG, "Playback position polling failed", error)
@@ -5234,7 +5237,11 @@ class PlayerViewModel(
       return
     }
     synchronized(seekPreviewLock) {
-      pendingSeekPreviewPosition = position.coerceAtLeast(0f)
+      pendingSeekPreviewPosition =
+        MpvSeekBoundsPolicy.clampPreviewPositionSeconds(
+          position = position,
+          durationSeconds = currentDurationSeconds().takeIf { it > 0.0 },
+        )
       if (seekPreviewJob?.isActive == true) return
       seekPreviewJob = viewModelScope.launch(Dispatchers.IO) { runSeekPreviewLoop() }
     }
@@ -5316,13 +5323,89 @@ class PlayerViewModel(
       // leave sparse-keyframe MP4/MKV files on a black frame. Drag previews always use keyframes.
       val seekMode =
         if (!fast && playerPreferences.usePreciseSeeking.get()) "absolute+exact" else "absolute+keyframes"
-      PlaybackSession.command("seek", clampedPosition.toString(), seekMode)
+      val recovered =
+        if (isCurrentLocalMpvStalled()) {
+          PlaybackSession.recoverLocalStalledPlayback(
+            expectedGeneration = PlaybackSession.state.value.generation,
+            targetPositionSeconds = clampedPosition.toDouble(),
+          )
+        } else {
+          false
+        }
+      if (!recovered) {
+        PlaybackSession.command("seek", clampedPosition.toString(), seekMode)
+      }
       syncplayManager.updatePlayerState(
         clampedPosition.toDouble(),
         PlaybackSession.getPropertyBoolean("pause") ?: false,
         doSeek = true,
       )
     }
+  }
+
+  private var localMpvStallGeneration: Long = 0L
+  private var localMpvStallStartedAtMs: Long? = null
+  private var localMpvLastObservedPosition: Double = Double.NaN
+  private var localMpvRecoveryAttempts: Int = 0
+  private var localMpvRecoveryJob: Job? = null
+
+  private fun isCurrentLocalMpvStalled(): Boolean {
+    val session = PlaybackSession.state.value
+    val item = session.currentItem ?: return false
+    if (session.phase != PlaybackPhase.READY || shouldPauseForCache(item)) return false
+    val isPaused = PlaybackSession.propBoolean["pause"].value ?: session.paused
+    val eofReached = PlaybackSession.propBoolean["eof-reached"].value == true
+    val idleActive = PlaybackSession.propBoolean["idle-active"].value == true
+    val coreIdle = PlaybackSession.propBoolean["core-idle"].value == true
+    val pausedForCache = PlaybackSession.propBoolean["paused-for-cache"].value == true
+    return !isPaused && !eofReached && !idleActive && (coreIdle || pausedForCache)
+  }
+
+  private fun maybeRecoverLocalMpvStall(observedPositionSeconds: Double) {
+    val session = PlaybackSession.state.value
+    if (session.generation != localMpvStallGeneration) {
+      localMpvStallGeneration = session.generation
+      localMpvStallStartedAtMs = null
+      localMpvLastObservedPosition = observedPositionSeconds
+      localMpvRecoveryAttempts = 0
+      return
+    }
+    val positionAdvanced =
+      observedPositionSeconds.isFinite() &&
+        localMpvLastObservedPosition.isFinite() &&
+        kotlin.math.abs(observedPositionSeconds - localMpvLastObservedPosition) >= 0.05
+    if (positionAdvanced) {
+      localMpvLastObservedPosition = observedPositionSeconds
+      localMpvStallStartedAtMs = null
+      localMpvRecoveryAttempts = 0
+      return
+    }
+    if (!localMpvLastObservedPosition.isFinite() && observedPositionSeconds.isFinite()) {
+      localMpvLastObservedPosition = observedPositionSeconds
+    }
+    if (!isCurrentLocalMpvStalled()) {
+      localMpvStallStartedAtMs = null
+      return
+    }
+    val nowMs = android.os.SystemClock.elapsedRealtime()
+    val startedAt = localMpvStallStartedAtMs ?: run {
+      localMpvStallStartedAtMs = nowMs
+      return
+    }
+    if (
+      nowMs - startedAt < LocalStallRecoveryPolicy.MPV_WATCHDOG_TIMEOUT_MS ||
+      localMpvRecoveryAttempts >= LocalStallRecoveryPolicy.MAX_MPV_RECOVERY_ATTEMPTS ||
+      localMpvRecoveryJob?.isActive == true
+    ) {
+      return
+    }
+    localMpvRecoveryAttempts += 1
+    localMpvStallStartedAtMs = nowMs
+    val expectedGeneration = session.generation
+    localMpvRecoveryJob =
+      viewModelScope.launch(Dispatchers.IO) {
+        PlaybackSession.recoverLocalStalledPlayback(expectedGeneration)
+      }
   }
 
   private fun coalesceSeek(offset: Int) {
@@ -5382,7 +5465,15 @@ class PlayerViewModel(
           // A clamped forward seek uses an absolute target, but non-precise mode must still let
           // MPV choose a safe keyframe instead of HR-seeking into the EOF boundary.
           val targetWasClamped = targetPosition != null && targetPosition < requestedTarget
-          val useRelativeKeyframeSeek = !preciseSeeking && toApply > 0 && !targetWasClamped
+          val useRelativeKeyframeSeek =
+            MpvSeekBoundsPolicy.shouldUseRelativeKeyframeSeek(
+              preciseSeeking = preciseSeeking,
+              offsetSeconds = toApply,
+              targetWasClamped = targetWasClamped,
+              requestedTargetSeconds = requestedTarget,
+              durationSeconds = durationSeconds,
+              seekIntervalSeconds = doubleTapToSeekDuration,
+            )
           val useExactSeeking = toApply < 0 || preciseSeeking
           val seekMode =
             if (useRelativeKeyframeSeek) {
