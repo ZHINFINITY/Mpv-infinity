@@ -2839,6 +2839,8 @@ object PlaybackSession : MPVLib.EventObserver {
 
   fun getPropertyIntNow(property: String): Int? = tryWithReadyCore(null) { MPVLib.getPropertyInt(property) }
 
+  fun getPropertyBooleanNow(property: String): Boolean? = tryWithReadyCore(null) { MPVLib.getPropertyBoolean(property) }
+
   fun getPropertyFloatNow(property: String): Float? = tryWithReadyCore(null) { MPVLib.getPropertyFloat(property) }
 
   fun getPropertyStringNow(property: String): String? = tryWithReadyCore(null) { MPVLib.getPropertyString(property) }

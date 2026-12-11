@@ -1801,6 +1801,12 @@ class PlayerActivity :
       val surfaceRef = java.lang.ref.WeakReference(snapshotSurfaceView)
       app.infinity.mpvz.ui.player.screenshot.ScreenshotSaver.nativeSurfaceProvider = { surfaceRef.get() }
     }
+    binding.media3Player.subtitleView?.let { subtitleView ->
+      val subtitleRef = java.lang.ref.WeakReference<View>(subtitleView)
+      app.infinity.mpvz.ui.player.screenshot.ScreenshotSaver.nativeSubtitleViewProvider = { subtitleRef.get() }
+    }
+    val libassOverlayRef = java.lang.ref.WeakReference<android.view.TextureView>(binding.media3SubtitleOverlay)
+    app.infinity.mpvz.ui.player.screenshot.ScreenshotSaver.nativeLibassOverlayProvider = { libassOverlayRef.get() }
     startMpvAssetPreparation()
     configureNativeEngineIfNeeded()
     releaseDetachedBackgroundPlaybackBeforeFreshLaunch()
@@ -3409,6 +3415,8 @@ class PlayerActivity :
   override fun onDestroy() {
     Log.d(TAG, "PlayerActivity onDestroy")
     app.infinity.mpvz.ui.player.screenshot.ScreenshotSaver.nativeSurfaceProvider = null
+    app.infinity.mpvz.ui.player.screenshot.ScreenshotSaver.nativeSubtitleViewProvider = null
+    app.infinity.mpvz.ui.player.screenshot.ScreenshotSaver.nativeLibassOverlayProvider = null
     nativeVideoSurfaceCallback?.let { callback ->
       nativeVideoSurfaceCallbackView?.holder?.removeCallback(callback)
     }
@@ -7617,6 +7625,14 @@ class PlayerActivity :
     immediate: Boolean = false,
   ): Job? {
     val snapshot = capturePlaybackStateSnapshot(mediaTitle) ?: return null
+    return persistPlaybackStateSnapshot(snapshot, immediate = immediate)
+  }
+
+  @OptIn(DelicateCoroutinesApi::class)
+  private fun persistPlaybackStateSnapshot(
+    snapshot: PlaybackStateSnapshot,
+    immediate: Boolean,
+  ): Job? {
     if (!shouldPersistVideoPlaybackState(snapshot)) return null
     val appContext = applicationContext
     val directAudiobook = PlaybackSession.queue.value.items
@@ -7683,6 +7699,48 @@ class PlayerActivity :
     }
   }
 
+  private var lastPeriodicCheckpointMediaId: String = ""
+  private var lastPeriodicCheckpointPositionSec: Int = -1
+  private var periodicCheckpointCaptureJob: Job? = null
+
+  private fun checkpointPlaybackStateIfNeeded() {
+    if (!playerInitializationComplete || !ownsPlaybackSession() || isFinishing || isDestroyed) return
+    val currentTitle = fileName
+    if (currentTitle.isBlank()) return
+    val saveId = activeSaveMediaIdentifier.ifBlank { mediaIdentifier }
+    if (saveId.isBlank()) return
+
+    val nativeActive = activeEngineMode == PlaybackEngineMode.NATIVE
+    val currentPosSec =
+      if (nativeActive) {
+        (nativeEngineOrNull()?.positionForPersistenceMs() ?: 0L).toSecondsInt()
+      } else {
+        PlaybackSession.propInt["time-pos"].value ?: (viewModel.pos ?: 0)
+      }
+    val positionChanged =
+      saveId != lastPeriodicCheckpointMediaId ||
+        kotlin.math.abs(currentPosSec - lastPeriodicCheckpointPositionSec) >= PERIODIC_CHECKPOINT_MIN_DELTA_SECONDS
+    if (!positionChanged) return
+
+    lastPeriodicCheckpointMediaId = saveId
+    lastPeriodicCheckpointPositionSec = currentPosSec
+    if (nativeActive) {
+      saveVideoPlaybackState(currentTitle, immediate = false)
+    } else {
+      if (periodicCheckpointCaptureJob?.isActive == true) return
+      // Capture MPV properties off the main thread so periodic checkpoints never wait on nativeLock.
+      periodicCheckpointCaptureJob =
+        lifecycleScope.launch(Dispatchers.IO) {
+          val snapshot = capturePlaybackStateSnapshot(currentTitle) ?: return@launch
+          withContext(Dispatchers.Main) {
+            if (!isFinishing && !isDestroyed && ownsPlaybackSession()) {
+              persistPlaybackStateSnapshot(snapshot, immediate = false)
+            }
+          }
+        }
+    }
+  }
+
   private fun currentStreamHistoryAliases(itemIdentifier: String = mediaIdentifier): List<String> =
     StreamWatchHistory.aliasesForItem(
       enabled = intent.getBooleanExtra("stream_tab_playback", false),
@@ -7734,14 +7792,17 @@ class PlayerActivity :
 
   private suspend fun recordWatchStatsSegment(seconds: Long) {
     val item = PlaybackSession.queue.value.currentItem ?: return
+    val nativeActive = activeEngineMode == PlaybackEngineMode.NATIVE
+    val nativeSnapshot = if (nativeActive) nativeEngineOrNull()?.snapshot?.value else null
     val playing =
-      if (activeEngineMode == PlaybackEngineMode.NATIVE) {
-        nativeEngineOrNull()?.snapshot?.value?.isPlaying == true
+      if (nativeActive) {
+        nativeSnapshot?.isPlaying == true
       } else {
-        PlaybackSession.getPropertyBoolean("pause") == false
+        // Never block the main thread on PlaybackSession.nativeLock during periodic ticks.
+        (PlaybackSession.propBoolean["pause"].value ?: PlaybackSession.getPropertyBooleanNow("pause")) == false
       }
     if (!playing) return
-    val nativeSnapshot = if (activeEngineMode == PlaybackEngineMode.NATIVE) nativeEngineOrNull()?.snapshot?.value else null
+    checkpointPlaybackStateIfNeeded()
     val title = item.title?.takeIf { it.isNotBlank() }
       ?: item.originalUri.substringAfterLast('/').takeIf { it.isNotBlank() }
       ?: return
@@ -7752,28 +7813,30 @@ class PlayerActivity :
     // Native engine: trust what the decoder actually reports. Streaming audio often has no
     // declared kind and no mpv properties, so it was counted as video before this check.
     val nativeReportsNoVideo = nativeSnapshot != null && nativeSnapshot.videoWidth == 0
-    val mpvVideoCodec = PlaybackSession.getPropertyString("video-codec")
-    // mpv exposes embedded album art as a video track (mjpeg/png/webp), so a music file with
-    // cover art reports a non-blank codec and must not be counted as video for stats.
-    val mpvVideoIsCoverArtOnly =
-      mpvVideoCodec?.lowercase() in setOf("mjpeg", "mjpb", "png", "webp", "bmp", "gif")
-    val mpvReportsNoVideo =
-      mpvVideoCodec.isNullOrBlank() &&
-        PlaybackSession.getPropertyString("video-format").isNullOrBlank()
-    val isAudio =
-      item.declaredMediaKind() == DeclaredPlaybackMediaKind.AUDIO ||
-        item.isDefinitelyAudioOnly() ||
-        (item.declaredMediaKind() == DeclaredPlaybackMediaKind.UNKNOWN &&
-          (nativeReportsNoVideo ||
-            (activeEngineMode != PlaybackEngineMode.NATIVE && (mpvReportsNoVideo || mpvVideoIsCoverArtOnly))))
-    watchStatsRepository.record(
-      title = title,
-      isAudio = isAudio,
-      seconds = seconds,
-      artworkUri = item.artworkUri,
-      sourceUri = item.originalUri,
-      countsAsSession = countsAsSession,
-    )
+    withContext(Dispatchers.IO) {
+      val mpvVideoCodec = if (nativeActive) null else PlaybackSession.getPropertyStringNow("video-codec")
+      // mpv exposes embedded album art as a video track (mjpeg/png/webp), so a music file with
+      // cover art reports a non-blank codec and must not be counted as video for stats.
+      val mpvVideoIsCoverArtOnly =
+        mpvVideoCodec?.lowercase() in setOf("mjpeg", "mjpb", "png", "webp", "bmp", "gif")
+      val mpvReportsNoVideo =
+        !nativeActive &&
+          mpvVideoCodec.isNullOrBlank() &&
+          PlaybackSession.getPropertyStringNow("video-format").isNullOrBlank()
+      val isAudio =
+        item.declaredMediaKind() == DeclaredPlaybackMediaKind.AUDIO ||
+          item.isDefinitelyAudioOnly() ||
+          (item.declaredMediaKind() == DeclaredPlaybackMediaKind.UNKNOWN &&
+            (nativeReportsNoVideo || (!nativeActive && (mpvReportsNoVideo || mpvVideoIsCoverArtOnly))))
+      watchStatsRepository.record(
+        title = title,
+        isAudio = isAudio,
+        seconds = seconds,
+        artworkUri = item.artworkUri,
+        sourceUri = item.originalUri,
+        countsAsSession = countsAsSession,
+      )
+    }
     watchStatsLastRecordAtMs = nowMs
   }
 
@@ -7789,9 +7852,9 @@ class PlayerActivity :
         ?.originalUri
         ?.takeIf { it.isNotBlank() }
 
-    val nativeSnapshot = nativeEngineOrNull()?.snapshot?.value
     val nativeEngineActive = activeEngineMode == PlaybackEngineMode.NATIVE
-    val nativeResumePositionMs = nativeEngineOrNull()?.positionForPersistenceMs()
+    val nativeSnapshot = if (nativeEngineActive) nativeEngineOrNull()?.snapshot?.value else null
+    val nativeResumePositionMs = if (nativeEngineActive) nativeEngineOrNull()?.positionForPersistenceMs() else null
     val nativePositionIsKnown = nativeEngineActive && nativeResumePositionMs != null &&
       NativePositionPersistencePolicy.isPositionKnown(
         hasCurrentMediaItem = nativeEngineOrNull()?.currentPlayer?.currentMediaItem != null,
@@ -7799,7 +7862,12 @@ class PlayerActivity :
         hasEstablishedPlaybackPosition = nativeEngineOrNull()?.hasEstablishedPlaybackPosition == true,
       )
     val liveNativePositionMs = nativeResumePositionMs ?: 0L
-    val liveNativeDurationMs = nativeEngineOrNull()?.currentPlayer?.duration?.takeIf { it != C.TIME_UNSET }?.coerceAtLeast(0L) ?: 0L
+    val liveNativeDurationMs =
+      if (nativeEngineActive) {
+        nativeEngineOrNull()?.currentPlayer?.duration?.takeIf { it != C.TIME_UNSET }?.coerceAtLeast(0L) ?: 0L
+      } else {
+        0L
+      }
     val mpvPosition = if (nativeEngineActive) null else readMpvIntSecondsOrNull("time-pos")
     fun mpvDouble(property: String): Double? =
       if (nativeEngineActive) null else runCatching { PlaybackSession.getPropertyDouble(property) }.getOrNull()
@@ -11928,6 +11996,7 @@ class PlayerActivity :
     private const val MPV_ASSET_PREPARATION_WAIT_TIMEOUT_MS = 5_000L
     private const val WATCH_STATS_TICK_SECONDS = 15L
     private const val WATCH_STATS_TICK_MS = WATCH_STATS_TICK_SECONDS * 1000L
+    private const val PERIODIC_CHECKPOINT_MIN_DELTA_SECONDS = 5
     @Volatile
     private var activeNativeCloseActivity: WeakReference<PlayerActivity>? = null
 

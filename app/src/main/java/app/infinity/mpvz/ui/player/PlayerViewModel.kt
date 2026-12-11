@@ -81,6 +81,7 @@ import app.infinity.mpvz.ui.player.controls.components.sheets.EqualizerState
 import app.infinity.mpvz.ui.player.controls.components.sheets.activeFilters
 import app.infinity.mpvz.ui.player.controls.components.sheets.recommendedPreampDb
 import app.infinity.mpvz.ui.player.ytdlp.YtdlpManager
+import app.infinity.mpvz.ui.player.screenshot.ScreenshotMetadata
 import app.infinity.mpvz.ui.player.screenshot.ScreenshotSaver
 import app.infinity.mpvz.ui.player.screenshot.ScreenshotSettings
 import app.infinity.mpvz.ui.preferences.CustomButton
@@ -6654,17 +6655,38 @@ class PlayerViewModel(
       }
   }
 
+  private val snapshotInFlight = java.util.concurrent.atomic.AtomicBoolean(false)
+
+  private fun buildNativeScreenshotMetadata(): ScreenshotMetadata {
+    val item = PlaybackSession.queue.value.currentItem
+    val uriPath = item?.originalUri?.substringBefore('?')?.substringBefore('#')
+    val leaf = uriPath?.substringAfterLast('/')?.let { runCatching { Uri.decode(it) }.getOrDefault(it) }
+    val resolvedName = leaf?.takeIf { it.isNotBlank() } ?: item?.title?.takeIf { it.isNotBlank() }
+    return ScreenshotMetadata(
+      filename = resolvedName,
+      filenameNoExt = resolvedName?.substringBeforeLast('.')?.takeIf { it.isNotBlank() },
+      mediaTitle = item?.title ?: currentMediaTitle.takeIf { it.isNotBlank() },
+      path = uriPath,
+      positionSeconds = nativePlaybackPositionSeconds().coerceAtLeast(0.0),
+    )
+  }
+
   fun takeSnapshot(context: Context) {
+    if (!snapshotInFlight.compareAndSet(false, true)) return
+    val useNative = isNativeEngineActive()
+    val metadata = if (useNative) buildNativeScreenshotMetadata() else null
+    val includeSubtitles = playerPreferences.includeSubtitlesInSnapshot.get()
+    val settings = ScreenshotSettings.fromPreferences(playerPreferences)
+    _isSnapshotLoading.value = true
     viewModelScope.launch(Dispatchers.IO) {
-      _isSnapshotLoading.value = true
       try {
-        val includeSubtitles = playerPreferences.includeSubtitlesInSnapshot.get()
         ScreenshotSaver
           .save(
             context = context,
-            settings = ScreenshotSettings.fromPreferences(playerPreferences),
+            settings = settings,
             includeSubtitles = includeSubtitles,
-            useNativeCapture = isNativeEngineActive(),
+            useNativeCapture = useNative,
+            metadata = metadata,
           ).getOrThrow()
         withContext(Dispatchers.Main) {
           Toast
@@ -6688,6 +6710,7 @@ class PlayerViewModel(
         }
       } finally {
         _isSnapshotLoading.value = false
+        snapshotInFlight.set(false)
       }
     }
   }
