@@ -9783,6 +9783,16 @@ class PlayerActivity :
     keyCode: Int,
     event: KeyEvent?,
   ): Boolean {
+    if (
+      !PlayerKeyInputPolicy.canHandleKeyEvent(
+        hostAttached = viewModelHostAttached,
+        initializationComplete = playerInitializationComplete,
+        isFinishing = isFinishing,
+        isDestroyed = isDestroyed,
+      )
+    ) {
+      return super.onKeyDown(keyCode, event)
+    }
     val isTrackSheetOpen =
       viewModel.sheetShown.value == Sheets.SubtitleTracks ||
         viewModel.sheetShown.value == Sheets.AudioTracks
@@ -9794,6 +9804,15 @@ class PlayerActivity :
         it.isShiftPressed || it.isCtrlPressed || it.isAltPressed || it.isMetaPressed
       }
     val hasModifiers = modifierEvent != null
+    if (
+      PlayerKeyInputPolicy.shouldIgnoreRepeatedKey(
+        keyCode = keyCode,
+        repeatCount = event?.repeatCount ?: 0,
+        hasModifiers = hasModifiers,
+      )
+    ) {
+      return true
+    }
 
     when (keyCode) {
       KeyEvent.KEYCODE_DPAD_UP -> {
@@ -9934,6 +9953,16 @@ class PlayerActivity :
     keyCode: Int,
     event: KeyEvent?,
   ): Boolean {
+    if (
+      !PlayerKeyInputPolicy.canHandleKeyEvent(
+        hostAttached = viewModelHostAttached,
+        initializationComplete = playerInitializationComplete,
+        isFinishing = isFinishing,
+        isDestroyed = isDestroyed,
+      )
+    ) {
+      return super.onKeyUp(keyCode, event)
+    }
     event?.let {
       if (player.onKey(it)) return true
     }

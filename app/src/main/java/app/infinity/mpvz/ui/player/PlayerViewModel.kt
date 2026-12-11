@@ -179,10 +179,10 @@ class PlayerViewModel(
 ) : ViewModel(),
   KoinComponent {
   private var hostReference = WeakReference<PlayerHost>(null)
-  private val host: PlayerHost
-    get() = checkNotNull(hostReference.get()) { "Player host is not attached" }
+  private val hostOrNull: PlayerHost?
+    get() = hostReference.get()
 
-  fun minimizeToMiniPlayer(): Boolean = hostReference.get()?.minimizeToMiniPlayer() == true
+  fun minimizeToMiniPlayer(): Boolean = hostOrNull?.minimizeToMiniPlayer() == true
 
   fun attachHost(host: PlayerHost) {
     hostReference = WeakReference(host)
@@ -896,7 +896,7 @@ class PlayerViewModel(
       val selectedAudio = pairedYtdlTrack(track, TrackNode::isAudio)
         ?: allTracks.value.firstOrNull { candidate -> candidate.isAudio && candidate.isSelected }
       val selector = buildYtdlFormatSelector(videoTrack = track, audioTrack = selectedAudio)
-      if (selector != null && host.reloadCurrentYtdlFormat(selector)) return
+      if (selector != null && hostOrNull?.reloadCurrentYtdlFormat(selector) == true) return
     }
 
     val selectedProgramIds = track.effectiveProgramIds.toSet()
@@ -930,7 +930,7 @@ class PlayerViewModel(
       val selectedVideo = pairedYtdlTrack(track, TrackNode::isVideo)
         ?: allTracks.value.firstOrNull { candidate -> candidate.isVideo && candidate.isSelected }
       val selector = buildYtdlFormatSelector(videoTrack = selectedVideo, audioTrack = track)
-      if (selector != null && host.reloadCurrentYtdlFormat(selector)) return
+      if (selector != null && hostOrNull?.reloadCurrentYtdlFormat(selector) == true) return
     }
 
     setTrackSelectionId("aid", track.id)
@@ -2003,12 +2003,12 @@ class PlayerViewModel(
         val currentlyPaused = PlaybackSession.getPropertyBoolean("pause") ?: false
         if (currentlyPaused != shouldPause) {
           if (!shouldPause) {
-            val focusGranted = withContext(Dispatchers.Main) { host.requestAudioFocus() }
+            val focusGranted = withContext(Dispatchers.Main) { hostOrNull?.requestAudioFocus() == true }
             if (!focusGranted) return@launch
           }
           PlaybackSession.setPropertyBoolean("pause", shouldPause)
           if (shouldPause) {
-            withContext(Dispatchers.Main) { host.abandonAudioFocus() }
+            withContext(Dispatchers.Main) { hostOrNull?.abandonAudioFocus() }
           }
         }
       }
@@ -2048,11 +2048,12 @@ class PlayerViewModel(
           // Poll only the active renderer. Reading MPV time-pos while Native Media3 is active
           // produced redundant bridge traffic, stale positions, and unnecessary work on every
           // playback tick; it also prevented auto-skip from following Native playback.
+          val attachedHost = hostOrNull
           val time =
             if (hostedInBrowser) {
               PlaybackSession.getPropertyDoubleNow("time-pos") ?: Double.NaN
-            } else if (host.isNativeEngineActive()) {
-              host.nativePlaybackPositionSeconds()
+            } else if (attachedHost?.isNativeEngineActive() == true) {
+              attachedHost.nativePlaybackPositionSeconds()
             } else {
               PlaybackSession.getPropertyDoubleNow("time-pos") ?: Double.NaN
             }
@@ -3193,7 +3194,8 @@ class PlayerViewModel(
           _remainingTime.value = time
           delay(1000)
         }
-        if (host.isNativeEngineActive()) host.nativePause()
+        val attachedHost = hostOrNull
+        if (attachedHost?.isNativeEngineActive() == true) attachedHost.nativePause()
         else PlaybackSession.setPropertyBoolean("pause", true)
         showToast(appContext.getString(R.string.toast_sleep_timer_ended))
       }
@@ -3304,7 +3306,7 @@ class PlayerViewModel(
         val mode = if (select) "select" else "auto"
 
         if (nativeActive) {
-          val attached = withContext(Dispatchers.Main) { host.nativeAddSubtitle(uri, select) }
+          val attached = withContext(Dispatchers.Main) { hostOrNull?.nativeAddSubtitle(uri, select) == true }
           if (!attached) throw Exception("Native subtitle renderer is not ready")
           if (!_externalSubtitles.contains(uriString)) _externalSubtitles.add(uriString)
           registerNativeExternalSubtitle(uri, fileName, select)
@@ -3630,7 +3632,7 @@ class PlayerViewModel(
       showToast(appContext.getString(R.string.toast_could_not_locate_track_in_file))
       return
     }
-    val media = host.currentMediaLookupHint()?.takeIf { it.isNotBlank() }?.let { resolveLocalMediaPath(it) }
+    val media = hostOrNull?.currentMediaLookupHint()?.takeIf { it.isNotBlank() }?.let { resolveLocalMediaPath(it) }
     if (media == null) {
       showToast(appContext.getString(R.string.toast_could_not_find_current_video_file))
       return
@@ -3771,7 +3773,7 @@ class PlayerViewModel(
   }
 
   private fun currentVideoUriForSubtitleGeneration(): Uri? {
-    val media = host.currentMediaLookupHint()?.takeIf { it.isNotBlank() } ?: return null
+    val media = hostOrNull?.currentMediaLookupHint()?.takeIf { it.isNotBlank() } ?: return null
     return if (media.startsWith("/")) File(media).toUri() else Uri.parse(media)
   }
 
@@ -4100,10 +4102,11 @@ class PlayerViewModel(
     auto: Boolean,
   ) {
     val seekTarget = SkipMarkerResolver.seekTarget(segment, currentDurationSeconds())
-    if (host.isNativeEngineActive()) {
+    val attachedHost = hostOrNull
+    if (attachedHost?.isNativeEngineActive() == true) {
       // Skip markers were previously always written to MPV's time-pos. When Native Media3 was
       // active that changed an inactive renderer, so the chip appeared but playback did not move.
-      host.nativeSeekTo((seekTarget * 1000.0).toLong().coerceAtLeast(0L))
+      attachedHost.nativeSeekTo((seekTarget * 1000.0).toLong().coerceAtLeast(0L))
     } else {
       PlaybackSession.setPropertyDouble("time-pos", seekTarget)
       syncplayManager.updatePlayerState(
@@ -4158,12 +4161,13 @@ class PlayerViewModel(
 
     val lookupKey = mediaTitle
     val provider = playerPreferences.introSegmentProvider.get()
-    val lookupHints = host.currentPlayerLookupHints()
+    val attachedHost = hostOrNull
+    val lookupHints = attachedHost?.currentPlayerLookupHints() ?: PlayerLookupHints()
     val lookupRequest =
       IntroDbLookupRequest(
         mediaTitle = mediaTitle,
         canonicalTitle = lookupHints.canonicalTitle,
-        lookupHint = host.currentMediaLookupHint(),
+        lookupHint = attachedHost?.currentMediaLookupHint(),
         imdbId = lookupHints.imdbId,
         tmdbId = lookupHints.tmdbId,
         mediaType = lookupHints.mediaType,
@@ -4698,7 +4702,7 @@ class PlayerViewModel(
 
   private fun subtitleSearchMediaTitle(): String {
     currentMediaTitle.takeIf { it.isNotBlank() }?.let { return it }
-    val source = host.currentMediaLookupHint().orEmpty()
+    val source = hostOrNull?.currentMediaLookupHint().orEmpty()
     val uriName = runCatching { Uri.decode(Uri.parse(source).lastPathSegment.orEmpty()) }.getOrDefault("")
     return uriName.substringAfterLast('/').takeIf { it.isNotBlank() } ?: source
   }
@@ -4766,7 +4770,7 @@ class PlayerViewModel(
       viewModelScope.launch {
         _isSearchingSub.value = true
         val cleanSubHubTitle = MediaInfoParser.parse(effectiveQuery).title.ifBlank { effectiveQuery.trim() }
-        val lookupHints = host.currentPlayerLookupHints()
+        val lookupHints = hostOrNull?.currentPlayerLookupHints() ?: PlayerLookupHints()
         val lookupTitle = lookupHints.canonicalTitle ?: subtitleSearchMediaTitle()
         val cleanLookupTitle = MediaInfoParser.parse(lookupTitle).title.ifBlank { lookupTitle.trim() }
         val matchesCurrentLookup =
@@ -5027,6 +5031,7 @@ class PlayerViewModel(
   // ==================== Playback Control ====================
 
   fun pauseUnpause() {
+    val host = hostOrNull ?: return
     if (host.isNativeEngineActive()) {
       host.nativePauseUnpause()
       return
@@ -5034,19 +5039,20 @@ class PlayerViewModel(
     viewModelScope.launch(playbackStateDispatcher) {
       val wasPaused = PlaybackSession.getPropertyBoolean("pause") ?: PlaybackSession.state.value.paused
       if (wasPaused) {
-        val focusGranted = withContext(Dispatchers.Main) { host.requestAudioFocus() }
+        val focusGranted = withContext(Dispatchers.Main) { hostOrNull?.requestAudioFocus() == true }
         if (!focusGranted) return@launch
         PlaybackSession.setPropertyBoolean("pause", false)
         syncplayManager.updatePlayerState(precisePosition.value.toDouble(), false, doSeek = false)
       } else {
         PlaybackSession.setPropertyBoolean("pause", true)
         syncplayManager.updatePlayerState(precisePosition.value.toDouble(), true, doSeek = false)
-        withContext(Dispatchers.Main) { host.abandonAudioFocus() }
+        withContext(Dispatchers.Main) { hostOrNull?.abandonAudioFocus() }
       }
     }
   }
 
   fun pause() {
+    val host = hostOrNull ?: return
     if (host.isNativeEngineActive()) {
       host.nativePause()
       return
@@ -5054,17 +5060,18 @@ class PlayerViewModel(
     viewModelScope.launch(playbackStateDispatcher) {
       PlaybackSession.setPropertyBoolean("pause", true)
       syncplayManager.updatePlayerState(precisePosition.value.toDouble(), true, doSeek = false)
-      withContext(Dispatchers.Main) { host.abandonAudioFocus() }
+      withContext(Dispatchers.Main) { hostOrNull?.abandonAudioFocus() }
     }
   }
 
   fun unpause() {
+    val host = hostOrNull ?: return
     if (host.isNativeEngineActive()) {
       host.nativeUnpause()
       return
     }
     viewModelScope.launch(playbackStateDispatcher) {
-      val focusGranted = withContext(Dispatchers.Main) { host.requestAudioFocus() }
+      val focusGranted = withContext(Dispatchers.Main) { hostOrNull?.requestAudioFocus() == true }
       if (!focusGranted) return@launch
       PlaybackSession.setPropertyBoolean("pause", false)
       syncplayManager.updatePlayerState(precisePosition.value.toDouble(), false, doSeek = false)
@@ -5076,18 +5083,21 @@ class PlayerViewModel(
   fun showControls() {
     if (sheetShown.value != Sheets.None || panelShown.value != Panels.None) return
     if (!isAudioOnly.value) {
-      try {
-        if (playerPreferences.showSystemStatusBar.get()) {
-          host.windowInsetsController.show(WindowInsetsCompat.Type.statusBars())
-          host.windowInsetsController.isAppearanceLightStatusBars = false
+      val attachedHost = hostOrNull
+      if (attachedHost != null) {
+        try {
+          if (playerPreferences.showSystemStatusBar.get()) {
+            attachedHost.windowInsetsController.show(WindowInsetsCompat.Type.statusBars())
+            attachedHost.windowInsetsController.isAppearanceLightStatusBars = false
+          }
+          if (playerPreferences.showSystemNavigationBar.get()) {
+            attachedHost.windowInsetsController.show(WindowInsetsCompat.Type.navigationBars())
+          }
+        } catch (e: Exception) {
+          // Defensive: InsetsController animation can crash under FD pressure
+          // (e.g. during high-res HEVC playback on certain devices)
+          Log.e(TAG, "Failed to show system bars", e)
         }
-        if (playerPreferences.showSystemNavigationBar.get()) {
-          host.windowInsetsController.show(WindowInsetsCompat.Type.navigationBars())
-        }
-      } catch (e: Exception) {
-        // Defensive: InsetsController animation can crash under FD pressure
-        // (e.g. during high-res HEVC playback on certain devices)
-        Log.e(TAG, "Failed to show system bars", e)
       }
     }
     _controlsShown.value = true
@@ -5096,11 +5106,14 @@ class PlayerViewModel(
 
   fun hideControls() {
     if (!isAudioOnly.value) {
-      try {
-        host.windowInsetsController.hide(WindowInsetsCompat.Type.statusBars())
-        host.windowInsetsController.hide(WindowInsetsCompat.Type.navigationBars())
-      } catch (e: Exception) {
-        Log.e(TAG, "Failed to hide system bars", e)
+      val attachedHost = hostOrNull
+      if (attachedHost != null) {
+        try {
+          attachedHost.windowInsetsController.hide(WindowInsetsCompat.Type.statusBars())
+          attachedHost.windowInsetsController.hide(WindowInsetsCompat.Type.navigationBars())
+        } catch (e: Exception) {
+          Log.e(TAG, "Failed to hide system bars", e)
+        }
       }
     }
     _controlsShown.value = false
@@ -5111,11 +5124,14 @@ class PlayerViewModel(
 
   fun autoHideControls() {
     if (!isAudioOnly.value) {
-      try {
-        host.windowInsetsController.hide(WindowInsetsCompat.Type.statusBars())
-        host.windowInsetsController.hide(WindowInsetsCompat.Type.navigationBars())
-      } catch (e: Exception) {
-        Log.e(TAG, "Failed to hide system bars", e)
+      val attachedHost = hostOrNull
+      if (attachedHost != null) {
+        try {
+          attachedHost.windowInsetsController.hide(WindowInsetsCompat.Type.statusBars())
+          attachedHost.windowInsetsController.hide(WindowInsetsCompat.Type.navigationBars())
+        } catch (e: Exception) {
+          Log.e(TAG, "Failed to hide system bars", e)
+        }
       }
     }
     _controlsShown.value = false
@@ -5149,8 +5165,9 @@ class PlayerViewModel(
 
   fun seekBy(offset: Int) {
     cancelFrameSeek()
-    if (host.isNativeEngineActive()) {
-      host.nativeSeekBy(offset.toLong() * 1000L)
+    val attachedHost = hostOrNull
+    if (attachedHost?.isNativeEngineActive() == true) {
+      attachedHost.nativeSeekBy(offset.toLong() * 1000L)
       return
     }
     coalesceSeek(offset)
@@ -5199,9 +5216,9 @@ class PlayerViewModel(
     }
   }
 
-  fun nativePlaybackPositionSeconds(): Double = host.nativePlaybackPositionSeconds()
+  fun nativePlaybackPositionSeconds(): Double = hostOrNull?.nativePlaybackPositionSeconds() ?: 0.0
 
-  fun nativePlaybackDurationSeconds(): Double = host.nativePlaybackDurationSeconds()
+  fun nativePlaybackDurationSeconds(): Double = hostOrNull?.nativePlaybackDurationSeconds() ?: 0.0
 
   /**
    * Conflated live scene preview. Native bounds decoder seeks in its main-thread dispatcher;
@@ -5209,7 +5226,8 @@ class PlayerViewModel(
    */
   fun seekPreviewTo(position: Float) {
     cancelFrameSeek()
-    if (host.isNativeEngineActive()) {
+    val host = hostOrNull
+    if (host?.isNativeEngineActive() == true) {
       // Like MPV, live preview does not change play/pause intent. Both engines
       // conflate pointer events into keyframe seeks at the shared preview cadence.
       host.nativeSeekPreviewTo((position.coerceAtLeast(0f).toDouble() * 1000.0).toLong())
@@ -5248,14 +5266,16 @@ class PlayerViewModel(
   /** Discard a trailing preview on cancellation without changing play/pause intent. */
   fun cancelSeekPreviewInteraction() {
     cancelSeekPreview()
-    if (host.isNativeEngineActive()) host.nativeCancelSeekPreview()
+    val host = hostOrNull
+    if (host?.isNativeEngineActive() == true) host.nativeCancelSeekPreview()
   }
 
   fun finishSeekPreview(position: Float) {
-    if (host.isNativeEngineActive()) {
+    val attachedHost = hostOrNull
+    if (attachedHost?.isNativeEngineActive() == true) {
       cancelFrameSeek()
       cancelSeekPreview()
-      host.nativeSeekTo((position.coerceAtLeast(0f).toDouble() * 1000.0).toLong())
+      attachedHost.nativeSeekTo((position.coerceAtLeast(0f).toDouble() * 1000.0).toLong())
     } else {
       seekTo(position.toInt(), fast = false)
     }
@@ -5267,8 +5287,9 @@ class PlayerViewModel(
   ) {
     cancelFrameSeek()
     cancelSeekPreview()
-    if (host.isNativeEngineActive()) {
-      host.nativeSeekTo(position.toLong() * 1000L)
+    val attachedHost = hostOrNull
+    if (attachedHost?.isNativeEngineActive() == true) {
+      attachedHost.nativeSeekTo(position.toLong() * 1000L)
       return
     }
     viewModelScope.launch(Dispatchers.IO) {
@@ -5390,7 +5411,7 @@ class PlayerViewModel(
   }
 
   fun leftSeek() {
-    val currentPosition = if (host.isNativeEngineActive()) nativePlaybackPositionSeconds().toInt() else (pos ?: 0)
+    val currentPosition = if (isNativeEngineActive()) nativePlaybackPositionSeconds().toInt() else (pos ?: 0)
     _seekState.update { s ->
       s.copy(amount = if (currentPosition > 0) s.amount - doubleTapToSeekDuration else s.amount, isForwards = false)
     }
@@ -5398,8 +5419,8 @@ class PlayerViewModel(
   }
 
   fun rightSeek() {
-    val currentPosition = if (host.isNativeEngineActive()) nativePlaybackPositionSeconds().toInt() else (pos ?: 0)
-    val currentDuration = if (host.isNativeEngineActive()) nativePlaybackDurationSeconds().toInt() else (duration ?: 0)
+    val currentPosition = if (isNativeEngineActive()) nativePlaybackPositionSeconds().toInt() else (pos ?: 0)
+    val currentDuration = if (isNativeEngineActive()) nativePlaybackDurationSeconds().toInt() else (duration ?: 0)
     _seekState.update { s ->
       s.copy(
         amount =
@@ -5454,13 +5475,16 @@ class PlayerViewModel(
   // ==================== Brightness & Volume ====================
 
   fun changeBrightnessTo(brightness: Float) {
-    val isAudio = host.isCurrentMediaKnownAudio() || isAudioOnly.value
+    val attachedHost = hostOrNull
+    val isAudio = attachedHost?.isCurrentMediaKnownAudio() == true || isAudioOnly.value
     val minBrightness = if (isAudio) 0f else -0.75f
     val coercedBrightness = brightness.coerceIn(minBrightness, 1f)
-    host.hostWindow.attributes =
-      host.hostWindow.attributes.apply {
-        screenBrightness = coercedBrightness.coerceIn(0f, 1f)
-      }
+    attachedHost?.hostWindow?.let { window ->
+      window.attributes =
+        window.attributes.apply {
+          screenBrightness = coercedBrightness.coerceIn(0f, 1f)
+        }
+    }
     currentBrightness.value = coercedBrightness
 
     // Save brightness to preferences if enabled
@@ -5489,10 +5513,12 @@ class PlayerViewModel(
       }.getOrNull() ?: 0f
     currentBrightness.value = systemBrightness
     runCatching {
-      host.hostWindow.attributes =
-        host.hostWindow.attributes.apply {
-          screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
-        }
+      hostOrNull?.hostWindow?.let { window ->
+        window.attributes =
+          window.attributes.apply {
+            screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+          }
+      }
     }
   }
 
@@ -5582,15 +5608,16 @@ class PlayerViewModel(
   internal fun changeSubtitlePositionTo(position: Int, lane: SubtitleLane = SubtitleLane.Primary) {
     val newPosition = clampSubtitlePosition(position)
     val effectiveLane = lane
-    if (effectiveLane == SubtitleLane.Secondary && !host.isNativeEngineActive()) {
+    val attachedHost = hostOrNull
+    if (effectiveLane == SubtitleLane.Secondary && attachedHost?.isNativeEngineActive() != true) {
       subtitlesPreferences.secondarySubPos.set(newPosition)
       PlaybackSession.setPropertyInt("secondary-sub-pos", newPosition)
       playerUpdate.value = PlayerUpdates.ShowText(appContext.getString(R.string.subtitle_position_update, newPosition))
       return
     }
     subtitlesPreferences.subPos.set(newPosition)
-    if (host.isNativeEngineActive()) {
-      host.nativeSetSubtitlePosition(newPosition)
+    if (attachedHost?.isNativeEngineActive() == true) {
+      attachedHost.nativeSetSubtitlePosition(newPosition)
       playerUpdate.value = PlayerUpdates.ShowText(appContext.getString(R.string.subtitle_position_update, newPosition))
       return
     }
@@ -5606,8 +5633,9 @@ class PlayerViewModel(
       playerUpdate.value = PlayerUpdates.SubtitleZoom(clamped)
       return
     }
-    if (host.isNativeEngineActive()) {
-      host.nativeSetSubtitleScale(clamped)
+    val attachedHost = hostOrNull
+    if (attachedHost?.isNativeEngineActive() == true) {
+      attachedHost.nativeSetSubtitleScale(clamped)
     } else {
       PlaybackSession.setPropertyFloat("sub-scale", clamped)
     }
@@ -5616,17 +5644,20 @@ class PlayerViewModel(
 
   fun setPlaybackSpeed(speed: Float) {
     val clamped = speed.coerceIn(0.25f, 8f)
-    if (host.isNativeEngineActive()) host.nativeSetSpeed(clamped)
+    val attachedHost = hostOrNull
+    if (attachedHost?.isNativeEngineActive() == true) attachedHost.nativeSetSpeed(clamped)
     else PlaybackSession.setPropertyFloat("speed", clamped)
   }
 
-  fun isNativePlaying(): Boolean = host.isNativePlaying()
+  fun isNativePlaying(): Boolean = hostOrNull?.isNativePlaying() == true
 
-  fun isNativeEngineActive(): Boolean = host.isNativeEngineActive()
+  fun isNativeEngineActive(): Boolean = hostOrNull?.isNativeEngineActive() == true
 
-  fun activePlaybackSpeed(): Float =
-    if (host.isNativeEngineActive()) host.nativePlaybackSpeed()
+  fun activePlaybackSpeed(): Float {
+    val attachedHost = hostOrNull
+    return if (attachedHost?.isNativeEngineActive() == true) attachedHost.nativePlaybackSpeed()
     else PlaybackSession.getPropertyFloat("speed") ?: 1f
+  }
 
   private fun syncSubtitleLayout(primaryPosition: Int = subtitlesPreferences.subPos.get()) {
     applySubtitleLayout(primaryPosition, subtitlesPreferences.overrideAssSubs.get())
@@ -5679,8 +5710,9 @@ class PlayerViewModel(
     showUpdate: Boolean = true,
     persistGlobal: Boolean = true,
   ) {
-    if (host.isNativeEngineActive()) {
-      host.nativeSetVideoAspect(aspect)
+    val attachedHost = hostOrNull
+    if (attachedHost?.isNativeEngineActive() == true) {
+      attachedHost.nativeSetVideoAspect(aspect)
       if (persistGlobal) {
         playerPreferences.lastVideoAspect.set(aspect)
         playerPreferences.lastCustomAspectRatio.set(-1f)
@@ -5689,7 +5721,7 @@ class PlayerViewModel(
       _currentAspectRatio.value = -1.0
       if (showUpdate) {
         playerUpdate.value = PlayerUpdates.AspectRatio
-        host.onVideoAspectChanged()
+        attachedHost.onVideoAspectChanged()
       }
       return
     }
@@ -5708,10 +5740,11 @@ class PlayerViewModel(
       }
       VideoAspect.Stretch -> {
         // To STRETCH: Calculate screen ratio accounting for video rotation
+        val windowManager = attachedHost?.hostWindowManager ?: return
         @Suppress("DEPRECATION")
         val dm = DisplayMetrics()
         @Suppress("DEPRECATION")
-        host.hostWindowManager.defaultDisplay.getRealMetrics(dm)
+        windowManager.defaultDisplay.getRealMetrics(dm)
 
         // Get video rotation from metadata
         val rotate = PlaybackSession.getPropertyInt("video-params/rotate") ?: 0
@@ -5745,7 +5778,7 @@ class PlayerViewModel(
     // Notify the UI
     if (showUpdate) {
       playerUpdate.value = PlayerUpdates.AspectRatio
-      host.onVideoAspectChanged()
+      attachedHost?.onVideoAspectChanged()
     }
   }
 
@@ -5754,7 +5787,8 @@ class PlayerViewModel(
     showUpdate: Boolean = true,
     persistGlobal: Boolean = true,
   ) {
-    if (host.isNativeEngineActive()) {
+    val host = hostOrNull
+    if (host?.isNativeEngineActive() == true) {
       host.nativeSetCustomAspectRatio(ratio)
       if (persistGlobal) playerPreferences.lastCustomAspectRatio.set(ratio.toFloat())
       _currentAspectRatio.value = ratio
@@ -5772,7 +5806,7 @@ class PlayerViewModel(
     _currentAspectRatio.value = ratio
     if (showUpdate) {
       playerUpdate.value = PlayerUpdates.AspectRatio
-      host.onVideoAspectChanged()
+      host?.onVideoAspectChanged()
     }
   }
 
@@ -5867,7 +5901,7 @@ class PlayerViewModel(
     }
     val generation = session.generation
     if (!force && autoCropAnalyzedGeneration == generation) return
-    val source = runCatching { host.currentThumbnailSource() }.getOrNull()?.takeIf(String::isNotBlank)
+    val source = runCatching { hostOrNull?.currentThumbnailSource() }.getOrNull()?.takeIf(String::isNotBlank)
     val durationSeconds = PlaybackSession.getPropertyDouble("duration") ?: preciseDuration.value.toDouble()
     val sourceWidth = PlaybackSession.getPropertyInt("video-params/w") ?: 0
     val sourceHeight = PlaybackSession.getPropertyInt("video-params/h") ?: 0
@@ -6070,14 +6104,15 @@ class PlayerViewModel(
   // ==================== Screen Rotation ====================
 
   fun cycleScreenRotations() {
+    val attachedHost = hostOrNull ?: return
     if (isAudioOnly.value) {
-      host.onManualOrientationOverride()
-      host.hostRequestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+      attachedHost.onManualOrientationOverride()
+      attachedHost.hostRequestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
       return
     }
     // Temporarily cycle orientation WITHOUT modifying preferences
     // Preferences remain the single source of truth and will be reapplied on next video
-    val nextOrientation = when (host.hostRequestedOrientation) {
+    val nextOrientation = when (attachedHost.hostRequestedOrientation) {
       ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE,
       ActivityInfo.SCREEN_ORIENTATION_REVERSE_LANDSCAPE,
       ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE,
@@ -6090,8 +6125,8 @@ class PlayerViewModel(
     }
     // Mark the tap before assigning requestedOrientation. On some devices the configuration
     // callback is delivered synchronously and would otherwise reapply the video aspect first.
-    host.onManualOrientationOverride()
-    host.hostRequestedOrientation = nextOrientation
+    attachedHost.onManualOrientationOverride()
+    attachedHost.hostRequestedOrientation = nextOrientation
   }
 
   // ==================== Lua Invocation Handling ====================
@@ -6274,9 +6309,10 @@ class PlayerViewModel(
   // ==================== Video Zoom ====================
 
   fun setVideoZoom(zoom: Float) {
-    if (host.isNativeEngineActive()) {
+    val attachedHost = hostOrNull
+    if (attachedHost?.isNativeEngineActive() == true) {
       _videoZoom.value = zoom
-      host.nativeSetZoom(zoom)
+      attachedHost.nativeSetZoom(zoom)
       return
     }
     if (MpvConfigOverridePolicy.ownsAny(MpvConfigControlledFeatures.VIDEO_ZOOM)) {
@@ -6298,10 +6334,11 @@ class PlayerViewModel(
     x: Float,
     y: Float,
   ) {
-    if (host.isNativeEngineActive()) {
+    val attachedHost = hostOrNull
+    if (attachedHost?.isNativeEngineActive() == true) {
       _videoPanX.value = x
       _videoPanY.value = y
-      host.nativeSetPan(x, y)
+      attachedHost.nativeSetPan(x, y)
       return
     }
     val width = PlaybackSession.getPropertyInt("osd-width")?.takeIf { it > 0 }?.toFloat()
@@ -6402,7 +6439,7 @@ class PlayerViewModel(
         pendingSeekOffset = 0
         if (PlaybackSession.getPropertyBoolean("pause") != true) {
           PlaybackSession.setPropertyBoolean("pause", true)
-          withContext(Dispatchers.Main) { host.abandonAudioFocus() }
+          withContext(Dispatchers.Main) { hostOrNull?.abandonAudioFocus() }
         }
 
         var refinedPosition = targetPosition
@@ -6882,14 +6919,14 @@ class PlayerViewModel(
   }
 
   fun playPlaylistItem(index: Int) {
-    host.playQueueItem(index)
+    hostOrNull?.playQueueItem(index)
   }
 
   fun reorderPlaylistItem(
     from: Int,
     to: Int,
   ) {
-    host.reorderQueueItem(from, to)
+    hostOrNull?.reorderQueueItem(from, to)
   }
 
   /**
@@ -6995,7 +7032,7 @@ class PlayerViewModel(
   fun hasPrevious(): Boolean = PlaybackSession.hasPrevious()
 
   fun playNext() {
-    host.playNextQueueItem()
+    hostOrNull?.playNextQueueItem()
   }
 
   fun playNextAudiobook() {
@@ -7006,7 +7043,7 @@ class PlayerViewModel(
   }
 
   fun playPrevious() {
-    host.playPreviousQueueItem()
+    hostOrNull?.playPreviousQueueItem()
   }
 
   // ==================== Repeat and Shuffle ====================
@@ -7014,7 +7051,7 @@ class PlayerViewModel(
   fun applyPersistedShuffleState() {
     PlaybackSession.setShuffleEnabled(_shuffleEnabled.value)
     if (_shuffleEnabled.value) {
-      host.onQueueShuffleChanged(true)
+      hostOrNull?.onQueueShuffleChanged(true)
     }
   }
 
@@ -7031,7 +7068,8 @@ class PlayerViewModel(
     // Persist the repeat mode
     playerPreferences.repeatMode.set(_repeatMode.value)
     PlaybackSession.setRepeatMode(_repeatMode.value)
-    if (host.isNativeEngineActive()) host.nativeSetRepeatMode(_repeatMode.value)
+    val attachedHost = hostOrNull
+    if (attachedHost?.isNativeEngineActive() == true) attachedHost.nativeSetRepeatMode(_repeatMode.value)
 
     // Show overlay update instead of toast
     playerUpdate.value = PlayerUpdates.RepeatMode(_repeatMode.value)
@@ -7045,7 +7083,7 @@ class PlayerViewModel(
     PlaybackSession.setShuffleEnabled(_shuffleEnabled.value)
 
     // Notify activity to handle shuffle state change
-    host.onQueueShuffleChanged(_shuffleEnabled.value)
+    hostOrNull?.onQueueShuffleChanged(_shuffleEnabled.value)
 
     // Show overlay update instead of toast
     playerUpdate.value = PlayerUpdates.Shuffle(_shuffleEnabled.value)
@@ -7065,33 +7103,35 @@ class PlayerViewModel(
   }
 
   fun setLoopA() {
+    val attachedHost = hostOrNull
     if (_abLoopState.value.a != null) {
       _abLoopState.update { it.copy(a = null) }
-      if (host.isNativeEngineActive()) host.nativeSetLoopA(null) else PlaybackSession.setPropertyString("ab-loop-a", "no")
+      if (attachedHost?.isNativeEngineActive() == true) attachedHost.nativeSetLoopA(null) else PlaybackSession.setPropertyString("ab-loop-a", "no")
       return
     }
-    val currentPos = if (host.isNativeEngineActive()) {
-      host.nativePlaybackPositionSeconds()
+    val currentPos = if (attachedHost?.isNativeEngineActive() == true) {
+      attachedHost.nativePlaybackPositionSeconds()
     } else {
       PlaybackSession.getPropertyDouble("time-pos") ?: return
     }
     _abLoopState.update { it.copy(a = currentPos) }
-    if (host.isNativeEngineActive()) host.nativeSetLoopA(currentPos) else PlaybackSession.setPropertyDouble("ab-loop-a", currentPos)
+    if (attachedHost?.isNativeEngineActive() == true) attachedHost.nativeSetLoopA(currentPos) else PlaybackSession.setPropertyDouble("ab-loop-a", currentPos)
   }
 
   fun setLoopB() {
+    val attachedHost = hostOrNull
     if (_abLoopState.value.b != null) {
       _abLoopState.update { it.copy(b = null) }
-      if (host.isNativeEngineActive()) host.nativeSetLoopB(null) else PlaybackSession.setPropertyString("ab-loop-b", "no")
+      if (attachedHost?.isNativeEngineActive() == true) attachedHost.nativeSetLoopB(null) else PlaybackSession.setPropertyString("ab-loop-b", "no")
       return
     }
-    val currentPos = if (host.isNativeEngineActive()) {
-      host.nativePlaybackPositionSeconds()
+    val currentPos = if (attachedHost?.isNativeEngineActive() == true) {
+      attachedHost.nativePlaybackPositionSeconds()
     } else {
       PlaybackSession.getPropertyDouble("time-pos") ?: return
     }
     _abLoopState.update { it.copy(b = currentPos) }
-    if (host.isNativeEngineActive()) host.nativeSetLoopB(currentPos) else PlaybackSession.setPropertyDouble("ab-loop-b", currentPos)
+    if (attachedHost?.isNativeEngineActive() == true) attachedHost.nativeSetLoopB(currentPos) else PlaybackSession.setPropertyDouble("ab-loop-b", currentPos)
   }
 
   /** The interpolation transaction already restored native loop properties. */
@@ -7101,8 +7141,9 @@ class PlayerViewModel(
 
   fun clearABLoop() {
     _abLoopState.update { it.copy(a = null, b = null) }
-    if (host.isNativeEngineActive()) {
-      host.nativeClearLoop()
+    val attachedHost = hostOrNull
+    if (attachedHost?.isNativeEngineActive() == true) {
+      attachedHost.nativeClearLoop()
     } else {
       PlaybackSession.setPropertyString("ab-loop-a", "no")
       PlaybackSession.setPropertyString("ab-loop-b", "no")
@@ -7120,7 +7161,7 @@ class PlayerViewModel(
   // ==================== Mirroring ====================
 
   private fun blockFlipForHwPlus(): Boolean {
-    val activeEngine = if (host.isNativeEngineActive()) PlaybackEngineMode.NATIVE else PlaybackEngineMode.MPV
+    val activeEngine = if (isNativeEngineActive()) PlaybackEngineMode.NATIVE else PlaybackEngineMode.MPV
     val activeDecoder =
       if (activeEngine == PlaybackEngineMode.MPV) {
         runCatching { PlaybackSession.getPropertyString("hwdec-current") }.getOrNull()
@@ -7138,8 +7179,9 @@ class PlayerViewModel(
     val newMirrorState = !_transformState.value.isMirrored
     _transformState.update { it.copy(isMirrored = newMirrorState) }
 
-    if (host.isNativeEngineActive()) {
-      host.nativeSetHorizontalFlip(newMirrorState)
+    val attachedHost = hostOrNull
+    if (attachedHost?.isNativeEngineActive() == true) {
+      attachedHost.nativeSetHorizontalFlip(newMirrorState)
     } else if (newMirrorState) {
       PlaybackSession.command("vf", "add", "@mpvinfinity_hflip:hflip")
     } else {
@@ -7158,8 +7200,9 @@ class PlayerViewModel(
     val newState = !_transformState.value.isVerticalFlipped
     _transformState.update { it.copy(isVerticalFlipped = newState) }
 
-    if (host.isNativeEngineActive()) {
-      host.nativeSetVerticalFlip(newState)
+    val attachedHost = hostOrNull
+    if (attachedHost?.isNativeEngineActive() == true) {
+      attachedHost.nativeSetVerticalFlip(newState)
     } else if (newState) {
       PlaybackSession.command("vf", "add", "@mpvinfinity_vflip:vflip")
     } else {
