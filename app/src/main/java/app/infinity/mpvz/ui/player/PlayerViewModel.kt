@@ -1456,21 +1456,22 @@ class PlayerViewModel(
 
   private fun syncHardwareAudioFx() {
     val apply: () -> Unit = {
-      // Read the state and engine again on the main thread: a background caller can be superseded
-      // by a newer preference change before this runs, and applying the captured value would
-      // re-enable effects the user just disabled.
+      // Read the state, host and engine again on the main thread: a background caller can be
+      // superseded by a newer preference change before this runs, and applying the captured value
+      // would re-enable effects the user just disabled. The host may also still be unattached on
+      // a cold launch when the first snapshot arrives.
       val state = equalizerState.value
-      val nativeActive = isNativeEngineActive()
+      val host = hostReference.get()
       val useHardwareAudioFx =
         AudioFilterPolicy.shouldUseHardwareAudioFx(
-          nativeEngineActive = nativeActive,
+          nativeEngineActive = host?.isNativeEngineActive() == true,
           equalizerEnabled = state.isEnabled,
         )
       audioEqualizerManager.updateState(
         enabled = useHardwareAudioFx,
         bandGains = if (useHardwareAudioFx) state.bandGains.map { it.roundToInt() } else emptyList(),
         volumeBoostDb = if (useHardwareAudioFx) state.volumeBoostDb else 0,
-        sessionId = if (useHardwareAudioFx) hostReference.get()?.nativeAudioSessionId() ?: 0 else 0,
+        sessionId = if (useHardwareAudioFx) host?.nativeAudioSessionId() ?: 0 else 0,
       )
     }
     // Media3 verifies the application thread inside getAudioSessionId(), so the session read must
