@@ -1832,6 +1832,7 @@ object PlaybackSession : MPVLib.EventObserver {
   fun recoverLocalStalledPlayback(
     expectedGeneration: Long,
     targetPositionSeconds: Double? = null,
+    seekMode: String = "absolute+keyframes",
   ): Boolean =
     nativeLock.withLock {
       val current = _state.value
@@ -1855,19 +1856,23 @@ object PlaybackSession : MPVLib.EventObserver {
           ?: 0.0
       val safeTarget = MpvSeekBoundsPolicy.clampSafeResumePosition(rawTarget, duration)
       val activeVid =
-        MPVLib.getPropertyInt("vid")?.takeIf { it > 0 }
-          ?: lastSelectedVideoTrackForRecovery?.takeIf { it.generation == expectedGeneration }?.id
+        if (current.surfaceAttached) {
+          MPVLib.getPropertyInt("vid")?.takeIf { it > 0 }
+            ?: lastSelectedVideoTrackForRecovery?.takeIf { it.generation == expectedGeneration }?.id
+        } else {
+          null
+        }
 
       if (activeVid != null && activeVid > 0) {
         MPVLib.setPropertyString("vid", "no")
         MPVLib.setPropertyInt("vid", activeVid)
       }
       beginSeekAudioGuardLocked()
-      MPVLib.command("seek", safeTarget.toString(), "absolute+keyframes")
+      MPVLib.command("seek", safeTarget.toString(), seekMode)
       if (!desiredPaused) {
         MPVLib.setPropertyBoolean("pause", false)
       }
-      Log.w(TAG, "Recovered stalled local MPV playback gen=$expectedGeneration targetSec=$safeTarget vid=$activeVid")
+      Log.w(TAG, "Recovered stalled local MPV playback gen=$expectedGeneration targetSec=$safeTarget mode=$seekMode vid=$activeVid")
       true
     }
 

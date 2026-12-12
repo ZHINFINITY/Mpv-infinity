@@ -1771,6 +1771,8 @@ class PlayerViewModel(
 
   internal fun originalSubtitleUriForMpvPath(path: String): String? = mpvPathToUriMap[path]
 
+  internal fun snapshotOriginalSubtitleUriByMpvPath(): Map<String, String> = mpvPathToUriMap.toMap()
+
   fun calculateVideoHash(uri: Uri) {
     _videoHash.value = null
     val generation = ++videoHashGeneration
@@ -5325,10 +5327,11 @@ class PlayerViewModel(
       val seekMode =
         if (!fast && playerPreferences.usePreciseSeeking.get()) "absolute+exact" else "absolute+keyframes"
       val recovered =
-        if (isCurrentLocalMpvStalled()) {
+        if (isCurrentLocalMpvSustainedStall()) {
           PlaybackSession.recoverLocalStalledPlayback(
             expectedGeneration = PlaybackSession.state.value.generation,
             targetPositionSeconds = clampedPosition.toDouble(),
+            seekMode = seekMode,
           )
         } else {
           false
@@ -5349,6 +5352,14 @@ class PlayerViewModel(
   private var localMpvLastObservedPosition: Double = Double.NaN
   private var localMpvRecoveryAttempts: Int = 0
   private var localMpvRecoveryJob: Job? = null
+
+  private fun isCurrentLocalMpvSustainedStall(): Boolean {
+    if (!isCurrentLocalMpvStalled()) return false
+    val session = PlaybackSession.state.value
+    if (session.generation != localMpvStallGeneration) return false
+    val startedAt = localMpvStallStartedAtMs ?: return false
+    return android.os.SystemClock.elapsedRealtime() - startedAt >= LocalStallRecoveryPolicy.MPV_WATCHDOG_TIMEOUT_MS
+  }
 
   private fun isCurrentLocalMpvStalled(): Boolean {
     val session = PlaybackSession.state.value

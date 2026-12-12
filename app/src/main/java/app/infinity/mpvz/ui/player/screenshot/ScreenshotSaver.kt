@@ -12,6 +12,9 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
+import android.graphics.Matrix
+import android.graphics.Paint
+import android.graphics.RectF
 import android.media.MediaScannerConnection
 import android.net.Uri
 import android.os.Build
@@ -26,13 +29,16 @@ import android.view.View
 import androidx.documentfile.provider.DocumentFile
 import app.infinity.mpvz.preferences.PlayerPreferences
 import app.infinity.mpvz.ui.player.PlaybackSession
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlin.coroutines.resume
 import java.io.File
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
+import java.util.Collections
 import java.util.Locale
 
 enum class ScreenshotFormat(
@@ -108,7 +114,7 @@ object ScreenshotSaver {
     metadata: ScreenshotMetadata? = null,
   ): Result<ScreenshotSaveResult> =
     withContext(Dispatchers.IO) {
-      runCatching {
+      try {
         val resolvedMetadata =
           if (useNativeCapture) {
             metadata ?: fallbackMetadataFromQueue()
@@ -133,11 +139,17 @@ object ScreenshotSaver {
             captureFromMpv(context, settings, includeSubtitles)
               ?: error("mpv does not support ${settings.format.title} format on this device")
           }
-        try {
-          saveToPictures(context, tempFile, displayName, settings.format, settings.folderUri)
-        } finally {
-          tempFile.delete()
-        }
+        val saved =
+          try {
+            saveToPictures(context, tempFile, displayName, settings.format, settings.folderUri)
+          } finally {
+            tempFile.delete()
+          }
+        Result.success(saved)
+      } catch (error: CancellationException) {
+        throw error
+      } catch (error: Throwable) {
+        Result.failure(error)
       }
     }
 
@@ -221,8 +233,8 @@ object ScreenshotSaver {
       } ?: return null
 
     return try {
-      withContext(Dispatchers.Default) {
-        encodeBitmapToTempFile(context, capturedBitmap, settings)
+      runTempFileEncodeOnDefault { trackTempFile, isCancelled ->
+        encodeBitmapToTempFile(context, capturedBitmap, settings, trackTempFile, isCancelled)
       }
     } finally {
       capturedBitmap.recycle()
@@ -233,17 +245,14 @@ object ScreenshotSaver {
     surfaceView: SurfaceView,
     destination: Bitmap,
   ) {
-    val surfaceLoc = IntArray(2)
-    surfaceView.getLocationInWindow(surfaceLoc)
     val canvas = Canvas(destination)
 
     nativeSubtitleViewProvider?.invoke()?.let { subtitleView ->
       if (subtitleView.visibility == View.VISIBLE && subtitleView.width > 0 && subtitleView.height > 0) {
         runCatching {
-          val subLoc = IntArray(2)
-          subtitleView.getLocationInWindow(subLoc)
+          val overlayMatrix = computeOverlayToSurfaceMatrix(surfaceView, subtitleView, destination)
           canvas.save()
-          canvas.translate((subLoc[0] - surfaceLoc[0]).toFloat(), (subLoc[1] - surfaceLoc[1]).toFloat())
+          canvas.concat(overlayMatrix)
           subtitleView.draw(canvas)
           canvas.restore()
         }
@@ -260,14 +269,102 @@ object ScreenshotSaver {
         runCatching {
           val overlayBitmap = libassOverlay.bitmap ?: return@runCatching
           try {
-            val subLoc = IntArray(2)
-            libassOverlay.getLocationInWindow(subLoc)
+            val overlayMatrix = computeOverlayToSurfaceMatrix(surfaceView, libassOverlay, destination)
+            val paint = Paint(Paint.FILTER_BITMAP_FLAG)
             canvas.save()
-            canvas.translate((subLoc[0] - surfaceLoc[0]).toFloat(), (subLoc[1] - surfaceLoc[1]).toFloat())
-            canvas.drawBitmap(overlayBitmap, 0f, 0f, null)
+            canvas.concat(overlayMatrix)
+            canvas.drawBitmap(
+              overlayBitmap,
+              null,
+              RectF(0f, 0f, libassOverlay.width.toFloat(), libassOverlay.height.toFloat()),
+              paint,
+            )
             canvas.restore()
           } finally {
             overlayBitmap.recycle()
+          }
+        }
+      }
+    }
+  }
+
+  private fun computeOverlayToSurfaceMatrix(
+    surfaceView: SurfaceView,
+    overlayView: View,
+    destination: Bitmap,
+  ): Matrix {
+    val overlayToWindow = computeViewToWindowMatrix(overlayView)
+    // Skip negative surface flips when inverting so mirrored/flipped video surfaces do not
+    // invert subtitle text drawn onto the unflipped PixelCopy buffer.
+    val useSurfaceMatrix = surfaceView.scaleX > 0f && surfaceView.scaleY > 0f
+    val surfaceToWindow = computeViewToWindowMatrix(surfaceView, includeSelfMatrix = useSurfaceMatrix)
+    val windowToSurface = Matrix()
+    if (!surfaceToWindow.invert(windowToSurface)) {
+      val surfaceLoc = IntArray(2)
+      val subLoc = IntArray(2)
+      surfaceView.getLocationInWindow(surfaceLoc)
+      overlayView.getLocationInWindow(subLoc)
+      return Matrix().apply {
+        postScale(overlayView.scaleX, overlayView.scaleY)
+        postTranslate((subLoc[0] - surfaceLoc[0]).toFloat(), (subLoc[1] - surfaceLoc[1]).toFloat())
+      }
+    }
+    val overlayToSurface = Matrix(overlayToWindow).apply { postConcat(windowToSurface) }
+    if (
+      surfaceView.width > 0 &&
+      surfaceView.height > 0 &&
+      (destination.width != surfaceView.width || destination.height != surfaceView.height)
+    ) {
+      overlayToSurface.postScale(
+        destination.width.toFloat() / surfaceView.width.toFloat(),
+        destination.height.toFloat() / surfaceView.height.toFloat(),
+      )
+    }
+    return overlayToSurface
+  }
+
+  private fun computeViewToWindowMatrix(
+    view: View,
+    includeSelfMatrix: Boolean = true,
+  ): Matrix {
+    val result = Matrix()
+    var current: View? = view
+    var applyMatrix = includeSelfMatrix
+    while (current != null) {
+      if (applyMatrix && !current.matrix.isIdentity) {
+        result.postConcat(current.matrix)
+      }
+      result.postTranslate(current.left.toFloat(), current.top.toFloat())
+      val parent = current.parent as? View
+      if (parent != null) {
+        result.postTranslate(-parent.scrollX.toFloat(), -parent.scrollY.toFloat())
+      }
+      current = parent
+      applyMatrix = true
+    }
+    return result
+  }
+
+  private suspend fun runTempFileEncodeOnDefault(
+    encode: (trackTempFile: (File) -> Unit, isCancelled: () -> Boolean) -> File?,
+  ): File? {
+    val ownedFiles = Collections.synchronizedList(mutableListOf<File>())
+    var result: File? = null
+    return try {
+      result =
+        withContext(Dispatchers.Default) {
+          val job = coroutineContext[Job]
+          val isCancelled = { job?.isActive == false }
+          if (isCancelled()) return@withContext null
+          encode({ file -> ownedFiles.add(file) }, isCancelled)
+        }
+      result
+    } finally {
+      val keep = result
+      synchronized(ownedFiles) {
+        ownedFiles.forEach { file ->
+          if (file != keep) {
+            file.delete()
           }
         }
       }
@@ -309,6 +406,10 @@ object ScreenshotSaver {
         withContext(Dispatchers.Default) {
           PngRecompressor.recompress(rawPng, recompressed, level)
         }
+      } catch (error: CancellationException) {
+        recompressed.delete()
+        rawPng.delete()
+        throw error
       } catch (_: Throwable) {
         false
       }
@@ -336,8 +437,8 @@ object ScreenshotSaver {
       if (rawPng != null) {
         try {
           val encoded =
-            withContext(Dispatchers.Default) {
-              transcodeFileViaAndroidBitmap(context, rawPng, settings)
+            runTempFileEncodeOnDefault { trackTempFile, isCancelled ->
+              transcodeFileViaAndroidBitmap(context, rawPng, settings, trackTempFile, isCancelled)
             }
           if (encoded != null) return encoded
         } finally {
@@ -359,8 +460,8 @@ object ScreenshotSaver {
 
     val fallbackRaw = captureFastMpvRawPng(context, flags) ?: return null
     return try {
-      withContext(Dispatchers.Default) {
-        transcodeFileViaAndroidBitmap(context, fallbackRaw, settings)
+      runTempFileEncodeOnDefault { trackTempFile, isCancelled ->
+        transcodeFileViaAndroidBitmap(context, fallbackRaw, settings, trackTempFile, isCancelled)
       }
     } finally {
       fallbackRaw.delete()
@@ -381,8 +482,8 @@ object ScreenshotSaver {
 
     val fallbackRaw = captureFastMpvRawPng(context, flags) ?: return null
     return try {
-      withContext(Dispatchers.Default) {
-        transcodeFileViaAndroidBitmap(context, fallbackRaw, settings)
+      runTempFileEncodeOnDefault { trackTempFile, isCancelled ->
+        transcodeFileViaAndroidBitmap(context, fallbackRaw, settings, trackTempFile, isCancelled)
       }
     } finally {
       fallbackRaw.delete()
@@ -406,10 +507,13 @@ object ScreenshotSaver {
     context: Context,
     sourcePng: File,
     settings: ScreenshotSettings,
+    trackTempFile: (File) -> Unit = {},
+    isCancelled: () -> Boolean = { false },
   ): File? {
+    if (isCancelled()) return null
     val bitmap = BitmapFactory.decodeFile(sourcePng.absolutePath) ?: return null
     return try {
-      encodeBitmapToTempFile(context, bitmap, settings)
+      encodeBitmapToTempFile(context, bitmap, settings, trackTempFile, isCancelled)
     } finally {
       bitmap.recycle()
     }
@@ -419,8 +523,11 @@ object ScreenshotSaver {
     context: Context,
     bitmap: Bitmap,
     settings: ScreenshotSettings,
+    trackTempFile: (File) -> Unit = {},
+    isCancelled: () -> Boolean = { false },
   ): File? {
-    val output = createTempScreenshotFile(context, settings.format.extension)
+    if (isCancelled()) return null
+    val output = createTempScreenshotFile(context, settings.format.extension).also(trackTempFile)
     var success = false
     try {
       output.outputStream().buffered().use { stream ->
@@ -428,19 +535,20 @@ object ScreenshotSaver {
           error("Image encoder failed for ${settings.format.title}")
         }
       }
-      if (output.length() <= 0L) return null
+      if (isCancelled() || output.length() <= 0L) return null
       if (settings.format == ScreenshotFormat.PNG) {
         val level = settings.pngCompression.coerceIn(0, 9)
         if (level > SKIA_DEFAULT_PNG_COMPRESSION_LEVEL) {
-          val recompressed = createTempScreenshotFile(context, "png")
+          val recompressed = createTempScreenshotFile(context, "png").also(trackTempFile)
           val recompressedOk =
             runCatching { PngRecompressor.recompress(output, recompressed, level) }.getOrDefault(false)
-          if (recompressedOk && recompressed.exists() && recompressed.length() in 1L..output.length()) {
+          if (!isCancelled() && recompressedOk && recompressed.exists() && recompressed.length() in 1L..output.length()) {
             output.delete()
             success = true
             return recompressed
           }
           recompressed.delete()
+          if (isCancelled()) return null
         }
       }
       success = true

@@ -371,13 +371,14 @@ fun GestureHandler(
     if (useSingleTapForCenter && isCenterTap) {
       viewModel.handleCenterSingleTap()
     } else {
+      val controlsWereShown = viewModel.controlsShown.value
       val currentPanel = viewModel.panelShown.value
       val hasAnyPanel = currentPanel != Panels.None || latestExternalPanelShown
       if (hasAnyPanel && !allowGesturesInPanels) {
         if (currentPanel != Panels.None) viewModel.panelShown.update { Panels.None }
         if (latestExternalPanelShown) latestOnDismissExternalPanel()
       }
-      if (viewModel.controlsShown.value) {
+      if (controlsWereShown) {
         viewModel.hideControls()
       } else {
         viewModel.showControls()
@@ -418,10 +419,10 @@ fun GestureHandler(
       tapCount = 0
       lastTapRegion = null
     }
-    viewModel.updateSeekAmount(0)
     viewModel.updateSeekText(null)
     delay(100)
     viewModel.hideSeekBar()
+    viewModel.updateSeekAmount(0)
   }
 
   Box(
@@ -510,6 +511,7 @@ fun GestureHandler(
                   when (decision.outcome) {
                     GestureTapOutcome.DOUBLE_TAP -> {
                       tapCount = decision.nextTapCount
+                      tapSequence++
                       lastTapTime = downTime
                       lastTapPosition = downPosition
                       lastTapRegion = if (decision.keepDoubleTapSeeking) region else null
@@ -551,6 +553,7 @@ fun GestureHandler(
 
                     GestureTapOutcome.CONTINUE_MULTI_TAP_SEEK -> {
                       tapCount = decision.nextTapCount
+                      tapSequence++
                       wasConsumedByTapGesture = true
                       pointer.consume()
                       lastSeekTime = System.currentTimeMillis()
@@ -580,8 +583,10 @@ fun GestureHandler(
                     }
 
                     GestureTapOutcome.EXECUTE_SINGLE_TAP_NOW -> {
+                      val supersededRegion = pendingSingleTapRegion?.takeIf { tapCount == 1 && !isDoubleTapSeeking }
                       clearDoubleTapSeekState()
                       tapCount = 0
+                      tapSequence++
                       lastTapTime = downTime
                       lastTapPosition = downPosition
                       lastTapRegion = null
@@ -589,10 +594,14 @@ fun GestureHandler(
                       pendingSingleTapPosition = null
                       wasConsumedByTapGesture = true
                       pointer.consume()
+                      if (supersededRegion != null) {
+                        executeSingleTap(supersededRegion)
+                      }
                       executeSingleTap(region)
                     }
 
                     GestureTapOutcome.START_SINGLE_TAP -> {
+                      val supersededRegion = pendingSingleTapRegion?.takeIf { tapCount == 1 && !isDoubleTapSeeking }
                       clearDoubleTapSeekState()
                       tapCount = 1
                       tapSequence++
@@ -603,6 +612,9 @@ fun GestureHandler(
                       pendingSingleTapPosition = downPosition
                       wasConsumedByTapGesture = true
                       pointer.consume()
+                      if (supersededRegion != null) {
+                        executeSingleTap(supersededRegion)
+                      }
                     }
                   }
                 }
