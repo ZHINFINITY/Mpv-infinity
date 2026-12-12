@@ -10958,7 +10958,16 @@ class PlayerActivity :
                       "content" -> null
                       // Probing a remote/proxied URL opens a second upstream stream that competes
                       // with live playback and audibly stalls it during Mini Player handoffs.
-                      else -> return@runCatching null
+                      else -> {
+                        return@runCatching if (sharedAlbumArt) {
+                          app.infinity.mpvz.domain.thumbnail.EmbeddedArtworkResolver.decodeArtworkUri(
+                            this@PlayerActivity,
+                            itemArtworkUri,
+                          )
+                        } else {
+                          null
+                        }
+                      }
                     }
                   val retriever = android.media.MediaMetadataRetriever()
                   try {

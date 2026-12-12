@@ -1668,14 +1668,22 @@ class MediaPlaybackService :
     item: PlaybackItem,
     expectedGeneration: Long = mediaIdentityTracker.generation(),
   ) {
-    val artworkUri = item.artworkUri?.takeIf { it.isNotBlank() } ?: return
+    val artworkUri = item.artworkUri?.takeIf { it.isNotBlank() }
+    val sharedAlbumArt = MusicArtworkPolicy.isSharedMediaStoreAlbumArtUri(artworkUri)
+    val sourceStr =
+      if (artworkUri == null || sharedAlbumArt) {
+        MusicArtworkPolicy.selectDurableTrackSource(item.originalUri, item.favoritePath, item.playableUri).orEmpty()
+      } else {
+        ""
+      }
+    if (artworkUri == null && (sourceStr.isBlank() || MusicArtworkPolicy.isRemoteArtworkUrl(sourceStr))) {
+      return
+    }
     val identity = MediaSessionItemIdentity(item.stableId, item.originalUri)
     serviceScope.launch {
       val loaded =
         withContext(Dispatchers.IO) {
-          if (MusicArtworkPolicy.isSharedMediaStoreAlbumArtUri(artworkUri)) {
-            val sourceStr =
-              MusicArtworkPolicy.selectDurableTrackSource(item.originalUri, item.favoritePath, item.playableUri).orEmpty()
+          if (artworkUri == null || sharedAlbumArt) {
             val parsedSource = sourceStr.takeIf { it.isNotBlank() }?.let(Uri::parse)
             val cleanPath =
               item.favoritePath?.takeIf {
@@ -1692,14 +1700,14 @@ class MediaPlaybackService :
               context = this@MediaPlaybackService,
               trackUri = parsedSource,
               trackPath = cleanPath,
-              fallbackAlbumArtUri = Uri.parse(artworkUri),
+              fallbackAlbumArtUri = artworkUri?.let(Uri::parse),
             )
           } else {
             EmbeddedArtworkResolver.decodeArtworkUri(this@MediaPlaybackService, artworkUri)
           }
         } ?: return@launch
       if (!mediaIdentityTracker.isCurrent(identity, expectedGeneration) ||
-        activeArtworkUri != artworkUri || radioPictureBlock != null
+        activeArtworkUri != item.artworkUri || radioPictureBlock != null
       ) {
         return@launch
       }

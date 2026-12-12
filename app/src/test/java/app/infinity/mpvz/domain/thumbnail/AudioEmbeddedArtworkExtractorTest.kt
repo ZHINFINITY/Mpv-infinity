@@ -112,6 +112,55 @@ class AudioEmbeddedArtworkExtractorTest {
   }
 
   @Test
+  fun extractsId3v24ApicWithGroupingIdentifierAndUtf16Description() {
+    val jpegBytes = byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 0xE0.toByte(), 0x12, 0x34)
+    val apicPayload =
+      ByteArrayOutputStream().apply {
+        write(1) // UTF-16 with BOM
+        write("image/jpeg".toByteArray(Charsets.ISO_8859_1))
+        write(0)
+        write(3) // Front cover
+        write(0xFF)
+        write(0xFE)
+        write('C'.code)
+        write(0)
+        write(0)
+        write(0) // UTF-16 null terminator
+        write(jpegBytes)
+      }.toByteArray()
+    val groupedBody =
+      ByteArrayOutputStream().apply {
+        write(0x80) // Group identifier byte (flag 0x40)
+        writeSynchsafeInt(apicPayload.size) // Data length indicator (flag 0x01)
+        write(apicPayload)
+      }.toByteArray()
+    val groupedTagBody =
+      ByteArrayOutputStream().apply {
+        write("APIC".toByteArray(Charsets.ISO_8859_1))
+        writeSynchsafeInt(groupedBody.size)
+        write(0)
+        write(0x41) // Grouping identity (0x40) + data length indicator (0x01)
+        write(groupedBody)
+      }.toByteArray()
+    val ungroupedTagBody =
+      ByteArrayOutputStream().apply {
+        write("APIC".toByteArray(Charsets.ISO_8859_1))
+        writeSynchsafeInt(apicPayload.size)
+        write(0)
+        write(0)
+        write(apicPayload)
+      }.toByteArray()
+
+    val groupedId3 = buildId3Header(majorVersion = 4, flags = 0, tagSize = groupedTagBody.size) + groupedTagBody
+    val ungroupedId3 = buildId3Header(majorVersion = 4, flags = 0, tagSize = ungroupedTagBody.size) + ungroupedTagBody
+
+    val groupedResult = AudioEmbeddedArtworkExtractor.extractFromStream(ByteArrayInputStream(groupedId3))
+    val ungroupedResult = AudioEmbeddedArtworkExtractor.extractFromStream(ByteArrayInputStream(ungroupedId3))
+    assertArrayEquals(jpegBytes, ungroupedResult)
+    assertArrayEquals(ungroupedResult, groupedResult)
+  }
+
+  @Test
   fun extractsId3v22PicFrame() {
     val pngBytes = byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47)
     val picPayload =

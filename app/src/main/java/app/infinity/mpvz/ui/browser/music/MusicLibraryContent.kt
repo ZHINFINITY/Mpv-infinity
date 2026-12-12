@@ -117,6 +117,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.floor
 import kotlin.math.sqrt
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.sync.Semaphore
@@ -130,6 +133,7 @@ import app.infinity.mpvz.database.entities.PlaylistEntity
 import app.infinity.mpvz.database.repository.PlaylistRepository
 import app.infinity.mpvz.domain.media.model.Video
 import app.infinity.mpvz.domain.thumbnail.EmbeddedArtworkResolver
+import app.infinity.mpvz.domain.thumbnail.MusicArtworkPolicy
 import app.infinity.mpvz.repository.JellyfinRepository
 import app.infinity.mpvz.repository.NavidromeRepository
 import app.infinity.mpvz.presentation.components.RemoteImage
@@ -1080,8 +1084,8 @@ fun MusicLibraryContent(
                     uri = album.albumArtUri,
                     contentDescription = null,
                     modifier = Modifier.fillMaxSize(),
-                    trackUri = albumSongs.firstOrNull()?.uri,
-                    trackPath = albumSongs.firstOrNull()?.path,
+                    trackUri = album.coverTrackUri ?: albumSongs.firstOrNull()?.uri,
+                    trackPath = album.coverTrackPath ?: albumSongs.firstOrNull()?.path,
                     albumTitle = album.title,
                   )
                 }
@@ -1334,6 +1338,8 @@ private data class LocalAlbumArtCacheEntry(
 
 private object LocalAlbumArtCache {
   private val semaphore = Semaphore(permits = 4)
+  private val _revision = MutableStateFlow(0)
+  val revision: StateFlow<Int> = _revision.asStateFlow()
   private val cache =
     object : LruCache<String, LocalAlbumArtCacheEntry>(12 * 1024) {
       override fun sizeOf(key: String, value: LocalAlbumArtCacheEntry): Int = value.sizeKb
@@ -1351,6 +1357,7 @@ private object LocalAlbumArtCache {
 
   fun clear() {
     synchronized(cache) { cache.evictAll() }
+    _revision.value += 1
   }
 
   suspend fun load(
@@ -1361,6 +1368,7 @@ private object LocalAlbumArtCache {
     trackPath: String?,
     albumTitle: String?,
     maxEdgePx: Int,
+    expectedRevision: Int = _revision.value,
   ): ImageBitmap? {
     peek(key)?.let { return it.image }
     return semaphore.withPermit {
@@ -1374,12 +1382,18 @@ private object LocalAlbumArtCache {
           albumTitle = albumTitle,
           maxEdge = maxEdgePx,
         )
-      val sizeKb = ((decoded?.allocationByteCount ?: 0) / 1024).coerceAtLeast(1)
-      val image = decoded?.asImageBitmap()
-      synchronized(cache) {
-        cache.put(key, LocalAlbumArtCacheEntry(image = image, sizeKb = sizeKb))
+      if (decoded != null && _revision.value == expectedRevision) {
+        val image = decoded.asImageBitmap()
+        val sizeKb = (decoded.allocationByteCount / 1024).coerceAtLeast(1)
+        synchronized(cache) {
+          if (_revision.value == expectedRevision) {
+            cache.put(key, LocalAlbumArtCacheEntry(image = image, sizeKb = sizeKb))
+          }
+        }
+        image
+      } else {
+        decoded?.asImageBitmap()
       }
-      image
     }
   }
 }
@@ -1399,16 +1413,17 @@ fun LocalAlbumArtImage(
   maxEdgePx: Int = 384,
 ) {
   val context = LocalContext.current
+  val artworkRevision by LocalAlbumArtCache.revision.collectAsState()
   val hasSource = uri != null || trackUri != null || !trackPath.isNullOrBlank()
   val cacheKey =
     remember(uri, trackUri, trackPath, albumTitle, maxEdgePx) {
       if (hasSource) LocalAlbumArtCache.key(uri, trackUri, trackPath, albumTitle, maxEdgePx) else null
     }
-  var bitmap by remember(cacheKey) {
+  var bitmap by remember(cacheKey, artworkRevision) {
     mutableStateOf(cacheKey?.let(LocalAlbumArtCache::peek)?.image)
   }
 
-  LaunchedEffect(cacheKey) {
+  LaunchedEffect(cacheKey, artworkRevision) {
     if (cacheKey == null) {
       bitmap = null
       return@LaunchedEffect
@@ -1427,6 +1442,7 @@ fun LocalAlbumArtImage(
         trackPath = trackPath,
         albumTitle = albumTitle,
         maxEdgePx = maxEdgePx,
+        expectedRevision = artworkRevision,
       )
     }
   }
@@ -2542,20 +2558,35 @@ private fun PlaylistsTabContent(
     value = withContext(Dispatchers.IO) {
       playlists.associate { playlist ->
         val items = playlistRepository.getPlaylistItems(playlist.id)
-        val artSpecs = items.take(4).mapNotNull { item ->
+        val artSpecs = items.asSequence().mapNotNull { item ->
           val matched = songs.firstOrNull { it.path == item.filePath }
           when {
             matched != null ->
-              PlaylistArtSpec(
-                uri = matched.albumArtUri,
-                trackUri = matched.uri,
-                trackPath = matched.path,
-                albumTitle = matched.album,
-              )
-            item.filePath.isNotBlank() -> PlaylistArtSpec(uri = null, trackPath = item.filePath)
+              if (matched.albumArtUri == null && MusicArtworkPolicy.isRemoteArtworkUrl(matched.path)) {
+                null
+              } else {
+                PlaylistArtSpec(
+                  uri = matched.albumArtUri,
+                  trackUri = matched.uri,
+                  trackPath = matched.path,
+                  albumTitle = matched.album,
+                )
+              }
+            item.filePath.isNotBlank() &&
+              !MusicArtworkPolicy.isRemoteArtworkUrl(item.filePath) &&
+              !MusicArtworkPolicy.isEphemeralFdUri(item.filePath) -> {
+              val raw = item.filePath.trim()
+              val parsed = runCatching { Uri.parse(raw) }.getOrNull()
+              when (parsed?.scheme?.lowercase()) {
+                "content" -> PlaylistArtSpec(uri = null, trackUri = parsed, trackPath = null)
+                "file" -> PlaylistArtSpec(uri = null, trackUri = parsed, trackPath = parsed.path)
+                null, "" -> PlaylistArtSpec(uri = null, trackUri = null, trackPath = raw)
+                else -> null
+              }
+            }
             else -> null
           }
-        }
+        }.take(4).toList()
         playlist.id to Pair(items.size, artSpecs)
       }
     }
@@ -2681,8 +2712,8 @@ private fun AlbumDetailSheet(
             uri = album.albumArtUri,
             contentDescription = null,
             modifier = Modifier.fillMaxSize(),
-            trackUri = songs.firstOrNull()?.uri,
-            trackPath = songs.firstOrNull()?.path,
+            trackUri = album.coverTrackUri ?: songs.firstOrNull()?.uri,
+            trackPath = album.coverTrackPath ?: songs.firstOrNull()?.path,
             albumTitle = album.title,
           )
         }

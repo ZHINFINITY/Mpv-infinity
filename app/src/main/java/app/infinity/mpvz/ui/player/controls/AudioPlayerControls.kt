@@ -249,6 +249,7 @@ private data class AudioPresentationMetadata(
   val artwork: Bitmap?,
   val artist: String?,
   val motionArtwork: ByteArray? = null,
+  val isSharedFallback: Boolean = false,
 )
 
 /**
@@ -410,8 +411,9 @@ private object AudioPresentationMetadataCache {
               } else {
                 null
               }
+            val primaryArtwork = explicitArtwork ?: embeddedArtwork?.bitmap
             AudioPresentationMetadata(
-              artwork = explicitArtwork ?: embeddedArtwork?.bitmap ?: sharedAlbumArtFallback,
+              artwork = primaryArtwork ?: sharedAlbumArtFallback,
               artist = if (dataSourceReady) {
                 retriever?.let {
                   it.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ARTIST)
@@ -428,6 +430,7 @@ private object AudioPresentationMetadataCache {
                 embeddedPictureBytes = embeddedArtwork?.embeddedPictureBytes,
                 sidecarPath = embeddedArtwork?.sidecarPath,
               ),
+              isSharedFallback = primaryArtwork == null && sharedAlbumArtFallback != null,
             )
           } catch (_: Exception) {
             val directBytes =
@@ -440,21 +443,22 @@ private object AudioPresentationMetadataCache {
               } else {
                 null
               }
-            val fallbackArtwork =
+            val perTrackArtwork =
               explicitArtwork
                 ?: directBytes?.let(EmbeddedArtworkResolver::decodeArtworkBytes)
                 ?: if (cleanPath != null && !isNetworkStream) {
-                  EmbeddedArtworkResolver.decodeSidecar(cleanPath, allowFolderSidecar = false)
+                  EmbeddedArtworkResolver.decodeSidecar(cleanPath, allowFolderSidecar = allowSharedFallback)
                 } else {
                   null
                 }
-                ?: if (preferEmbeddedFirst && allowSharedFallback) {
-                  EmbeddedArtworkResolver.decodeArtworkUri(context, artworkUri)
-                } else {
-                  null
-                }
+            val sharedFallbackArtwork =
+              if (perTrackArtwork == null && preferEmbeddedFirst && allowSharedFallback) {
+                EmbeddedArtworkResolver.decodeArtworkUri(context, artworkUri)
+              } else {
+                null
+              }
             AudioPresentationMetadata(
-              artwork = fallbackArtwork,
+              artwork = perTrackArtwork ?: sharedFallbackArtwork,
               artist = null,
               motionArtwork = EmbeddedMotionArtwork.selectedAnimatedBytes(
                 explicitArtworkSelected = explicitArtworkSelected,
@@ -462,6 +466,7 @@ private object AudioPresentationMetadataCache {
                 embeddedPictureBytes = directBytes,
                 sidecarPath = null,
               ),
+              isSharedFallback = perTrackArtwork == null && sharedFallbackArtwork != null,
             )
           } finally {
             runCatching { retriever?.release() }
@@ -1136,7 +1141,12 @@ fun AudioPlayerControls(
       artworkUri = currentArtworkUri,
       fallbackTrackPath = currentItem?.favoritePath,
     )
-  val albumArtBitmap = streamCover.takeIf { isRadio } ?: currentAudioPresentation?.artwork ?: streamCover
+  val albumArtBitmap =
+    when {
+      isRadio -> streamCover ?: currentAudioPresentation?.artwork
+      currentAudioPresentation?.isSharedFallback == true -> streamCover ?: currentAudioPresentation.artwork
+      else -> currentAudioPresentation?.artwork ?: streamCover
+    }
 
   fun cleanSongTitle(
     title: String,
@@ -1264,10 +1274,18 @@ fun AudioPlayerControls(
     key2 = palette,
   ) {
     val artwork = albumArtBitmap
-    val paletteKey = AudioPalettePolicy.cacheIdentity(
+    val artworkVariant =
+      when {
+        artwork == null -> null
+        artwork === streamCover && !encodedPicture.isNullOrBlank() -> "stream:${encodedPicture.hashCode()}"
+        currentAudioPresentation?.isSharedFallback == true -> "shared"
+        else -> "primary"
+      }
+    val basePaletteKey = AudioPalettePolicy.cacheIdentity(
       pathOrUri = durableAudioSource,
       artworkUri = currentArtworkUri,
     )
+    val paletteKey = if (basePaletteKey != null && artworkVariant != null) "$basePaletteKey#$artworkVariant" else null
     value =
       if (artwork == null || paletteKey == null) {
         palette

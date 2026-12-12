@@ -140,21 +140,30 @@ internal object AudioEmbeddedArtworkExtractor {
 
       val frameSize: Int
       val frameUnsync: Boolean
+      val hasGroupIdentifier: Boolean
       val hasDataLengthIndicator: Boolean
+      val isCompressedOrEncrypted: Boolean
       if (majorVersion == 2) {
         frameSize =
           ((tagData[offset + 3].toInt() and 0xFF) shl 16) or
             ((tagData[offset + 4].toInt() and 0xFF) shl 8) or
             (tagData[offset + 5].toInt() and 0xFF)
         frameUnsync = false
+        hasGroupIdentifier = false
         hasDataLengthIndicator = false
+        isCompressedOrEncrypted = false
       } else if (majorVersion == 4) {
         frameSize = readSynchsafeInt(tagData, offset + 4)
         val formatFlags = tagData[offset + 9].toInt() and 0xFF
+        hasGroupIdentifier = (formatFlags and 0x40) != 0
+        isCompressedOrEncrypted = (formatFlags and 0x0C) != 0
         frameUnsync = tagUnsync || (formatFlags and 0x02) != 0
         hasDataLengthIndicator = (formatFlags and 0x01) != 0
       } else {
         frameSize = readInt32Be(tagData, offset + 4)
+        val formatFlags = tagData[offset + 9].toInt() and 0xFF
+        isCompressedOrEncrypted = (formatFlags and 0xC0) != 0
+        hasGroupIdentifier = (formatFlags and 0x20) != 0
         frameUnsync = false
         hasDataLengthIndicator = false
       }
@@ -164,7 +173,18 @@ internal object AudioEmbeddedArtworkExtractor {
       val frameEnd = frameStart + frameSize
 
       if ((majorVersion == 2 && frameId == "PIC") || (majorVersion >= 3 && frameId == "APIC")) {
+        if (isCompressedOrEncrypted) {
+          offset = frameEnd
+          continue
+        }
         var payloadStart = frameStart
+        if (hasGroupIdentifier) {
+          if (1 > frameEnd - payloadStart) {
+            offset = frameEnd
+            continue
+          }
+          payloadStart += 1
+        }
         if (hasDataLengthIndicator) {
           if (4 > frameEnd - payloadStart) {
             offset = frameEnd

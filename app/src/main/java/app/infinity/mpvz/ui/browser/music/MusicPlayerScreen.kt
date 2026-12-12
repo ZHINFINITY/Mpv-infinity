@@ -392,14 +392,16 @@ private fun MusicArtwork(
   ) {
     val parsedUri = artworkUri?.let { runCatching { Uri.parse(it) }.getOrNull() }
     val parsedTrackUri = trackUri?.let { runCatching { Uri.parse(it) }.getOrNull() }
+    val hasTrackSource = parsedTrackUri != null || !trackPath.isNullOrBlank()
+    var explicitArtFailed by remember(artworkUri, trackUri, trackPath) { mutableStateOf(false) }
     val preferPerTrackArt =
       MusicArtworkPolicy.shouldPrioritizeEmbeddedArtwork(
         artworkUri = artworkUri,
-        hasTrackSource = parsedTrackUri != null || !trackPath.isNullOrBlank(),
+        hasTrackSource = hasTrackSource,
       )
-    if (preferPerTrackArt) {
+    if (preferPerTrackArt || (explicitArtFailed && hasTrackSource)) {
       LocalAlbumArtImage(
-        uri = parsedUri,
+        uri = if (explicitArtFailed) null else parsedUri,
         contentDescription = "Album artwork",
         modifier = Modifier.fillMaxSize(),
         trackUri = parsedTrackUri,
@@ -407,11 +409,12 @@ private fun MusicArtwork(
         albumTitle = albumTitle,
         maxEdgePx = 1024,
       )
-    } else if (parsedUri != null) {
+    } else if (parsedUri != null && !explicitArtFailed) {
       AsyncImage(
         model = parsedUri,
         contentDescription = "Album artwork",
         contentScale = ContentScale.Crop,
+        onError = { explicitArtFailed = true },
         modifier = Modifier.fillMaxSize(),
       )
     } else {

@@ -338,7 +338,14 @@ object MusicLibraryScanner {
         trackPath = path,
         trackUri = contentUri,
       )
-    if (embeddedBytes != null) saveArtwork(context, embeddedBytes, "embedded:$path")?.let { return it }
+    if (embeddedBytes != null) {
+      val contentHash =
+        MessageDigest.getInstance("SHA-256")
+          .digest(embeddedBytes)
+          .take(16)
+          .joinToString("") { "%02x".format(it) }
+      saveArtwork(context, embeddedBytes, "embedded:$contentHash")?.let { return it }
+    }
 
     val allowSharedFallback =
       MusicArtworkPolicy.shouldAllowSharedAlbumArtFallback(
