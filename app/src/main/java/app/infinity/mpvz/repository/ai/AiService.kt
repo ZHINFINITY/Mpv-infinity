@@ -11,6 +11,7 @@ import android.content.Context
 import android.util.Log
 import app.infinity.mpvz.preferences.AiPreferences
 import app.infinity.mpvz.preferences.AiProvider
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -51,6 +52,8 @@ class AiService(
      * the free Google endpoints from rate-limiting while cutting the wait to a fraction.
      */
     private const val TRANSLATION_CONCURRENCY = 4
+    private val THINK_BLOCK_REGEX = Regex("<think>.*?</think>", RegexOption.DOT_MATCHES_ALL)
+    private val ASS_LEADING_TAGS_REGEX = Regex("^(\\{[^}]*\\})+")
   }
 
   private val clients: Map<AiProvider, AiClient> =
@@ -377,7 +380,7 @@ class AiService(
           val result = generateWithAi(chunk, AiTask.TRANSLATE, extra)
           result
             .onSuccess {
-              val clean = it.replace(Regex("<think>.*?</think>", RegexOption.DOT_MATCHES_ALL), "").trim()
+              val clean = it.replace(THINK_BLOCK_REGEX, "").trim()
               translatedChunks[i] = clean
               saveTranslationCache(cacheFile, cacheKey, translatedChunks)
             }.onFailure { return@withContext Result.failure(it) }
@@ -394,6 +397,8 @@ class AiService(
 
         cacheFile.delete()
         Result.success(translatedChunks.filterNotNull().joinToString("\n\n"))
+      } catch (e: CancellationException) {
+        throw e
       } catch (e: Exception) {
         Log.e(TAG, "Subtitle translation failed", e)
         Result.failure(e)
@@ -488,7 +493,7 @@ class AiService(
       }
       if (pos != -1 && pos + 1 < line.length) {
         val text = line.substring(pos + 1)
-        val leadingTags = Regex("^(\\{[^}]*\\})+").find(text)?.value.orEmpty()
+        val leadingTags = ASS_LEADING_TAGS_REGEX.find(text)?.value.orEmpty()
         val body = text.removePrefix(leadingTags)
         if (body.isNotBlank()) {
           dialogue.add(DialogueLine(index, line.substring(0, pos + 1), leadingTags, body))
@@ -628,9 +633,10 @@ class AiService(
       )
     }
 
+    val dialogueByIdx = dialogueLines.associateBy { it.lineIdx }
     val resultLines =
       lines.mapIndexed { idx, line ->
-        val dl = dialogueLines.find { it.lineIdx == idx }
+        val dl = dialogueByIdx[idx]
         if (dl != null) "${dl.prefix}${translatedTextByIdx[idx] ?: dl.text}" else line
       }
     cacheFile.delete()

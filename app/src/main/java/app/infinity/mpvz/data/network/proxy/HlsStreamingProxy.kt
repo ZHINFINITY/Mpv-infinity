@@ -20,6 +20,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response as OkResponse
 import java.io.ByteArrayInputStream
+import java.io.FilterInputStream
 import java.io.IOException
 import java.io.InputStream
 import java.net.URI
@@ -47,6 +48,7 @@ class HlsStreamingProxy private constructor() :
     private const val TIMEOUT_SECONDS = 30L
     private const val MIME_M3U8 = "application/vnd.apple.mpegurl"
     private const val MIME_OCTET = "application/octet-stream"
+    private val URI_ATTR_REGEX = Regex("""URI="([^"]+)"""", RegexOption.IGNORE_CASE)
 
     @Volatile
     private var instance: HlsStreamingProxy? = null
@@ -178,9 +180,28 @@ class HlsStreamingProxy private constructor() :
     }
   }
 
+  override fun stop() {
+    proxyJob.cancel()
+    tokenByRegistration.clear()
+    sessionsByToken.clear()
+    super.stop()
+  }
+
   private class CustomStatus(private val code: Int, private val desc: String) : Response.IStatus {
     override fun getRequestStatus(): Int = code
     override fun getDescription(): String = "$code $desc"
+  }
+
+  private class ClosingResponseInputStream(
+    private val okResponse: OkResponse,
+  ) : FilterInputStream(okResponse.body.byteStream()) {
+    override fun close() {
+      try {
+        super.close()
+      } finally {
+        runCatching { okResponse.close() }
+      }
+    }
   }
 
   private fun handleMasterManifest(
@@ -191,28 +212,23 @@ class HlsStreamingProxy private constructor() :
     val requestBuilder = Request.Builder().url(session.sourceUrl)
     applyHeaders(requestBuilder, session.headers, session.userAgent, session.sourceUrl)
 
-    val okResponse: OkResponse
-    try {
-      okResponse = httpClient.newCall(requestBuilder.build()).execute()
+    val (content, finalUrl) = try {
+      httpClient.newCall(requestBuilder.build()).execute().use { okResponse ->
+        if (!okResponse.isSuccessful) {
+          val code = okResponse.code
+          return newFixedLengthResponse(
+            Response.Status.lookup(code) ?: CustomStatus(code, "Upstream Error"),
+            MIME_PLAINTEXT,
+            "Upstream returned HTTP $code",
+          ).apply { addCorsHeaders(this) }
+        }
+        okResponse.body.string() to okResponse.request.url.toString()
+      }
     } catch (e: IOException) {
       Log.e(TAG, "Failed to fetch master manifest from upstream: ${e.message}")
       return newFixedLengthResponse(CustomStatus(502, "Bad Gateway"), MIME_PLAINTEXT, "Failed to fetch upstream manifest")
         .apply { addCorsHeaders(this) }
     }
-
-    if (!okResponse.isSuccessful) {
-      val code = okResponse.code
-      okResponse.close()
-      return newFixedLengthResponse(
-        Response.Status.lookup(code) ?: CustomStatus(code, "Upstream Error"),
-        MIME_PLAINTEXT,
-        "Upstream returned HTTP $code",
-      ).apply { addCorsHeaders(this) }
-    }
-
-    val content = okResponse.body.string()
-    val finalUrl = okResponse.request.url.toString()
-    okResponse.close()
 
     val rewritten = rewriteMasterManifest(content, token, finalUrl)
     val bytes = rewritten.toByteArray(StandardCharsets.UTF_8)
@@ -233,28 +249,23 @@ class HlsStreamingProxy private constructor() :
     val requestBuilder = Request.Builder().url(variantUrl)
     applyHeaders(requestBuilder, credentialsFor(variantUrl, session), session.userAgent, session.sourceUrl)
 
-    val okResponse: OkResponse
-    try {
-      okResponse = httpClient.newCall(requestBuilder.build()).execute()
+    val (content, finalUrl) = try {
+      httpClient.newCall(requestBuilder.build()).execute().use { okResponse ->
+        if (!okResponse.isSuccessful) {
+          val code = okResponse.code
+          return newFixedLengthResponse(
+            Response.Status.lookup(code) ?: CustomStatus(code, "Upstream Error"),
+            MIME_PLAINTEXT,
+            "Upstream returned HTTP $code",
+          ).apply { addCorsHeaders(this) }
+        }
+        okResponse.body.string() to okResponse.request.url.toString()
+      }
     } catch (e: IOException) {
       Log.e(TAG, "Failed to fetch variant manifest from upstream ($variantUrl): ${e.message}")
       return newFixedLengthResponse(CustomStatus(502, "Bad Gateway"), MIME_PLAINTEXT, "Failed to fetch upstream variant")
         .apply { addCorsHeaders(this) }
     }
-
-    if (!okResponse.isSuccessful) {
-      val code = okResponse.code
-      okResponse.close()
-      return newFixedLengthResponse(
-        Response.Status.lookup(code) ?: CustomStatus(code, "Upstream Error"),
-        MIME_PLAINTEXT,
-        "Upstream returned HTTP $code",
-      ).apply { addCorsHeaders(this) }
-    }
-
-    val content = okResponse.body.string()
-    val finalUrl = okResponse.request.url.toString()
-    okResponse.close()
 
     val rewritten = rewriteVariantManifest(content, token, finalUrl)
     val bytes = rewritten.toByteArray(StandardCharsets.UTF_8)
@@ -278,48 +289,52 @@ class HlsStreamingProxy private constructor() :
       requestBuilder.header("Range", rangeHeader)
     }
 
-    val okResponse: OkResponse
-    try {
-      okResponse = httpClient.newCall(requestBuilder.build()).execute()
+    val okResponse: OkResponse = try {
+      httpClient.newCall(requestBuilder.build()).execute()
     } catch (e: IOException) {
       Log.e(TAG, "Failed to fetch segment ($segmentUrl): ${e.message}")
       return newFixedLengthResponse(CustomStatus(502, "Bad Gateway"), MIME_PLAINTEXT, "Failed to fetch segment")
         .apply { addCorsHeaders(this) }
     }
 
-    val code = okResponse.code
-    val isPartial = code == 206
-    val status = if (isPartial) Response.Status.PARTIAL_CONTENT else if (okResponse.isSuccessful) Response.Status.OK else Response.Status.lookup(code) ?: CustomStatus(code, "Upstream Error")
+    try {
+      val code = okResponse.code
+      val isPartial = code == 206
+      val status = if (isPartial) Response.Status.PARTIAL_CONTENT else if (okResponse.isSuccessful) Response.Status.OK else Response.Status.lookup(code) ?: CustomStatus(code, "Upstream Error")
 
-    if (!okResponse.isSuccessful && !isPartial) {
-      okResponse.close()
-      return newFixedLengthResponse(status, MIME_PLAINTEXT, "Upstream returned HTTP $code")
-        .apply { addCorsHeaders(this) }
+      if (!okResponse.isSuccessful && !isPartial) {
+        okResponse.close()
+        return newFixedLengthResponse(status, MIME_PLAINTEXT, "Upstream returned HTTP $code")
+          .apply { addCorsHeaders(this) }
+      }
+
+      val contentType = okResponse.header("Content-Type") ?: guessContentType(segmentUrl)
+      val contentLength = okResponse.body.contentLength()
+      val contentRange = okResponse.header("Content-Range")
+      val bodyStream: InputStream = if (headOnly) {
+        okResponse.close()
+        ByteArrayInputStream(ByteArray(0))
+      } else {
+        ClosingResponseInputStream(okResponse)
+      }
+
+      val response = if (contentLength >= 0L) {
+        newFixedLengthResponse(status, contentType, bodyStream, contentLength)
+      } else {
+        newChunkedResponse(status, contentType, bodyStream)
+      }
+
+      addCorsHeaders(response)
+      response.addHeader("Accept-Ranges", "bytes")
+      if (contentRange != null) {
+        response.addHeader("Content-Range", contentRange)
+      }
+
+      return response
+    } catch (t: Throwable) {
+      runCatching { okResponse.close() }
+      throw t
     }
-
-    val contentType = okResponse.header("Content-Type") ?: guessContentType(segmentUrl)
-    val contentLength = okResponse.body.contentLength()
-    val contentRange = okResponse.header("Content-Range")
-    val bodyStream = if (headOnly) {
-      okResponse.close()
-      ByteArrayInputStream(ByteArray(0))
-    } else {
-      okResponse.body.byteStream()
-    }
-
-    val response = if (contentLength >= 0L) {
-      newFixedLengthResponse(status, contentType, bodyStream, contentLength)
-    } else {
-      newChunkedResponse(status, contentType, bodyStream)
-    }
-
-    addCorsHeaders(response)
-    response.addHeader("Accept-Ranges", "bytes")
-    if (contentRange != null) {
-      response.addHeader("Content-Range", contentRange)
-    }
-
-    return response
   }
 
   private fun handleKey(
@@ -330,27 +345,23 @@ class HlsStreamingProxy private constructor() :
     val requestBuilder = Request.Builder().url(keyUrl)
     applyHeaders(requestBuilder, credentialsFor(keyUrl, session), session.userAgent, session.sourceUrl)
 
-    val okResponse: OkResponse
-    try {
-      okResponse = httpClient.newCall(requestBuilder.build()).execute()
+    val bytes = try {
+      httpClient.newCall(requestBuilder.build()).execute().use { okResponse ->
+        if (!okResponse.isSuccessful) {
+          val code = okResponse.code
+          return newFixedLengthResponse(
+            Response.Status.lookup(code) ?: CustomStatus(code, "Upstream Error"),
+            MIME_PLAINTEXT,
+            "Upstream key fetch returned HTTP $code",
+          ).apply { addCorsHeaders(this) }
+        }
+        okResponse.body.bytes()
+      }
     } catch (e: IOException) {
       Log.e(TAG, "Failed to fetch key ($keyUrl): ${e.message}")
       return newFixedLengthResponse(CustomStatus(502, "Bad Gateway"), MIME_PLAINTEXT, "Failed to fetch key")
         .apply { addCorsHeaders(this) }
     }
-
-    if (!okResponse.isSuccessful) {
-      val code = okResponse.code
-      okResponse.close()
-      return newFixedLengthResponse(
-        Response.Status.lookup(code) ?: CustomStatus(code, "Upstream Error"),
-        MIME_PLAINTEXT,
-        "Upstream key fetch returned HTTP $code",
-      ).apply { addCorsHeaders(this) }
-    }
-
-    val bytes = okResponse.body.bytes()
-    okResponse.close()
 
     val stream = if (headOnly) ByteArrayInputStream(ByteArray(0)) else ByteArrayInputStream(bytes)
     return newFixedLengthResponse(Response.Status.OK, MIME_OCTET, stream, bytes.size.toLong()).apply {
@@ -392,7 +403,7 @@ class HlsStreamingProxy private constructor() :
           nextLineIsVariant = true
         }
         line.startsWith("#EXT-X-MEDIA:", ignoreCase = true) -> {
-          val uriMatch = Regex("""URI="([^"]+)"""", RegexOption.IGNORE_CASE).find(line)
+          val uriMatch = URI_ATTR_REGEX.find(line)
           if (uriMatch != null) {
             val originalUri = uriMatch.groupValues[1]
             val resolvedUri = resolveUrl(baseUrl, originalUri)
@@ -435,7 +446,7 @@ class HlsStreamingProxy private constructor() :
 
       when {
         line.startsWith("#EXT-X-KEY:", ignoreCase = true) -> {
-          val uriMatch = Regex("""URI="([^"]+)"""", RegexOption.IGNORE_CASE).find(line)
+          val uriMatch = URI_ATTR_REGEX.find(line)
           if (uriMatch != null) {
             val originalUri = uriMatch.groupValues[1]
             val resolvedUri = resolveUrl(baseUrl, originalUri)
@@ -446,7 +457,7 @@ class HlsStreamingProxy private constructor() :
           }
         }
         line.startsWith("#EXT-X-MAP:", ignoreCase = true) -> {
-          val uriMatch = Regex("""URI="([^"]+)"""", RegexOption.IGNORE_CASE).find(line)
+          val uriMatch = URI_ATTR_REGEX.find(line)
           if (uriMatch != null) {
             val originalUri = uriMatch.groupValues[1]
             val resolvedUri = resolveUrl(baseUrl, originalUri)
