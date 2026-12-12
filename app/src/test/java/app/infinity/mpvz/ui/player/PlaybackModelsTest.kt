@@ -213,6 +213,12 @@ class PlaybackModelsTest {
   fun localFilesDoNotWaitForNetworkCacheButRemoteSourcesStillDo() {
     assertFalse(shouldPauseForCache(PlaybackItem("local", "file:///storage/Movies/video.mkv")))
     assertFalse(shouldPauseForCache(PlaybackItem("media-store", "content://media/external/video/1")))
+    assertFalse(
+      shouldPauseForCache(
+        PlaybackItem("media-store-fd", "content://media/external/video/1"),
+        playableUri = "fdclose://42",
+      ),
+    )
     assertTrue(shouldPauseForCache(PlaybackItem("remote", "https://cdn.example/video.mkv")))
     assertTrue(
       shouldPauseForCache(
