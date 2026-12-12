@@ -42,6 +42,26 @@ class AudioFilterPolicyTest {
   }
 
   @Test
+  fun hardwareBandGainsKeepTheirCurveWhenTheDeviceRangeHasRoom() {
+    // A wide-range Equalizer (down to -15 dB) can hold the requested curve as-is; cutting by the
+    // full +10 dB peak would clamp the low bands and flatten the difference between them.
+    assertEquals(
+      listOf(10, 5, -15),
+      AudioFilterPolicy.normalizeHardwareBandGains(listOf(10, 5, -15), minBandLevelDb = -15),
+    )
+    // Only as much shift as the device's lowest band allows: 20 -> 15 dB, 0 -> -5 dB, -10 -> -15 dB.
+    assertEquals(
+      listOf(15, -5, -15),
+      AudioFilterPolicy.normalizeHardwareBandGains(listOf(20, 0, -10), minBandLevelDb = -15),
+    )
+    // Without a device range the previous subtractive normalization is unchanged.
+    assertEquals(
+      listOf(0, -5, -20),
+      AudioFilterPolicy.normalizeHardwareBandGains(listOf(20, 15, 0)),
+    )
+  }
+
+  @Test
   fun mpvFilterChainRemainsEmptyWhenAllProcessingIsOff() {
     val af =
       AudioFilterPolicy.buildMpvAudioFilterChain(
@@ -111,7 +131,7 @@ class AudioFilterPolicyTest {
     assertTrue(viewModel.contains("AudioFilterPolicy.buildMpvAudioFilterChain("))
     assertTrue(viewModel.contains("syncHardwareAudioFx(nativeActive = active)"))
     assertTrue(eqManager.contains("if (!enabled)"))
-    assertTrue(eqManager.contains("AudioFilterPolicy.normalizeHardwareBandGains(bandGains)"))
+    assertTrue(eqManager.contains("AudioFilterPolicy.normalizeHardwareBandGains(bandGains, minBandLevelDb)"))
   }
 
   private fun read(relativePath: String): String {

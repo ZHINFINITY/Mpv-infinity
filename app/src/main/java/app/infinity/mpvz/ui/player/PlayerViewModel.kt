@@ -18,6 +18,7 @@ import android.media.AudioManager
 import android.net.Uri
 import android.os.BatteryManager
 import android.os.Build
+import android.os.Looper
 import android.os.SystemClock
 import `is`.xyz.mpv.MPVNode
 import android.provider.OpenableColumns
@@ -713,6 +714,10 @@ class PlayerViewModel(
   }
 
   fun setNativeTracks(snapshot: NativePlaybackSnapshot) {
+    // The audio session only exists after the engine allocated its audio track, which happens
+    // after setNativeEngineActive(true) has already synced once. Snapshots are published on
+    // engine state changes, so re-sync here to attach hardware AudioFx once a real session exists.
+    syncHardwareAudioFx(nativeActive = true)
     nativeSubtitleTracks.value = snapshot.subtitleTracks.mapIndexedNotNull { index, track ->
       if (track.external) return@mapIndexedNotNull null
       TrackNode(
@@ -1458,12 +1463,22 @@ class PlayerViewModel(
         nativeEngineActive = nativeActive,
         equalizerEnabled = state.isEnabled,
       )
-    audioEqualizerManager.updateState(
-      enabled = useHardwareAudioFx,
-      bandGains = if (useHardwareAudioFx) state.bandGains.map { it.roundToInt() } else emptyList(),
-      volumeBoostDb = if (useHardwareAudioFx) state.volumeBoostDb else 0,
-      sessionId = if (useHardwareAudioFx) hostReference.get()?.nativeAudioSessionId() ?: 0 else 0,
-    )
+    val apply: () -> Unit = {
+      audioEqualizerManager.updateState(
+        enabled = useHardwareAudioFx,
+        bandGains = if (useHardwareAudioFx) state.bandGains.map { it.roundToInt() } else emptyList(),
+        volumeBoostDb = if (useHardwareAudioFx) state.volumeBoostDb else 0,
+        sessionId = if (useHardwareAudioFx) hostReference.get()?.nativeAudioSessionId() ?: 0 else 0,
+      )
+    }
+    // Media3 verifies the application thread inside getAudioSessionId(), so the session read must
+    // happen on the main thread: the playback-state collector that reaches this runs on a
+    // background dispatcher and used to read the session there.
+    if (Looper.myLooper() == Looper.getMainLooper()) {
+      apply()
+    } else {
+      viewModelScope.launch(Dispatchers.Main.immediate) { apply() }
+    }
   }
 
   fun applyEqualizerMpvFilters(immediate: Boolean = false) {

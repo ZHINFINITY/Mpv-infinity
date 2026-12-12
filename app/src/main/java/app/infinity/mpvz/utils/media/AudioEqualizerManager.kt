@@ -15,25 +15,30 @@ import app.infinity.mpvz.ui.player.AudioFilterPolicy
 class AudioEqualizerManager {
   private var equalizer: Equalizer? = null
   private var loudnessEnhancer: LoudnessEnhancer? = null
-  private var isInitialized = false
   private var currentSessionId = -1
 
   fun initSession(sessionId: Int = 0) {
     release()
+    if (sessionId <= 0) return
     currentSessionId = sessionId
+    attachEqualizer(sessionId)
+    attachLoudnessEnhancer(sessionId)
+  }
+
+  private fun attachEqualizer(sessionId: Int) {
+    if (equalizer != null) return
     try {
-      val eq = Equalizer(0, sessionId)
-      equalizer = eq
-      isInitialized = true
+      equalizer = Equalizer(0, sessionId)
       Log.d("AudioEqualizerManager", "Hardware Equalizer attached to audio session $sessionId")
     } catch (e: Exception) {
       Log.e("AudioEqualizerManager", "Failed to attach hardware Equalizer: ${e.message}")
     }
+  }
 
+  private fun attachLoudnessEnhancer(sessionId: Int) {
+    if (loudnessEnhancer != null) return
     try {
-      val enhancer = LoudnessEnhancer(sessionId)
-      loudnessEnhancer = enhancer
-      isInitialized = true
+      loudnessEnhancer = LoudnessEnhancer(sessionId)
       Log.d("AudioEqualizerManager", "Hardware LoudnessEnhancer attached to audio session $sessionId")
     } catch (e: Exception) {
       Log.e("AudioEqualizerManager", "Failed to attach LoudnessEnhancer: ${e.message}")
@@ -47,21 +52,33 @@ class AudioEqualizerManager {
     sessionId: Int = 0,
   ) {
     if (!enabled) {
-      if (isInitialized) {
+      if (equalizer != null || loudnessEnhancer != null || currentSessionId != -1) {
         release()
       }
       return
     }
 
-    if (!isInitialized || currentSessionId != sessionId) {
-      initSession(sessionId)
+    // The Media3 audio session only exists once playback allocated its audio track. Attaching to
+    // session 0 would target the global output mix, so wait for a real session and retry on the
+    // next update instead of marking this session done.
+    if (sessionId <= 0) return
+
+    if (currentSessionId != sessionId) {
+      release()
+      currentSessionId = sessionId
     }
 
-    val normalizedGains = AudioFilterPolicy.normalizeHardwareBandGains(bandGains)
+    // A failed AudioFx construction is transient (session busy, effect unrecoverable). Retry the
+    // missing effect on every update so one success does not lock out the other permanently.
+    attachEqualizer(sessionId)
+    attachLoudnessEnhancer(sessionId)
+
     try {
       equalizer?.let { eq ->
         eq.enabled = true
         val numBands = eq.numberOfBands.toInt()
+        val minBandLevelDb = (eq.bandLevelRange[0] / 100).toInt()
+        val normalizedGains = AudioFilterPolicy.normalizeHardwareBandGains(bandGains, minBandLevelDb)
         normalizedGains.forEachIndexed { index, db ->
           if (index < numBands) {
             val minMB = eq.bandLevelRange[0]
@@ -96,7 +113,6 @@ class AudioEqualizerManager {
     runCatching { loudnessEnhancer?.release() }
     equalizer = null
     loudnessEnhancer = null
-    isInitialized = false
     currentSessionId = -1
   }
 }

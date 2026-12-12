@@ -37,11 +37,25 @@ object AudioFilterPolicy {
    * Shifts hardware EQ band gains down by the highest positive boost so
    * Android's Equalizer shapes the same tonal curve subtractively without
    * pushing peaks above 0 dBFS.
+   *
+   * The shift is limited to the device's own band-level headroom: on an
+   * Equalizer whose lowest band level still fits the requested curve, cutting
+   * by the full peak would clip the low bands and flatten the difference
+   * between them. Pass the device minimum ([minBandLevelDb]) to keep the
+   * curve intact whenever the range allows it.
    */
-  fun normalizeHardwareBandGains(bandGains: List<Int>): List<Int> {
+  fun normalizeHardwareBandGains(
+    bandGains: List<Int>,
+    minBandLevelDb: Int? = null,
+  ): List<Int> {
     val peakBoost = bandGains.maxOfOrNull { it }?.coerceAtLeast(0) ?: 0
     if (peakBoost == 0) return bandGains
-    return bandGains.map { it - peakBoost }
+    if (minBandLevelDb == null) return bandGains.map { it - peakBoost }
+    val lowestGain = bandGains.minOrNull() ?: 0
+    val headroomBelowLowest = (lowestGain - minBandLevelDb).coerceAtLeast(0)
+    val shift = peakBoost.coerceAtMost(headroomBelowLowest)
+    if (shift == 0) return bandGains
+    return bandGains.map { it - shift }
   }
 
   fun buildMpvAudioFilterChain(

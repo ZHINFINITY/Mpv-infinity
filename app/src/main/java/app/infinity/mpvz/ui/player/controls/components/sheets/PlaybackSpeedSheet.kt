@@ -57,6 +57,11 @@ import kotlin.math.roundToInt
 import app.infinity.mpvz.ui.player.controls.components.GlassSlider
 import app.infinity.mpvz.ui.player.controls.components.GlassSwitch
 
+// PlayerViewModel applies speed inside 0.25x..8x; preview the same window so the sheet never
+// shows a value that the engine silently clamps away.
+private const val MIN_PLAYBACK_SPEED = 0.25f
+private const val MAX_PLAYBACK_SPEED = 8.0f
+
 @Composable
 fun PlaybackSpeedSheet(
   speed: Float,
@@ -73,7 +78,9 @@ fun PlaybackSpeedSheet(
   modifier: Modifier = Modifier,
 ) {
   val glassEnabled = settingsGlassEnabled()
-  var sliderSpeed by remember(speed) { mutableFloatStateOf(speed) }
+  var sliderSpeed by remember(speed) {
+    mutableFloatStateOf(speed.coerceIn(MIN_PLAYBACK_SPEED, MAX_PLAYBACK_SPEED))
+  }
   PlayerSheet(onDismissRequest = onDismissRequest) {
     Column(
       modifier
@@ -110,7 +117,7 @@ fun PlaybackSpeedSheet(
       ) {
         RepeatingIconButton(
           onClick = {
-            val next = (sliderSpeed - 0.05f).coerceAtLeast(0.05f)
+            val next = (sliderSpeed - 0.05f).coerceAtLeast(MIN_PLAYBACK_SPEED)
             sliderSpeed = next
             if (abs(next - speed) >= 0.005f) onSpeedChange(next)
           },
@@ -125,22 +132,23 @@ fun PlaybackSpeedSheet(
           onValueChange = {
             // Update the preview smoothly while dragging, then apply once on release
             // so MPV does not rebuild its pitch-corrected audio filter chain per drag tick.
-            sliderSpeed = (it * 20).roundToInt() / 20f
+            sliderSpeed = ((it * 20).roundToInt() / 20f).coerceIn(MIN_PLAYBACK_SPEED, MAX_PLAYBACK_SPEED)
           },
           onValueChangeFinished = {
-            val snapped = (sliderSpeed * 20).roundToInt() / 20f
+            val snapped = ((sliderSpeed * 20).roundToInt() / 20f)
+              .coerceIn(MIN_PLAYBACK_SPEED, MAX_PLAYBACK_SPEED)
             if (abs(snapped - speed) >= 0.005f) {
               onSpeedChange(snapped)
             }
           },
-          valueRange = 0.1f..8.0f,
+          valueRange = MIN_PLAYBACK_SPEED..MAX_PLAYBACK_SPEED,
           enabled = speedControlEnabled,
           modifier = Modifier.weight(1f),
         )
 
         RepeatingIconButton(
           onClick = {
-            val next = (sliderSpeed + 0.05f).coerceAtMost(8.0f)
+            val next = (sliderSpeed + 0.05f).coerceAtMost(MAX_PLAYBACK_SPEED)
             sliderSpeed = next
             if (abs(next - speed) >= 0.005f) onSpeedChange(next)
           },
@@ -168,14 +176,15 @@ fun PlaybackSpeedSheet(
           horizontalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.small),
         ) {
           items(speedPresets, key = { it }) { presetSpeed ->
+            val appliedSpeed = presetSpeed.coerceIn(MIN_PLAYBACK_SPEED, MAX_PLAYBACK_SPEED)
             val isDefault = defaultPresets.any { kotlin.math.abs(it - presetSpeed) < 0.001f }
 
             GlassChip(
               selected = kotlin.math.abs(presetSpeed - speed) < 0.01f,
-              onClick = { onSpeedChange(presetSpeed) },
+              onClick = { onSpeedChange(appliedSpeed) },
               label = {
                 Text(
-                  "${presetSpeed.toFixed(2)}",
+                  "${appliedSpeed.toFixed(2)}",
                   color = if (glassEnabled && !isDefault) MaterialTheme.colorScheme.tertiary else Color.Unspecified,
                 )
               },
