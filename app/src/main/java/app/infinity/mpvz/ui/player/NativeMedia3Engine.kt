@@ -1897,8 +1897,13 @@ class NativeMedia3Engine internal constructor(
     // Keep Native aligned with the shared speed sheet and ViewModel, both of which support up to
     // 8x. The old 4x clamp made the 4x-8x presets appear selectable but silently ineffective.
     val clampedSpeed = speed.coerceIn(0.25f, 8f)
+    val targetPitch = if (pitchCorrection) 1f else clampedSpeed
+    val current = player.playbackParameters
+    if (kotlin.math.abs(current.speed - clampedSpeed) < 0.001f && kotlin.math.abs(current.pitch - targetPitch) < 0.001f) {
+      return
+    }
     player.setPlaybackParameters(
-      PlaybackParameters(clampedSpeed, if (pitchCorrection) 1f else clampedSpeed),
+      PlaybackParameters(clampedSpeed, targetPitch),
     )
     publishSnapshot()
   }

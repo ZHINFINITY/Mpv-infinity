@@ -5587,8 +5587,15 @@ class PlayerViewModel(
 
   fun setPlaybackSpeed(speed: Float) {
     val clamped = speed.coerceIn(0.25f, 8f)
-    if (host.isNativeEngineActive()) host.nativeSetSpeed(clamped)
-    else PlaybackSession.setPropertyFloat("speed", clamped)
+    val attachedHost = hostReference.get()
+    if (attachedHost?.isNativeEngineActive() == true) {
+      if (kotlin.math.abs(attachedHost.nativePlaybackSpeed() - clamped) < 0.001f) return
+      attachedHost.nativeSetSpeed(clamped)
+    } else {
+      val currentSpeed = PlaybackSession.getPropertyFloat("speed")
+      if (currentSpeed != null && kotlin.math.abs(currentSpeed - clamped) < 0.001f) return
+      PlaybackSession.setPropertyFloat("speed", clamped)
+    }
   }
 
   fun isNativePlaying(): Boolean = host.isNativePlaying()

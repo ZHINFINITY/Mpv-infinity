@@ -297,4 +297,59 @@ class Media3FlowCadenceTest {
     assertEquals(1, Media3FlowCadence.sourceFrameIndexAtOrBefore(ptsUs, 180_000L))
     assertEquals(2, Media3FlowCadence.sourceFrameIndexAtOrBefore(ptsUs, 183_334L))
   }
+
+  @Test
+  fun speedChangeRequiresCadenceReanchorAndContinuesWithoutFreeze() {
+    assertTrue(Media3FlowCadence.shouldReanchorCadenceForSpeedChange(1f, 2f))
+    assertTrue(Media3FlowCadence.shouldReanchorCadenceForSpeedChange(2f, 1f))
+    assertFalse(Media3FlowCadence.shouldReanchorCadenceForSpeedChange(2f, 2f))
+    assertFalse(Media3FlowCadence.shouldReanchorCadenceForSpeedChange(1f, Float.NaN))
+    assertFalse(Media3FlowCadence.shouldReanchorCadenceForSpeedChange(1f, 0f))
+
+    // At 100s into 1x playback at 60fps, lastOutputTick is 6000. Without re-anchoring
+    // originPtsUs, switching to 2x drops tick to 3000 <= 6000 and freezes output.
+    val last1xTick = Media3FlowCadence.outputTick(100_000_000L, 0L, 60, 1f)!!
+    assertEquals(6_000L, last1xTick)
+    val unanchored2xTick = Media3FlowCadence.outputTick(100_033_333L, 0L, 60, 2f)!!
+    assertTrue(unanchored2xTick < last1xTick)
+
+    // Re-anchoring originPtsUs at the last rendered PTS and resetting lastOutputTick to -1
+    // immediately produces tick 1 on the next 60 Hz frame at 2x speed with zero skipped ticks.
+    val reanchored2xTick = Media3FlowCadence.outputTick(100_033_334L, 100_000_000L, 60, 2f)!!
+    assertEquals(1L, reanchored2xTick)
+    assertEquals(0L, Media3FlowCadence.skippedTicks(-1L, reanchored2xTick))
+  }
+
+  @Test
+  fun clockProjectionBeforeSpeedChangePreservesMediaPosition() {
+    assertEquals(
+      10_020_000L,
+      Media3FlowCadence.projectClockPositionUs(
+        clockPositionUs = 10_000_000L,
+        clockElapsedUs = 500_000L,
+        nowElapsedUs = 510_000L,
+        speed = 2f,
+        running = true,
+      ),
+    )
+    assertEquals(
+      10_000_000L,
+      Media3FlowCadence.projectClockPositionUs(
+        clockPositionUs = 10_000_000L,
+        clockElapsedUs = 500_000L,
+        nowElapsedUs = 510_000L,
+        speed = 2f,
+        running = false,
+      ),
+    )
+    assertNull(
+      Media3FlowCadence.projectClockPositionUs(
+        clockPositionUs = 0L,
+        clockElapsedUs = 0L,
+        nowElapsedUs = 510_000L,
+        speed = 1f,
+        running = true,
+      ),
+    )
+  }
 }
