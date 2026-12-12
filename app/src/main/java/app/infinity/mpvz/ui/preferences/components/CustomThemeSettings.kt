@@ -59,10 +59,12 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.ColorMatrix
@@ -79,6 +81,7 @@ import androidx.compose.ui.res.stringResource
 import app.infinity.mpvz.preferences.AppearancePreferences
 import app.infinity.mpvz.preferences.CustomThemeData
 import app.infinity.mpvz.preferences.copyThemeMedia
+import app.infinity.mpvz.preferences.decodeSampledThemeBitmap
 import app.infinity.mpvz.preferences.sampleThemeColors
 import app.infinity.mpvz.preferences.sampleMediaAspectRatio
 import app.infinity.mpvz.preferences.preference.collectAsState
@@ -384,8 +387,13 @@ private fun ThemeMediaPreview(theme: CustomThemeData, modifier: Modifier = Modif
     if (theme.isVideo) {
           AndroidView(modifier = Modifier.fillMaxSize().graphicsLayer { alpha = theme.visibility }, factory = { context -> CustomThemeVideoView(context).also { it.applyTheme(theme) } }, update = { view -> view.updateThemeEffects(theme) })
     } else {
-      val bitmap = remember(theme.mediaPath) { android.graphics.BitmapFactory.decodeFile(theme.mediaPath) }
-      bitmap?.let { Image(bitmap = it.asImageBitmap(), contentDescription = null, contentScale = theme.contentScale(), alignment = androidx.compose.ui.BiasAlignment(theme.offsetX, theme.offsetY), colorFilter = theme.mediaColorFilter(), modifier = Modifier.fillMaxSize().blur(theme.blur.dp).graphicsLayer(scaleX = theme.scale, scaleY = theme.scale, alpha = theme.visibility)) }
+      val bitmap by produceState<ImageBitmap?>(initialValue = null, theme.mediaPath) {
+        value =
+          withContext(Dispatchers.IO) {
+            decodeSampledThemeBitmap(theme.mediaPath, isVideo = false, maxEdgePx = 1080)?.asImageBitmap()
+          }
+      }
+      bitmap?.let { Image(bitmap = it, contentDescription = null, contentScale = theme.contentScale(), alignment = androidx.compose.ui.BiasAlignment(theme.offsetX, theme.offsetY), colorFilter = theme.mediaColorFilter(), modifier = Modifier.fillMaxSize().blur(theme.blur.dp).graphicsLayer(scaleX = theme.scale, scaleY = theme.scale, alpha = theme.visibility)) }
     }
     Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.Black.copy(alpha = (theme.overlay * 0.35f).coerceIn(0f, 0.35f))))
   }

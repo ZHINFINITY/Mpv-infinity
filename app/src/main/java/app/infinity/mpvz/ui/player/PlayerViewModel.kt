@@ -1477,20 +1477,49 @@ class PlayerViewModel(
     }
   }
 
+  private data class CachedCustomMpvAf(
+    val fromFile: Boolean,
+    val lastModified: Long,
+    val length: Long,
+    val prefText: String?,
+    val parsedAf: String,
+  )
+
+  @Volatile private var cachedCustomMpvAf: CachedCustomMpvAf? = null
+
   private fun getCustomMpvAf(): String {
     val confFile = File(appContext.filesDir, "mpv.conf")
-    val text = if (confFile.exists()) {
-      runCatching { confFile.readText() }.getOrDefault("")
-    } else {
-      advancedPreferences.mpvConf.get()
+    val existing = cachedCustomMpvAf
+    if (confFile.isFile) {
+      val lastModified = confFile.lastModified()
+      val length = confFile.length()
+      if (existing != null && existing.fromFile && existing.lastModified == lastModified && existing.length == length) {
+        return existing.parsedAf
+      }
+      val text = runCatching { confFile.readText() }.getOrDefault("")
+      val parsed = MpvConfAudioFilterParser.extractCustomAfFromMpvConf(text)
+      cachedCustomMpvAf = CachedCustomMpvAf(
+        fromFile = true,
+        lastModified = lastModified,
+        length = length,
+        prefText = null,
+        parsedAf = parsed,
+      )
+      return parsed
     }
-    if (text.isBlank()) return ""
-    val afFilters = text.lines()
-      .map { it.trim() }
-      .filter { !it.startsWith("#") && (it.startsWith("af=") || it.startsWith("af =") || it.startsWith("af-add=") || it.startsWith("af-add =") || it.startsWith("af-append=") || it.startsWith("af-append =")) }
-      .map { line -> line.substringAfter("=").trim() }
-      .filter { it.isNotBlank() }
-    return afFilters.joinToString(",")
+    val prefText = advancedPreferences.mpvConf.get()
+    if (existing != null && !existing.fromFile && existing.prefText == prefText) {
+      return existing.parsedAf
+    }
+    val parsed = MpvConfAudioFilterParser.extractCustomAfFromMpvConf(prefText)
+    cachedCustomMpvAf = CachedCustomMpvAf(
+      fromFile = false,
+      lastModified = 0L,
+      length = 0L,
+      prefText = prefText,
+      parsedAf = parsed,
+    )
+    return parsed
   }
 
   private fun updateMpvAfProperty(state: EqualizerState) {
