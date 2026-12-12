@@ -77,6 +77,9 @@ fun SharedMusicTrackListItem(
   subtitle: String? = null,
   artworkUrl: String? = null,
   albumArtUri: Uri? = null,
+  trackUri: Uri? = null,
+  trackPath: String? = null,
+  albumTitle: String? = null,
   durationSeconds: Long? = null,
   trailingText: String? = null,
   isPlaying: Boolean = false,
@@ -142,11 +145,14 @@ fun SharedMusicTrackListItem(
               modifier = Modifier.fillMaxSize(),
             )
           }
-          albumArtUri != null -> {
+          albumArtUri != null || trackUri != null || !trackPath.isNullOrBlank() -> {
             LocalAlbumArtImage(
               uri = albumArtUri,
               contentDescription = title,
               modifier = Modifier.fillMaxSize(),
+              trackUri = trackUri,
+              trackPath = trackPath,
+              albumTitle = albumTitle,
             )
           }
           else -> {
@@ -257,6 +263,9 @@ fun SharedMusicGridCard(
   thirdLine: String? = null,
   artworkUrl: String? = null,
   albumArtUri: Uri? = null,
+  trackUri: Uri? = null,
+  trackPath: String? = null,
+  albumTitle: String? = null,
   fallbackIcon: AppIcon = Icons.RoundedFilled.Audiotrack,
   isCircular: Boolean = false,
   cardWidth: Dp? = null,
@@ -303,11 +312,14 @@ fun SharedMusicGridCard(
               modifier = Modifier.fillMaxSize(),
             )
           }
-          albumArtUri != null -> {
+          albumArtUri != null || trackUri != null || !trackPath.isNullOrBlank() -> {
             LocalAlbumArtImage(
               uri = albumArtUri,
               contentDescription = title,
               modifier = Modifier.fillMaxSize(),
+              trackUri = trackUri,
+              trackPath = trackPath,
+              albumTitle = albumTitle,
             )
           }
           else -> {

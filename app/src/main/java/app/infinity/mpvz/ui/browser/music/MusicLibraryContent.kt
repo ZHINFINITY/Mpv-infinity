@@ -10,9 +10,11 @@ import app.infinity.mpvz.ui.components.GlassModalBottomSheet
 import app.infinity.mpvz.ui.browser.fab.quickPlayFabContainerColor
 import app.infinity.mpvz.ui.preferences.components.settingsGlassSurface
 import app.infinity.mpvz.ui.preferences.components.settingsGlassContainerColor
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
 import android.text.format.DateUtils
+import android.util.LruCache
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -117,6 +119,8 @@ import kotlin.math.floor
 import kotlin.math.sqrt
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import app.infinity.mpvz.R
@@ -125,6 +129,7 @@ import app.infinity.mpvz.ui.browser.components.fastScrollGlyph
 import app.infinity.mpvz.database.entities.PlaylistEntity
 import app.infinity.mpvz.database.repository.PlaylistRepository
 import app.infinity.mpvz.domain.media.model.Video
+import app.infinity.mpvz.domain.thumbnail.EmbeddedArtworkResolver
 import app.infinity.mpvz.repository.JellyfinRepository
 import app.infinity.mpvz.repository.NavidromeRepository
 import app.infinity.mpvz.presentation.components.RemoteImage
@@ -938,7 +943,14 @@ fun MusicLibraryContent(
                     .background(settingsGlassContainerColor(MaterialTheme.colorScheme.surfaceVariant)),
                   contentAlignment = Alignment.Center
                 ) {
-                  LocalAlbumArtImage(uri = song.albumArtUri, contentDescription = null, modifier = Modifier.fillMaxSize())
+                  LocalAlbumArtImage(
+                    uri = song.albumArtUri,
+                    contentDescription = null,
+                    modifier = Modifier.fillMaxSize(),
+                    trackUri = song.uri,
+                    trackPath = song.path,
+                    albumTitle = song.album,
+                  )
                 }
                 Spacer(modifier = Modifier.width(14.dp))
                 Column(modifier = Modifier.weight(1f)) {
@@ -1064,7 +1076,14 @@ fun MusicLibraryContent(
                     .background(settingsGlassContainerColor(MaterialTheme.colorScheme.surfaceVariant)),
                   contentAlignment = Alignment.Center
                 ) {
-                  LocalAlbumArtImage(uri = album.albumArtUri, contentDescription = null, modifier = Modifier.fillMaxSize())
+                  LocalAlbumArtImage(
+                    uri = album.albumArtUri,
+                    contentDescription = null,
+                    modifier = Modifier.fillMaxSize(),
+                    trackUri = albumSongs.firstOrNull()?.uri,
+                    trackPath = albumSongs.firstOrNull()?.path,
+                    albumTitle = album.title,
+                  )
                 }
                 Spacer(modifier = Modifier.width(14.dp))
                 Column(modifier = Modifier.weight(1f)) {
@@ -1308,28 +1327,107 @@ fun MusicLibraryContent(
   }
 }
 
+private data class LocalAlbumArtCacheEntry(
+  val image: ImageBitmap?,
+  val sizeKb: Int,
+)
+
+private object LocalAlbumArtCache {
+  private val semaphore = Semaphore(permits = 4)
+  private val cache =
+    object : LruCache<String, LocalAlbumArtCacheEntry>(12 * 1024) {
+      override fun sizeOf(key: String, value: LocalAlbumArtCacheEntry): Int = value.sizeKb
+    }
+
+  fun key(
+    uri: Uri?,
+    trackUri: Uri?,
+    trackPath: String?,
+    albumTitle: String?,
+    maxEdgePx: Int,
+  ): String = "${trackPath.orEmpty()}|${trackUri?.toString().orEmpty()}|${uri?.toString().orEmpty()}|${albumTitle.orEmpty()}|$maxEdgePx"
+
+  fun peek(key: String): LocalAlbumArtCacheEntry? = synchronized(cache) { cache.get(key) }
+
+  fun clear() {
+    synchronized(cache) { cache.evictAll() }
+  }
+
+  suspend fun load(
+    context: android.content.Context,
+    key: String,
+    uri: Uri?,
+    trackUri: Uri?,
+    trackPath: String?,
+    albumTitle: String?,
+    maxEdgePx: Int,
+  ): ImageBitmap? {
+    peek(key)?.let { return it.image }
+    return semaphore.withPermit {
+      peek(key)?.let { return@withPermit it.image }
+      val decoded: Bitmap? =
+        EmbeddedArtworkResolver.decodeTrackArtwork(
+          context = context,
+          trackUri = trackUri,
+          trackPath = trackPath,
+          fallbackAlbumArtUri = uri,
+          albumTitle = albumTitle,
+          maxEdge = maxEdgePx,
+        )
+      val sizeKb = ((decoded?.allocationByteCount ?: 0) / 1024).coerceAtLeast(1)
+      val image = decoded?.asImageBitmap()
+      synchronized(cache) {
+        cache.put(key, LocalAlbumArtCacheEntry(image = image, sizeKb = sizeKb))
+      }
+      image
+    }
+  }
+}
+
+internal fun clearLocalAlbumArtCache() {
+  LocalAlbumArtCache.clear()
+}
+
 @Composable
 fun LocalAlbumArtImage(
   uri: Uri?,
   contentDescription: String?,
-  modifier: Modifier = Modifier
+  modifier: Modifier = Modifier,
+  trackUri: Uri? = null,
+  trackPath: String? = null,
+  albumTitle: String? = null,
+  maxEdgePx: Int = 384,
 ) {
   val context = LocalContext.current
-  var bitmap by remember(uri) { mutableStateOf<ImageBitmap?>(null) }
+  val hasSource = uri != null || trackUri != null || !trackPath.isNullOrBlank()
+  val cacheKey =
+    remember(uri, trackUri, trackPath, albumTitle, maxEdgePx) {
+      if (hasSource) LocalAlbumArtCache.key(uri, trackUri, trackPath, albumTitle, maxEdgePx) else null
+    }
+  var bitmap by remember(cacheKey) {
+    mutableStateOf(cacheKey?.let(LocalAlbumArtCache::peek)?.image)
+  }
 
-  LaunchedEffect(uri) {
-    if (uri != null) {
-      bitmap = withContext(Dispatchers.IO) {
-        try {
-          context.contentResolver.openInputStream(uri)?.use { stream ->
-            BitmapFactory.decodeStream(stream)?.asImageBitmap()
-          }
-        } catch (e: Exception) {
-          null
-        }
-      }
-    } else {
+  LaunchedEffect(cacheKey) {
+    if (cacheKey == null) {
       bitmap = null
+      return@LaunchedEffect
+    }
+    val cached = LocalAlbumArtCache.peek(cacheKey)
+    if (cached != null) {
+      bitmap = cached.image
+      return@LaunchedEffect
+    }
+    bitmap = withContext(Dispatchers.IO) {
+      LocalAlbumArtCache.load(
+        context = context,
+        key = cacheKey,
+        uri = uri,
+        trackUri = trackUri,
+        trackPath = trackPath,
+        albumTitle = albumTitle,
+        maxEdgePx = maxEdgePx,
+      )
     }
   }
 
@@ -1532,7 +1630,10 @@ private fun SongGridCard(
         LocalAlbumArtImage(
           uri = song.albumArtUri,
           contentDescription = null,
-          modifier = Modifier.fillMaxSize()
+          modifier = Modifier.fillMaxSize(),
+          trackUri = song.uri,
+          trackPath = song.path,
+          albumTitle = song.album,
         )
         if (isSelected) {
           Box(
@@ -1619,6 +1720,9 @@ private fun SongListItem(
     title = song.title,
     subtitle = "${song.artist} • ${song.album}",
     albumArtUri = song.albumArtUri,
+    trackUri = song.uri,
+    trackPath = song.path,
+    albumTitle = song.album,
     durationSeconds = song.durationMs / 1000,
     isPlaying = isPlaying,
     isSelected = isSelected,
@@ -1725,7 +1829,10 @@ private fun AlbumGridCard(
         LocalAlbumArtImage(
           uri = album.albumArtUri,
           contentDescription = null,
-          modifier = Modifier.fillMaxSize()
+          modifier = Modifier.fillMaxSize(),
+          trackUri = album.coverTrackUri,
+          trackPath = album.coverTrackPath,
+          albumTitle = album.title,
         )
         if (isSelected) {
           Box(
@@ -1815,7 +1922,10 @@ private fun AlbumListCard(
         LocalAlbumArtImage(
           uri = album.albumArtUri,
           contentDescription = null,
-          modifier = Modifier.fillMaxSize()
+          modifier = Modifier.fillMaxSize(),
+          trackUri = album.coverTrackUri,
+          trackPath = album.coverTrackPath,
+          albumTitle = album.title,
         )
         if (isSelected) {
           Box(
@@ -2070,13 +2180,20 @@ private fun ArtistListCard(
   }
 }
 
+private data class PlaylistArtSpec(
+  val uri: Uri?,
+  val trackUri: Uri? = null,
+  val trackPath: String? = null,
+  val albumTitle: String? = null,
+)
+
 @Composable
 private fun PlaylistArtCollage(
-  artUris: List<Uri>,
+  artSpecs: List<PlaylistArtSpec>,
   isFavorites: Boolean = false,
   modifier: Modifier = Modifier
 ) {
-  val collageUris = remember(artUris) { artUris.take(4) }
+  val collageSpecs = remember(artSpecs) { artSpecs.take(4) }
   Box(
     modifier = modifier
       .aspectRatio(1f)
@@ -2084,7 +2201,7 @@ private fun PlaylistArtCollage(
       .background(MaterialTheme.colorScheme.surfaceVariant),
     contentAlignment = Alignment.Center
   ) {
-    when (collageUris.size) {
+    when (collageSpecs.size) {
       0 -> {
         Icon(
           imageVector = if (isFavorites) Icons.RoundedFilled.Favorite else Icons.RoundedFilled.QueueMusic,
@@ -2096,13 +2213,17 @@ private fun PlaylistArtCollage(
         )
       }
       1 -> {
+        val spec = collageSpecs[0]
         LocalAlbumArtImage(
-          uri = collageUris[0],
+          uri = spec.uri,
           contentDescription = null,
           modifier = Modifier
             .fillMaxSize()
             .padding(8.dp)
-            .clip(CircleShape)
+            .clip(CircleShape),
+          trackUri = spec.trackUri,
+          trackPath = spec.trackPath,
+          albumTitle = spec.albumTitle,
         )
       }
       2 -> {
@@ -2113,21 +2234,29 @@ private fun PlaylistArtCollage(
           verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
           horizontalAlignment = Alignment.CenterHorizontally
         ) {
+          val first = collageSpecs[0]
+          val second = collageSpecs[1]
           LocalAlbumArtImage(
-            uri = collageUris[0],
+            uri = first.uri,
             contentDescription = null,
             modifier = Modifier
               .weight(1f)
               .aspectRatio(1f)
-              .clip(CircleShape)
+              .clip(CircleShape),
+            trackUri = first.trackUri,
+            trackPath = first.trackPath,
+            albumTitle = first.albumTitle,
           )
           LocalAlbumArtImage(
-            uri = collageUris[1],
+            uri = second.uri,
             contentDescription = null,
             modifier = Modifier
               .weight(1f)
               .aspectRatio(1f)
-              .clip(CircleShape)
+              .clip(CircleShape),
+            trackUri = second.trackUri,
+            trackPath = second.trackPath,
+            albumTitle = second.albumTitle,
           )
         }
       }
@@ -2140,11 +2269,14 @@ private fun PlaylistArtCollage(
         ) {
           Layout(
             content = {
-              collageUris.forEach { uri ->
+              collageSpecs.forEach { spec ->
                 LocalAlbumArtImage(
-                  uri = uri,
+                  uri = spec.uri,
                   contentDescription = null,
-                  modifier = Modifier.clip(CircleShape)
+                  modifier = Modifier.clip(CircleShape),
+                  trackUri = spec.trackUri,
+                  trackPath = spec.trackPath,
+                  albumTitle = spec.albumTitle,
                 )
               }
             },
@@ -2195,25 +2327,35 @@ private fun PlaylistArtCollage(
             .padding(8.dp),
           verticalArrangement = Arrangement.spacedBy(2.dp)
         ) {
+          val s0 = collageSpecs.getOrNull(0)
+          val s1 = collageSpecs.getOrNull(1)
+          val s2 = collageSpecs.getOrNull(2)
+          val s3 = collageSpecs.getOrNull(3)
           Row(
             modifier = Modifier.weight(1f),
             horizontalArrangement = Arrangement.spacedBy(2.dp)
           ) {
             LocalAlbumArtImage(
-              uri = collageUris.getOrNull(0),
+              uri = s0?.uri,
               contentDescription = null,
               modifier = Modifier
                 .weight(1f)
                 .aspectRatio(1f)
-                .clip(CircleShape)
+                .clip(CircleShape),
+              trackUri = s0?.trackUri,
+              trackPath = s0?.trackPath,
+              albumTitle = s0?.albumTitle,
             )
             LocalAlbumArtImage(
-              uri = collageUris.getOrNull(1),
+              uri = s1?.uri,
               contentDescription = null,
               modifier = Modifier
                 .weight(1f)
                 .aspectRatio(1f)
-                .clip(CircleShape)
+                .clip(CircleShape),
+              trackUri = s1?.trackUri,
+              trackPath = s1?.trackPath,
+              albumTitle = s1?.albumTitle,
             )
           }
           Row(
@@ -2221,20 +2363,26 @@ private fun PlaylistArtCollage(
             horizontalArrangement = Arrangement.spacedBy(2.dp)
           ) {
             LocalAlbumArtImage(
-              uri = collageUris.getOrNull(2),
+              uri = s2?.uri,
               contentDescription = null,
               modifier = Modifier
                 .weight(1f)
                 .aspectRatio(1f)
-                .clip(CircleShape)
+                .clip(CircleShape),
+              trackUri = s2?.trackUri,
+              trackPath = s2?.trackPath,
+              albumTitle = s2?.albumTitle,
             )
             LocalAlbumArtImage(
-              uri = collageUris.getOrNull(3),
+              uri = s3?.uri,
               contentDescription = null,
               modifier = Modifier
                 .weight(1f)
                 .aspectRatio(1f)
-                .clip(CircleShape)
+                .clip(CircleShape),
+              trackUri = s3?.trackUri,
+              trackPath = s3?.trackPath,
+              albumTitle = s3?.albumTitle,
             )
           }
         }
@@ -2248,7 +2396,7 @@ private fun PlaylistArtCollage(
 private fun MusicPlaylistCard(
   playlist: PlaylistEntity,
   itemCount: Int,
-  artUris: List<Uri>,
+  artSpecs: List<PlaylistArtSpec>,
   isSelected: Boolean,
   isGridMode: Boolean,
   coverArtSizeDp: Dp = MusicThumbnailDefaults.DEFAULT_DP.dp,
@@ -2275,7 +2423,7 @@ private fun MusicPlaylistCard(
       ) {
         Box(modifier = Modifier.fillMaxWidth()) {
           PlaylistArtCollage(
-            artUris = artUris,
+            artSpecs = artSpecs,
             isFavorites = isFavorites,
             modifier = Modifier.fillMaxWidth()
           )
@@ -2331,7 +2479,7 @@ private fun MusicPlaylistCard(
       ) {
         Box(modifier = Modifier.size(coverArtSizeDp)) {
           PlaylistArtCollage(
-            artUris = artUris,
+            artSpecs = artSpecs,
             isFavorites = isFavorites,
             modifier = Modifier.fillMaxSize()
           )
@@ -2390,14 +2538,25 @@ private fun PlaylistsTabContent(
 ) {
   val playlistRepository: PlaylistRepository = koinInject()
 
-  val playlistDetails by produceState<Map<Int, Pair<Int, List<Uri>>>>(initialValue = emptyMap(), playlists, songs) {
+  val playlistDetails by produceState<Map<Int, Pair<Int, List<PlaylistArtSpec>>>>(initialValue = emptyMap(), playlists, songs) {
     value = withContext(Dispatchers.IO) {
       playlists.associate { playlist ->
         val items = playlistRepository.getPlaylistItems(playlist.id)
-        val artUris = items.take(4).mapNotNull { item ->
-          songs.firstOrNull { it.path == item.filePath }?.albumArtUri
+        val artSpecs = items.take(4).mapNotNull { item ->
+          val matched = songs.firstOrNull { it.path == item.filePath }
+          when {
+            matched != null ->
+              PlaylistArtSpec(
+                uri = matched.albumArtUri,
+                trackUri = matched.uri,
+                trackPath = matched.path,
+                albumTitle = matched.album,
+              )
+            item.filePath.isNotBlank() -> PlaylistArtSpec(uri = null, trackPath = item.filePath)
+            else -> null
+          }
         }
-        playlist.id to Pair(items.size, artUris)
+        playlist.id to Pair(items.size, artSpecs)
       }
     }
   }
@@ -2433,11 +2592,11 @@ private fun PlaylistsTabContent(
           items(playlists, key = { it.id }) { playlist ->
             val details = playlistDetails[playlist.id]
             val itemCount = details?.first ?: 0
-            val artUris = details?.second ?: emptyList()
+            val artSpecs = details?.second ?: emptyList()
             MusicPlaylistCard(
               playlist = playlist,
               itemCount = itemCount,
-              artUris = artUris,
+              artSpecs = artSpecs,
               isSelected = selectionManager.isSelected(playlist),
               isGridMode = true,
               onClick = { onPlaylistClick(playlist) },
@@ -2455,11 +2614,11 @@ private fun PlaylistsTabContent(
             items(playlists, key = { it.id }) { playlist ->
               val details = playlistDetails[playlist.id]
               val itemCount = details?.first ?: 0
-              val artUris = details?.second ?: emptyList()
+              val artSpecs = details?.second ?: emptyList()
               MusicPlaylistCard(
                 playlist = playlist,
                 itemCount = itemCount,
-                artUris = artUris,
+                artSpecs = artSpecs,
                 isSelected = selectionManager.isSelected(playlist),
                 isGridMode = false,
                 coverArtSizeDp = coverArtSizeDp,
@@ -2521,7 +2680,10 @@ private fun AlbumDetailSheet(
           LocalAlbumArtImage(
             uri = album.albumArtUri,
             contentDescription = null,
-            modifier = Modifier.fillMaxSize()
+            modifier = Modifier.fillMaxSize(),
+            trackUri = songs.firstOrNull()?.uri,
+            trackPath = songs.firstOrNull()?.path,
+            albumTitle = album.title,
           )
         }
 
