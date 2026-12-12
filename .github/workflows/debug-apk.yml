@@ -34,11 +34,11 @@ jobs:
       actions: write
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
         with:
           fetch-depth: 0
       - name: Set up JDK 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '17'
@@ -113,7 +113,7 @@ jobs:
         run: ./gradlew :app:compileStandardDebugKotlin :app:compileStandardDebugUnitTestKotlin -PtargetAbi=arm64-v8a -PmpvFlowMpvBuild=true --build-cache --stacktrace --no-daemon
       - name: Restore Robolectric Android artifacts
         if: ${{ inputs.flavor == 'standard' && inputs.target_abi == 'arm64-v8a' }}
-        uses: actions/cache@v4
+        uses: actions/cache@v5
         with:
           path: |
             ~/.m2/repository/org/robolectric
@@ -141,7 +141,7 @@ jobs:
           done
       - name: Upload combined validation evidence
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: combined-radio-ui-validation-evidence
           path: |
@@ -165,7 +165,7 @@ jobs:
       actions: read
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
         with:
           fetch-depth: 0
       - name: Verify combined radio and UI phone-test candidate
@@ -193,7 +193,7 @@ jobs:
           python3 scripts/tests/permission_only_license_test.py
           python3 scripts/tests/third_party_source_test.py
       - name: Set up JDK 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '17'
@@ -216,7 +216,7 @@ jobs:
       - name: Restore native APT download archive cache
         id: native-apt-cache
         if: ${{ inputs.flavor == 'standard' && inputs.target_abi == 'arm64-v8a' }}
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v5
         with:
           path: ${{ runner.temp }}/mpv-native-apt-archives/*.deb
           key: mpv-native-apt-${{ runner.os }}-${{ steps.native-apt-platform.outputs.arch }}-${{ steps.native-apt-platform.outputs.os_id }}-${{ steps.native-apt-platform.outputs.version_id }}-${{ steps.native-apt-platform.outputs.image_version }}-${{ hashFiles('.github/workflows/debug-apk.yml') }}
@@ -235,7 +235,7 @@ jobs:
       - name: Restore verified Flow-only MPVFlow arm64 runtime
         id: mpvflow-runtime-cache
         if: ${{ inputs.flavor == 'standard' && inputs.target_abi == 'arm64-v8a' }}
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v5
         with:
           path: native-builder/app/build/outputs/apk
           key: mpvflow-arm64-runtime-v9-builder-1efc82739f6f7034-mpv-pinned-645f8ecdd3c94379048e9ee3e7014e174de0bd02-libplacebo-pinned-63659d96d1bff7d7a5a1368e9538056a193fc6fb-ffmpeg-pinned-f2c5162b7c4b3e8835de270ff78cecc524decad1-vulkan-headers-khronos-a4f8ada9f4f97c45b8c89c57997be9cebaae65d2-cores2-${{ hashFiles('scripts/build-mpvflow-mpv-runtime.sh', 'scripts/mpvrx_motion_source.py', 'scripts/patch_audiotrack_device.py', 'scripts/patch_paired_color_mask.py', 'scripts/patch_subtitle_soft_reinit.py', 'scripts/prepare-mpvflow.py', 'scripts/prepare-mpvflow-vulkan-headers.py', 'scripts/patch-ffmpeg-symver.py', 'scripts/patches/mpvlibandroid-pinned/**', 'app/src/main/cpp/**', 'THIRD_PARTY_LICENSES/**', 'app/src/main/assets/mpv/licenses/**') }}
@@ -262,7 +262,7 @@ jobs:
             ninja-build cmake pipx nasm yasm binutils zlib1g-dev libssl-dev zip unzip wget curl ffmpeg glslang-tools libvulkan-dev mesa-vulkan-drivers
       - name: Save native APT download archive cache
         if: ${{ success() && inputs.flavor == 'standard' && inputs.target_abi == 'arm64-v8a' && steps.native-apt-cache.outputs.cache-hit != 'true' }}
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v5
         with:
           path: ${{ runner.temp }}/mpv-native-apt-archives/*.deb
           key: mpv-native-apt-${{ runner.os }}-${{ steps.native-apt-platform.outputs.arch }}-${{ steps.native-apt-platform.outputs.os_id }}-${{ steps.native-apt-platform.outputs.version_id }}-${{ steps.native-apt-platform.outputs.image_version }}-${{ hashFiles('.github/workflows/debug-apk.yml') }}
@@ -305,7 +305,7 @@ jobs:
         run: python3 scripts/verify-mpv-aar-lgpl.py app/libs/mpvlib.aar --abis arm64-v8a,armeabi-v7a,x86,x86_64 --require-vulkan --require-fork-subprocess --require-archive
       - name: Save verified Flow-only MPVFlow arm64 runtime
         if: ${{ success() && inputs.flavor == 'standard' && inputs.target_abi == 'arm64-v8a' && steps.mpvflow-runtime-cache.outputs.cache-hit != 'true' }}
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v5
         with:
           path: native-builder/app/build/outputs/apk
           key: ${{ steps.mpvflow-runtime-cache.outputs.cache-primary-key }}
@@ -445,7 +445,7 @@ jobs:
             sleep 15
           done
       - name: Upload debug APKs
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: mpv-infinity-${{ inputs.flavor }}-${{ inputs.target_abi }}-debug
           path: |

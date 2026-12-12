@@ -24,6 +24,7 @@ def main() -> None:
     compressor = read("app/src/main/java/app/infinity/mpvz/ui/browser/dialogs/VideoCompressorOverlay.kt")
     clip = read("app/src/main/java/app/infinity/mpvz/ui/player/clip/ClipOverlayView.kt")
     quick_settings = read("app/src/main/java/app/infinity/mpvz/ui/preferences/AppearancePreferencesScreen.kt")
+    glass_settings = read("app/src/main/java/app/infinity/mpvz/ui/preferences/GlassPreferencesScreen.kt")
 
     # Shared search implementation is used by music/home/folder/history/playlist,
     # catalog, torrent and settings callers; preserve the IME callback contract.
@@ -81,9 +82,10 @@ def main() -> None:
     assert "DraggablePanel(" in clip
 
     # Quick settings is the existing Appearance preferences route, not a second
-    # QuickSettingsSheet class; its Quick Play toggle remains reachable.
+    # QuickSettingsSheet class; its Quick Play toggle remains reachable, while
+    # Liquid glass moved into its own GlassPreferencesScreen tab.
     assert "showQuickPlayFab" in quick_settings
-    assert "liquidGlassSurfaces" in quick_settings
+    assert "liquidGlassSurfaces" in glass_settings
 
     # Inventory guard: every known InlineSearchBar caller remains reachable.
     callers = [
