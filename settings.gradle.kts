@@ -9,9 +9,10 @@ pluginManagement {
     }
     // Google's mirror of Maven Central; repo.maven.apache.org answers shared CI
     // egress IPs with HTTP 429, which Gradle fails on instead of retrying.
+    // Keep mavenCentral() last so portal-only plugins resolve before touching it.
     maven(url = "https://maven-central.storage-download.googleapis.com/maven2/")
-    mavenCentral()
     gradlePluginPortal()
+    mavenCentral()
   }
 }
 plugins {
@@ -22,7 +23,6 @@ dependencyResolutionManagement {
   repositories {
     google()
     maven(url = "https://maven-central.storage-download.googleapis.com/maven2/")
-    mavenCentral()
     maven(url = "https://www.jitpack.io") {
       content {
         // Only use JitPack for specific dependencies to avoid unnecessary checks
@@ -34,6 +34,8 @@ dependencyResolutionManagement {
         includeGroup("com.github.nanihadesuka")
       }
     }
+    // Keep mavenCentral() last so JitPack-only groups never fail on Maven Central HTTP 429.
+    mavenCentral()
   }
 }
 
