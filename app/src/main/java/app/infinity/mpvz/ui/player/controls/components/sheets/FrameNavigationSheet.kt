@@ -75,6 +75,7 @@ import app.infinity.mpvz.preferences.PlayerPreferences
 import app.infinity.mpvz.preferences.preference.collectAsState
 import app.infinity.mpvz.ui.icons.Icon
 import app.infinity.mpvz.ui.icons.Icons
+import app.infinity.mpvz.ui.player.screenshot.ScreenshotMetadata
 import app.infinity.mpvz.ui.player.screenshot.ScreenshotSaver
 import app.infinity.mpvz.ui.player.screenshot.ScreenshotSettings
 import app.infinity.mpvz.ui.theme.spacing
@@ -102,6 +103,8 @@ fun FrameNavigationSheet(
   onCancelFrameSeek: () -> Unit,
   onDismissRequest: () -> Unit,
   modifier: Modifier = Modifier,
+  useNativeCapture: Boolean = false,
+  nativePositionSecondsProvider: (() -> Double)? = null,
 ) {
   val context = LocalContext.current
   val coroutineScope = rememberCoroutineScope()
@@ -221,8 +224,25 @@ fun FrameNavigationSheet(
       onPauseUnpause()
     },
     onSnapshot = {
+      if (isSnapshotLoading) return@FrameReviewOverlay
+      isSnapshotLoading = true
+      val nativeMetadata =
+        if (useNativeCapture) {
+          val item = PlaybackSession.queue.value.currentItem
+          val uriPath = item?.originalUri?.substringBefore('?')?.substringBefore('#')
+          val leaf = uriPath?.substringAfterLast('/')?.let { runCatching { android.net.Uri.decode(it) }.getOrDefault(it) }
+          val resolvedName = leaf?.takeIf { it.isNotBlank() } ?: item?.title?.takeIf { it.isNotBlank() }
+          ScreenshotMetadata(
+            filename = resolvedName,
+            filenameNoExt = resolvedName?.substringBeforeLast('.')?.takeIf { it.isNotBlank() },
+            mediaTitle = item?.title,
+            path = uriPath,
+            positionSeconds = (nativePositionSecondsProvider?.invoke() ?: pos).coerceAtLeast(0.0),
+          )
+        } else {
+          null
+        }
       coroutineScope.launch {
-        isSnapshotLoading = true
         try {
           val result =
             withContext(Dispatchers.IO) {
@@ -230,6 +250,8 @@ fun FrameNavigationSheet(
                 context = context,
                 settings = ScreenshotSettings.fromPreferences(playerPreferences),
                 includeSubtitles = includeSubtitlesInSnapshot,
+                useNativeCapture = useNativeCapture,
+                metadata = nativeMetadata,
               )
             }
           result

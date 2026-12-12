@@ -3804,7 +3804,7 @@ class Media3FlowVideoSink(
       )
       return 0
     }
-    GLES20.glShaderSource(shader, source)
+    GLES20.glShaderSource(shader, normalizeShaderSource(source))
     GLES20.glCompileShader(shader)
     val status = IntArray(1)
     GLES20.glGetShaderiv(shader, GLES20.GL_COMPILE_STATUS, status, 0)
@@ -4248,7 +4248,9 @@ class Media3FlowVideoSink(
       BuildConfig.MPV_SUPPORTS_VULKAN && Build.VERSION.SDK_INT >= 26 &&
         context.packageManager.hasSystemFeature("android.hardware.vulkan.version")
 
-    private const val COPY_VERTEX_SHADER = """
+    internal fun normalizeShaderSource(source: String): String = source.trimIndent().trimStart()
+
+    internal val COPY_VERTEX_SHADER = """
       #version 300 es
       layout(location = 0) in vec2 aPosition;
       out vec2 vUv;
@@ -4256,9 +4258,9 @@ class Media3FlowVideoSink(
         vUv = aPosition * 0.5 + 0.5;
         gl_Position = vec4(aPosition, 0.0, 1.0);
       }
-    """
+    """.trimIndent()
 
-    private const val COPY_EXTERNAL_FRAGMENT_SHADER = """
+    internal val COPY_EXTERNAL_FRAGMENT_SHADER = """
       #version 300 es
       #extension GL_OES_EGL_image_external_essl3 : require
       precision highp float;
@@ -4323,9 +4325,9 @@ class Media3FlowVideoSink(
           outColor = source;
         }
       }
-    """
+    """.trimIndent()
 
-    private const val BLIT_FRAGMENT_SHADER = """
+    internal val BLIT_FRAGMENT_SHADER = """
       #version 300 es
       precision highp float;
       in vec2 vUv;
@@ -4341,7 +4343,7 @@ class Media3FlowVideoSink(
         else if (uRotationDegrees == 270) sourceUv = vec2(vUv.y, 1.0 - vUv.x);
         outColor = texture(uImage, uTextureOffset + sourceUv * uTextureScale);
       }
-    """
+    """.trimIndent()
 
 
   }
