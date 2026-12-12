@@ -40,6 +40,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -55,6 +56,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
@@ -72,8 +74,11 @@ import app.infinity.mpvz.preferences.AppearancePreferences
 import app.infinity.mpvz.preferences.CustomThemeData
 import app.infinity.mpvz.preferences.CustomThemeVideoView
 import app.infinity.mpvz.preferences.applyTheme
+import app.infinity.mpvz.preferences.decodeSampledThemeBitmap
 import app.infinity.mpvz.preferences.updateThemeEffects
 import app.infinity.mpvz.preferences.preference.collectAsState
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import org.koin.compose.koinInject
 import kotlin.math.hypot
 
@@ -422,10 +427,15 @@ private fun CustomThemeBackdrop(theme: CustomThemeData?, content: @Composable ()
           update = { view -> view.updateThemeEffects(theme) },
         )
       } else {
-        val bitmap = remember(theme.mediaPath) { android.graphics.BitmapFactory.decodeFile(theme.mediaPath) }
+        val bitmap by produceState<ImageBitmap?>(initialValue = null, theme.mediaPath) {
+          value =
+            withContext(Dispatchers.IO) {
+              decodeSampledThemeBitmap(theme.mediaPath, isVideo = false, maxEdgePx = 1920)?.asImageBitmap()
+            }
+        }
         bitmap?.let {
           Image(
-            bitmap = it.asImageBitmap(),
+            bitmap = it,
             contentDescription = null,
             contentScale = theme.contentScale(),
             alignment = BiasAlignment(theme.offsetX, theme.offsetY),

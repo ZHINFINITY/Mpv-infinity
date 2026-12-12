@@ -715,6 +715,26 @@ internal fun ProfileAvatar(
   }
 }
 
+private fun decodeSampledAvatarFile(
+  path: String,
+  maxEdgePx: Int,
+): Bitmap? =
+  runCatching {
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeFile(path, bounds)
+    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return@runCatching null
+    val options =
+      BitmapFactory.Options().apply {
+        inSampleSize =
+          app.infinity.mpvz.domain.thumbnail.ThumbnailDecodePolicy.sampleSize(
+            bounds.outWidth,
+            bounds.outHeight,
+            maxEdgePx,
+          )
+      }
+    BitmapFactory.decodeFile(path, options)
+  }.getOrNull()
+
 @Composable
 private fun rememberProfileAvatar(path: String): ImageBitmap? {
   val avatar by produceState<ImageBitmap?>(initialValue = null, path) {
@@ -723,7 +743,7 @@ private fun rememberProfileAvatar(path: String): ImageBitmap? {
         null
       } else {
         withContext(Dispatchers.IO) {
-          runCatching { BitmapFactory.decodeFile(path)?.asImageBitmap() }.getOrNull()
+          decodeSampledAvatarFile(path, maxEdgePx = 512)?.asImageBitmap()
         }
       }
   }
@@ -1449,7 +1469,7 @@ private fun ProfileEditDialog(
             OutlinedButton(
               onClick = {
                 val toCrop = pendingPhoto ?: currentPath.takeIf { it.isNotBlank() }?.let {
-                  BitmapFactory.decodeFile(it)
+                  decodeSampledAvatarFile(it, maxEdgePx = 1024)
                 }
                 if (toCrop != null) {
                   rawCropBitmap = toCrop

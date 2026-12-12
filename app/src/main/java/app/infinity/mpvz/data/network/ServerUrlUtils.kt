@@ -12,6 +12,7 @@ import java.net.URI
 object ServerUrlUtils {
 
   private val IPV4_REGEX = Regex("""^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$""")
+  private val SCHEME_PREFIX_REGEX = Regex("""^([A-Za-z][A-Za-z0-9+.-]*)://""")
 
   /**
    * Determines if a host is a local network address, private IP range, Tailscale/CGNAT,
@@ -170,7 +171,7 @@ object ServerUrlUtils {
   fun parseServerAddress(raw: String): ParsedServerAddress? {
     val trimmed = raw.trim()
     if (trimmed.isEmpty()) return null
-    val schemeMatch = Regex("""^([A-Za-z][A-Za-z0-9+.-]*)://""").find(trimmed)
+    val schemeMatch = SCHEME_PREFIX_REGEX.find(trimmed)
     val hasExtras = schemeMatch != null || trimmed.contains('/') || trimmed.contains('@') ||
       (trimmed.count { it == ':' } == 1)
     if (!hasExtras) return null

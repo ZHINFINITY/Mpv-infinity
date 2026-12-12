@@ -20,6 +20,10 @@ import me.zhanghai.android.libarchive.ArchiveEntry
 
 object SubtitleArchiveExtractor {
   private val subtitleExtensions = setOf("srt", "vtt", "ass", "ssa", "sub")
+  private val episodeSeRegex = Regex("""(?i)\bS\d{1,2}E(\d{1,4})\b""")
+  private val episodeCrossRegex = Regex("""(?i)\b\d{1,2}x(\d{1,4})\b""")
+  private val episodeCompactRegex = Regex("""(?i)(?<![a-z0-9])\d{1,2}(\d{2})(?![a-z0-9])""")
+  private val episodeGenericRegex = Regex("""(?:^|[^\d])0*(\d{1,4})(?=$|[^\d])""")
   private val extensionPriority =
     mapOf(
       "srt" to 0,
@@ -296,16 +300,16 @@ object SubtitleArchiveExtractor {
   private fun String.episodeNumbers(): Set<Int> {
     val fileName = substringAfterLast('/').substringAfterLast('\\').substringBeforeLast('.', this)
     val numbers = linkedSetOf<Int>()
-    Regex("""(?i)\bS\d{1,2}E(\d{1,4})\b""")
+    episodeSeRegex
       .findAll(fileName)
       .mapNotNullTo(numbers) { it.groupValues[1].toIntOrNull() }
-    Regex("""(?i)\b\d{1,2}x(\d{1,4})\b""")
+    episodeCrossRegex
       .findAll(fileName)
       .mapNotNullTo(numbers) { it.groupValues[1].toIntOrNull() }
-    Regex("""(?i)(?<![a-z0-9])\d{1,2}(\d{2})(?![a-z0-9])""")
+    episodeCompactRegex
       .findAll(fileName)
       .mapNotNullTo(numbers) { it.groupValues[1].toIntOrNull() }
-    Regex("""(?:^|[^\d])0*(\d{1,4})(?=$|[^\d])""")
+    episodeGenericRegex
       .findAll(fileName)
       .mapNotNullTo(numbers) { it.groupValues[1].toIntOrNull() }
     return numbers
