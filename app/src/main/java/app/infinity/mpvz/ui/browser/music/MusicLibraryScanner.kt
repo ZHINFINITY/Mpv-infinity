@@ -15,6 +15,7 @@ import android.net.Uri
 import android.os.Build
 import android.provider.MediaStore
 import android.util.Log
+import app.infinity.mpvz.domain.thumbnail.MusicArtworkPolicy
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -245,12 +246,16 @@ object MusicLibraryScanner {
       }
     }.getOrNull()
     if (indexedSong != null) {
-      if (indexedSong.albumArtUri != null) return@withContext indexedSong
+      val existingArt = indexedSong.albumArtUri
+      if (existingArt != null && !MusicArtworkPolicy.isSharedMediaStoreAlbumArtUri(existingArt.toString())) {
+        return@withContext indexedSong
+      }
       val artworkUri = findArtworkUri(
         context = context,
         contentUri = indexedSong.uri,
         path = indexedSong.path,
         albumId = indexedSong.albumId,
+        albumTitle = indexedSong.album,
       )
       return@withContext indexedSong.copy(albumArtUri = artworkUri)
     }
@@ -262,14 +267,15 @@ object MusicLibraryScanner {
         val title = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_TITLE)
           ?.takeIf { it.isNotBlank() } ?: fallbackTitle?.takeIf { it.isNotBlank() }
           ?: file.nameWithoutExtension
-        val artworkUri = findArtworkUri(context, Uri.fromFile(file), file.absolutePath, albumId = 0L)
+        val albumTitle = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUM)
+          ?.takeIf { it.isNotBlank() && it != "<unknown>" } ?: "Unknown Album"
+        val artworkUri = findArtworkUri(context, Uri.fromFile(file), file.absolutePath, albumId = 0L, albumTitle = albumTitle)
         MusicSong(
           id = file.absolutePath.hashCode().toLong(),
           title = title,
           artist = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ARTIST)
             ?.takeIf { it.isNotBlank() && it != "<unknown>" } ?: "Unknown Artist",
-          album = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUM)
-            ?.takeIf { it.isNotBlank() && it != "<unknown>" } ?: "Unknown Album",
+          album = albumTitle,
           albumId = 0L,
           durationMs = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L,
           path = file.absolutePath,
@@ -304,23 +310,52 @@ object MusicLibraryScanner {
     }
   }
 
-  /** Prefer embedded/sidecar art because the legacy album-art provider is absent on many devices. */
+  /** Prefer embedded/sidecar art because the legacy album-art provider is absent or shared per folder. */
   private fun findArtworkUri(
     context: Context,
     contentUri: Uri,
     path: String,
     albumId: Long,
+    albumTitle: String? = null,
   ): Uri? {
     val embeddedBytes = runCatching {
-      MediaMetadataRetriever().use { retriever ->
-        if (path.isNotBlank() && File(path).canRead()) retriever.setDataSource(path)
-        else retriever.setDataSource(context, contentUri)
-        retriever.embeddedPicture
+      val retriever = MediaMetadataRetriever()
+      try {
+        val opened =
+          app.infinity.mpvz.domain.thumbnail.EmbeddedArtworkResolver.setRetrieverDataSource(
+            context = context,
+            retriever = retriever,
+            trackPath = path,
+            trackUri = contentUri,
+          )
+        if (opened) retriever.embeddedPicture else null
+      } finally {
+        runCatching { retriever.release() }
       }
     }.getOrNull()?.takeIf { it.isNotEmpty() }
-    if (embeddedBytes != null) saveArtwork(context, embeddedBytes, "embedded:$path")?.let { return it }
+      ?: app.infinity.mpvz.domain.thumbnail.EmbeddedArtworkResolver.extractDirectEmbeddedPicture(
+        context = context,
+        trackPath = path,
+        trackUri = contentUri,
+      )
+    if (embeddedBytes != null) {
+      val contentHash =
+        MessageDigest.getInstance("SHA-256")
+          .digest(embeddedBytes)
+          .take(16)
+          .joinToString("") { "%02x".format(it) }
+      saveArtwork(context, embeddedBytes, "embedded:$contentHash")?.let { return it }
+    }
 
-    app.infinity.mpvz.domain.thumbnail.EmbeddedArtworkResolver.decodeSidecar(path)?.let { bitmap ->
+    val allowSharedFallback =
+      MusicArtworkPolicy.shouldAllowSharedAlbumArtFallback(
+        albumTitle = albumTitle,
+        parentFolderName = MusicArtworkPolicy.parentFolderName(path),
+      )
+    app.infinity.mpvz.domain.thumbnail.EmbeddedArtworkResolver.decodeSidecar(
+      videoPath = path,
+      allowFolderSidecar = allowSharedFallback,
+    )?.let { bitmap ->
       return try {
         saveArtwork(context, bitmap, "sidecar:$path:${File(path).lastModified()}")
       } finally {
@@ -328,6 +363,7 @@ object MusicLibraryScanner {
       }
     }
 
+    if (!allowSharedFallback) return null
     return albumId.takeIf { it > 0 }?.let { ContentUris.withAppendedId(ALBUM_ART_BASE_URI, it) }
   }
 
@@ -366,7 +402,9 @@ object MusicLibraryScanner {
             artist = firstSong.artist,
             songCount = albumSongs.size,
             year = albumSongs.maxOfOrNull { it.year } ?: 0,
-            albumArtUri = firstSong.albumArtUri
+            albumArtUri = firstSong.albumArtUri,
+            coverTrackUri = firstSong.uri,
+            coverTrackPath = firstSong.path,
           )
         }
         .sortedBy { it.title.lowercase() }

@@ -228,6 +228,8 @@ class MusicLibraryViewModel : ViewModel(), KoinComponent {
           songCount = albumSongs.size,
           year = albumSongs.maxOfOrNull { it.year } ?: 0,
           albumArtUri = firstSong.albumArtUri,
+          coverTrackUri = firstSong.uri,
+          coverTrackPath = firstSong.path,
         )
       }
       .sortedBy { it.title.lowercase() }
@@ -248,6 +250,7 @@ class MusicLibraryViewModel : ViewModel(), KoinComponent {
 
   fun scanLibrary(context: Context? = null) {
     MusicLibraryScanner.invalidateCache()
+    clearLocalAlbumArtCache()
     refreshJob?.cancel()
     refreshJob = viewModelScope.launch {
       refreshLibrary((context ?: this@MusicLibraryViewModel.context).applicationContext)
