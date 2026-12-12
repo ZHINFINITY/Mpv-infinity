@@ -129,9 +129,9 @@ class AudioFilterPolicyTest {
     assertFalse(mpvView.contains("""PlaybackSession.setOptionString("audio-normalize-downmix", "no")"""))
     assertTrue(viewModel.contains("AudioFilterPolicy.shouldUseHardwareAudioFx("))
     assertTrue(viewModel.contains("AudioFilterPolicy.buildMpvAudioFilterChain("))
-    assertTrue(viewModel.contains("syncHardwareAudioFx(nativeActive = active)"))
+    assertTrue(viewModel.contains("syncHardwareAudioFx()"))
     assertTrue(eqManager.contains("if (!enabled)"))
-    assertTrue(eqManager.contains("AudioFilterPolicy.normalizeHardwareBandGains(bandGains, minBandLevelDb)"))
+    assertTrue(eqManager.contains("AudioFilterPolicy.normalizeHardwareBandGains(appliedGains, minBandLevelDb)"))
   }
 
   private fun read(relativePath: String): String {

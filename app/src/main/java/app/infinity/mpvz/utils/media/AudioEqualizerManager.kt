@@ -78,14 +78,15 @@ class AudioEqualizerManager {
         eq.enabled = true
         val numBands = eq.numberOfBands.toInt()
         val minBandLevelDb = (eq.bandLevelRange[0] / 100).toInt()
-        val normalizedGains = AudioFilterPolicy.normalizeHardwareBandGains(bandGains, minBandLevelDb)
+        // Only bands this device actually applies may influence the normalization: a boost on an
+        // unsupported band would otherwise shift every supported band down for nothing.
+        val appliedGains = bandGains.take(numBands)
+        val normalizedGains = AudioFilterPolicy.normalizeHardwareBandGains(appliedGains, minBandLevelDb)
         normalizedGains.forEachIndexed { index, db ->
-          if (index < numBands) {
-            val minMB = eq.bandLevelRange[0]
-            val maxMB = eq.bandLevelRange[1]
-            val targetMB = (db * 100).coerceIn(minMB.toInt(), maxMB.toInt()).toShort()
-            eq.setBandLevel(index.toShort(), targetMB)
-          }
+          val minMB = eq.bandLevelRange[0]
+          val maxMB = eq.bandLevelRange[1]
+          val targetMB = (db * 100).coerceIn(minMB.toInt(), maxMB.toInt()).toShort()
+          eq.setBandLevel(index.toShort(), targetMB)
         }
       }
     } catch (e: Exception) {

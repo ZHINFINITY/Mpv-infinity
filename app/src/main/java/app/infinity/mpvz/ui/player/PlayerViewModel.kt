@@ -710,14 +710,14 @@ class PlayerViewModel(
   fun setNativeEngineActive(active: Boolean) {
     activePlaybackEngine.value = if (active) PlaybackEngineMode.NATIVE else PlaybackEngineMode.MPV
     if (active) nativeChapters.value = emptyList()
-    syncHardwareAudioFx(nativeActive = active)
+    syncHardwareAudioFx()
   }
 
   fun setNativeTracks(snapshot: NativePlaybackSnapshot) {
     // The audio session only exists after the engine allocated its audio track, which happens
     // after setNativeEngineActive(true) has already synced once. Snapshots are published on
     // engine state changes, so re-sync here to attach hardware AudioFx once a real session exists.
-    syncHardwareAudioFx(nativeActive = true)
+    syncHardwareAudioFx()
     nativeSubtitleTracks.value = snapshot.subtitleTracks.mapIndexedNotNull { index, track ->
       if (track.external) return@mapIndexedNotNull null
       TrackNode(
@@ -1454,16 +1454,18 @@ class PlayerViewModel(
     }
   }
 
-  private fun syncHardwareAudioFx(
-    state: EqualizerState = equalizerState.value,
-    nativeActive: Boolean = isNativeEngineActive(),
-  ) {
-    val useHardwareAudioFx =
-      AudioFilterPolicy.shouldUseHardwareAudioFx(
-        nativeEngineActive = nativeActive,
-        equalizerEnabled = state.isEnabled,
-      )
+  private fun syncHardwareAudioFx() {
     val apply: () -> Unit = {
+      // Read the state and engine again on the main thread: a background caller can be superseded
+      // by a newer preference change before this runs, and applying the captured value would
+      // re-enable effects the user just disabled.
+      val state = equalizerState.value
+      val nativeActive = isNativeEngineActive()
+      val useHardwareAudioFx =
+        AudioFilterPolicy.shouldUseHardwareAudioFx(
+          nativeEngineActive = nativeActive,
+          equalizerEnabled = state.isEnabled,
+        )
       audioEqualizerManager.updateState(
         enabled = useHardwareAudioFx,
         bandGains = if (useHardwareAudioFx) state.bandGains.map { it.roundToInt() } else emptyList(),
@@ -1488,7 +1490,7 @@ class PlayerViewModel(
     // 1. Hardware Android AudioFx applies only when Native Media3 is active. When MPV is
     // active, its lavfi graph owns the entire EQ and boost curve so AudioFx never stacks
     // a second device-dependent EQ or loudness enhancer on top of MPV output.
-    syncHardwareAudioFx(state)
+    syncHardwareAudioFx()
 
     // 2. MPV Audio Filter Chain
     // Changing MPV "af" filter property during playback causes MPV to recreate audio filter graph.
