@@ -78,6 +78,10 @@ class HdrToysManager(
 
   /** Removes every hdr-toys shader from mpv's active glsl-shaders list. */
   fun clear() {
+    val activeShadersBefore = runCatching { shaderRuntime.getPropertyString("glsl-shaders") }.getOrNull()
+    if (activeShadersBefore != null && !activeShadersBefore.contains("hdr-toys")) {
+      return
+    }
     HdrToysProfile.allMpvShaderPaths
       .toList()
       .asReversed()

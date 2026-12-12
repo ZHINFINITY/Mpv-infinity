@@ -17,6 +17,20 @@ class EmbeddedLyricsExtractorTest {
   }
 
   @Test
+  fun skipsEphemeralFdAndFdcloseMediaPaths() {
+    assertTrue(isEphemeralFdMediaPath("fd://42"))
+    assertTrue(isEphemeralFdMediaPath("fdclose://147"))
+    assertTrue(isEphemeralFdMediaPath("FDCLOSE://9"))
+    assertFalse(isEphemeralFdMediaPath("/storage/emulated/0/Music/local.mp3"))
+    assertFalse(isEphemeralFdMediaPath("content://media/external/audio/media/42"))
+    assertEquals(
+      "content://media/external/audio/media/42",
+      selectDurableLyricsMediaPath("fdclose://147", "content://media/external/audio/media/42", "fd://9"),
+    )
+    assertNull(selectDurableLyricsMediaPath("fd://1", "fdclose://2"))
+  }
+
+  @Test
   fun leavesLocalFilesAndContentUrisEligibleForEmbeddedExtraction() {
     assertFalse(isRemoteHttpMediaPath("/storage/emulated/0/Music/local.mp3"))
     assertFalse(isRemoteHttpMediaPath("file:///storage/emulated/0/Music/local.mp3"))
