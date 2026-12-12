@@ -63,7 +63,7 @@ class BuildSpeedContractTest(unittest.TestCase):
 
     def test_download_cache_is_platform_keyed_with_release_level_fallback(self):
         restore = BUILD['Restore native APT download archive cache']
-        self.assertEqual('actions/cache/restore@v4', restore['uses'])
+        self.assertEqual('actions/cache/restore@v5', restore['uses'])
         self.assertEqual('${{ runner.temp }}/mpv-native-apt-archives/*.deb', restore['with']['path'])
         for field in ['runner.os', 'outputs.arch', 'outputs.os_id', 'outputs.version_id', 'outputs.image_version',
                       "hashFiles('.github/workflows/debug-apk.yml')"]:
@@ -71,7 +71,7 @@ class BuildSpeedContractTest(unittest.TestCase):
         fallback = restore['with']['restore-keys'].strip()
         self.assertTrue(fallback.endswith('outputs.version_id }}-'), fallback)
         self.assertNotIn('image_version', fallback)
-        self.assertEqual('actions/cache/save@v4', BUILD['Save native APT download archive cache']['uses'])
+        self.assertEqual('actions/cache/save@v5', BUILD['Save native APT download archive cache']['uses'])
         self.assertLess(WORKFLOW.index('- name: Save native APT download archive cache'),
                         WORKFLOW.index('- name: Run focused interpolation regression tests'))
 

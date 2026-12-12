@@ -66,7 +66,7 @@ def test_standard_workflow_is_flow_only() -> None:
         assert "restore-keys:" not in runtime_restore
         assert "mpvflow-runtime-legacy" not in candidate
         assert "c1529642089bfebfc928a1c1664638a7a5d219ba" not in candidate
-        assert "uses: actions/cache/save@v4" in candidate
+        assert "uses: actions/cache/save@v5" in candidate
         assert "MPVFLOW_RUNTIME_APK=$apk" in candidate
         assert "steps.mpvflow-runtime-cache.outputs.cache-hit == 'true'" in candidate
         assert "steps.mpvflow-runtime-cache.outputs.cache-hit != 'true'" in candidate

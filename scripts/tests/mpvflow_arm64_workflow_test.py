@@ -91,7 +91,7 @@ class Arm64WorkflowTest(unittest.TestCase):
         ):
             self.assertNotIn(obsolete, restore + TEXT)
         self.assertIn("id: mpvflow-runtime-cache", restore)
-        self.assertEqual(TEXT.count("uses: actions/cache/restore@v4"), 1)
+        self.assertEqual(TEXT.count("uses: actions/cache/restore@v5"), 1)
         self.assertIn("steps.mpvflow-runtime-cache.outputs.cache-hit == 'true'", STEPS["Use cached Mpv-infinity Pinned 645 arm64 runtime"])
 
     def test_vendored_api391_headers_are_verified_in_build_workflows(self):
