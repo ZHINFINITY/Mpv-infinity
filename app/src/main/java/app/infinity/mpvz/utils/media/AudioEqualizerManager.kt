@@ -10,14 +10,17 @@ package app.infinity.mpvz.utils.media
 import android.media.audiofx.Equalizer
 import android.media.audiofx.LoudnessEnhancer
 import android.util.Log
+import app.infinity.mpvz.ui.player.AudioFilterPolicy
 
 class AudioEqualizerManager {
   private var equalizer: Equalizer? = null
   private var loudnessEnhancer: LoudnessEnhancer? = null
   private var isInitialized = false
+  private var currentSessionId = -1
 
   fun initSession(sessionId: Int = 0) {
     release()
+    currentSessionId = sessionId
     try {
       val eq = Equalizer(0, sessionId)
       equalizer = eq
@@ -30,6 +33,7 @@ class AudioEqualizerManager {
     try {
       val enhancer = LoudnessEnhancer(sessionId)
       loudnessEnhancer = enhancer
+      isInitialized = true
       Log.d("AudioEqualizerManager", "Hardware LoudnessEnhancer attached to audio session $sessionId")
     } catch (e: Exception) {
       Log.e("AudioEqualizerManager", "Failed to attach LoudnessEnhancer: ${e.message}")
@@ -40,23 +44,30 @@ class AudioEqualizerManager {
     enabled: Boolean,
     bandGains: List<Int>,
     volumeBoostDb: Int,
+    sessionId: Int = 0,
   ) {
-    if (!isInitialized) {
-      initSession(0)
+    if (!enabled) {
+      if (isInitialized) {
+        release()
+      }
+      return
     }
 
+    if (!isInitialized || currentSessionId != sessionId) {
+      initSession(sessionId)
+    }
+
+    val normalizedGains = AudioFilterPolicy.normalizeHardwareBandGains(bandGains)
     try {
       equalizer?.let { eq ->
-        eq.enabled = enabled
-        if (enabled) {
-          val numBands = eq.numberOfBands.toInt()
-          bandGains.forEachIndexed { index, db ->
-            if (index < numBands) {
-              val minMB = eq.bandLevelRange[0]
-              val maxMB = eq.bandLevelRange[1]
-              val targetMB = (db * 100).coerceIn(minMB.toInt(), maxMB.toInt()).toShort()
-              eq.setBandLevel(index.toShort(), targetMB)
-            }
+        eq.enabled = true
+        val numBands = eq.numberOfBands.toInt()
+        normalizedGains.forEachIndexed { index, db ->
+          if (index < numBands) {
+            val minMB = eq.bandLevelRange[0]
+            val maxMB = eq.bandLevelRange[1]
+            val targetMB = (db * 100).coerceIn(minMB.toInt(), maxMB.toInt()).toShort()
+            eq.setBandLevel(index.toShort(), targetMB)
           }
         }
       }
@@ -66,7 +77,7 @@ class AudioEqualizerManager {
 
     try {
       loudnessEnhancer?.let { enhancer ->
-        if (enabled && volumeBoostDb > 0) {
+        if (volumeBoostDb > 0) {
           enhancer.setTargetGain(volumeBoostDb * 100)
           enhancer.enabled = true
         } else {
@@ -79,10 +90,13 @@ class AudioEqualizerManager {
   }
 
   fun release() {
+    runCatching { equalizer?.enabled = false }
+    runCatching { loudnessEnhancer?.enabled = false }
     runCatching { equalizer?.release() }
     runCatching { loudnessEnhancer?.release() }
     equalizer = null
     loudnessEnhancer = null
     isInitialized = false
+    currentSessionId = -1
   }
 }

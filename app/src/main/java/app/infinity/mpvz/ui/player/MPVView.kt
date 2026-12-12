@@ -1118,8 +1118,8 @@ class MPVView(
     PlaybackSession.setOptionString("audio-delay", (audioPreferences.defaultAudioDelay.get() / 1000.0).toString())
     PlaybackSession.setOptionString("audio-pitch-correction", audioPreferences.audioPitchCorrection.get().toString())
     PlaybackSession.setOptionString("volume-max", (audioPreferences.volumeBoostCap.get() + 100).toString())
-    // Prevent automatic volume normalization when downmixing multi-channel audio
-    PlaybackSession.setOptionString("audio-normalize-downmix", "no")
+    // Normalize multi-channel downmix so summing 5.1/7.1 channels to stereo does not clip busy passages
+    PlaybackSession.setOptionString("audio-normalize-downmix", "yes")
   }
 
   // Setup

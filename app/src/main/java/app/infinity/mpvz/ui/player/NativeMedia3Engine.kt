@@ -1890,6 +1890,9 @@ class NativeMedia3Engine internal constructor(
     if (loopASeconds != null && loopBSeconds != null) loopHandler.post(loopRunnable)
   }
 
+  @androidx.annotation.OptIn(UnstableApi::class)
+  fun audioSessionId(): Int = player.audioSessionId.takeIf { it > 0 } ?: 0
+
   fun setSpeed(speed: Float, pitchCorrection: Boolean = true) {
     // Keep Native aligned with the shared speed sheet and ViewModel, both of which support up to
     // 8x. The old 4x clamp made the 4x-8x presets appear selectable but silently ineffective.
