@@ -1186,8 +1186,19 @@ class PlayerViewModel(
   }
 
   fun loadLyricsForCurrentTrack(forceRefresh: Boolean = false) {
-    val path = PlaybackSession.getPropertyString("path") ?: PlaybackSession.getPropertyString("stream-open-filename") ?: return
-    if (path.isBlank()) return
+    val rawPath = PlaybackSession.getPropertyString("path") ?: PlaybackSession.getPropertyString("stream-open-filename") ?: return
+    if (rawPath.isBlank()) return
+
+    val currentQueueItem = PlaybackSession.queue.value.currentItem
+    val isAudioTrack = isAudioOnly.value || currentQueueItem?.isDefinitelyAudioOnly() == true
+    if (!forceRefresh && !isAudioTrack) return
+
+    val durablePath =
+      app.infinity.mpvz.utils.media.selectDurableLyricsMediaPath(
+        currentQueueItem?.favoritePath,
+        currentQueueItem?.originalUri,
+        rawPath,
+      ) ?: rawPath
 
     val title = currentMediaTitle.takeIf { it.isNotBlank() }
       ?: PlaybackSession.getPropertyString("metadata/by-key/Title")
@@ -1200,7 +1211,7 @@ class PlayerViewModel(
       ?: ""
 
     val duration = PlaybackSession.getPropertyInt("duration") ?: 0
-    val request = LyricsLoadRequest(path, title, artist, duration)
+    val request = LyricsLoadRequest(durablePath, title, artist, duration)
     if (!forceRefresh && request == lastLyricsLoadRequest) return
     lastLyricsLoadRequest = request
 
@@ -1214,7 +1225,7 @@ class PlayerViewModel(
 
     lyricsLoadJob = viewModelScope.launch(Dispatchers.IO) {
       val result = lyricsRepository.loadLyricsForTrack(
-        mediaPath = path,
+        mediaPath = durablePath,
         title = title,
         artist = artist,
         durationSeconds = duration,
@@ -1225,7 +1236,7 @@ class PlayerViewModel(
       // result if we're still on the same track (extra guard on top of job cancellation).
       val stillCurrentPath = PlaybackSession.getPropertyString("path")
         ?: PlaybackSession.getPropertyString("stream-open-filename")
-      if (stillCurrentPath != path) return@launch
+      if (stillCurrentPath != rawPath) return@launch
 
       val activeIndex = app.infinity.mpvz.utils.media.LyricsUtils.getActiveLineIndex(
         syncedLines = result.activeLyrics?.synced,
@@ -2399,12 +2410,15 @@ class PlayerViewModel(
         launch {
           // Lyrics: the first load often runs before mpv has published media-title / metadata
           // Title, so the embedded extractor and the online fetch both come up empty. Retry
-          // once the title becomes available if the lyrics pane is still empty.
+          // once the title becomes available if the lyrics pane is still empty (audio only).
           var lastRetriedTitle: String? = null
           combine(
+            isAudioOnly,
             PlaybackSession.propString["media-title"],
             PlaybackSession.propString["metadata/by-key/Title"],
-          ) { mediaTitle, metaTitle -> mediaTitle ?: metaTitle ?: "" }
+          ) { audioOnly, mediaTitle, metaTitle ->
+            if (!audioOnly) "" else (mediaTitle ?: metaTitle ?: "")
+          }
             .collect { title ->
               val state = lyricsUiState.value
               if (title.isBlank() || state.isLoading) return@collect

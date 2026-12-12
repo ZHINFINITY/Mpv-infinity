@@ -4,7 +4,9 @@
 package app.infinity.mpvz.utils.media
 
 import android.content.Context
+import app.infinity.mpvz.network.SharedHttpClient
 import java.io.File
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -14,7 +16,6 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
-import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.util.concurrent.TimeUnit
 
@@ -59,11 +60,12 @@ object RemoteBadgePacks {
   )
 
   private val json = Json { ignoreUnknownKeys = true }
-  private val client =
-    OkHttpClient.Builder()
-      .connectTimeout(10, TimeUnit.SECONDS)
-      .readTimeout(20, TimeUnit.SECONDS)
-      .build()
+  private val client by lazy {
+    SharedHttpClient.derive {
+      connectTimeout(10, TimeUnit.SECONDS)
+      readTimeout(20, TimeUnit.SECONDS)
+    }
+  }
 
   @Volatile private var cached: Pair<String, List<MediaBadge>>? = null
 
@@ -77,18 +79,21 @@ object RemoteBadgePacks {
     return withContext(Dispatchers.IO) {
       val dir = dirFor(context, styleId)
       val jsonFile = File(dir, "pack.json")
+      val fromDisk = jsonFile.isFile
       val text =
-        if (jsonFile.isFile) {
-          jsonFile.readText()
+        if (fromDisk) {
+          runCatching { jsonFile.readText() }.getOrNull().orEmpty()
         } else {
           try {
-            val body = client.newCall(Request.Builder().url(url).build()).execute().body
-            val downloaded = body?.string()
-            body?.close()
-            if (downloaded.isNullOrBlank()) return@withContext emptyList()
-            dir.mkdirs()
-            jsonFile.writeText(downloaded)
+            val downloaded =
+              client.newCall(Request.Builder().url(url).build()).execute().use { response ->
+                if (!response.isSuccessful) return@withContext emptyList()
+                response.body.string()
+              }
+            if (downloaded.isBlank()) return@withContext emptyList()
             downloaded
+          } catch (e: CancellationException) {
+            throw e
           } catch (_: Exception) {
             return@withContext emptyList()
           }
@@ -121,21 +126,50 @@ object RemoteBadgePacks {
           )
         }
       } catch (_: Exception) {
+        if (fromDisk) {
+          runCatching { jsonFile.delete() }
+        }
         emptyList()
       }
       if (badges.isNotEmpty()) {
+        if (!fromDisk) {
+          runCatching {
+            dir.mkdirs()
+            jsonFile.writeText(text)
+          }
+        }
         cached = styleId to badges
         // Warm the on-disk cache in the background; matching and rendering below
         // never wait on these downloads (a full pack can be hundreds of images).
         backgroundWarm.launch {
           badges.forEach { badge ->
-            val url = badge.remoteUrl ?: return@forEach
+            val badgeUrl = badge.remoteUrl ?: return@forEach
             val file = File(badge.assetPath)
             if (file.isFile && file.length() > 0L) return@forEach
             try {
-              val resp = client.newCall(Request.Builder().url(url).build()).execute()
-              resp.body?.byteStream()?.use { input -> file.outputStream().use { input.copyTo(it) } }
-              resp.close()
+              client.newCall(Request.Builder().url(badgeUrl).build()).execute().use { resp ->
+                if (!resp.isSuccessful) return@use
+                file.parentFile?.mkdirs()
+                val tempFile = File(dir, "${file.name}.tmp")
+                try {
+                  resp.body.byteStream().use { input ->
+                    tempFile.outputStream().use { input.copyTo(it) }
+                  }
+                  if (tempFile.length() > 0L) {
+                    if (!tempFile.renameTo(file)) {
+                      tempFile.copyTo(file, overwrite = true)
+                      tempFile.delete()
+                    }
+                  } else {
+                    tempFile.delete()
+                  }
+                } catch (t: Throwable) {
+                  runCatching { tempFile.delete() }
+                  throw t
+                }
+              }
+            } catch (e: CancellationException) {
+              throw e
             } catch (_: Exception) {
               // Left un-cached: the composable falls back to the remote URL.
             }

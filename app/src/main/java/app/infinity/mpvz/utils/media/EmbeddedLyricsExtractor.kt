@@ -13,6 +13,7 @@ import android.util.Log
 import app.infinity.mpvz.domain.lyrics.Lyrics
 import app.infinity.mpvz.domain.lyrics.LyricsSourceType
 import app.infinity.mpvz.ui.player.PlaybackSession
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -24,6 +25,20 @@ internal fun isRemoteHttpMediaPath(mediaPath: String): Boolean {
   val scheme = mediaPath.substring(0, schemeSeparator)
   return scheme.equals("http", ignoreCase = true) || scheme.equals("https", ignoreCase = true)
 }
+
+internal fun isEphemeralFdMediaPath(mediaPath: String): Boolean {
+  val schemeSeparator = mediaPath.indexOf(':')
+  if (schemeSeparator <= 0) return false
+
+  val scheme = mediaPath.substring(0, schemeSeparator)
+  return scheme.equals("fd", ignoreCase = true) || scheme.equals("fdclose", ignoreCase = true)
+}
+
+internal fun selectDurableLyricsMediaPath(vararg candidates: String?): String? =
+  candidates
+    .asSequence()
+    .mapNotNull { it?.trim()?.takeIf(String::isNotEmpty) }
+    .firstOrNull { !isEphemeralFdMediaPath(it) }
 
 object EmbeddedLyricsExtractor {
   private const val TAG = "EmbeddedLyricsExtractor"
@@ -51,9 +66,10 @@ object EmbeddedLyricsExtractor {
       }
     }
 
-    // MPV metadata has already been checked. Avoid opening remote media again during playback.
-    if (isRemoteHttpMediaPath(mediaPath)) {
-      Log.d(TAG, "Skipping embedded file probing for remote media")
+    // MPV metadata has already been checked. Avoid opening remote media or single-use
+    // libmpv fd/fdclose descriptors with File/MediaMetadataRetriever during playback.
+    if (isRemoteHttpMediaPath(mediaPath) || isEphemeralFdMediaPath(mediaPath)) {
+      Log.d(TAG, "Skipping embedded file probing for non-file media source")
       return@withContext null
     }
 
@@ -68,8 +84,10 @@ object EmbeddedLyricsExtractor {
     }
 
     // 4. Fallback to MediaMetadataRetriever (for supported platforms)
-    runCatching {
-      val retriever = MediaMetadataRetriever()
+    var retriever: MediaMetadataRetriever? = null
+    try {
+      val activeRetriever = MediaMetadataRetriever()
+      retriever = activeRetriever
       val cleanPath = when {
         mediaPath.startsWith("file://") -> mediaPath.removePrefix("file://")
         mediaPath.startsWith("content://") -> null
@@ -77,14 +95,19 @@ object EmbeddedLyricsExtractor {
       }
 
       if (cleanPath != null) {
-        retriever.setDataSource(cleanPath)
+        activeRetriever.setDataSource(cleanPath)
       } else {
-        retriever.setDataSource(context, Uri.parse(mediaPath))
+        val uri = Uri.parse(mediaPath)
+        val pfd = runCatching { context.contentResolver.openFileDescriptor(uri, "r") }.getOrNull()
+        if (pfd != null) {
+          pfd.use { activeRetriever.setDataSource(it.fileDescriptor) }
+        } else {
+          activeRetriever.setDataSource(context, uri)
+        }
       }
 
       // Key 1000 represents METADATA_KEY_LYRICS in vendor MediaMetadataRetriever extensions
-      val rawLyrics = retriever.extractMetadata(1000)
-      retriever.release()
+      val rawLyrics = activeRetriever.extractMetadata(1000)
 
       if (!rawLyrics.isNullOrBlank()) {
         val parsed = LyricsUtils.parseLyrics(rawLyrics, sourceType = LyricsSourceType.EMBEDDED)
@@ -93,8 +116,12 @@ object EmbeddedLyricsExtractor {
           return@withContext parsed
         }
       }
-    }.onFailure {
-      Log.d(TAG, "MediaMetadataRetriever lyrics extraction failed: ${it.message}")
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      Log.d(TAG, "MediaMetadataRetriever lyrics extraction failed: ${e.message}")
+    } finally {
+      runCatching { retriever?.release() }
     }
 
     null
@@ -148,10 +175,15 @@ object EmbeddedLyricsExtractor {
     }.getOrNull()
   }
 
-  private fun extractLyricsFromStream(inputStream: java.io.InputStream): String? {
+  internal fun extractLyricsFromStream(inputStream: java.io.InputStream): String? {
     try {
       val header = ByteArray(10)
-      if (inputStream.read(header) < 10) return null
+      var headerRead = 0
+      while (headerRead < header.size) {
+        val count = inputStream.read(header, headerRead, header.size - headerRead)
+        if (count == -1) return null
+        headerRead += count
+      }
       if (header[0] != 'I'.code.toByte() || header[1] != 'D'.code.toByte() || header[2] != '3'.code.toByte()) return null
 
       val majorVersion = header[3].toInt() and 0xFF
@@ -180,12 +212,14 @@ object EmbeddedLyricsExtractor {
             ((tagData[offset + 1].toInt() and 0x7F) shl 14) or
             ((tagData[offset + 2].toInt() and 0x7F) shl 7) or
             (tagData[offset + 3].toInt() and 0x7F)
+          if (extSize < 0 || extSize > tagSize - offset) return null
           offset += extSize
         } else if (majorVersion == 3 && offset + 4 <= tagSize) {
           val extSize = ((tagData[offset].toInt() and 0xFF) shl 24) or
             ((tagData[offset + 1].toInt() and 0xFF) shl 16) or
             ((tagData[offset + 2].toInt() and 0xFF) shl 8) or
             (tagData[offset + 3].toInt() and 0xFF)
+          if (extSize < 0 || extSize > tagSize - offset - 4) return null
           offset += extSize + 4
         }
       }
@@ -215,8 +249,8 @@ object EmbeddedLyricsExtractor {
         }
 
         val frameStart = offset + headerLen
+        if (frameSize <= 0 || frameStart > tagSize || frameSize > tagSize - frameStart) break
         val frameEnd = frameStart + frameSize
-        if (frameEnd > tagSize || frameSize <= 0) break
 
         if (frameId == "USLT" || frameId == "ULT") {
           val encodingByte = tagData[frameStart].toInt() and 0xFF
