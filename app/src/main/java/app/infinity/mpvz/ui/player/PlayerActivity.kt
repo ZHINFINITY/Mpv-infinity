@@ -688,6 +688,8 @@ class PlayerActivity :
     nativeEngineOrNull()?.setSpeed(speed, audioPreferences.audioPitchCorrection.get())
   }
 
+  override fun nativeAudioSessionId(): Int = nativeEngineOrNull()?.audioSessionId() ?: 0
+
   override fun nativeSetRepeatMode(repeatMode: RepeatMode) {
     nativeEngineOrNull()?.setRepeatMode(repeatMode)
   }

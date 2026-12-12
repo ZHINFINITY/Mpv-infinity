@@ -18,6 +18,7 @@ import android.media.AudioManager
 import android.net.Uri
 import android.os.BatteryManager
 import android.os.Build
+import android.os.Looper
 import android.os.SystemClock
 import `is`.xyz.mpv.MPVNode
 import android.provider.OpenableColumns
@@ -74,12 +75,9 @@ import app.infinity.mpvz.ui.player.anime4k.clearAnime4KShaders
 import app.infinity.mpvz.ui.player.anime4k.selectRuntimeStableAnime4K
 import app.infinity.mpvz.ui.player.controls.components.sheets.EQ_MAX_DB
 import app.infinity.mpvz.ui.player.controls.components.sheets.EQ_MIN_DB
-import app.infinity.mpvz.ui.player.controls.components.sheets.EqualizerFilterKind
 import app.infinity.mpvz.ui.player.controls.components.sheets.EqualizerMode
 import app.infinity.mpvz.ui.player.controls.components.sheets.EqualizerPreset
 import app.infinity.mpvz.ui.player.controls.components.sheets.EqualizerState
-import app.infinity.mpvz.ui.player.controls.components.sheets.activeFilters
-import app.infinity.mpvz.ui.player.controls.components.sheets.recommendedPreampDb
 import app.infinity.mpvz.ui.player.ytdlp.YtdlpManager
 import app.infinity.mpvz.ui.player.screenshot.ScreenshotSaver
 import app.infinity.mpvz.ui.player.screenshot.ScreenshotSettings
@@ -712,9 +710,14 @@ class PlayerViewModel(
   fun setNativeEngineActive(active: Boolean) {
     activePlaybackEngine.value = if (active) PlaybackEngineMode.NATIVE else PlaybackEngineMode.MPV
     if (active) nativeChapters.value = emptyList()
+    syncHardwareAudioFx()
   }
 
   fun setNativeTracks(snapshot: NativePlaybackSnapshot) {
+    // The audio session only exists after the engine allocated its audio track, which happens
+    // after setNativeEngineActive(true) has already synced once. Snapshots are published on
+    // engine state changes, so re-sync here to attach hardware AudioFx once a real session exists.
+    syncHardwareAudioFx()
     nativeSubtitleTracks.value = snapshot.subtitleTracks.mapIndexedNotNull { index, track ->
       if (track.external) return@mapIndexedNotNull null
       TrackNode(
@@ -1451,18 +1454,46 @@ class PlayerViewModel(
     }
   }
 
+  private fun syncHardwareAudioFx() {
+    val apply: () -> Unit = {
+      // Read the state, host and engine again on the main thread: a background caller can be
+      // superseded by a newer preference change before this runs, and applying the captured value
+      // would re-enable effects the user just disabled. The host may also still be unattached on
+      // a cold launch when the first snapshot arrives.
+      val state = equalizerState.value
+      val host = hostReference.get()
+      val useHardwareAudioFx =
+        AudioFilterPolicy.shouldUseHardwareAudioFx(
+          nativeEngineActive = host?.isNativeEngineActive() == true,
+          equalizerEnabled = state.isEnabled,
+        )
+      audioEqualizerManager.updateState(
+        enabled = useHardwareAudioFx,
+        bandGains = if (useHardwareAudioFx) state.bandGains.map { it.roundToInt() } else emptyList(),
+        volumeBoostDb = if (useHardwareAudioFx) state.volumeBoostDb else 0,
+        sessionId = if (useHardwareAudioFx) host?.nativeAudioSessionId() ?: 0 else 0,
+      )
+    }
+    // Media3 verifies the application thread inside getAudioSessionId(), so the session read must
+    // happen on the main thread: the playback-state collector that reaches this runs on a
+    // background dispatcher and used to read the session there.
+    if (Looper.myLooper() == Looper.getMainLooper()) {
+      apply()
+    } else {
+      viewModelScope.launch(Dispatchers.Main.immediate) { apply() }
+    }
+  }
+
   fun applyEqualizerMpvFilters(immediate: Boolean = false) {
     val state = equalizerState.value
     persistEqualizerState(state)
 
-    // 1. Hardware Android AudioFx (Equalizer & LoudnessEnhancer matching AFinity)
-    audioEqualizerManager.updateState(
-      enabled = state.isEnabled,
-      bandGains = state.bandGains.map { it.roundToInt() },
-      volumeBoostDb = state.volumeBoostDb,
-    )
+    // 1. Hardware Android AudioFx applies only when Native Media3 is active. When MPV is
+    // active, its lavfi graph owns the entire EQ and boost curve so AudioFx never stacks
+    // a second device-dependent EQ or loudness enhancer on top of MPV output.
+    syncHardwareAudioFx()
 
-    // 2. MPV Audio Filter Fallback
+    // 2. MPV Audio Filter Chain
     // Changing MPV "af" filter property during playback causes MPV to recreate audio filter graph.
     // Debouncing while dragging prevents audio stutter/breaking.
     equalizerMpvDebounceJob?.cancel()
@@ -1494,58 +1525,16 @@ class PlayerViewModel(
   }
 
   private fun updateMpvAfProperty(state: EqualizerState) {
-    val filterList = mutableListOf<String>()
-
-    // 1. Preserve custom af filters from mpv.conf
-    val customAf = getCustomMpvAf()
-    if (customAf.isNotBlank()) {
-      filterList.add(customAf)
-    }
-
-    // 2. Dynamic Range Compression (DRC) / Night Mode
-    if (audioPreferences.drcEnabled.get()) {
-      filterList.add("lavfi=[acompressor=threshold=-20dB:ratio=4:attack=5:release=50:makeup=2]")
-    }
-
-    // 3. Volume Normalization (dynaudnorm)
-    if (audioPreferences.volumeNormalization.get()) {
-      filterList.add("dynaudnorm")
-    }
-
-    // 4. Reverse Stereo filter
-    if (audioPreferences.audioChannels.get() == AudioChannels.ReverseStereo) {
-      filterList.add("pan=[stereo|c0=c1|c1=c0]")
-    }
-
-    // 5. Equalizer filters (if enabled). One lavfi graph owns the whole curve so Android AudioFx
-    // does not stack a second, device-dependent EQ on top of it.
-    if (state.isEnabled) {
-      val filters = state.activeFilters()
-      val outputGain = state.recommendedPreampDb() + state.volumeBoostDb
-      if (kotlin.math.abs(outputGain) >= 0.01f) {
-        filterList.add("volume=volume=${formatEqualizerNumber(outputGain)}dB")
-      }
-      if (filters.isNotEmpty()) {
-        val graph =
-          filters.joinToString(",") { filter ->
-            val gain = formatEqualizerNumber(filter.gainDb)
-            val q = formatEqualizerNumber(filter.q)
-            when (filter.kind) {
-              EqualizerFilterKind.BELL -> "equalizer=f=${filter.frequencyHz}:t=q:w=$q:g=$gain"
-              EqualizerFilterKind.LOW_SHELF -> "bass=f=${filter.frequencyHz}:t=q:w=$q:g=$gain"
-              EqualizerFilterKind.HIGH_SHELF -> "treble=f=${filter.frequencyHz}:t=q:w=$q:g=$gain"
-            }
-          }
-        filterList.add("lavfi=[$graph]")
-      }
-    }
-
-    val afString = filterList.joinToString(",")
+    val afString =
+      AudioFilterPolicy.buildMpvAudioFilterChain(
+        customAf = getCustomMpvAf(),
+        drcEnabled = audioPreferences.drcEnabled.get(),
+        volumeNormalization = audioPreferences.volumeNormalization.get(),
+        reverseStereo = audioPreferences.audioChannels.get() == AudioChannels.ReverseStereo,
+        equalizerState = state,
+      )
     PlaybackSession.setPropertyString("af", afString)
   }
-
-  private fun formatEqualizerNumber(value: Float): String =
-    String.format(java.util.Locale.US, "%.2f", value).trimEnd('0').trimEnd('.')
 
   fun updateAlbumArtBounds(rect: android.graphics.Rect?) {
     albumArtBounds.value = rect
@@ -5616,8 +5605,15 @@ class PlayerViewModel(
 
   fun setPlaybackSpeed(speed: Float) {
     val clamped = speed.coerceIn(0.25f, 8f)
-    if (host.isNativeEngineActive()) host.nativeSetSpeed(clamped)
-    else PlaybackSession.setPropertyFloat("speed", clamped)
+    val attachedHost = hostReference.get()
+    if (attachedHost?.isNativeEngineActive() == true) {
+      if (kotlin.math.abs(attachedHost.nativePlaybackSpeed() - clamped) < 0.001f) return
+      attachedHost.nativeSetSpeed(clamped)
+    } else {
+      val currentSpeed = PlaybackSession.getPropertyFloat("speed")
+      if (currentSpeed != null && kotlin.math.abs(currentSpeed - clamped) < 0.001f) return
+      PlaybackSession.setPropertyFloat("speed", clamped)
+    }
   }
 
   fun isNativePlaying(): Boolean = host.isNativePlaying()

@@ -26,6 +26,7 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.TrackSelectionParameters
 import androidx.media3.common.VideoSize
+import androidx.media3.common.util.UnstableApi
 import androidx.media3.common.Timeline
 import androidx.media3.exoplayer.SeekParameters
 import androidx.media3.common.TrackSelectionOverride
@@ -1890,12 +1891,20 @@ class NativeMedia3Engine internal constructor(
     if (loopASeconds != null && loopBSeconds != null) loopHandler.post(loopRunnable)
   }
 
+  @androidx.annotation.OptIn(UnstableApi::class)
+  fun audioSessionId(): Int = player.audioSessionId.takeIf { it > 0 } ?: 0
+
   fun setSpeed(speed: Float, pitchCorrection: Boolean = true) {
     // Keep Native aligned with the shared speed sheet and ViewModel, both of which support up to
     // 8x. The old 4x clamp made the 4x-8x presets appear selectable but silently ineffective.
     val clampedSpeed = speed.coerceIn(0.25f, 8f)
+    val targetPitch = if (pitchCorrection) 1f else clampedSpeed
+    val current = player.playbackParameters
+    if (kotlin.math.abs(current.speed - clampedSpeed) < 0.001f && kotlin.math.abs(current.pitch - targetPitch) < 0.001f) {
+      return
+    }
     player.setPlaybackParameters(
-      PlaybackParameters(clampedSpeed, if (pitchCorrection) 1f else clampedSpeed),
+      PlaybackParameters(clampedSpeed, targetPitch),
     )
     publishSnapshot()
   }
