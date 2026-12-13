@@ -61,7 +61,7 @@ class SyncplayClient {
         disconnect()
         throw e
       } catch (e: Exception) {
-        Log.e(tag, "Connection failed", e)
+        logError("Connection failed", e)
         disconnect()
         false
       }
@@ -82,13 +82,15 @@ class SyncplayClient {
           } catch (e: CancellationException) {
             throw e
           } catch (e: Exception) {
-            Log.e(tag, "Failed to parse message: $line", e)
+            logError("Failed to parse message: $line", e)
           }
         }
       } catch (e: CancellationException) {
         throw e
       } catch (e: Exception) {
-        Log.e(tag, "Listen error", e)
+        if (socket === listeningSocket) {
+          logError("Listen error", e)
+        }
       } finally {
         if (socket === listeningSocket) {
           disconnect()
@@ -111,7 +113,7 @@ class SyncplayClient {
       } catch (e: CancellationException) {
         throw e
       } catch (e: Exception) {
-        Log.e(tag, "Send error", e)
+        logError("Send error", e)
         disconnect()
         false
       }
@@ -129,7 +131,7 @@ class SyncplayClient {
     try {
       activeSocket?.close()
     } catch (e: Exception) {
-      Log.e(tag, "Close error", e)
+      logError("Close error", e)
     }
     runCatching { activeWriter?.close() }
     runCatching { activeReader?.close() }
@@ -138,6 +140,10 @@ class SyncplayClient {
   fun isConnected(): Boolean {
     val activeSocket = socket ?: return false
     return activeSocket.isConnected && !activeSocket.isClosed
+  }
+
+  private fun logError(message: String, error: Throwable) {
+    runCatching { Log.e(tag, message, error) }
   }
 
   private companion object {

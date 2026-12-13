@@ -78,7 +78,7 @@ class SyncplayClientTest {
   }
 
   @Test
-  fun disconnectUnblocksActiveListenWithoutDeadlock() = runBlocking {
+  fun disconnectUnblocksActiveListenWithoutDeadlock(): Unit = runBlocking {
     ServerSocket(0, 1, InetAddress.getByName("127.0.0.1")).use { server ->
       server.soTimeout = 5_000
       val peerConnected = CountDownLatch(1)
@@ -100,7 +100,8 @@ class SyncplayClientTest {
         delay(100)
         // Closing reader before socket would deadlock here waiting on readLine()'s lock.
         withTimeout(3_000) {
-          client.disconnect()
+          val disconnectJob = launch(Dispatchers.IO) { client.disconnect() }
+          disconnectJob.join()
           listenJob.join()
         }
         assertFalse(client.isConnected())
