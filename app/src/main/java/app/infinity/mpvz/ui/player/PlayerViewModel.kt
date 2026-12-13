@@ -6737,22 +6737,25 @@ class PlayerViewModel(
     _isSnapshotLoading.value = true
     viewModelScope.launch(Dispatchers.IO) {
       try {
-        ScreenshotSaver
-          .save(
-            context = context,
-            settings = settings,
-            includeSubtitles = includeSubtitles,
-            useNativeCapture = useNative,
-            metadata = metadata,
-          ).getOrThrow()
+        val saved =
+          ScreenshotSaver
+            .save(
+              context = context,
+              settings = settings,
+              includeSubtitles = includeSubtitles,
+              useNativeCapture = useNative,
+              metadata = metadata,
+            ).getOrThrow()
         withContext(Dispatchers.Main) {
           Toast
             .makeText(
               context,
-              context.getString(R.string.player_sheets_frame_navigation_snapshot_saved),
+              ScreenshotSaver.formatSavedToastMessage(context, saved),
               Toast.LENGTH_SHORT,
             ).show()
         }
+      } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
       } catch (e: Exception) {
         withContext(Dispatchers.Main) {
           Toast

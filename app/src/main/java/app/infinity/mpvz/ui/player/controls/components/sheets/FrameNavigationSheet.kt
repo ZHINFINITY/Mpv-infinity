@@ -255,11 +255,11 @@ fun FrameNavigationSheet(
               )
             }
           result
-            .onSuccess {
+            .onSuccess { saved ->
               Toast
                 .makeText(
                   context,
-                  context.getString(R.string.player_sheets_frame_navigation_snapshot_saved),
+                  ScreenshotSaver.formatSavedToastMessage(context, saved),
                   Toast.LENGTH_SHORT,
                 ).show()
             }.onFailure { error ->

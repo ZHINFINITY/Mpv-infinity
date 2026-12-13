@@ -945,7 +945,12 @@ object PlayerPreferencesScreen : Screen {
                 title = { Text(stringResource(R.string.settings_player_screenshot_folder)) },
                 summary = {
                   Text(
-                    screenshotFolderUri.ifBlank { "Pictures/mpvSnaps (default)" },
+                    if (screenshotFolderUri.isBlank()) {
+                      "Pictures/mpvSnaps (default)"
+                    } else {
+                      app.infinity.mpvz.ui.player.screenshot.ScreenshotSaver
+                        .formatFolderDisplayLabel(screenshotFolderUri)
+                    },
                     color = MaterialTheme.colorScheme.outline,
                   )
                 },

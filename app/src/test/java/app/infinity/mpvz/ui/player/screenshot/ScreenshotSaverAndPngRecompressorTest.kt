@@ -141,9 +141,67 @@ class ScreenshotSaverAndPngRecompressorTest {
 
     // Overlapping snapshot taps are guarded, and FrameNavigationSheet forwards native capture state.
     assertTrue(viewModel.contains("snapshotInFlight.compareAndSet(false, true)"))
+    assertTrue(viewModel.contains("ScreenshotSaver.formatSavedToastMessage(context, saved)"))
     assertTrue(frameSheet.contains("if (isSnapshotLoading) return@FrameReviewOverlay"))
     assertTrue(frameSheet.contains("useNativeCapture = useNativeCapture"))
+    assertTrue(frameSheet.contains("ScreenshotSaver.formatSavedToastMessage(context, saved)"))
     assertTrue(sheets.contains("useNativeCapture = viewModel.isNativeEngineActive()"))
+  }
+
+  @Test
+  fun customScreenshotFolderLabelAndSavedToastReflectSelectedDestination() {
+    assertEquals(
+      "Pictures/mpvSnaps",
+      ScreenshotSaver.formatFolderDisplayLabel(""),
+    )
+    assertEquals(
+      "Pictures/Anime+Snaps",
+      ScreenshotSaver.formatFolderDisplayLabel(
+        "content://com.android.externalstorage.documents/tree/primary%3APictures%2FAnime+Snaps",
+      ),
+    )
+    assertEquals(
+      "Download/Mpv\u221E",
+      ScreenshotSaver.formatFolderDisplayLabel(
+        "content://com.android.externalstorage.documents/tree/primary%3ADownload%2FMpv%E2%88%9E",
+      ),
+    )
+    assertEquals(
+      "1A2B-3C4D/Shots/Sub",
+      ScreenshotSaver.formatFolderDisplayLabel(
+        "content://com.android.externalstorage.documents/tree/1A2B-3C4D%3AShots%2FSub",
+      ),
+    )
+    assertEquals(
+      "Download/Shots",
+      ScreenshotSaver.formatFolderDisplayLabel(
+        "content://com.android.providers.downloads.documents/tree/raw%3A%2Fstorage%2Femulated%2F0%2FDownload%2FShots",
+      ),
+    )
+    assertEquals(
+      "My Custom Folder",
+      ScreenshotSaver.formatFolderDisplayLabel(
+        folderUri = "content://com.android.providers.downloads.documents/tree/msd%3A42",
+        treeDisplayName = "My Custom Folder",
+      ),
+    )
+
+    assertEquals(
+      "Saved to Pictures/mpvSnaps",
+      ScreenshotSaver.formatSavedToastMessage("Saved to Pictures/mpvSnaps", "Pictures/mpvSnaps"),
+    )
+    assertEquals(
+      "Saved to DCIM/Anime",
+      ScreenshotSaver.formatSavedToastMessage("Saved to Pictures/mpvSnaps", "DCIM/Anime"),
+    )
+    assertEquals(
+      "DCIM/Anime に保存されました",
+      ScreenshotSaver.formatSavedToastMessage("Pictures/mpvSnaps に保存されました", "DCIM/Anime"),
+    )
+    assertEquals(
+      "In DCIM/Anime gespeichert",
+      ScreenshotSaver.formatSavedToastMessage("In Pictures/mpvSnaps gespeichert", "DCIM/Anime"),
+    )
   }
 
   private fun writeSyntheticPng(

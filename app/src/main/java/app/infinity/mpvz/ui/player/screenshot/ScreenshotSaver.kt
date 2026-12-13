@@ -87,10 +87,12 @@ data class ScreenshotSaveResult(
   val displayName: String,
   val uri: Uri?,
   val file: File?,
+  val locationLabel: String = ScreenshotSaver.DEFAULT_SNAPSHOT_LOCATION,
 )
 
 object ScreenshotSaver {
   private const val SNAPSHOT_FOLDER = "mpvSnaps"
+  internal const val DEFAULT_SNAPSHOT_LOCATION = "Pictures/$SNAPSHOT_FOLDER"
   private const val WEBP_LOSSLESS_ANDROID_QUALITY = 75
   private const val SKIA_DEFAULT_PNG_COMPRESSION_LEVEL = 6
 
@@ -632,7 +634,17 @@ object ScreenshotSaver {
         runCatching { target.delete() }
         throw error
       }
-      return ScreenshotSaveResult(displayName = displayName, uri = target.uri, file = null)
+      val locationLabel =
+        formatFolderDisplayLabel(
+          folderUri = folderUri,
+          treeDisplayName = runCatching { tree.name }.getOrNull(),
+        )
+      return ScreenshotSaveResult(
+        displayName = displayName,
+        uri = target.uri,
+        file = null,
+        locationLabel = locationLabel,
+      )
     }
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
       val values =
@@ -674,6 +686,106 @@ object ScreenshotSaver {
       null,
     )
     return ScreenshotSaveResult(displayName = destFile.name, uri = null, file = destFile)
+  }
+
+  internal fun formatFolderDisplayLabel(
+    folderUri: String,
+    treeDisplayName: String? = null,
+  ): String {
+    if (folderUri.isBlank()) return DEFAULT_SNAPSHOT_LOCATION
+    val withoutQueryOrFragment = folderUri.substringBefore('?').substringBefore('#')
+    val isExternalStorageProvider =
+      withoutQueryOrFragment.contains("://com.android.externalstorage.documents/", ignoreCase = true)
+    val treeSegment =
+      withoutQueryOrFragment
+        .substringAfter("/tree/", missingDelimiterValue = "")
+        .substringBefore("/document/")
+        .takeIf { it.isNotBlank() }
+        ?: withoutQueryOrFragment
+          .substringAfter("/document/", missingDelimiterValue = "")
+          .takeIf { it.isNotBlank() }
+    val decodedTree = treeSegment?.let(::percentDecode)?.trim('/')
+    val cleanTreeName = treeDisplayName?.trim()?.takeIf { it.isNotBlank() }
+
+    if (!decodedTree.isNullOrBlank()) {
+      if (decodedTree.startsWith("raw:", ignoreCase = true)) {
+        val rawPath =
+          decodedTree
+            .substring(4)
+            .removePrefix("/storage/emulated/0/")
+            .trim('/')
+        if (rawPath.isNotBlank()) return rawPath
+      }
+      if (isExternalStorageProvider) {
+        val colonIndex = decodedTree.indexOf(':')
+        if (colonIndex >= 0) {
+          val volume = decodedTree.substring(0, colonIndex).trim()
+          val relativePath = decodedTree.substring(colonIndex + 1).trim('/')
+          if (relativePath.isNotBlank()) {
+            return if (volume.equals("primary", ignoreCase = true) || volume.isBlank()) {
+              relativePath
+            } else {
+              "$volume/$relativePath"
+            }
+          }
+          if (cleanTreeName != null) return cleanTreeName
+          if (volume.equals("primary", ignoreCase = true)) return "Internal Storage"
+          if (volume.isNotBlank()) return volume
+        }
+      }
+    }
+
+    if (cleanTreeName != null) return cleanTreeName
+    if (!decodedTree.isNullOrBlank()) return decodedTree
+    val fallbackSegment =
+      withoutQueryOrFragment
+        .trimEnd('/')
+        .substringAfterLast('/')
+        .let(::percentDecode)
+        .trim()
+    return fallbackSegment.ifBlank { folderUri }
+  }
+
+  internal fun formatSavedToastMessage(
+    template: String,
+    locationLabel: String,
+  ): String {
+    if (locationLabel.isBlank() || locationLabel == DEFAULT_SNAPSHOT_LOCATION) return template
+    return if (template.contains(DEFAULT_SNAPSHOT_LOCATION)) {
+      template.replace(DEFAULT_SNAPSHOT_LOCATION, locationLabel)
+    } else {
+      "Saved to $locationLabel"
+    }
+  }
+
+  fun formatSavedToastMessage(
+    context: Context,
+    result: ScreenshotSaveResult,
+  ): String =
+    formatSavedToastMessage(
+      template = context.getString(app.infinity.mpvz.R.string.player_sheets_frame_navigation_snapshot_saved),
+      locationLabel = result.locationLabel,
+    )
+
+  private fun percentDecode(input: String): String {
+    if ('%' !in input) return input
+    val bytes = java.io.ByteArrayOutputStream(input.length)
+    var index = 0
+    while (index < input.length) {
+      val ch = input[index]
+      if (ch == '%' && index + 2 < input.length) {
+        val hi = Character.digit(input[index + 1], 16)
+        val lo = Character.digit(input[index + 2], 16)
+        if (hi >= 0 && lo >= 0) {
+          bytes.write((hi shl 4) or lo)
+          index += 3
+          continue
+        }
+      }
+      bytes.write(ch.toString().toByteArray(Charsets.UTF_8))
+      index++
+    }
+    return bytes.toString(Charsets.UTF_8.name())
   }
 
   private fun uniqueFile(
