@@ -161,6 +161,8 @@ class MusicArtworkPolicyTest {
     assertTrue(musicLibrary.contains("EmbeddedArtworkResolver.decodeTrackArtwork("))
     assertTrue(musicPlayer.contains("MusicArtworkPolicy.shouldPrioritizeEmbeddedArtwork("))
     assertTrue(scanner.contains("MusicArtworkPolicy.isSharedMediaStoreAlbumArtUri("))
+    assertTrue(scanner.contains("EmbeddedArtworkResolver.decodeArtworkBytes(bytes)"))
+    assertFalse(scanner.contains("BitmapFactory.decodeByteArray("))
     assertTrue(service.contains("MusicArtworkPolicy.isSharedMediaStoreAlbumArtUri(artworkUri)"))
     assertTrue(service.contains("MusicArtworkPolicy.selectDurableTrackSource("))
     assertTrue(activity.contains("MusicArtworkPolicy.isSharedMediaStoreAlbumArtUri(itemArtworkUri)"))

@@ -9,7 +9,6 @@ package app.infinity.mpvz.ui.browser.music
 import android.content.ContentUris
 import android.content.Context
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.Build
@@ -367,8 +366,19 @@ object MusicLibraryScanner {
     return albumId.takeIf { it > 0 }?.let { ContentUris.withAppendedId(ALBUM_ART_BASE_URI, it) }
   }
 
+  private fun artworkFile(context: Context, key: String): File {
+    val digest = MessageDigest.getInstance("SHA-256")
+      .digest(key.toByteArray(Charsets.UTF_8))
+      .joinToString("") { "%02x".format(it) }
+    return File(context.filesDir, "music_artwork/$digest.jpg")
+  }
+
   private fun saveArtwork(context: Context, bytes: ByteArray, key: String): Uri? {
-    val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return null
+    val file = artworkFile(context, key)
+    if (file.isFile && file.length() > 0L) return Uri.fromFile(file)
+    val bitmap =
+      app.infinity.mpvz.domain.thumbnail.EmbeddedArtworkResolver.decodeArtworkBytes(bytes)
+        ?: return null
     return try {
       saveArtwork(context, bitmap, key)
     } finally {
@@ -377,10 +387,7 @@ object MusicLibraryScanner {
   }
 
   private fun saveArtwork(context: Context, bitmap: Bitmap, key: String): Uri? {
-    val digest = MessageDigest.getInstance("SHA-256")
-      .digest(key.toByteArray(Charsets.UTF_8))
-      .joinToString("") { "%02x".format(it) }
-    val file = File(context.filesDir, "music_artwork/$digest.jpg")
+    val file = artworkFile(context, key)
     return runCatching {
       file.parentFile?.mkdirs()
       if (!file.isFile || file.length() == 0L) {

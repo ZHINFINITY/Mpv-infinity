@@ -1356,8 +1356,10 @@ private object LocalAlbumArtCache {
   fun peek(key: String): LocalAlbumArtCacheEntry? = synchronized(cache) { cache.get(key) }
 
   fun clear() {
-    synchronized(cache) { cache.evictAll() }
-    _revision.value += 1
+    synchronized(cache) {
+      cache.evictAll()
+      _revision.value += 1
+    }
   }
 
   suspend fun load(
