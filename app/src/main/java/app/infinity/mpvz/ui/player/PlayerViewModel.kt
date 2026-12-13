@@ -1757,9 +1757,18 @@ class PlayerViewModel(
   @Volatile
   private var videoHashGeneration = 0
 
-  // External subtitle tracking
+  internal data class ExternalSubtitleStateSnapshot(
+    val revision: Long,
+    val uris: List<String>,
+    val mpvPathToUri: Map<String, String>,
+  )
+
+  // External subtitle tracking (guarded by externalSubtitleLock because add/remove run on IO
+  // while checkpoints and UI reads can run on Main).
+  private val externalSubtitleLock = Any()
+  private var externalSubtitleRevision: Long = 0L
   private val _externalSubtitles = mutableListOf<String>()
-  val externalSubtitles: List<String> get() = _externalSubtitles.toList()
+  val externalSubtitles: List<String> get() = synchronized(externalSubtitleLock) { _externalSubtitles.toList() }
 
   // Mutex to prevent race-condition duplicates when scan adds multiple subtitle URIs concurrently
   private val subtitleAddMutex = Mutex()
@@ -1769,9 +1778,20 @@ class PlayerViewModel(
   // Mapping from mpv internal path/URI to the original source URI (resolves deletion issues)
   private val mpvPathToUriMap = mutableMapOf<String, String>()
 
-  internal fun originalSubtitleUriForMpvPath(path: String): String? = mpvPathToUriMap[path]
+  internal fun originalSubtitleUriForMpvPath(path: String): String? =
+    synchronized(externalSubtitleLock) { mpvPathToUriMap[path] }
 
-  internal fun snapshotOriginalSubtitleUriByMpvPath(): Map<String, String> = mpvPathToUriMap.toMap()
+  internal fun currentExternalSubtitleRevision(): Long =
+    synchronized(externalSubtitleLock) { externalSubtitleRevision }
+
+  internal fun snapshotExternalSubtitleState(): ExternalSubtitleStateSnapshot =
+    synchronized(externalSubtitleLock) {
+      ExternalSubtitleStateSnapshot(
+        revision = externalSubtitleRevision,
+        uris = _externalSubtitles.toList(),
+        mpvPathToUri = mpvPathToUriMap.toMap(),
+      )
+    }
 
   fun calculateVideoHash(uri: Uri) {
     _videoHash.value = null
@@ -3278,7 +3298,8 @@ class PlayerViewModel(
         nativeExternalSubtitleTracks.value.any { it.externalFilename == uriString }
       // The common URI list is history, not proof that the current renderer has loaded it.
       // A subtitle added in Native still needs sub-add after switching/reloading MPV.
-      if (nativeActive && _externalSubtitles.contains(uriString) && nativeAlreadyRegistered) {
+      val alreadyTracked = synchronized(externalSubtitleLock) { _externalSubtitles.contains(uriString) }
+      if (nativeActive && alreadyTracked && nativeAlreadyRegistered) {
         android.util.Log.d("PlayerViewModel", "Subtitle already tracked, skipping: $uriString")
         return@withLock
       }
@@ -3314,7 +3335,12 @@ class PlayerViewModel(
         if (nativeActive) {
           val attached = withContext(Dispatchers.Main) { hostOrNull?.nativeAddSubtitle(uri, select) == true }
           if (!attached) throw Exception("Native subtitle renderer is not ready")
-          if (!_externalSubtitles.contains(uriString)) _externalSubtitles.add(uriString)
+          synchronized(externalSubtitleLock) {
+            if (!_externalSubtitles.contains(uriString)) {
+              _externalSubtitles.add(uriString)
+              externalSubtitleRevision++
+            }
+          }
           registerNativeExternalSubtitle(uri, fileName, select)
           if (!silent) {
             withContext(Dispatchers.Main) { showToast("$fileName added") }
@@ -3332,22 +3358,31 @@ class PlayerViewModel(
             }
           }
           // Still track it in _externalSubtitles if it's not there
-          if (!_externalSubtitles.contains(uriString)) {
-            _externalSubtitles.add(uriString)
+          synchronized(externalSubtitleLock) {
+            if (!_externalSubtitles.contains(uriString)) {
+              _externalSubtitles.add(uriString)
+              externalSubtitleRevision++
+            }
           }
           return@withLock
         }
 
         // Store mapping for reliable physical deletion later
-        mpvPathToUriMap[mpvPath] = uri.toString()
+        synchronized(externalSubtitleLock) {
+          mpvPathToUriMap[mpvPath] = uri.toString()
+          externalSubtitleRevision++
+        }
 
         withContext(Dispatchers.Main) {
           PlaybackSession.command("sub-add", mpvPath, mode)
         }
 
         // Track external subtitle URI for persistence
-        if (!_externalSubtitles.contains(uriString)) {
-          _externalSubtitles.add(uriString)
+        synchronized(externalSubtitleLock) {
+          if (!_externalSubtitles.contains(uriString)) {
+            _externalSubtitles.add(uriString)
+            externalSubtitleRevision++
+          }
         }
 
         val displayName = fileName.take(30).let { if (fileName.length > 30) "$it..." else it }
@@ -3541,7 +3576,7 @@ class PlayerViewModel(
     targetLanguage: String,
   ) {
     val externalPath = track.externalFilename ?: return
-    val uriString = mpvPathToUriMap[externalPath] ?: externalPath
+    val uriString = originalSubtitleUriForMpvPath(externalPath) ?: externalPath
 
     // Convert file path to proper URI if needed
     val uri =
@@ -4023,7 +4058,13 @@ class PlayerViewModel(
       pendingIntroLookupTitle = null
       videoHashJob?.cancel()
       // Clear external subtitles when media changes
-      _externalSubtitles.clear()
+      synchronized(externalSubtitleLock) {
+        if (_externalSubtitles.isNotEmpty() || mpvPathToUriMap.isNotEmpty()) {
+          _externalSubtitles.clear()
+          mpvPathToUriMap.clear()
+          externalSubtitleRevision++
+        }
+      }
       nativeExternalSubtitleTracks.value = emptyList()
       // Reset subtitle hash when media changes.
       _videoHash.value = null
@@ -4561,14 +4602,19 @@ class PlayerViewModel(
       // If it's external, physically delete the file if we can find its URI
       if (trackToRemove?.external == true && trackToRemove.externalFilename != null) {
         val mpvPath = trackToRemove.externalFilename
-        val originalUriString = mpvPathToUriMap[mpvPath] ?: mpvPath
+        val originalUriString = originalSubtitleUriForMpvPath(mpvPath) ?: mpvPath
         val uri = Uri.parse(originalUriString)
 
         val deleted = wyzieRepository.deleteSubtitleFile(uri)
 
         if (deleted) {
-          _externalSubtitles.remove(originalUriString)
-          mpvPathToUriMap.remove(mpvPath)
+          synchronized(externalSubtitleLock) {
+            val removedUri = _externalSubtitles.remove(originalUriString)
+            val removedPath = mpvPathToUriMap.remove(mpvPath) != null
+            if (removedUri || removedPath) {
+              externalSubtitleRevision++
+            }
+          }
           withContext(Dispatchers.Main) {
             showToast("Subtitle deleted")
           }
@@ -5326,7 +5372,7 @@ class PlayerViewModel(
       // leave sparse-keyframe MP4/MKV files on a black frame. Drag previews always use keyframes.
       val seekMode =
         if (!fast && playerPreferences.usePreciseSeeking.get()) "absolute+exact" else "absolute+keyframes"
-      val recovered =
+      val recoveredTarget =
         if (isCurrentLocalMpvSustainedStall()) {
           PlaybackSession.recoverLocalStalledPlayback(
             expectedGeneration = PlaybackSession.state.value.generation,
@@ -5334,13 +5380,13 @@ class PlayerViewModel(
             seekMode = seekMode,
           )
         } else {
-          false
+          null
         }
-      if (!recovered) {
+      if (recoveredTarget == null) {
         PlaybackSession.command("seek", clampedPosition.toString(), seekMode)
       }
       syncplayManager.updatePlayerState(
-        clampedPosition.toDouble(),
+        recoveredTarget ?: clampedPosition.toDouble(),
         PlaybackSession.getPropertyBoolean("pause") ?: false,
         doSeek = true,
       )

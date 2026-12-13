@@ -1833,14 +1833,14 @@ object PlaybackSession : MPVLib.EventObserver {
     expectedGeneration: Long,
     targetPositionSeconds: Double? = null,
     seekMode: String = "absolute+keyframes",
-  ): Boolean =
+  ): Double? =
     nativeLock.withLock {
       val current = _state.value
       if (!initialized || current.generation != expectedGeneration || current.phase != PlaybackPhase.READY) {
-        return@withLock false
+        return@withLock null
       }
-      val item = current.currentItem ?: return@withLock false
-      if (shouldPauseForCache(item)) return@withLock false
+      val item = current.currentItem ?: return@withLock null
+      if (shouldPauseForCache(item)) return@withLock null
 
       if (!MpvConfigOverridePolicy.isOwnedByMpvConf("cache-pause")) {
         MPVLib.setPropertyString("cache-pause", "no")
@@ -1873,7 +1873,7 @@ object PlaybackSession : MPVLib.EventObserver {
         MPVLib.setPropertyBoolean("pause", false)
       }
       Log.w(TAG, "Recovered stalled local MPV playback gen=$expectedGeneration targetSec=$safeTarget mode=$seekMode vid=$activeVid")
-      true
+      safeTarget
     }
 
   /**

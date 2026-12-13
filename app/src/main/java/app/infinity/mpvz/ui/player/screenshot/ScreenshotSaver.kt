@@ -294,10 +294,31 @@ object ScreenshotSaver {
     destination: Bitmap,
   ): Matrix {
     val overlayToWindow = computeViewToWindowMatrix(overlayView)
-    // Skip negative surface flips when inverting so mirrored/flipped video surfaces do not
-    // invert subtitle text drawn onto the unflipped PixelCopy buffer.
-    val useSurfaceMatrix = surfaceView.scaleX > 0f && surfaceView.scaleY > 0f
-    val surfaceToWindow = computeViewToWindowMatrix(surfaceView, includeSelfMatrix = useSurfaceMatrix)
+    // Strip only negative flip signs from the surface matrix while preserving zoom, pivot,
+    // rotation, and translation so mirrored/flipped video surfaces keep subtitles scaled and
+    // aligned on the unflipped PixelCopy buffer without inverting subtitle text.
+    val unflippedSurfaceMatrix =
+      if (surfaceView.scaleX < 0f || surfaceView.scaleY < 0f) {
+        Matrix().apply {
+          setScale(
+            kotlin.math.abs(surfaceView.scaleX),
+            kotlin.math.abs(surfaceView.scaleY),
+            surfaceView.pivotX,
+            surfaceView.pivotY,
+          )
+          if (surfaceView.rotation != 0f) {
+            postRotate(surfaceView.rotation, surfaceView.pivotX, surfaceView.pivotY)
+          }
+          postTranslate(surfaceView.translationX, surfaceView.translationY)
+        }
+      } else {
+        null
+      }
+    val surfaceToWindow =
+      computeViewToWindowMatrix(
+        view = surfaceView,
+        selfMatrixOverride = unflippedSurfaceMatrix,
+      )
     val windowToSurface = Matrix()
     if (!surfaceToWindow.invert(windowToSurface)) {
       val surfaceLoc = IntArray(2)
@@ -325,14 +346,15 @@ object ScreenshotSaver {
 
   private fun computeViewToWindowMatrix(
     view: View,
-    includeSelfMatrix: Boolean = true,
+    selfMatrixOverride: Matrix? = null,
   ): Matrix {
     val result = Matrix()
     var current: View? = view
-    var applyMatrix = includeSelfMatrix
+    var overrideMatrix = selfMatrixOverride
     while (current != null) {
-      if (applyMatrix && !current.matrix.isIdentity) {
-        result.postConcat(current.matrix)
+      val matrix = overrideMatrix ?: current.matrix
+      if (!matrix.isIdentity) {
+        result.postConcat(matrix)
       }
       result.postTranslate(current.left.toFloat(), current.top.toFloat())
       val parent = current.parent as? View
@@ -340,7 +362,7 @@ object ScreenshotSaver {
         result.postTranslate(-parent.scrollX.toFloat(), -parent.scrollY.toFloat())
       }
       current = parent
-      applyMatrix = true
+      overrideMatrix = null
     }
     return result
   }

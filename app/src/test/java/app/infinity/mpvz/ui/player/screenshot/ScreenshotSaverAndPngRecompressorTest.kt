@@ -131,10 +131,13 @@ class ScreenshotSaverAndPngRecompressorTest {
     // Periodic MPV checkpointing stays MPV-only off Main and guards against media transitions.
     val checkpoint = activity.substringAfter("private fun checkpointPlaybackStateIfNeeded()")
       .substringBefore("private fun currentStreamHistoryAliases(")
+    assertTrue(checkpoint.contains("PlaybackStateSaveCoordinator.nextSequence()"))
+    assertTrue(checkpoint.contains("viewModel.snapshotExternalSubtitleState()"))
     assertTrue(checkpoint.contains("captureMpvCheckpointSnapshot("))
     assertTrue(checkpoint.contains("currentState.generation == expectedGeneration"))
     assertTrue(checkpoint.contains("currentState.activeGeneration == expectedActiveGeneration"))
     assertTrue(checkpoint.contains("currentSaveId == expectedSaveId"))
+    assertTrue(checkpoint.contains("viewModel.currentExternalSubtitleRevision() == expectedSubtitleState.revision"))
 
     // Overlapping snapshot taps are guarded, and FrameNavigationSheet forwards native capture state.
     assertTrue(viewModel.contains("snapshotInFlight.compareAndSet(false, true)"))
