@@ -1128,6 +1128,7 @@ class PlayerViewModel(
   private var lyricsLoadJob: Job? = null
   private var lyricsTranslateJob: Job? = null
   private var lastLyricsLoadRequest: LyricsLoadRequest? = null
+  @Volatile private var activeLyricsCacheKey: Pair<String, String>? = null
 
   fun setEqualizerEnabled(enabled: Boolean) {
     equalizerState.value = equalizerState.value.copy(isEnabled = enabled)
@@ -1185,6 +1186,15 @@ class PlayerViewModel(
     }
   }
 
+  private fun resolveDurableLyricsMediaPath(rawPath: String): String {
+    val currentQueueItem = PlaybackSession.queue.value.currentItem
+    return app.infinity.mpvz.utils.media.selectDurableLyricsMediaPath(
+      currentQueueItem?.favoritePath,
+      currentQueueItem?.originalUri,
+      rawPath,
+    ) ?: rawPath
+  }
+
   fun loadLyricsForCurrentTrack(forceRefresh: Boolean = false) {
     val rawPath = PlaybackSession.getPropertyString("path") ?: PlaybackSession.getPropertyString("stream-open-filename") ?: return
     if (rawPath.isBlank()) return
@@ -1193,12 +1203,7 @@ class PlayerViewModel(
     val isAudioTrack = isAudioOnly.value || currentQueueItem?.isDefinitelyAudioOnly() == true
     if (!forceRefresh && !isAudioTrack) return
 
-    val durablePath =
-      app.infinity.mpvz.utils.media.selectDurableLyricsMediaPath(
-        currentQueueItem?.favoritePath,
-        currentQueueItem?.originalUri,
-        rawPath,
-      ) ?: rawPath
+    val durablePath = resolveDurableLyricsMediaPath(rawPath)
 
     val title = currentMediaTitle.takeIf { it.isNotBlank() }
       ?: PlaybackSession.getPropertyString("metadata/by-key/Title")
@@ -1237,6 +1242,7 @@ class PlayerViewModel(
       val stillCurrentPath = PlaybackSession.getPropertyString("path")
         ?: PlaybackSession.getPropertyString("stream-open-filename")
       if (stillCurrentPath != rawPath) return@launch
+      activeLyricsCacheKey = rawPath to durablePath
 
       val activeIndex = app.infinity.mpvz.utils.media.LyricsUtils.getActiveLineIndex(
         syncedLines = result.activeLyrics?.synced,
@@ -1269,8 +1275,11 @@ class PlayerViewModel(
   }
 
   fun switchLyricsSource(sourceType: app.infinity.mpvz.domain.lyrics.LyricsSourceType) {
-    val path = PlaybackSession.getPropertyString("path") ?: PlaybackSession.getPropertyString("stream-open-filename") ?: return
-    if (path.isBlank()) return
+    val rawPath = PlaybackSession.getPropertyString("path") ?: PlaybackSession.getPropertyString("stream-open-filename") ?: return
+    if (rawPath.isBlank()) return
+    val cacheKey =
+      activeLyricsCacheKey?.takeIf { it.first == rawPath }?.second
+        ?: resolveDurableLyricsMediaPath(rawPath)
 
     val current = lyricsUiState.value
     val autoTranslate = audioPreferences.lyricsAutoTranslate.get()
@@ -1297,6 +1306,11 @@ class PlayerViewModel(
         val duration = PlaybackSession.getPropertyInt("duration") ?: 0
 
         val online = lyricsRepository.fetchOnlineLyrics(title, artist, duration)
+
+        val stillCurrentPath = PlaybackSession.getPropertyString("path")
+          ?: PlaybackSession.getPropertyString("stream-open-filename")
+        if (stillCurrentPath != rawPath) return@launch
+        activeLyricsCacheKey = rawPath to cacheKey
 
         val updatedSources = (current.availableSources + app.infinity.mpvz.domain.lyrics.LyricsSourceType.ONLINE).distinct()
         val activeLyrics = online ?: current.embeddedLyrics
@@ -1325,7 +1339,7 @@ class PlayerViewModel(
       return
     }
 
-    val updatedResult = lyricsRepository.switchSource(path, sourceType)
+    val updatedResult = lyricsRepository.switchSource(cacheKey, sourceType)
     if (updatedResult != null) {
       val activeLyrics = updatedResult.activeLyrics
       val activeIndex = app.infinity.mpvz.utils.media.LyricsUtils.getActiveLineIndex(

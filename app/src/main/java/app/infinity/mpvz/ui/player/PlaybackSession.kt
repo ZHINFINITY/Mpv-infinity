@@ -2400,12 +2400,16 @@ object PlaybackSession : MPVLib.EventObserver {
   private fun suspendVideoTrackForSurfaceLossLocked() {
     val current = _state.value
     if (current.phase !in setOf(PlaybackPhase.READY, PlaybackPhase.BACKGROUND)) return
+    val activeHardwareDecoder = MPVLib.getPropertyString("hwdec-current").orEmpty()
+    val isMediaCodec = activeHardwareDecoder.contains("mediacodec", ignoreCase = true)
+    if (!isMediaCodec && !mutedForTeardown) return
     val activeVid = MPVLib.getPropertyInt("vid") ?: -1
     if (activeVid > 0) {
       suspendedVideoTrack = SuspendedVideoTrack(activeVid, current.generation)
-      // Stop video decoding (both hardware and software decoders) before the ANativeWindow
-      // disappears so mpv does not spin up software decode threads or pile up demuxer queues
-      // against vo=null during exit or background audio playback. Audio remains active.
+      // Stop video decoding before the ANativeWindow disappears when MediaCodec requires it,
+      // or during explicit exit teardown so software decoders do not spawn threads against
+      // vo=null. Keep software-decoded `vid` unchanged across normal surface handoffs so mpv
+      // does not discard cached packets and refetch HTTP data.
       runCatching { MPVLib.setPropertyString("vid", "no") }
     }
   }

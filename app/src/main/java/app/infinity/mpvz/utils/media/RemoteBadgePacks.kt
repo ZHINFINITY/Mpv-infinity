@@ -98,74 +98,36 @@ object RemoteBadgePacks {
             return@withContext emptyList()
           }
         }
-      val badges = try {
-        val root = json.parseToJsonElement(text).jsonObject
-        root["filters"]!!.jsonArray.mapNotNull { element ->
-          val entry = element.jsonObject
-          val id = entry["id"]?.jsonPrimitive?.content ?: return@mapNotNull null
-          val imageUrl = entry["imageURL"]?.jsonPrimitive?.content ?: return@mapNotNull null
-          val enabled = entry["isEnabled"]?.jsonPrimitive?.content?.toBooleanStrictOrNull() ?: true
-          if (!enabled) return@mapNotNull null
-          val file = File(dir, imageUrl.substringAfterLast('/'))
-          val name = entry["name"]?.jsonPrimitive?.content ?: id
-          val rawPattern = entry["pattern"]?.jsonPrimitive?.content ?: return@mapNotNull null
-          // A marker-encoded pattern can never match plain text; fall back to the readable name.
-          val keywords =
-            if (BadgeNameKeywords.isMarkerEncoded(rawPattern)) BadgeNameKeywords.keywordsFor(name)
-            else emptyList()
-          val regex = runCatching { Regex(rawPattern) }.getOrNull()
-          if (regex == null && keywords.isEmpty()) return@mapNotNull null
-          MediaBadge(
-            id = id,
-            name = name,
-            groupId = entry["groupId"]?.jsonPrimitive?.content ?: "",
-            assetPath = file.absolutePath,
-            pattern = regex ?: NEVER_MATCH,
-            remoteUrl = if (file.isFile) null else imageUrl,
-            keywords = keywords,
-          )
-        }
-      } catch (_: Exception) {
+      val parsedBadges = parsePackOrNull(text, dir)
+      if (parsedBadges == null) {
         if (fromDisk) {
           runCatching { jsonFile.delete() }
         }
-        emptyList()
+        return@withContext emptyList()
       }
-      if (badges.isNotEmpty()) {
-        if (!fromDisk) {
-          runCatching {
-            dir.mkdirs()
-            jsonFile.writeText(text)
+      if (!fromDisk) {
+        runCatching {
+          writeFileAtomically(jsonFile) { tempFile ->
+            tempFile.writeText(text)
           }
         }
-        cached = styleId to badges
+      }
+      cached = styleId to parsedBadges
+      if (parsedBadges.isNotEmpty()) {
         // Warm the on-disk cache in the background; matching and rendering below
         // never wait on these downloads (a full pack can be hundreds of images).
         backgroundWarm.launch {
-          badges.forEach { badge ->
+          parsedBadges.forEach { badge ->
             val badgeUrl = badge.remoteUrl ?: return@forEach
             val file = File(badge.assetPath)
             if (file.isFile && file.length() > 0L) return@forEach
             try {
               client.newCall(Request.Builder().url(badgeUrl).build()).execute().use { resp ->
                 if (!resp.isSuccessful) return@use
-                file.parentFile?.mkdirs()
-                val tempFile = File(dir, "${file.name}.tmp")
-                try {
+                writeFileAtomically(file) { tempFile ->
                   resp.body.byteStream().use { input ->
                     tempFile.outputStream().use { input.copyTo(it) }
                   }
-                  if (tempFile.length() > 0L) {
-                    if (!tempFile.renameTo(file)) {
-                      tempFile.copyTo(file, overwrite = true)
-                      tempFile.delete()
-                    }
-                  } else {
-                    tempFile.delete()
-                  }
-                } catch (t: Throwable) {
-                  runCatching { tempFile.delete() }
-                  throw t
                 }
               }
             } catch (e: CancellationException) {
@@ -176,7 +138,63 @@ object RemoteBadgePacks {
           }
         }
       }
-      badges
+      parsedBadges
+    }
+  }
+
+  internal fun parsePackOrNull(text: String, dir: File): List<MediaBadge>? =
+    try {
+      val root = json.parseToJsonElement(text).jsonObject
+      root["filters"]!!.jsonArray.mapNotNull { element ->
+        val entry = element.jsonObject
+        val id = entry["id"]?.jsonPrimitive?.content ?: return@mapNotNull null
+        val imageUrl = entry["imageURL"]?.jsonPrimitive?.content ?: return@mapNotNull null
+        val enabled = entry["isEnabled"]?.jsonPrimitive?.content?.toBooleanStrictOrNull() ?: true
+        if (!enabled) return@mapNotNull null
+        val file = File(dir, imageUrl.substringAfterLast('/'))
+        val name = entry["name"]?.jsonPrimitive?.content ?: id
+        val rawPattern = entry["pattern"]?.jsonPrimitive?.content ?: return@mapNotNull null
+        // A marker-encoded pattern can never match plain text; fall back to the readable name.
+        val keywords =
+          if (BadgeNameKeywords.isMarkerEncoded(rawPattern)) BadgeNameKeywords.keywordsFor(name)
+          else emptyList()
+        val regex = runCatching { Regex(rawPattern) }.getOrNull()
+        if (regex == null && keywords.isEmpty()) return@mapNotNull null
+        MediaBadge(
+          id = id,
+          name = name,
+          groupId = entry["groupId"]?.jsonPrimitive?.content ?: "",
+          assetPath = file.absolutePath,
+          pattern = regex ?: NEVER_MATCH,
+          remoteUrl = if (file.isFile) null else imageUrl,
+          keywords = keywords,
+        )
+      }
+    } catch (_: Exception) {
+      null
+    }
+
+  internal fun writeFileAtomically(dest: File, writeTo: (File) -> Unit): Boolean {
+    val parentDir = dest.parentFile ?: error("Destination has no parent directory: $dest")
+    parentDir.mkdirs()
+    val tempFile = File.createTempFile("badge_${dest.name.take(32)}.", ".tmp", parentDir)
+    return try {
+      writeTo(tempFile)
+      if (tempFile.length() > 0L) {
+        if (!tempFile.renameTo(dest)) {
+          if (!dest.isFile || dest.length() == 0L) {
+            tempFile.copyTo(dest, overwrite = true)
+          }
+          tempFile.delete()
+        }
+        true
+      } else {
+        tempFile.delete()
+        false
+      }
+    } catch (t: Throwable) {
+      runCatching { tempFile.delete() }
+      throw t
     }
   }
 

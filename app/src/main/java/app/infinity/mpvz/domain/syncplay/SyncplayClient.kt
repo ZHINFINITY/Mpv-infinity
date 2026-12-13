@@ -118,19 +118,21 @@ class SyncplayClient {
     }
 
   fun disconnect() {
-    val activeReader = reader
-    val activeWriter = writer
     val activeSocket = socket
+    val activeWriter = writer
+    val activeReader = reader
     socket = null
-    reader = null
     writer = null
-    runCatching { activeReader?.close() }
-    runCatching { activeWriter?.close() }
+    reader = null
+    // Close the socket first so any listen() call blocked in readLine() unblocks immediately
+    // and releases the BufferedReader lock before we close the wrappers.
     try {
       activeSocket?.close()
     } catch (e: Exception) {
       Log.e(tag, "Close error", e)
     }
+    runCatching { activeWriter?.close() }
+    runCatching { activeReader?.close() }
   }
 
   fun isConnected(): Boolean {
