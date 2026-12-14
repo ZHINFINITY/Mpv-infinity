@@ -40,7 +40,6 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -427,8 +426,9 @@ private fun CustomThemeBackdrop(theme: CustomThemeData?, content: @Composable ()
           update = { view -> view.updateThemeEffects(theme) },
         )
       } else {
-        val bitmap by produceState<ImageBitmap?>(initialValue = null, theme.mediaPath) {
-          value =
+        var bitmap by remember(theme.mediaPath) { mutableStateOf<ImageBitmap?>(null) }
+        LaunchedEffect(theme.mediaPath) {
+          bitmap =
             withContext(Dispatchers.IO) {
               decodeSampledThemeBitmap(theme.mediaPath, isVideo = false, maxEdgePx = 1920)?.asImageBitmap()
             }

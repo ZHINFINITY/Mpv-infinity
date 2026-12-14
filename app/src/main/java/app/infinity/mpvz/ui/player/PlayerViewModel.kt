@@ -1477,50 +1477,13 @@ class PlayerViewModel(
     }
   }
 
-  private data class CachedCustomMpvAf(
-    val fromFile: Boolean,
-    val lastModified: Long,
-    val length: Long,
-    val prefText: String?,
-    val parsedAf: String,
-  )
+  private val customMpvAfCache = CustomMpvAfCache()
 
-  @Volatile private var cachedCustomMpvAf: CachedCustomMpvAf? = null
-
-  private fun getCustomMpvAf(): String {
-    val confFile = File(appContext.filesDir, "mpv.conf")
-    val existing = cachedCustomMpvAf
-    if (confFile.isFile) {
-      val lastModified = confFile.lastModified()
-      val length = confFile.length()
-      if (existing != null && existing.fromFile && existing.lastModified == lastModified && existing.length == length) {
-        return existing.parsedAf
-      }
-      val text = runCatching { confFile.readText() }.getOrDefault("")
-      val parsed = MpvConfAudioFilterParser.extractCustomAfFromMpvConf(text)
-      cachedCustomMpvAf = CachedCustomMpvAf(
-        fromFile = true,
-        lastModified = lastModified,
-        length = length,
-        prefText = null,
-        parsedAf = parsed,
-      )
-      return parsed
-    }
-    val prefText = advancedPreferences.mpvConf.get()
-    if (existing != null && !existing.fromFile && existing.prefText == prefText) {
-      return existing.parsedAf
-    }
-    val parsed = MpvConfAudioFilterParser.extractCustomAfFromMpvConf(prefText)
-    cachedCustomMpvAf = CachedCustomMpvAf(
-      fromFile = false,
-      lastModified = 0L,
-      length = 0L,
-      prefText = prefText,
-      parsedAf = parsed,
+  private fun getCustomMpvAf(): String =
+    customMpvAfCache.get(
+      confFile = File(appContext.filesDir, "mpv.conf"),
+      readPrefText = { advancedPreferences.mpvConf.get() },
     )
-    return parsed
-  }
 
   private fun updateMpvAfProperty(state: EqualizerState) {
     val filterList = mutableListOf<String>()

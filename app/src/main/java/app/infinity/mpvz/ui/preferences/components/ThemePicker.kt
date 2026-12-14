@@ -33,7 +33,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -119,8 +118,9 @@ fun ThemePicker(
 @Composable
 private fun CustomThemeRailCard(theme: CustomThemeData, isSelected: Boolean, onClick: (Offset) -> Unit) {
   var cardOrigin by remember { mutableStateOf(Offset.Zero) }
-  val bitmap by produceState<ImageBitmap?>(initialValue = null, theme.mediaPath, theme.isVideo) {
-    value =
+  var bitmap by remember(theme.mediaPath, theme.isVideo) { mutableStateOf<ImageBitmap?>(null) }
+  LaunchedEffect(theme.mediaPath, theme.isVideo) {
+    bitmap =
       withContext(Dispatchers.IO) {
         decodeSampledThemeBitmap(theme.mediaPath, isVideo = theme.isVideo, maxEdgePx = 320)?.asImageBitmap()
       }

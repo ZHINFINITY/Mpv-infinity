@@ -57,9 +57,9 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -387,8 +387,9 @@ private fun ThemeMediaPreview(theme: CustomThemeData, modifier: Modifier = Modif
     if (theme.isVideo) {
           AndroidView(modifier = Modifier.fillMaxSize().graphicsLayer { alpha = theme.visibility }, factory = { context -> CustomThemeVideoView(context).also { it.applyTheme(theme) } }, update = { view -> view.updateThemeEffects(theme) })
     } else {
-      val bitmap by produceState<ImageBitmap?>(initialValue = null, theme.mediaPath) {
-        value =
+      var bitmap by remember(theme.mediaPath) { mutableStateOf<ImageBitmap?>(null) }
+      LaunchedEffect(theme.mediaPath) {
+        bitmap =
           withContext(Dispatchers.IO) {
             decodeSampledThemeBitmap(theme.mediaPath, isVideo = false, maxEdgePx = 1080)?.asImageBitmap()
           }
