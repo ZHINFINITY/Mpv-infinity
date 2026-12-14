@@ -184,17 +184,36 @@ class EmbeddedLyricsExtractorTest {
         .substringBefore("fun translateLyrics(")
     assertTrue(activeLineFn.contains("synchronized(lyricsOperationLock)"))
 
+    val adjustOffsetFn =
+      viewModel.substringAfter("fun adjustLyricsSyncOffset(")
+        .substringBefore("fun resetLyricsSyncOffset(")
+    assertTrue(adjustOffsetFn.indexOf("synchronized(lyricsOperationLock)") < adjustOffsetFn.indexOf("precisePosition.value"))
+
+    val resetOffsetFn =
+      viewModel.substringAfter("fun resetLyricsSyncOffset()")
+        .substringBefore("fun updateLyricsActiveLine(")
+    assertTrue(resetOffsetFn.indexOf("synchronized(lyricsOperationLock)") < resetOffsetFn.indexOf("precisePosition.value"))
+
+    val loadFn =
+      viewModel.substringAfter("fun loadLyricsForCurrentTrack(")
+        .substringBefore("fun switchLyricsSource(")
+    assertTrue(loadFn.contains("LyricsLoadRequest(expectedGeneration, rawPath"))
+    assertTrue(loadFn.contains("abortLyricsLoadIfStillOwnerLocked("))
+    assertTrue(loadFn.contains("displayedLyricsTrack = expectedGeneration to rawPath"))
+
     val switchFn =
       viewModel.substringAfter("fun switchLyricsSource(")
         .substringBefore("fun adjustLyricsSyncOffset(")
-    assertTrue(switchFn.contains("lyricsTranslateOperationId++"))
-    assertTrue(switchFn.contains("isTranslating = false"))
+    assertTrue(switchFn.contains("++lyricsTranslateOperationId"))
+    assertTrue(switchFn.contains("abortLyricsLoadIfStillOwnerLocked("))
+    assertTrue(switchFn.contains("displayedLyricsTrack = expectedGeneration to rawPath"))
 
     val translateFn =
-      viewModel.substringAfter("private fun startLyricsTranslation(")
+      viewModel.substringAfter("fun translateLyrics(")
         .substringBefore("fun toggleLyricsTranslation(")
-    assertTrue(translateFn.contains("val translateOpId = ++lyricsTranslateOperationId"))
-    assertTrue(translateFn.contains("lyricsOperationId != ownerOpId || lyricsTranslateOperationId != translateOpId"))
+    assertTrue(translateFn.contains("val appliedTrack = displayedLyricsTrack ?: return"))
+    assertTrue(translateFn.contains("displayedLyricsEpoch != pending.displayedEpoch"))
+    assertTrue(translateFn.contains("lyricsTranslateOperationId != pending.translateOpId"))
   }
 
   private fun buildId3v23Header(flags: Int, tagSize: Int): ByteArray =
