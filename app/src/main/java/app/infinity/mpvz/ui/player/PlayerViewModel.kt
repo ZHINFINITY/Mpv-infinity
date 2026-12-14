@@ -1477,21 +1477,13 @@ class PlayerViewModel(
     }
   }
 
-  private fun getCustomMpvAf(): String {
-    val confFile = File(appContext.filesDir, "mpv.conf")
-    val text = if (confFile.exists()) {
-      runCatching { confFile.readText() }.getOrDefault("")
-    } else {
-      advancedPreferences.mpvConf.get()
-    }
-    if (text.isBlank()) return ""
-    val afFilters = text.lines()
-      .map { it.trim() }
-      .filter { !it.startsWith("#") && (it.startsWith("af=") || it.startsWith("af =") || it.startsWith("af-add=") || it.startsWith("af-add =") || it.startsWith("af-append=") || it.startsWith("af-append =")) }
-      .map { line -> line.substringAfter("=").trim() }
-      .filter { it.isNotBlank() }
-    return afFilters.joinToString(",")
-  }
+  private val customMpvAfCache = CustomMpvAfCache()
+
+  private fun getCustomMpvAf(): String =
+    customMpvAfCache.get(
+      confFile = File(appContext.filesDir, "mpv.conf"),
+      readPrefText = { advancedPreferences.mpvConf.get() },
+    )
 
   private fun updateMpvAfProperty(state: EqualizerState) {
     val filterList = mutableListOf<String>()

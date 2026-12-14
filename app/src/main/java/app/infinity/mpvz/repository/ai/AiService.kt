@@ -51,6 +51,11 @@ class AiService(
      * the free Google endpoints from rate-limiting while cutting the wait to a fraction.
      */
     private const val TRANSLATION_CONCURRENCY = 4
+    private val NEWLINE_RUN_REGEX = Regex("[\\r\\n]+")
+    private val PARAGRAPH_SPLIT_REGEX = Regex("\n{2,}")
+    private val TTML_PARAGRAPH_REGEX = Regex("<p\\b[^>]*>.*?</p>", RegexOption.DOT_MATCHES_ALL)
+    private val INVALID_FILENAME_CHARS_REGEX = Regex("[\\u0000-\\u001F\\u007F/\\\\:*?\"<>|]")
+    private val WHITESPACE_RUN_REGEX = Regex("\\s+")
   }
 
   private val clients: Map<AiProvider, AiClient> =
@@ -215,7 +220,7 @@ class AiService(
       val result = generateWithAi(fileTitle, AiTask.SUBTITLE_FORMAT)
       result.mapCatching {
         extractTaskValue(it, listOf("query", "title", "name", "output"))
-          .replace(Regex("[\\r\\n]+"), " ")
+          .replace(NEWLINE_RUN_REGEX, " ")
           .trim()
           .ifBlank { throw IllegalStateException("AI returned an empty search title") }
       }
@@ -327,9 +332,9 @@ class AiService(
         val chunks =
           when (fmt) {
             "srt", "vtt", "sbv", "srv1", "srv2", "srv3" ->
-              normalizedContent.split(Regex("\n{2,}")).map(String::trim).filter { it.isNotBlank() }
+              normalizedContent.split(PARAGRAPH_SPLIT_REGEX).map(String::trim).filter { it.isNotBlank() }
             "ttml", "dfxp", "itt", "imsc" ->
-              Regex("<p\\b[^>]*>.*?</p>", RegexOption.DOT_MATCHES_ALL)
+              TTML_PARAGRAPH_REGEX
                 .findAll(normalizedContent)
                 .map { it.value }
                 .toList()
@@ -414,7 +419,7 @@ class AiService(
         val chunks =
           when (fmt) {
             "srt", "vtt", "sbv", "srv1", "srv2", "srv3" ->
-              content.split(Regex("\\n{2,}")).map(String::trim).filter { it.isNotBlank() }
+              content.split(PARAGRAPH_SPLIT_REGEX).map(String::trim).filter { it.isNotBlank() }
             else -> content.lines().filter { it.isNotBlank() }
           }
         if (chunks.isEmpty()) {
@@ -721,8 +726,8 @@ class AiService(
 
   private fun sanitizeFileName(value: String): String =
     value
-      .replace(Regex("[\\u0000-\\u001F\\u007F/\\\\:*?\"<>|]"), " ")
-      .replace(Regex("\\s+"), " ")
+      .replace(INVALID_FILENAME_CHARS_REGEX, " ")
+      .replace(WHITESPACE_RUN_REGEX, " ")
       .trim(' ', '.')
       .take(180)
       .trimEnd(' ', '.')

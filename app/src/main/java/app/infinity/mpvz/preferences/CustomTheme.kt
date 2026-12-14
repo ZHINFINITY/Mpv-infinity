@@ -4,8 +4,10 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.media.MediaMetadataRetriever
+import android.os.Build
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
+import app.infinity.mpvz.domain.thumbnail.ThumbnailDecodePolicy
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -62,18 +64,53 @@ fun copyThemeMedia(context: Context, source: android.net.Uri, isVideo: Boolean):
   return target
 }
 
-fun sampleThemeColors(file: File, isVideo: Boolean): Triple<Int, Int, Int> {
-  val bitmap: Bitmap? = if (isVideo) {
-    MediaMetadataRetriever().run {
-      setDataSource(file.absolutePath)
-      getFrameAtTime(0L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC).also { release() }
+fun decodeSampledThemeBitmap(
+  mediaPath: String,
+  isVideo: Boolean,
+  maxEdgePx: Int = 1920,
+): Bitmap? {
+  if (mediaPath.isBlank()) return null
+  val file = File(mediaPath)
+  if (!file.isFile || !file.canRead()) return null
+  return if (isVideo) {
+    val retriever = MediaMetadataRetriever()
+    try {
+      retriever.setDataSource(file.absolutePath)
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1 && maxEdgePx > 0) {
+        retriever.getScaledFrameAtTime(
+          0L,
+          MediaMetadataRetriever.OPTION_CLOSEST_SYNC,
+          maxEdgePx,
+          maxEdgePx,
+        )
+      } else {
+        retriever.getFrameAtTime(0L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+      }
+    } catch (_: Exception) {
+      null
+    } finally {
+      runCatching { retriever.release() }
     }
-  } else BitmapFactory.decodeFile(file.absolutePath)
+  } else {
+    runCatching {
+      val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+      BitmapFactory.decodeFile(file.absolutePath, bounds)
+      if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return@runCatching null
+      val options = BitmapFactory.Options().apply {
+        inSampleSize = ThumbnailDecodePolicy.sampleSize(bounds.outWidth, bounds.outHeight, maxEdgePx)
+      }
+      BitmapFactory.decodeFile(file.absolutePath, options)
+    }.getOrNull()
+  }
+}
+
+fun sampleThemeColors(file: File, isVideo: Boolean): Triple<Int, Int, Int> {
+  val bitmap: Bitmap? = decodeSampledThemeBitmap(file.absolutePath, isVideo, maxEdgePx = 128)
   if (bitmap == null) return Triple(Color(0xFF6750A4).toArgb(), Color(0xFF1C1B1F).toArgb(), Color.White.toArgb())
   val scaled = Bitmap.createScaledBitmap(bitmap, 1, 1, true)
   val color = scaled.getPixel(0, 0)
   if (scaled !== bitmap) scaled.recycle()
-  if (bitmap.isMutable) bitmap.recycle()
+  if (!bitmap.isRecycled) bitmap.recycle()
   val red = android.graphics.Color.red(color)
   val green = android.graphics.Color.green(color)
   val blue = android.graphics.Color.blue(color)
@@ -89,17 +126,22 @@ fun sampleThemeColors(file: File, isVideo: Boolean): Triple<Int, Int, Int> {
 
 fun sampleMediaAspectRatio(file: File, isVideo: Boolean): Float {
   if (isVideo) {
-    return MediaMetadataRetriever().runCatching {
-      setDataSource(file.absolutePath)
-      val width = extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toFloatOrNull() ?: 1f
-      val height = extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toFloatOrNull() ?: 1f
-      release()
-      (width / height).coerceIn(0.05f, 20f)
-    }.getOrDefault(1f)
+    val retriever = MediaMetadataRetriever()
+    return try {
+      retriever.setDataSource(file.absolutePath)
+      val width = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toFloatOrNull() ?: 1f
+      val height = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toFloatOrNull() ?: 1f
+      val rotation = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)?.toIntOrNull() ?: 0
+      val (displayW, displayH) = if (rotation == 90 || rotation == 270) height to width else width to height
+      (displayW / displayH.coerceAtLeast(1f)).coerceIn(0.05f, 20f)
+    } catch (_: Exception) {
+      1f
+    } finally {
+      runCatching { retriever.release() }
+    }
   }
-  return BitmapFactory.decodeFile(file.absolutePath)?.let { bitmap ->
-    val ratio = bitmap.width.toFloat() / bitmap.height.coerceAtLeast(1)
-    bitmap.recycle()
-    ratio.coerceIn(0.05f, 20f)
-  } ?: 1f
+  val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+  BitmapFactory.decodeFile(file.absolutePath, bounds)
+  if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return 1f
+  return (bounds.outWidth.toFloat() / bounds.outHeight.coerceAtLeast(1)).coerceIn(0.05f, 20f)
 }
