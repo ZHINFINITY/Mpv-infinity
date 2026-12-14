@@ -1119,6 +1119,7 @@ class PlayerViewModel(
   val lyricsUiState = MutableStateFlow(LyricsUiState())
 
   private data class LyricsLoadRequest(
+    val rawPath: String,
     val path: String,
     val title: String,
     val artist: String,
@@ -1127,7 +1128,7 @@ class PlayerViewModel(
 
   private var lyricsLoadJob: Job? = null
   private var lyricsTranslateJob: Job? = null
-  private var lastLyricsLoadRequest: LyricsLoadRequest? = null
+  @Volatile private var lastLyricsLoadRequest: LyricsLoadRequest? = null
   @Volatile private var activeLyricsCacheKey: Pair<String, String>? = null
 
   fun setEqualizerEnabled(enabled: Boolean) {
@@ -1195,13 +1196,34 @@ class PlayerViewModel(
     ) ?: rawPath
   }
 
+  private fun clearLyricsForTrackChange() {
+    lyricsLoadJob?.cancel()
+    lyricsTranslateJob?.cancel()
+    lastLyricsLoadRequest = null
+    activeLyricsCacheKey = null
+    val current = lyricsUiState.value
+    lyricsUiState.value =
+      LyricsUiState(
+        targetLanguage = current.targetLanguage,
+        preferredProvider = current.preferredProvider,
+      )
+  }
+
   fun loadLyricsForCurrentTrack(forceRefresh: Boolean = false) {
     val rawPath = PlaybackSession.getPropertyString("path") ?: PlaybackSession.getPropertyString("stream-open-filename") ?: return
     if (rawPath.isBlank()) return
 
     val currentQueueItem = PlaybackSession.queue.value.currentItem
     val isAudioTrack = isAudioOnly.value || currentQueueItem?.isDefinitelyAudioOnly() == true
-    if (!forceRefresh && !isAudioTrack) return
+    if (!forceRefresh && !isAudioTrack) {
+      val belongsToCurrentTrack =
+        lastLyricsLoadRequest?.rawPath == rawPath ||
+          activeLyricsCacheKey?.first == rawPath
+      if (!belongsToCurrentTrack) {
+        clearLyricsForTrackChange()
+      }
+      return
+    }
 
     val durablePath = resolveDurableLyricsMediaPath(rawPath)
 
@@ -1216,7 +1238,7 @@ class PlayerViewModel(
       ?: ""
 
     val duration = PlaybackSession.getPropertyInt("duration") ?: 0
-    val request = LyricsLoadRequest(durablePath, title, artist, duration)
+    val request = LyricsLoadRequest(rawPath, durablePath, title, artist, duration)
     if (!forceRefresh && request == lastLyricsLoadRequest) return
     lastLyricsLoadRequest = request
 
@@ -1241,7 +1263,13 @@ class PlayerViewModel(
       // result if we're still on the same track (extra guard on top of job cancellation).
       val stillCurrentPath = PlaybackSession.getPropertyString("path")
         ?: PlaybackSession.getPropertyString("stream-open-filename")
-      if (stillCurrentPath != rawPath) return@launch
+      if (stillCurrentPath != rawPath) {
+        if (lastLyricsLoadRequest?.rawPath == rawPath) {
+          lastLyricsLoadRequest = null
+          lyricsUiState.value = lyricsUiState.value.copy(isLoading = false)
+        }
+        return@launch
+      }
       activeLyricsCacheKey = rawPath to durablePath
 
       val activeIndex = app.infinity.mpvz.utils.media.LyricsUtils.getActiveLineIndex(
@@ -1309,7 +1337,12 @@ class PlayerViewModel(
 
         val stillCurrentPath = PlaybackSession.getPropertyString("path")
           ?: PlaybackSession.getPropertyString("stream-open-filename")
-        if (stillCurrentPath != rawPath) return@launch
+        if (stillCurrentPath != rawPath) {
+          if (activeLyricsCacheKey?.first == rawPath || lastLyricsLoadRequest?.rawPath == rawPath) {
+            lyricsUiState.value = lyricsUiState.value.copy(isLoading = false)
+          }
+          return@launch
+        }
         activeLyricsCacheKey = rawPath to cacheKey
 
         val updatedSources = (current.availableSources + app.infinity.mpvz.domain.lyrics.LyricsSourceType.ONLINE).distinct()
@@ -2434,8 +2467,12 @@ class PlayerViewModel(
             if (!audioOnly) "" else (mediaTitle ?: metaTitle ?: "")
           }
             .collect { title ->
+              if (title.isBlank()) {
+                lastRetriedTitle = null
+                return@collect
+              }
               val state = lyricsUiState.value
-              if (title.isBlank() || state.isLoading) return@collect
+              if (state.isLoading) return@collect
               if (state.lyrics != null || state.embeddedLyrics != null || state.onlineLyrics != null) return@collect
               if (title == lastRetriedTitle) return@collect
               lastRetriedTitle = title
