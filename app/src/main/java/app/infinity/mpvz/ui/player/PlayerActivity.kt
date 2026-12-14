@@ -7745,7 +7745,7 @@ class PlayerActivity :
       val expectedVideoZoom = viewModel.videoZoom.value
       val expectedVideoAspect = viewModel.videoAspect.value.name
       val expectedCustomAspectRatio = viewModel.currentAspectRatio.value.toFloat()
-      val expectedSubtitleState = viewModel.snapshotExternalSubtitleState()
+      val expectedSubtitleState = viewModel.snapshotExternalSubtitleState() ?: return
       val pendingTracksValid =
         pendingSharedTrackMediaId == expectedSaveId &&
           PlaybackSession.isCurrentGeneration(pendingSharedTrackGeneration)
@@ -7790,7 +7790,7 @@ class PlayerActivity :
               currentState.generation == expectedGeneration &&
               currentState.activeGeneration == expectedActiveGeneration &&
               currentSaveId == expectedSaveId &&
-              viewModel.currentExternalSubtitleRevision() == expectedSubtitleState.revision
+              viewModel.isExternalSubtitleStateStable(expectedSubtitleState.revision)
             ) {
               if (persistPlaybackStateSnapshot(snapshot, immediate = false) != null) {
                 lastPeriodicCheckpointMediaId = expectedSaveId
@@ -7947,7 +7947,7 @@ class PlayerActivity :
     if (
       beforeState.generation != expectedGeneration ||
       beforeState.activeGeneration != expectedActiveGeneration ||
-      viewModel.currentExternalSubtitleRevision() != expectedSubtitleState.revision
+      !viewModel.isExternalSubtitleStateStable(expectedSubtitleState.revision)
     ) {
       return null
     }
@@ -8005,7 +8005,7 @@ class PlayerActivity :
     if (
       afterState.generation != expectedGeneration ||
       afterState.activeGeneration != expectedActiveGeneration ||
-      viewModel.currentExternalSubtitleRevision() != expectedSubtitleState.revision
+      !viewModel.isExternalSubtitleStateStable(expectedSubtitleState.revision)
     ) {
       return null
     }

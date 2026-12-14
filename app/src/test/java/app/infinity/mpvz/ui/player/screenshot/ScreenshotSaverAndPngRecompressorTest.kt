@@ -104,6 +104,7 @@ class ScreenshotSaverAndPngRecompressorTest {
     ).readText()
     val sheets = File(root, "app/src/main/java/app/infinity/mpvz/ui/player/controls/PlayerSheets.kt").readText()
     val viewModel = File(root, "app/src/main/java/app/infinity/mpvz/ui/player/PlayerViewModel.kt").readText()
+    val playerPrefs = File(root, "app/src/main/java/app/infinity/mpvz/ui/preferences/PlayerPreferencesScreen.kt").readText()
 
     // MPV captures uncompressed PNG (compression=0) while holding nativeLock, then recompresses off-thread.
     assertTrue(saver.contains("PlaybackSession.setOptionString(\"screenshot-png-compression\", \"0\")"))
@@ -132,12 +133,14 @@ class ScreenshotSaverAndPngRecompressorTest {
     val checkpoint = activity.substringAfter("private fun checkpointPlaybackStateIfNeeded()")
       .substringBefore("private fun currentStreamHistoryAliases(")
     assertTrue(checkpoint.contains("PlaybackStateSaveCoordinator.nextSequence()"))
-    assertTrue(checkpoint.contains("viewModel.snapshotExternalSubtitleState()"))
+    assertTrue(checkpoint.contains("viewModel.snapshotExternalSubtitleState() ?: return"))
     assertTrue(checkpoint.contains("captureMpvCheckpointSnapshot("))
     assertTrue(checkpoint.contains("currentState.generation == expectedGeneration"))
     assertTrue(checkpoint.contains("currentState.activeGeneration == expectedActiveGeneration"))
     assertTrue(checkpoint.contains("currentSaveId == expectedSaveId"))
-    assertTrue(checkpoint.contains("viewModel.currentExternalSubtitleRevision() == expectedSubtitleState.revision"))
+    assertTrue(checkpoint.contains("viewModel.isExternalSubtitleStateStable(expectedSubtitleState.revision)"))
+    assertTrue(viewModel.contains("withPendingExternalSubtitleUpdate"))
+    assertTrue(playerPrefs.contains("treeDisplayName = screenshotFolderTreeName"))
 
     // Overlapping snapshot taps are guarded, and FrameNavigationSheet forwards native capture state.
     assertTrue(viewModel.contains("snapshotInFlight.compareAndSet(false, true)"))
