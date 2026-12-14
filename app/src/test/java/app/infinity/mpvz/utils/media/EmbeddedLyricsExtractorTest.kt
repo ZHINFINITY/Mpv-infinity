@@ -2,6 +2,7 @@ package app.infinity.mpvz.utils.media
 
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
+import java.io.File
 import java.io.FilterInputStream
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -100,6 +101,100 @@ class EmbeddedLyricsExtractorTest {
     val id3Bytes = buildId3v23Header(flags = 0x40, tagSize = tagBody.size) + tagBody
 
     assertNull(EmbeddedLyricsExtractor.extractLyricsFromStream(ByteArrayInputStream(id3Bytes)))
+  }
+
+  @Test
+  fun mpvMetadataLyricsRejectsTagsWhenTrackChangesBeforeOrDuringScan() {
+    var listReads = 0
+    val staleBeforeStart =
+      EmbeddedLyricsExtractor.extractMpvMetadataLyrics(
+        isMpvTrackCurrent = { false },
+        getMetadataCount = {
+          listReads++
+          1
+        },
+        getMetadataKey = { "lyrics" },
+        getMetadataValue = { "[00:01.00]Wrong track B" },
+        getMetadataByKey = { "[00:01.00]Wrong track B" },
+      )
+    assertNull(staleBeforeStart)
+    assertEquals(0, listReads)
+
+    // Track switches to B while reading the tag value; value from B must be discarded.
+    var currentTrack = "A"
+    val switchedMidList =
+      EmbeddedLyricsExtractor.extractMpvMetadataLyrics(
+        isMpvTrackCurrent = { currentTrack == "A" },
+        getMetadataCount = { 1 },
+        getMetadataKey = { "lyrics" },
+        getMetadataValue = {
+          currentTrack = "B"
+          "[00:01.00]Track B lyrics"
+        },
+        getMetadataByKey = { "[00:01.00]Track B lyrics" },
+      )
+    assertNull(switchedMidList)
+
+    // Track switches to B during direct metadata/by-key fallback; value from B must be discarded.
+    currentTrack = "A"
+    val switchedMidByKey =
+      EmbeddedLyricsExtractor.extractMpvMetadataLyrics(
+        isMpvTrackCurrent = { currentTrack == "A" },
+        getMetadataCount = { 0 },
+        getMetadataKey = { null },
+        getMetadataValue = { null },
+        getMetadataByKey = { key ->
+          if (key == "lyrics") {
+            currentTrack = "B"
+            "[00:01.00]Track B direct lyrics"
+          } else {
+            null
+          }
+        },
+      )
+    assertNull(switchedMidByKey)
+
+    // Track stays current throughout; Track A lyrics are accepted.
+    val validTrackALyrics =
+      EmbeddedLyricsExtractor.extractMpvMetadataLyrics(
+        isMpvTrackCurrent = { true },
+        getMetadataCount = { 1 },
+        getMetadataKey = { "lyrics-eng" },
+        getMetadataValue = { "[00:01.00]Track A lyrics" },
+        getMetadataByKey = { null },
+      )
+    assertEquals("[00:01.00]Track A lyrics", validTrackALyrics)
+  }
+
+  @Test
+  fun lyricsRepositoryAndViewModelGuardCacheActiveLineAndTranslationOwnership() {
+    val root =
+      generateSequence(File(requireNotNull(System.getProperty("user.dir")))) { it.parentFile }
+        .first { File(it, "app/src/main/java/app/infinity/mpvz").isDirectory }
+    val repo =
+      File(root, "app/src/main/java/app/infinity/mpvz/repository/lyrics/LyricsRepository.kt").readText()
+    val viewModel =
+      File(root, "app/src/main/java/app/infinity/mpvz/ui/player/PlayerViewModel.kt").readText()
+
+    assertTrue(repo.contains("isRequestCurrent = isRequestCurrent"))
+    assertTrue(repo.contains("if (result.activeLyrics != null && isRequestCurrent())"))
+
+    val activeLineFn =
+      viewModel.substringAfter("fun updateLyricsActiveLine()")
+        .substringBefore("fun translateLyrics(")
+    assertTrue(activeLineFn.contains("synchronized(lyricsOperationLock)"))
+
+    val switchFn =
+      viewModel.substringAfter("fun switchLyricsSource(")
+        .substringBefore("fun adjustLyricsSyncOffset(")
+    assertTrue(switchFn.contains("lyricsTranslateOperationId++"))
+    assertTrue(switchFn.contains("isTranslating = false"))
+
+    val translateFn =
+      viewModel.substringAfter("private fun startLyricsTranslation(")
+        .substringBefore("fun toggleLyricsTranslation(")
+    assertTrue(translateFn.contains("val translateOpId = ++lyricsTranslateOperationId"))
+    assertTrue(translateFn.contains("lyricsOperationId != ownerOpId || lyricsTranslateOperationId != translateOpId"))
   }
 
   private fun buildId3v23Header(flags: Int, tagSize: Int): ByteArray =

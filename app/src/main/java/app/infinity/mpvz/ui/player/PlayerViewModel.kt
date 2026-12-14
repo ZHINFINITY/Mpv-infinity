@@ -1128,6 +1128,7 @@ class PlayerViewModel(
 
   private val lyricsOperationLock = Any()
   private var lyricsOperationId: Long = 0L
+  private var lyricsTranslateOperationId: Long = 0L
   private var lyricsLoadJob: Job? = null
   private var lyricsTranslateJob: Job? = null
   private var lastLyricsLoadRequest: LyricsLoadRequest? = null
@@ -1198,9 +1199,23 @@ class PlayerViewModel(
     ) ?: rawPath
   }
 
+  private fun isLyricsTrackRequestCurrent(
+    expectedRawPath: String,
+    expectedGeneration: Long,
+    expectedOpId: Long,
+  ): Boolean {
+    if (PlaybackSession.state.value.generation != expectedGeneration) return false
+    val currentPath =
+      PlaybackSession.getPropertyString("path")
+        ?: PlaybackSession.getPropertyString("stream-open-filename")
+    if (currentPath != expectedRawPath) return false
+    return synchronized(lyricsOperationLock) { lyricsOperationId == expectedOpId }
+  }
+
   private fun clearLyricsForTrackChange() {
     synchronized(lyricsOperationLock) {
       lyricsOperationId++
+      lyricsTranslateOperationId++
       lyricsLoadJob?.cancel()
       lyricsLoadJob = null
       lyricsTranslateJob?.cancel()
@@ -1217,6 +1232,7 @@ class PlayerViewModel(
   }
 
   fun loadLyricsForCurrentTrack(forceRefresh: Boolean = false) {
+    val expectedGeneration = PlaybackSession.state.value.generation
     val rawPath = PlaybackSession.getPropertyString("path") ?: PlaybackSession.getPropertyString("stream-open-filename") ?: return
     if (rawPath.isBlank()) return
 
@@ -1247,14 +1263,22 @@ class PlayerViewModel(
       ?: ""
 
     val duration = PlaybackSession.getPropertyInt("duration") ?: 0
+    if (PlaybackSession.state.value.generation != expectedGeneration) return
     val request = LyricsLoadRequest(rawPath, durablePath, title, artist, duration)
     val opId =
       synchronized(lyricsOperationLock) {
         if (!forceRefresh && request == lastLyricsLoadRequest) return
         val nextOpId = ++lyricsOperationId
+        lyricsTranslateOperationId++
         lastLyricsLoadRequest = request
         lyricsUiState.value =
-          lyricsUiState.value.copy(isLoading = true, errorMessage = null, syncOffsetMs = 0)
+          lyricsUiState.value.copy(
+            isLoading = true,
+            isTranslating = false,
+            isTranslationActive = false,
+            errorMessage = null,
+            syncOffsetMs = 0,
+          )
         // Cancel any in-flight lyrics load/translate for the previous track, otherwise a slow
         // fetch for the old song can resolve after the new song's fetch and overwrite it with
         // stale (previous track's) lyrics.
@@ -1273,19 +1297,28 @@ class PlayerViewModel(
           artist = artist,
           durationSeconds = duration,
           forceRefresh = forceRefresh,
+          isRequestCurrent = {
+            isLyricsTrackRequestCurrent(
+              expectedRawPath = rawPath,
+              expectedGeneration = expectedGeneration,
+              expectedOpId = opId,
+            )
+          },
         )
 
         // The track may have changed again while this fetch was in-flight; only apply the
         // result if this operation still owns the active lyrics load and the track matches.
         val stillCurrentPath = PlaybackSession.getPropertyString("path")
           ?: PlaybackSession.getPropertyString("stream-open-filename")
-        if (stillCurrentPath != rawPath) {
+        if (stillCurrentPath != rawPath || PlaybackSession.state.value.generation != expectedGeneration) {
           synchronized(lyricsOperationLock) {
-            if (lyricsOperationId != opId) return@launch
-            if (lastLyricsLoadRequest == request) {
-              lastLyricsLoadRequest = null
+            if (lyricsOperationId == opId) {
+              if (lastLyricsLoadRequest == request) {
+                lastLyricsLoadRequest = null
+              }
+              lyricsUiState.value =
+                lyricsUiState.value.copy(isLoading = false, isTranslating = false)
             }
-            lyricsUiState.value = lyricsUiState.value.copy(isLoading = false)
           }
           return@launch
         }
@@ -1300,10 +1333,13 @@ class PlayerViewModel(
 
         val shouldAutoTranslate =
           synchronized(lyricsOperationLock) {
-            if (lyricsOperationId != opId) return@launch
+            if (lyricsOperationId != opId || PlaybackSession.state.value.generation != expectedGeneration) {
+              return@launch
+            }
             activeLyricsCacheKey = rawPath to durablePath
             lyricsUiState.value = lyricsUiState.value.copy(
               isLoading = false,
+              isTranslating = false,
               isTranslationActive = false,
               targetLanguage = defaultTargetLang,
               lyrics = result.activeLyrics,
@@ -1319,7 +1355,7 @@ class PlayerViewModel(
           }
 
         if (shouldAutoTranslate) {
-          translateLyrics(defaultTargetLang)
+          startLyricsTranslation(targetLang = defaultTargetLang, expectedLyricsOperationId = opId)
         }
       }
     synchronized(lyricsOperationLock) {
@@ -1332,6 +1368,7 @@ class PlayerViewModel(
   }
 
   fun switchLyricsSource(sourceType: app.infinity.mpvz.domain.lyrics.LyricsSourceType) {
+    val expectedGeneration = PlaybackSession.state.value.generation
     val rawPath = PlaybackSession.getPropertyString("path") ?: PlaybackSession.getPropertyString("stream-open-filename") ?: return
     if (rawPath.isBlank()) return
     val fallbackCacheKey = resolveDurableLyricsMediaPath(rawPath)
@@ -1346,8 +1383,11 @@ class PlayerViewModel(
             ?: fallbackCacheKey
         if (sourceType == app.infinity.mpvz.domain.lyrics.LyricsSourceType.ONLINE && current.onlineLyrics == null) {
           val nextOpId = ++lyricsOperationId
+          lyricsTranslateOperationId++
           lyricsUiState.value = current.copy(
             isLoading = true,
+            isTranslating = false,
+            isTranslationActive = false,
             selectedSource = app.infinity.mpvz.domain.lyrics.LyricsSourceType.ONLINE,
             lyrics = null,
             originalLyrics = null,
@@ -1366,6 +1406,18 @@ class PlayerViewModel(
       val (opId, cacheKey, previousState) = onlineSnapshot
       val job =
         viewModelScope.launch(Dispatchers.IO) {
+          if (!isLyricsTrackRequestCurrent(rawPath, expectedGeneration, opId)) {
+            synchronized(lyricsOperationLock) {
+              if (lyricsOperationId == opId) {
+                if (lastLyricsLoadRequest?.rawPath == rawPath) {
+                  lastLyricsLoadRequest = null
+                }
+                lyricsUiState.value =
+                  lyricsUiState.value.copy(isLoading = false, isTranslating = false)
+              }
+            }
+            return@launch
+          }
           val title = currentMediaTitle.takeIf { it.isNotBlank() }
             ?: PlaybackSession.getPropertyString("metadata/by-key/Title")
             ?: PlaybackSession.getPropertyString("media-title")
@@ -1380,13 +1432,15 @@ class PlayerViewModel(
 
           val stillCurrentPath = PlaybackSession.getPropertyString("path")
             ?: PlaybackSession.getPropertyString("stream-open-filename")
-          if (stillCurrentPath != rawPath) {
+          if (stillCurrentPath != rawPath || PlaybackSession.state.value.generation != expectedGeneration) {
             synchronized(lyricsOperationLock) {
-              if (lyricsOperationId != opId) return@launch
-              if (lastLyricsLoadRequest?.rawPath == rawPath) {
-                lastLyricsLoadRequest = null
+              if (lyricsOperationId == opId) {
+                if (lastLyricsLoadRequest?.rawPath == rawPath) {
+                  lastLyricsLoadRequest = null
+                }
+                lyricsUiState.value =
+                  lyricsUiState.value.copy(isLoading = false, isTranslating = false)
               }
-              lyricsUiState.value = lyricsUiState.value.copy(isLoading = false)
             }
             return@launch
           }
@@ -1402,10 +1456,13 @@ class PlayerViewModel(
 
           val shouldAutoTranslate =
             synchronized(lyricsOperationLock) {
-              if (lyricsOperationId != opId) return@launch
+              if (lyricsOperationId != opId || PlaybackSession.state.value.generation != expectedGeneration) {
+                return@launch
+              }
               activeLyricsCacheKey = rawPath to cacheKey
               lyricsUiState.value = previousState.copy(
                 isLoading = false,
+                isTranslating = false,
                 isTranslationActive = false,
                 onlineLyrics = online,
                 lyrics = activeLyrics,
@@ -1418,7 +1475,7 @@ class PlayerViewModel(
             }
 
           if (shouldAutoTranslate) {
-            translateLyrics(defaultTargetLang)
+            startLyricsTranslation(targetLang = defaultTargetLang, expectedLyricsOperationId = opId)
           }
         }
       synchronized(lyricsOperationLock) {
@@ -1439,9 +1496,12 @@ class PlayerViewModel(
     val updatedResult = lyricsRepository.switchSource(cacheKey, sourceType)
     if (updatedResult != null) {
       val activeLyrics = updatedResult.activeLyrics
-      val shouldAutoTranslate =
+      val posMs = (precisePosition.value * 1000).toLong()
+      val autoTranslateOpId =
         synchronized(lyricsOperationLock) {
-          lyricsOperationId++
+          if (PlaybackSession.state.value.generation != expectedGeneration) return
+          val nextOpId = ++lyricsOperationId
+          lyricsTranslateOperationId++
           lyricsLoadJob?.cancel()
           lyricsLoadJob = null
           lyricsTranslateJob?.cancel()
@@ -1449,102 +1509,173 @@ class PlayerViewModel(
           val current = lyricsUiState.value
           val activeIndex = app.infinity.mpvz.utils.media.LyricsUtils.getActiveLineIndex(
             syncedLines = activeLyrics?.synced,
-            positionMs = (precisePosition.value * 1000).toLong(),
+            positionMs = posMs,
             offsetMs = current.syncOffsetMs,
           )
           activeLyricsCacheKey = rawPath to cacheKey
           lyricsUiState.value = current.copy(
             isLoading = false,
+            isTranslating = false,
             lyrics = activeLyrics,
             originalLyrics = activeLyrics,
             isTranslationActive = false,
             selectedSource = updatedResult.selectedSource,
             activeLineIndex = activeIndex,
           )
-          autoTranslate && activeLyrics?.synced?.isNotEmpty() == true
+          if (autoTranslate && activeLyrics?.synced?.isNotEmpty() == true) nextOpId else null
         }
 
-      if (shouldAutoTranslate) {
-        translateLyrics(defaultTargetLang)
+      if (autoTranslateOpId != null) {
+        startLyricsTranslation(targetLang = defaultTargetLang, expectedLyricsOperationId = autoTranslateOpId)
       }
     }
   }
 
   fun adjustLyricsSyncOffset(deltaMs: Int) {
-    val newOffset = lyricsUiState.value.syncOffsetMs + deltaMs
-    lyricsUiState.value = lyricsUiState.value.copy(syncOffsetMs = newOffset)
-    updateLyricsActiveLine()
+    val posMs = (precisePosition.value * 1000).toLong()
+    synchronized(lyricsOperationLock) {
+      val current = lyricsUiState.value
+      val newOffset = current.syncOffsetMs + deltaMs
+      val synced = current.lyrics?.synced
+      val activeIndex =
+        if (synced != null) {
+          app.infinity.mpvz.utils.media.LyricsUtils.getActiveLineIndex(synced, posMs, newOffset)
+        } else {
+          current.activeLineIndex
+        }
+      lyricsUiState.value = current.copy(syncOffsetMs = newOffset, activeLineIndex = activeIndex)
+    }
   }
 
   fun resetLyricsSyncOffset() {
-    lyricsUiState.value = lyricsUiState.value.copy(syncOffsetMs = 0)
-    updateLyricsActiveLine()
+    val posMs = (precisePosition.value * 1000).toLong()
+    synchronized(lyricsOperationLock) {
+      val current = lyricsUiState.value
+      val synced = current.lyrics?.synced
+      val activeIndex =
+        if (synced != null) {
+          app.infinity.mpvz.utils.media.LyricsUtils.getActiveLineIndex(synced, posMs, 0)
+        } else {
+          current.activeLineIndex
+        }
+      lyricsUiState.value = current.copy(syncOffsetMs = 0, activeLineIndex = activeIndex)
+    }
   }
 
   fun updateLyricsActiveLine() {
-    val state = lyricsUiState.value
-    val synced = state.lyrics?.synced ?: return
     val posMs = (precisePosition.value * 1000).toLong()
-    val index = app.infinity.mpvz.utils.media.LyricsUtils.getActiveLineIndex(synced, posMs, state.syncOffsetMs)
-    if (index != state.activeLineIndex) {
-      lyricsUiState.value = state.copy(activeLineIndex = index)
+    synchronized(lyricsOperationLock) {
+      val state = lyricsUiState.value
+      val synced = state.lyrics?.synced ?: return
+      val index = app.infinity.mpvz.utils.media.LyricsUtils.getActiveLineIndex(synced, posMs, state.syncOffsetMs)
+      if (index != state.activeLineIndex) {
+        lyricsUiState.value = state.copy(activeLineIndex = index)
+      }
     }
   }
 
   fun translateLyrics(targetLang: String? = null) {
-    val current = lyricsUiState.value
-    val baseLyrics = current.originalLyrics ?: current.lyrics ?: return
+    startLyricsTranslation(targetLang = targetLang, expectedLyricsOperationId = null)
+  }
+
+  private fun startLyricsTranslation(
+    targetLang: String?,
+    expectedLyricsOperationId: Long?,
+  ) {
     val lang = targetLang ?: audioPreferences.lyricsTargetLanguage.get().ifBlank { "en" }
+    val expectedGeneration = PlaybackSession.state.value.generation
     val path = PlaybackSession.getPropertyString("path") ?: PlaybackSession.getPropertyString("stream-open-filename") ?: ""
+    if (PlaybackSession.state.value.generation != expectedGeneration) return
 
-    audioPreferences.lyricsAutoTranslate.set(true)
-    audioPreferences.lyricsTargetLanguage.set(lang)
-
-    lyricsUiState.value = current.copy(
-      isTranslating = true,
-      targetLanguage = lang,
-      originalLyrics = current.originalLyrics ?: current.lyrics,
-      errorMessage = null,
-    )
-
-    lyricsTranslateJob?.cancel()
-    lyricsTranslateJob = viewModelScope.launch(Dispatchers.IO) {
-      val outcome = lyricsTranslationService.translateLyrics(
-        lyrics = baseLyrics,
-        targetLanguage = lang,
-        cacheKey = path,
-      )
-
-      // Bail out if the track changed while translation was in-flight, so a slow
-      // translation for the previous song can't overwrite the new song's lyrics.
-      val stillCurrentPath = PlaybackSession.getPropertyString("path")
-        ?: PlaybackSession.getPropertyString("stream-open-filename")
-      if (stillCurrentPath != path) return@launch
-
-      if (!outcome.isSuccessful) {
-        lyricsUiState.value = lyricsUiState.value.copy(
-          isTranslating = false,
-          isTranslationActive = false,
-          lyrics = baseLyrics,
-          errorMessage = appContext.getString(R.string.lyrics_translation_failed),
+    val started =
+      synchronized(lyricsOperationLock) {
+        if (expectedLyricsOperationId != null && lyricsOperationId != expectedLyricsOperationId) {
+          return
+        }
+        val current = lyricsUiState.value
+        val baseLyrics = current.originalLyrics ?: current.lyrics ?: return
+        val ownerOpId = lyricsOperationId
+        val translateOpId = ++lyricsTranslateOperationId
+        lyricsTranslateJob?.cancel()
+        lyricsTranslateJob = null
+        lyricsUiState.value = current.copy(
+          isTranslating = true,
+          targetLanguage = lang,
+          originalLyrics = baseLyrics,
+          errorMessage = null,
         )
-        return@launch
+        Triple(ownerOpId, translateOpId, baseLyrics)
       }
 
-      val translated = outcome.lyrics
-      val activeIndex = app.infinity.mpvz.utils.media.LyricsUtils.getActiveLineIndex(
-        syncedLines = translated.synced,
-        positionMs = (precisePosition.value * 1000).toLong(),
-        offsetMs = current.syncOffsetMs,
-      )
-      lyricsUiState.value = lyricsUiState.value.copy(
-        isTranslating = false,
-        isTranslationActive = true,
-        lyrics = translated,
-        activeLineIndex = activeIndex,
-        errorMessage =
-          if (outcome.isComplete) null else appContext.getString(R.string.lyrics_translation_partial),
-      )
+    if (expectedLyricsOperationId == null) {
+      audioPreferences.lyricsAutoTranslate.set(true)
+      audioPreferences.lyricsTargetLanguage.set(lang)
+    }
+
+    val (ownerOpId, translateOpId, baseLyrics) = started
+    val job =
+      viewModelScope.launch(Dispatchers.IO) {
+        val outcome = lyricsTranslationService.translateLyrics(
+          lyrics = baseLyrics,
+          targetLanguage = lang,
+          cacheKey = path,
+        )
+
+        // Bail out if the track changed or a newer lyrics/translation operation superseded us.
+        val stillCurrentPath = PlaybackSession.getPropertyString("path")
+          ?: PlaybackSession.getPropertyString("stream-open-filename")
+        if (stillCurrentPath != path || PlaybackSession.state.value.generation != expectedGeneration) {
+          synchronized(lyricsOperationLock) {
+            if (lyricsOperationId == ownerOpId && lyricsTranslateOperationId == translateOpId) {
+              lyricsUiState.value = lyricsUiState.value.copy(isTranslating = false)
+            }
+          }
+          return@launch
+        }
+
+        if (!outcome.isSuccessful) {
+          synchronized(lyricsOperationLock) {
+            if (lyricsOperationId != ownerOpId || lyricsTranslateOperationId != translateOpId) {
+              return@launch
+            }
+            lyricsUiState.value = lyricsUiState.value.copy(
+              isTranslating = false,
+              isTranslationActive = false,
+              lyrics = baseLyrics,
+              errorMessage = appContext.getString(R.string.lyrics_translation_failed),
+            )
+          }
+          return@launch
+        }
+
+        val translated = outcome.lyrics
+        val posMs = (precisePosition.value * 1000).toLong()
+        synchronized(lyricsOperationLock) {
+          if (lyricsOperationId != ownerOpId || lyricsTranslateOperationId != translateOpId) {
+            return@launch
+          }
+          val latest = lyricsUiState.value
+          val activeIndex = app.infinity.mpvz.utils.media.LyricsUtils.getActiveLineIndex(
+            syncedLines = translated.synced,
+            positionMs = posMs,
+            offsetMs = latest.syncOffsetMs,
+          )
+          lyricsUiState.value = latest.copy(
+            isTranslating = false,
+            isTranslationActive = true,
+            lyrics = translated,
+            activeLineIndex = activeIndex,
+            errorMessage =
+              if (outcome.isComplete) null else appContext.getString(R.string.lyrics_translation_partial),
+          )
+        }
+      }
+    synchronized(lyricsOperationLock) {
+      if (lyricsOperationId == ownerOpId && lyricsTranslateOperationId == translateOpId) {
+        lyricsTranslateJob = job
+      } else {
+        job.cancel()
+      }
     }
   }
 
@@ -1559,21 +1690,36 @@ class PlayerViewModel(
 
   fun showOriginalLyrics() {
     audioPreferences.lyricsAutoTranslate.set(false)
-    lyricsTranslateJob?.cancel()
-    val current = lyricsUiState.value
-    val original = current.originalLyrics ?: current.lyrics ?: return
-    val activeIndex = app.infinity.mpvz.utils.media.LyricsUtils.getActiveLineIndex(
-      syncedLines = original.synced,
-      positionMs = (precisePosition.value * 1000).toLong(),
-      offsetMs = current.syncOffsetMs,
-    )
-    lyricsUiState.value = current.copy(
-      isTranslating = false,
-      isTranslationActive = false,
-      lyrics = original,
-      activeLineIndex = activeIndex,
-      errorMessage = null,
-    )
+    val posMs = (precisePosition.value * 1000).toLong()
+    synchronized(lyricsOperationLock) {
+      lyricsTranslateOperationId++
+      lyricsTranslateJob?.cancel()
+      lyricsTranslateJob = null
+      val current = lyricsUiState.value
+      val original = current.originalLyrics ?: current.lyrics
+      if (original == null) {
+        if (current.isTranslating || current.isTranslationActive) {
+          lyricsUiState.value = current.copy(
+            isTranslating = false,
+            isTranslationActive = false,
+            errorMessage = null,
+          )
+        }
+        return
+      }
+      val activeIndex = app.infinity.mpvz.utils.media.LyricsUtils.getActiveLineIndex(
+        syncedLines = original.synced,
+        positionMs = posMs,
+        offsetMs = current.syncOffsetMs,
+      )
+      lyricsUiState.value = current.copy(
+        isTranslating = false,
+        isTranslationActive = false,
+        lyrics = original,
+        activeLineIndex = activeIndex,
+        errorMessage = null,
+      )
+    }
   }
 
   fun setEqualizerVolumeBoost(db: Int) {
