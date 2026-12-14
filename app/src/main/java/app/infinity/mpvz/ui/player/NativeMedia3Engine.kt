@@ -24,6 +24,7 @@ import androidx.media3.common.Metadata
 import androidx.media3.common.Player
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.PlaybackParameters
+import androidx.media3.common.util.UnstableApi
 import androidx.media3.common.TrackSelectionParameters
 import androidx.media3.common.VideoSize
 import androidx.media3.common.Timeline
@@ -463,6 +464,9 @@ class NativeMedia3Engine internal constructor(
   private var pendingSeekDisplayPositionMs: Long? = null
   private var initialResumeTargetMs: Long? = null
   private var lastKnownDurationMs: Long = 0L
+  private var localBufferingStartedAtMs: Long? = null
+  private var localStallRecoveryAttempts: Int = 0
+  private var localStallFallbackEmitted: Boolean = false
   private var pendingExternalSelectionId: String? = null
   var hasEstablishedPlaybackPosition: Boolean = false
     private set
@@ -471,11 +475,44 @@ class NativeMedia3Engine internal constructor(
     postDelayed = { task, delayMs -> loopHandler.postDelayed(task, delayMs); Unit },
     removeCallbacks = { task -> loopHandler.removeCallbacks(task) },
     dispatch = { targetMs, committed ->
-      pendingSeekDisplayPositionMs = targetMs
-      // Preserve the tested UHD/Dolby Vision keyframe policy. Preview seeks are throttled;
-      // releasing the thumb immediately dispatches the final target without preparing again.
-      Log.d(logTag, "seek targetMs=$targetMs committed=$committed ${bufferingLogState()}")
-      player.seekTo(targetMs)
+      val durationMs = knownDurationMs()
+      val clampedTargetMs =
+        if (committed) {
+          NativeSeekBoundsPolicy.clampCommittedSeekTargetMs(targetMs, durationMs)
+        } else {
+          NativeSeekBoundsPolicy.clampPreviewSeekTargetMs(targetMs, durationMs)
+        }
+      if (
+        NativeSeekBoundsPolicy.shouldClearEndedUri(
+          targetMs = clampedTargetMs,
+          durationMs = durationMs,
+          isEnded = player.playbackState == Player.STATE_ENDED,
+        )
+      ) {
+        endedUri = null
+      }
+      pendingSeekDisplayPositionMs = clampedTargetMs
+      val stallDurationMs = currentLocalBufferingDurationMs()
+      if (
+        committed &&
+        LocalStallRecoveryPolicy.shouldRecoverNativeOnUserAction(
+          isLocalSource = isPreparedSourceLocal(),
+          hasEstablishedPlaybackPosition = hasEstablishedPlaybackPosition,
+          isBuffering = player.playbackState == Player.STATE_BUFFERING,
+          hasError = player.playerError != null,
+          stallDurationMs = stallDurationMs,
+        )
+      ) {
+        Log.w(logTag, "recovering stalled local playback on seek targetMs=$clampedTargetMs stallMs=$stallDurationMs")
+        if (!recoverLocalStalledPipeline(clampedTargetMs)) {
+          player.seekTo(clampedTargetMs)
+        }
+      } else {
+        // Preserve the tested UHD/Dolby Vision keyframe policy. Preview seeks are throttled;
+        // releasing the thumb immediately dispatches the final target without preparing again.
+        Log.d(logTag, "seek targetMs=$clampedTargetMs committed=$committed ${bufferingLogState()}")
+        player.seekTo(clampedTargetMs)
+      }
       publishPlaybackSnapshot()
     },
   )
@@ -484,6 +521,7 @@ class NativeMedia3Engine internal constructor(
       // Keep the subtitle clock alive while paused, buffering, and immediately
       // after a seek. MPV renders from its current clock in all of these states.
       if (player.currentMediaItem == null) return
+      checkLocalBufferingStallWatchdog()
       publishPlaybackSnapshot()
       subtitleOverlay?.setPositionUs(player.currentPosition.coerceAtLeast(0L) * 1000L)
       // Keep the seekbar responsive without forcing a 10 Hz Compose/native snapshot loop on a
@@ -767,6 +805,9 @@ class NativeMedia3Engine internal constructor(
       val uri = player.currentMediaItem?.localConfiguration?.uri
       val elapsed = preparationStartedAtMs.takeIf { it > 0L }?.let { SystemClock.elapsedRealtime() - it }
       Log.d(logTag, "first frame rendered uri=$uri prepareElapsedMs=$elapsed")
+      localBufferingStartedAtMs = null
+      localStallRecoveryAttempts = 0
+      localStallFallbackEmitted = false
       _hasRenderedFirstFrame.value = true
       publishPlaybackSnapshot()
       attachedView?.post {
@@ -777,6 +818,25 @@ class NativeMedia3Engine internal constructor(
     override fun onPlaybackStateChanged(playbackState: Int) {
       if (playbackState == Player.STATE_READY) {
         hasEstablishedPlaybackPosition = true
+        localBufferingStartedAtMs = null
+        localStallRecoveryAttempts = 0
+        localStallFallbackEmitted = false
+        if (seekDispatcher.pendingPositionMs == null) {
+          pendingSeekDisplayPositionMs = null
+          initialResumeTargetMs = null
+        }
+      } else if (playbackState == Player.STATE_BUFFERING) {
+        if (
+          isPreparedSourceLocal() &&
+          hasEstablishedPlaybackPosition &&
+          player.currentMediaItem != null &&
+          player.playerError == null &&
+          localBufferingStartedAtMs == null
+        ) {
+          localBufferingStartedAtMs = SystemClock.elapsedRealtime()
+        }
+      } else {
+        localBufferingStartedAtMs = null
         if (seekDispatcher.pendingPositionMs == null) {
           pendingSeekDisplayPositionMs = null
           initialResumeTargetMs = null
@@ -1676,6 +1736,9 @@ class NativeMedia3Engine internal constructor(
     pendingSeekDisplayPositionMs = startPositionMs.coerceAtLeast(0L)
     initialResumeTargetMs = startPositionMs.coerceAtLeast(0L)
     hasEstablishedPlaybackPosition = false
+    localBufferingStartedAtMs = null
+    localStallRecoveryAttempts = 0
+    localStallFallbackEmitted = false
     _hasRenderedFirstFrame.value = false
     endedUri = null
     lastKnownDurationMs = 0L
@@ -1820,7 +1883,24 @@ class NativeMedia3Engine internal constructor(
     if (playing) {
       if (player.playbackState == Player.STATE_ENDED) endedUri = null
       player.volume = 1f
-      player.play()
+      val stallDurationMs = currentLocalBufferingDurationMs()
+      if (
+        LocalStallRecoveryPolicy.shouldRecoverNativeOnUserAction(
+          isLocalSource = isPreparedSourceLocal(),
+          hasEstablishedPlaybackPosition = hasEstablishedPlaybackPosition,
+          isBuffering = player.playbackState == Player.STATE_BUFFERING,
+          hasError = player.playerError != null,
+          stallDurationMs = stallDurationMs,
+        )
+      ) {
+        val resumeMs = positionForPersistenceMs() ?: player.currentPosition.coerceAtLeast(0L)
+        Log.w(logTag, "recovering stalled local playback on play resumeMs=$resumeMs stallMs=$stallDurationMs")
+        if (!recoverLocalStalledPipeline(resumeMs, overridePlayWhenReady = true)) {
+          player.play()
+        }
+      } else {
+        player.play()
+      }
     } else {
       player.pause()
     }
@@ -1853,20 +1933,139 @@ class NativeMedia3Engine internal constructor(
   }
 
   fun seekBy(offsetMs: Long) {
-    val basePositionMs = seekDispatcher.pendingPositionMs ?: player.currentPosition
-    seekDispatcher.preview((basePositionMs + offsetMs).coerceAtLeast(0L))
+    val basePositionMs =
+      seekDispatcher.pendingPositionMs
+        ?: pendingSeekDisplayPositionMs
+        ?: player.currentPosition.coerceAtLeast(0L)
+    val clamped =
+      NativeSeekBoundsPolicy.clampRelativeSeekTargetMs(
+        basePositionMs = basePositionMs,
+        offsetMs = offsetMs,
+        durationMs = knownDurationMs(),
+      ) ?: return
+    seekDispatcher.preview(clamped)
     // Keep repeated seek-bar updates lightweight; the track/metadata snapshot is unchanged.
     publishPlaybackSnapshot()
     startTimelineUpdates()
   }
 
+  private fun knownDurationMs(): Long =
+    player.duration.takeIf { it != C.TIME_UNSET && it > 0L } ?: lastKnownDurationMs
+
+  private fun currentLocalBufferingDurationMs(): Long {
+    val startedAt = localBufferingStartedAtMs ?: return 0L
+    return (SystemClock.elapsedRealtime() - startedAt).coerceAtLeast(0L)
+  }
+
+  private fun checkLocalBufferingStallWatchdog() {
+    if (
+      player.playbackState == Player.STATE_BUFFERING &&
+      isPreparedSourceLocal() &&
+      hasEstablishedPlaybackPosition &&
+      player.playerError == null &&
+      localBufferingStartedAtMs == null
+    ) {
+      localBufferingStartedAtMs = SystemClock.elapsedRealtime()
+    }
+    val stallDurationMs = currentLocalBufferingDurationMs()
+    when (
+      LocalStallRecoveryPolicy.evaluateNativeWatchdog(
+        isLocalSource = isPreparedSourceLocal(),
+        hasEstablishedPlaybackPosition = hasEstablishedPlaybackPosition,
+        isBuffering = player.playbackState == Player.STATE_BUFFERING,
+        playWhenReady = player.playWhenReady,
+        hasPendingSeek = seekDispatcher.pendingPositionMs != null,
+        hasError = player.playerError != null,
+        stallDurationMs = stallDurationMs,
+        recoveryAttempts = localStallRecoveryAttempts,
+      )
+    ) {
+      LocalStallAction.NONE -> Unit
+      LocalStallAction.RECOVER_PIPELINE -> {
+        localStallRecoveryAttempts += 1
+        val resumeMs =
+          NativeSeekBoundsPolicy.clampRecoveryResumePositionMs(
+            positionMs = positionForPersistenceMs() ?: player.currentPosition.coerceAtLeast(0L),
+            durationMs = knownDurationMs(),
+          )
+        Log.w(
+          logTag,
+          "local buffering stall detected attempt=$localStallRecoveryAttempts stallMs=$stallDurationMs resumeMs=$resumeMs",
+        )
+        recoverLocalStalledPipeline(resumeMs)
+      }
+      LocalStallAction.FALLBACK_TO_MPV -> {
+        if (!localStallFallbackEmitted) {
+          localStallFallbackEmitted = true
+          emitLocalBufferingStallError(stallDurationMs)
+        }
+      }
+    }
+  }
+
+  private fun recoverLocalStalledPipeline(
+    targetPositionMs: Long,
+    overridePlayWhenReady: Boolean? = null,
+  ): Boolean {
+    val currentItem = player.currentMediaItem ?: return false
+    val mediaUri = currentItem.localConfiguration?.uri ?: return false
+    val resumeMs = NativeSeekBoundsPolicy.clampRecoveryResumePositionMs(targetPositionMs, knownDurationMs())
+    val targetPlayWhenReady = overridePlayWhenReady ?: player.playWhenReady
+    val trackSelectionParameters = player.trackSelectionParameters
+    val playbackParameters = player.playbackParameters
+    val volume = player.volume
+
+    endedUri = null
+    pendingSeekDisplayPositionMs = resumeMs
+    localBufferingStartedAtMs = SystemClock.elapsedRealtime()
+
+    player.stop()
+    val taggedItem = tagMediaItemForNextPlayback(currentItem)
+    if (shouldBypassNativeReadCache(mediaUri.toString())) {
+      player.setMediaSource(localMediaSourceFactory.createMediaSource(taggedItem), resumeMs)
+    } else {
+      player.setMediaItem(taggedItem, resumeMs)
+    }
+    player.trackSelectionParameters = trackSelectionParameters
+    player.playbackParameters = playbackParameters
+    player.volume = volume
+    player.prepare()
+    player.playWhenReady = targetPlayWhenReady
+    if (targetPlayWhenReady) player.play()
+    publishPlaybackSnapshot()
+    return true
+  }
+
+  @androidx.annotation.OptIn(UnstableApi::class)
+  private fun emitLocalBufferingStallError(stallDurationMs: Long) {
+    val currentItem = player.currentMediaItem ?: return
+    val itemToken = PlaybackItemEpochPolicy.tokenFromMediaItemTag(currentItem.localConfiguration?.tag) ?: return
+    if (!isCurrentPlaybackToken(itemToken)) return
+    val message = "Local Media3 playback remained stalled in buffering for ${stallDurationMs}ms after recovery"
+    val error =
+      PlaybackException(
+        message,
+        LocalNativeBufferingStallException(message),
+        PlaybackException.ERROR_CODE_TIMEOUT,
+      )
+    _currentPlaybackErrorToken.value = itemToken
+    Log.e(logTag, "$message itemEpoch=${itemToken.mediaItemEpoch}", error)
+    publishPlaybackSnapshot()
+    onPlaybackError?.let { callback ->
+      runCatching { callback(error, itemToken) }
+        .onFailure { Log.e(logTag, "Native playback error callback failed", it) }
+    }
+  }
+
   /** Desired position for persistence, including a seek that has not reached the player yet. */
   fun positionForPersistenceMs(): Long? {
     if (player.currentMediaItem == null) return null
-    return seekDispatcher.pendingPositionMs
-      ?: pendingSeekDisplayPositionMs
-      ?: initialResumeTargetMs?.takeIf { player.playbackState != Player.STATE_READY }
-      ?: player.currentPosition.coerceAtLeast(0L)
+    val raw =
+      seekDispatcher.pendingPositionMs
+        ?: pendingSeekDisplayPositionMs
+        ?: initialResumeTargetMs?.takeIf { player.playbackState != Player.STATE_READY }
+        ?: player.currentPosition.coerceAtLeast(0L)
+    return NativeSeekBoundsPolicy.clampCommittedSeekTargetMs(raw, knownDurationMs())
   }
 
   fun setLoopA(positionSeconds: Double?) {
@@ -2066,6 +2265,9 @@ class NativeMedia3Engine internal constructor(
     seekDispatcher.cancel()
     pendingSeekDisplayPositionMs = null
     initialResumeTargetMs = null
+    localBufferingStartedAtMs = null
+    localStallRecoveryAttempts = 0
+    localStallFallbackEmitted = false
     invalidatePlaybackMediaItemToken()
     _currentPlaybackErrorToken.value = null
     _renderedFirstFrameToken.value = null
@@ -2096,6 +2298,9 @@ class NativeMedia3Engine internal constructor(
     seekDispatcher.cancel()
     pendingSeekDisplayPositionMs = null
     initialResumeTargetMs = null
+    localBufferingStartedAtMs = null
+    localStallRecoveryAttempts = 0
+    localStallFallbackEmitted = false
     invalidatePlaybackMediaItemToken()
     onPlaybackError = null
     desiredAudioSelection = null

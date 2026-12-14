@@ -45,6 +45,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -266,16 +267,7 @@ fun GestureHandler(
   var isDoubleTapSeeking by remember { mutableStateOf(false) }
   var lastSeekRegion by remember { mutableStateOf<String?>(null) }
   var lastSeekTime by remember { mutableStateOf<Long?>(null) }
-  LaunchedEffect(seekAmount) {
-    delay(800)
-    isDoubleTapSeeking = false
-    lastSeekRegion = null
-    lastSeekTime = null
-    viewModel.updateSeekAmount(0)
-    viewModel.updateSeekText(null)
-    delay(100)
-    viewModel.hideSeekBar()
-  }
+  var seekSessionSequence by remember { mutableStateOf(0L) }
   val multipleSpeedGesture by playerPreferences.holdForMultipleSpeed.collectAsState()
   val brightnessGesture by playerPreferences.brightnessGesture.collectAsState()
   val volumeGesture by playerPreferences.volumeGesture.collectAsState()
@@ -313,6 +305,7 @@ fun GestureHandler(
     speedHoldPending = false
     suppressHorizontalSeekForPointer = false
     isSpeedLocked = false
+    longPressTriggeredDuringTouch = false
   }
 
   fun claimGesture(owner: GestureOwner): Boolean {
@@ -352,35 +345,55 @@ fun GestureHandler(
 
   // Isolated double-tap state tracking
   var tapCount by remember { mutableStateOf(0) }
+  var tapSequence by remember { mutableStateOf(0L) }
   var lastTapTime by remember { mutableStateOf(0L) }
   var lastTapPosition by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
   var lastTapRegion by remember { mutableStateOf<String?>(null) }
   var pendingSingleTapRegion by remember { mutableStateOf<String?>(null) }
   var pendingSingleTapPosition by remember { mutableStateOf<androidx.compose.ui.geometry.Offset?>(null) }
-  val doubleTapTimeout = 250L
-  val multiTapContinueWindow = 650L
+  val doubleTapTimeout = GestureTapPolicy.DOUBLE_TAP_TIMEOUT_MS
+  val multiTapContinueWindow = GestureTapPolicy.MULTI_TAP_CONTINUE_WINDOW_MS
+  val latestExternalPanelShown by rememberUpdatedState(externalPanelShown)
+  val latestOnDismissExternalPanel by rememberUpdatedState(onDismissExternalPanel)
+
+  fun clearDoubleTapSeekState() {
+    if (!isDoubleTapSeeking && viewModel.seekState.value.amount == 0) return
+    isDoubleTapSeeking = false
+    lastSeekRegion = null
+    lastSeekTime = null
+    viewModel.updateSeekAmount(0)
+    viewModel.updateSeekText(null)
+    viewModel.hideSeekBar()
+  }
+
+  fun executeSingleTap(region: String) {
+    val isCenterTap = region == "center"
+    if (useSingleTapForCenter && isCenterTap) {
+      viewModel.handleCenterSingleTap()
+    } else {
+      val controlsWereShown = viewModel.controlsShown.value
+      val currentPanel = viewModel.panelShown.value
+      val hasAnyPanel = currentPanel != Panels.None || latestExternalPanelShown
+      if (hasAnyPanel && !allowGesturesInPanels) {
+        if (currentPanel != Panels.None) viewModel.panelShown.update { Panels.None }
+        if (latestExternalPanelShown) latestOnDismissExternalPanel()
+      }
+      if (controlsWereShown) {
+        viewModel.hideControls()
+      } else {
+        viewModel.showControls()
+      }
+    }
+  }
 
   // Auto-reset tap count on timeout and execute single tap if no double tap detected
-  LaunchedEffect(tapCount, longPressTriggeredDuringTouch) {
+  LaunchedEffect(tapSequence, longPressTriggeredDuringTouch) {
     if (tapCount == 1 && pendingSingleTapRegion != null) {
       delay(doubleTapTimeout)
       // Timeout occurred, execute single tap action only if not double-tap seeking and not triggered by long press
       if (tapCount == 1 && pendingSingleTapRegion != null && !isDoubleTapSeeking && !longPressTriggeredDuringTouch) {
         val region = pendingSingleTapRegion!!
-        val isCenterTap = region == "center"
-        if (useSingleTapForCenter && isCenterTap) {
-          viewModel.handleCenterSingleTap()
-        } else {
-          if (anyPanelShown && !allowGesturesInPanels) {
-            if (panelShown != Panels.None) viewModel.panelShown.update { Panels.None }
-            if (externalPanelShown) onDismissExternalPanel()
-          }
-          if (controlsShown) {
-            viewModel.hideControls()
-          } else {
-            viewModel.showControls()
-          }
-        }
+        executeSingleTap(region)
         pendingSingleTapRegion = null
         pendingSingleTapPosition = null
       }
@@ -392,14 +405,24 @@ fun GestureHandler(
     }
   }
 
-  // Reset double-tap seek state when seeking stops
-  LaunchedEffect(seekAmount) {
-    if (seekAmount == 0) {
-      delay(100)
-      isDoubleTapSeeking = false
-      lastSeekRegion = null
-      lastSeekTime = null
+  // Always expire double-tap seek state after inactivity, even when a boundary seek leaves
+  // seekAmount at 0 (for example double-tapping left at 00:00 or right at/past duration).
+  LaunchedEffect(seekAmount, seekSessionSequence) {
+    if (!GestureTapPolicy.shouldRunDoubleTapSeekReset(seekAmount, isDoubleTapSeeking)) {
+      return@LaunchedEffect
     }
+    delay(800)
+    isDoubleTapSeeking = false
+    lastSeekRegion = null
+    lastSeekTime = null
+    if (tapCount >= 2) {
+      tapCount = 0
+      lastTapRegion = null
+    }
+    viewModel.updateSeekText(null)
+    delay(100)
+    viewModel.hideSeekBar()
+    viewModel.updateSeekAmount(0)
   }
 
   Box(
@@ -427,6 +450,7 @@ fun GestureHandler(
               }
 
             // Track for potential drag
+            val tapSlopPx = max(viewConfiguration.touchSlop, 16f)
             var isDrag = false
             var wasConsumedByTapGesture = false
             var wasOwnedByAnotherGesture = gestureOwner != null
@@ -443,7 +467,7 @@ fun GestureHandler(
                     (pointer.position.y - downPosition.y) * (pointer.position.y - downPosition.y),
                 )
 
-              if (distance > 10f) {
+              if (distance > tapSlopPx) {
                 isDrag = true
                 // Don't consume - let other pointer inputs handle drag gestures
               }
@@ -454,7 +478,8 @@ fun GestureHandler(
                   !isDrag &&
                   !wasConsumedByTapGesture &&
                   !wasOwnedByAnotherGesture &&
-                  !gestureClaimedForPointer
+                  !gestureClaimedForPointer &&
+                  !longPressTriggeredDuringTouch
                 ) {
                   val timeSinceLastTap = downTime - lastTapTime
                   val positionChange =
@@ -462,106 +487,135 @@ fun GestureHandler(
                       (downPosition.x - lastTapPosition.x) * (downPosition.x - lastTapPosition.x) +
                         (downPosition.y - lastTapPosition.y) * (downPosition.y - lastTapPosition.y),
                     )
-
-                  // Check if this is a continuation of multi-tap sequence
-                  val isMultiTapContinuation =
-                    lastTapRegion == region &&
-                      timeSinceLastTap < multiTapContinueWindow &&
-                      positionChange < 100f &&
-                      tapCount >= 2 &&
-                      isDoubleTapSeeking
-
-                  // Check if this is a valid double-tap
-                  val isDoubleTap =
-                    timeSinceLastTap < doubleTapTimeout &&
-                      lastTapRegion == region &&
-                      positionChange < 100f &&
-                      tapCount == 1
-
-                  if (isDoubleTap && !areControlsLocked) {
-                    // Valid double-tap detected
-                    tapCount = 2
-                    lastTapTime = downTime
-                    lastTapPosition = downPosition
-                    pendingSingleTapRegion = null // Cancel pending single tap
-                    pendingSingleTapPosition = null
-                    wasConsumedByTapGesture = true
-                    pointer.consume()
-
+                  val regionAction =
                     when (region) {
-                      "right" -> {
-                        val rightGesture = gesturePreferences.rightSingleActionGesture.get()
-                        if (rightGesture == SingleActionGesture.Seek) {
-                          isDoubleTapSeeking = true
-                          lastSeekTime = System.currentTimeMillis()
+                      "right" -> gesturePreferences.rightSingleActionGesture.get()
+                      "left" -> gesturePreferences.leftSingleActionGesture.get()
+                      else -> gesturePreferences.centerSingleActionGesture.get()
+                    }
+                  val decision =
+                    GestureTapPolicy.classifyTap(
+                      region = region,
+                      lastTapRegion = lastTapRegion,
+                      tapCount = tapCount,
+                      timeSinceLastTapMs = timeSinceLastTap,
+                      positionChangePx = positionChange,
+                      areControlsLocked = areControlsLocked,
+                      isDoubleTapSeeking = isDoubleTapSeeking,
+                      regionHasDoubleTapAction = GestureTapPolicy.regionHasDoubleTapAction(region, regionAction),
+                      regionStartsSeekOnDoubleTap = GestureTapPolicy.regionStartsSeekOnDoubleTap(region, regionAction),
+                      doubleTapTimeoutMs = doubleTapTimeout,
+                      multiTapContinueWindowMs = multiTapContinueWindow,
+                    )
+
+                  when (decision.outcome) {
+                    GestureTapOutcome.DOUBLE_TAP -> {
+                      tapCount = decision.nextTapCount
+                      tapSequence++
+                      lastTapTime = downTime
+                      lastTapPosition = downPosition
+                      lastTapRegion = if (decision.keepDoubleTapSeeking) region else null
+                      pendingSingleTapRegion = null
+                      pendingSingleTapPosition = null
+                      wasConsumedByTapGesture = true
+                      pointer.consume()
+
+                      when (region) {
+                        "right" -> {
+                          if (decision.keepDoubleTapSeeking) {
+                            isDoubleTapSeeking = true
+                            lastSeekTime = System.currentTimeMillis()
+                            seekSessionSequence++
+                            if (lastSeekRegion != null && lastSeekRegion != "right") {
+                              viewModel.updateSeekAmount(0)
+                            }
+                            lastSeekRegion = "right"
+                          }
+                          viewModel.handleRightDoubleTap()
+                        }
+                        "left" -> {
+                          if (decision.keepDoubleTapSeeking) {
+                            isDoubleTapSeeking = true
+                            lastSeekTime = System.currentTimeMillis()
+                            seekSessionSequence++
+                            if (lastSeekRegion != null && lastSeekRegion != "left") {
+                              viewModel.updateSeekAmount(0)
+                            }
+                            lastSeekRegion = "left"
+                          }
+                          viewModel.handleLeftDoubleTap()
+                        }
+                        "center" -> {
+                          viewModel.handleCenterDoubleTap()
+                        }
+                      }
+                    }
+
+                    GestureTapOutcome.CONTINUE_MULTI_TAP_SEEK -> {
+                      tapCount = decision.nextTapCount
+                      tapSequence++
+                      wasConsumedByTapGesture = true
+                      pointer.consume()
+                      lastSeekTime = System.currentTimeMillis()
+                      seekSessionSequence++
+                      lastTapTime = downTime
+                      lastTapPosition = downPosition
+
+                      when (region) {
+                        "right" -> {
                           if (lastSeekRegion != null && lastSeekRegion != "right") {
                             viewModel.updateSeekAmount(0)
                           }
                           lastSeekRegion = "right"
+                          viewModel.handleRightDoubleTap()
                         }
-                        viewModel.handleRightDoubleTap()
-                      }
-                      "left" -> {
-                        val leftGesture = gesturePreferences.leftSingleActionGesture.get()
-                        if (leftGesture == SingleActionGesture.Seek) {
-                          isDoubleTapSeeking = true
-                          lastSeekTime = System.currentTimeMillis()
+                        "left" -> {
                           if (lastSeekRegion != null && lastSeekRegion != "left") {
                             viewModel.updateSeekAmount(0)
                           }
                           lastSeekRegion = "left"
+                          viewModel.handleLeftDoubleTap()
                         }
-                        viewModel.handleLeftDoubleTap()
-                      }
-                      "center" -> {
-                        viewModel.handleCenterDoubleTap()
+                        "center" -> {
+                          viewModel.handleCenterDoubleTap()
+                        }
                       }
                     }
-                  } else if (isMultiTapContinuation && isDoubleTapSeeking) {
-                    // Continue multi-tap seeking
-                    tapCount++
-                    wasConsumedByTapGesture = true
-                    pointer.consume()
-                    lastSeekTime = System.currentTimeMillis()
-                    lastTapTime = downTime
-                    lastTapPosition = downPosition
 
-                    when (region) {
-                      "right" -> {
-                        val rightGesture = gesturePreferences.rightSingleActionGesture.get()
-                        if (rightGesture == SingleActionGesture.Seek) {
-                          if (lastSeekRegion != null && lastSeekRegion != "right") {
-                            viewModel.updateSeekAmount(0)
-                          }
-                          lastSeekRegion = "right"
-                        }
-                        viewModel.handleRightDoubleTap()
+                    GestureTapOutcome.EXECUTE_SINGLE_TAP_NOW -> {
+                      val supersededRegion = pendingSingleTapRegion?.takeIf { tapCount == 1 && !isDoubleTapSeeking }
+                      clearDoubleTapSeekState()
+                      tapCount = 0
+                      tapSequence++
+                      lastTapTime = downTime
+                      lastTapPosition = downPosition
+                      lastTapRegion = null
+                      pendingSingleTapRegion = null
+                      pendingSingleTapPosition = null
+                      wasConsumedByTapGesture = true
+                      pointer.consume()
+                      if (supersededRegion != null) {
+                        executeSingleTap(supersededRegion)
                       }
-                      "left" -> {
-                        val leftGesture = gesturePreferences.leftSingleActionGesture.get()
-                        if (leftGesture == SingleActionGesture.Seek) {
-                          if (lastSeekRegion != null && lastSeekRegion != "left") {
-                            viewModel.updateSeekAmount(0)
-                          }
-                          lastSeekRegion = "left"
-                        }
-                        viewModel.handleLeftDoubleTap()
-                      }
-                      "center" -> {
-                        viewModel.handleCenterDoubleTap()
+                      executeSingleTap(region)
+                    }
+
+                    GestureTapOutcome.START_SINGLE_TAP -> {
+                      val supersededRegion = pendingSingleTapRegion?.takeIf { tapCount == 1 && !isDoubleTapSeeking }
+                      clearDoubleTapSeekState()
+                      tapCount = 1
+                      tapSequence++
+                      lastTapTime = downTime
+                      lastTapPosition = downPosition
+                      lastTapRegion = region
+                      pendingSingleTapRegion = region
+                      pendingSingleTapPosition = downPosition
+                      wasConsumedByTapGesture = true
+                      pointer.consume()
+                      if (supersededRegion != null) {
+                        executeSingleTap(supersededRegion)
                       }
                     }
-                  } else if (tapCount == 0 || timeSinceLastTap >= doubleTapTimeout) {
-                    // Single tap or timed out - start new tap sequence
-                    tapCount = 1
-                    lastTapTime = downTime
-                    lastTapPosition = downPosition
-                    lastTapRegion = region
-                    pendingSingleTapRegion = region
-                    pendingSingleTapPosition = downPosition
-                    wasConsumedByTapGesture = true
-                    pointer.consume()
-                    // Don't execute single tap action yet - wait to see if second tap comes
                   }
                 }
                 break
@@ -648,18 +702,26 @@ fun GestureHandler(
             // Track long press separately
             var longPressTriggered = false
             var isSubtitleHoldActive = false
+            var pointerActiveForLongPress = true
+            var latestTouchPosition = startPosition
+            val longPressSlopPx = max(viewConfiguration.touchSlop, 16f)
             val longPressDelay = 300L
-            var longPressJob =
+            val longPressJob =
               coroutineScope.launch {
                 delay(longPressDelay)
-                if (!longPressTriggered) {
+                if (
+                  !longPressTriggered &&
+                  pointerActiveForLongPress &&
+                  gesturePointerId == down.id.value &&
+                  gestureDownTimeMillis == down.uptimeMillis
+                ) {
                   val distance =
                     sqrt(
-                      (down.position.x - startPosition.x) * (down.position.x - startPosition.x) +
-                        (down.position.y - startPosition.y) * (down.position.y - startPosition.y),
+                      (latestTouchPosition.x - startPosition.x) * (latestTouchPosition.x - startPosition.x) +
+                        (latestTouchPosition.y - startPosition.y) * (latestTouchPosition.y - startPosition.y),
                     )
                   // Only trigger if still within tap threshold
-                  if (distance < 10f) {
+                  if (distance < longPressSlopPx) {
                     if (isCenterSubtitleTouch && claimGesture(GestureOwner.SUBTITLE_VERTICAL)) {
                       longPressTriggered = true
                       isSubtitleHoldActive = true
@@ -712,16 +774,21 @@ fun GestureHandler(
 
             var gestureType: String? = null
 
-            do {
-              val event = awaitPointerEvent()
-              val pointerCount = event.changes.count { it.pressed }
+            try {
+              do {
+                val event = awaitPointerEvent()
+                val pointerCount = event.changes.count { it.pressed }
 
-              if (pointerCount == 1) {
-                event.changes.forEach { change ->
-                  if (change.pressed) {
-                    val currentPosition = change.position
-                    val deltaX = currentPosition.x - startPosition.x
-                    val deltaY = currentPosition.y - startPosition.y
+                if (pointerCount == 1) {
+                  event.changes.forEach { change ->
+                    if (change.pressed) {
+                      val currentPosition = change.position
+                      latestTouchPosition = currentPosition
+                      val deltaX = currentPosition.x - startPosition.x
+                      val deltaY = currentPosition.y - startPosition.y
+                      if (deltaX * deltaX + deltaY * deltaY >= longPressSlopPx * longPressSlopPx) {
+                        pointerActiveForLongPress = false
+                      }
 
                     // Determine gesture type based on initial drag direction
                     if (gestureType == null && (abs(deltaX) > 20f || abs(deltaY) > 20f)) {
@@ -1020,6 +1087,7 @@ fun GestureHandler(
                 }
               } else if (pointerCount > 1) {
                 // Multi-finger gesture detected
+                pointerActiveForLongPress = false
                 speedHoldPending = false
                 longPressJob.cancel()
                 if (gestureType != null) {
@@ -1052,57 +1120,53 @@ fun GestureHandler(
                 break
               }
             } while (event.changes.any { it.pressed })
+            } finally {
+              // Always clean up gesture state even if Compose cancels this pointerInput mid-touch.
+              pointerActiveForLongPress = false
+              speedHoldPending = false
+              longPressJob.cancel()
 
-            // Handle gesture end
-            speedHoldPending = false
-            longPressJob.cancel()
-
-            if (isLongPressing) {
-              isLongPressing = false
-              isDynamicSpeedControlActive = false
-              hasSwipedEnough = false
-              if (!isSpeedLocked) {
-                // A single restore avoids rebuilding the MPV audio filter chain five times.
-                val restoreCommands = SpeedGesturePolicy.restore(originalSpeed, isSpeedLocked)
-                coroutineScope.launch {
-                  restoreCommands.forEach { command ->
-                    viewModel.setPlaybackSpeed(command.speed)
+              if (isLongPressing) {
+                isLongPressing = false
+                isDynamicSpeedControlActive = false
+                hasSwipedEnough = false
+                if (!isSpeedLocked) {
+                  // A single restore avoids rebuilding the MPV audio filter chain five times.
+                  val restoreCommands = SpeedGesturePolicy.restore(originalSpeed, isSpeedLocked)
+                  coroutineScope.launch {
+                    restoreCommands.forEach { command ->
+                      viewModel.setPlaybackSpeed(command.speed)
+                    }
                   }
                 }
+                viewModel.playerUpdate.update { PlayerUpdates.None }
               }
-              viewModel.playerUpdate.update { PlayerUpdates.None }
-            }
 
-            if (isSubtitleHoldActive) {
-              isSubtitleHoldActive = false
-              viewModel.playerUpdate.update { PlayerUpdates.None }
-            }
-
-            if (gestureType == "playlist_swipe") {
-              viewModel.isPlaylistSwipeActive.value = false
-            }
-
-            when (gestureType) {
-              "vertical",
-              "subtitle_vertical",
-              -> {
-                if (brightnessGesture || volumeGesture || isVerticalGestureActive) {
-                  isVerticalGestureActive = false
-                  startingY = 0f
-                  lastVolumePercentValue = currentVolumePercent
-                  lastMPVVolumeValue = currentMPVVolume ?: 100
-                  lastBrightnessValue = currentBrightness
-                }
+              if (isSubtitleHoldActive) {
+                isSubtitleHoldActive = false
+                viewModel.playerUpdate.update { PlayerUpdates.None }
               }
-            }
 
-            when (gestureOwner) {
-              GestureOwner.SPEED,
-              GestureOwner.VERTICAL,
-              GestureOwner.SUBTITLE_VERTICAL,
-              GestureOwner.PLAYLIST,
-              -> gestureOwner = null
-              else -> Unit
+              if (gestureType == "playlist_swipe") {
+                viewModel.isPlaylistSwipeActive.value = false
+              }
+
+              if (isVerticalGestureActive || gestureType == "vertical" || gestureType == "subtitle_vertical") {
+                isVerticalGestureActive = false
+                startingY = 0f
+                lastVolumePercentValue = currentVolumePercent
+                lastMPVVolumeValue = currentMPVVolume ?: 100
+                lastBrightnessValue = currentBrightness
+              }
+
+              when (gestureOwner) {
+                GestureOwner.SPEED,
+                GestureOwner.VERTICAL,
+                GestureOwner.SUBTITLE_VERTICAL,
+                GestureOwner.PLAYLIST,
+                -> gestureOwner = null
+                else -> Unit
+              }
             }
           }
         }.pointerInput(
@@ -1141,7 +1205,8 @@ fun GestureHandler(
             val down = awaitFirstDown(requireUnconsumed = false)
             beginGesture(down.id.value, down.uptimeMillis)
 
-            do {
+            try {
+              do {
               val event = awaitPointerEvent()
               val pressed = event.changes.filter { it.pressed }
 
@@ -1268,17 +1333,20 @@ fun GestureHandler(
                 break
               }
             } while (event.changes.any { it.pressed })
+            } finally {
+              if (isSubZoomMode && gestureStarted) {
+                if (subtitlePinchLane == SubtitleLane.Secondary) {
+                  subtitlesPreferences.secondarySubScale.set(lastCalculatedSubScale)
+                } else {
+                  subtitlesPreferences.subScale.set(lastCalculatedSubScale)
+                }
+              }
 
-            if (isSubZoomMode && gestureStarted) {
-              if (subtitlePinchLane == SubtitleLane.Secondary) {
-                subtitlesPreferences.secondarySubScale.set(lastCalculatedSubScale)
-              } else {
-                subtitlesPreferences.subScale.set(lastCalculatedSubScale)
+              releaseGesture(GestureOwner.PINCH)
+              if (gestureStarted) {
+                viewModel.playerUpdate.update { PlayerUpdates.None }
               }
             }
-
-            releaseGesture(GestureOwner.PINCH)
-            viewModel.playerUpdate.update { PlayerUpdates.None }
           }
         }.pointerInput(
           horizontalSwipeToSeek,
@@ -1316,7 +1384,8 @@ fun GestureHandler(
             // Use the sensitivity preference instead of hardcoded value
             val seekSensitivity = horizontalSwipeSensitivity
 
-            do {
+            try {
+              do {
               val event = awaitPointerEvent()
               val pointerCount = event.changes.count { it.pressed }
 
@@ -1460,8 +1529,10 @@ fun GestureHandler(
                 }
               }
             }
-            releaseGesture(GestureOwner.HORIZONTAL_SEEK)
-            releaseGesture(GestureOwner.SUBTITLE_SEEK)
+            } finally {
+              releaseGesture(GestureOwner.HORIZONTAL_SEEK)
+              releaseGesture(GestureOwner.SUBTITLE_SEEK)
+            }
           }
         },
   )
