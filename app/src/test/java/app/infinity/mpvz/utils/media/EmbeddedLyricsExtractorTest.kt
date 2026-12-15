@@ -32,6 +32,57 @@ class EmbeddedLyricsExtractorTest {
   }
 
   @Test
+  fun selectsDurableLyricsPathOnlyWhenLoadedFileMatchesQueueItem() {
+    // Matching content:// playback URI preserves favoritePath substitution.
+    assertEquals(
+      "/storage/emulated/0/Music/Song A.mp3",
+      selectDurableLyricsMediaPathForLoadedTrack(
+        rawPath = "content://media/external/audio/media/42",
+        loadedPlayableUri = "content://media/external/audio/media/42",
+        itemPlayableUri = "content://media/external/audio/media/42",
+        itemOriginalUri = "content://media/external/audio/media/42",
+        itemFavoritePath = "/storage/emulated/0/Music/Song A.mp3",
+      ),
+    )
+
+    // Matching ephemeral fdclose:// descriptor recorded at load time resolves to durable URI.
+    assertEquals(
+      "content://media/external/audio/media/42",
+      selectDurableLyricsMediaPathForLoadedTrack(
+        rawPath = "fdclose://147",
+        loadedPlayableUri = "fdclose://147",
+        itemPlayableUri = "content://media/external/audio/media/42",
+        itemOriginalUri = "content://media/external/audio/media/42",
+        itemFavoritePath = null,
+      ),
+    )
+
+    // Matching percent-encoded file:// URI against raw local file path preserves favoritePath.
+    assertEquals(
+      "/storage/emulated/0/Music/My Song #1.mp3",
+      selectDurableLyricsMediaPathForLoadedTrack(
+        rawPath = "/storage/emulated/0/Music/My Song #1.mp3",
+        loadedPlayableUri = "file:///storage/emulated/0/Music/My%20Song%20%231.mp3",
+        itemPlayableUri = "/storage/emulated/0/Music/My Song #1.mp3",
+        itemOriginalUri = "/storage/emulated/0/Music/My Song #1.mp3",
+        itemFavoritePath = "/storage/emulated/0/Music/My Song #1.mp3",
+      ),
+    )
+
+    // Custom mpv loadfile bypassing the app queue must not reuse the old queue item's path.
+    assertEquals(
+      "/storage/emulated/0/Music/Song B.mp3",
+      selectDurableLyricsMediaPathForLoadedTrack(
+        rawPath = "/storage/emulated/0/Music/Song B.mp3",
+        loadedPlayableUri = "file:///storage/emulated/0/Music/Song%20A.mp3",
+        itemPlayableUri = "/storage/emulated/0/Music/Song A.mp3",
+        itemOriginalUri = "/storage/emulated/0/Music/Song A.mp3",
+        itemFavoritePath = "/storage/emulated/0/Music/Song A.mp3",
+      ),
+    )
+  }
+
+  @Test
   fun leavesLocalFilesAndContentUrisEligibleForEmbeddedExtraction() {
     assertFalse(isRemoteHttpMediaPath("/storage/emulated/0/Music/local.mp3"))
     assertFalse(isRemoteHttpMediaPath("file:///storage/emulated/0/Music/local.mp3"))
@@ -179,34 +230,65 @@ class EmbeddedLyricsExtractorTest {
     assertTrue(repo.contains("isRequestCurrent = isRequestCurrent"))
     assertTrue(repo.contains("if (result.activeLyrics != null && isRequestCurrent())"))
 
+    fun assertMarkerBefore(source: String, first: String, second: String) {
+      val firstIndex = source.indexOf(first)
+      val secondIndex = source.indexOf(second)
+      assertTrue("Expected marker '$first' to be present", firstIndex >= 0)
+      assertTrue("Expected marker '$second' to be present", secondIndex >= 0)
+      assertTrue("Expected '$first' before '$second'", firstIndex < secondIndex)
+    }
+
     val activeLineFn =
       viewModel.substringAfter("fun updateLyricsActiveLine()")
         .substringBefore("fun translateLyrics(")
-    assertTrue(activeLineFn.contains("synchronized(lyricsOperationLock)"))
+    assertMarkerBefore(activeLineFn, "synchronized(lyricsOperationLock)", "precisePosition.value")
 
     val adjustOffsetFn =
       viewModel.substringAfter("fun adjustLyricsSyncOffset(")
         .substringBefore("fun resetLyricsSyncOffset(")
-    assertTrue(adjustOffsetFn.indexOf("synchronized(lyricsOperationLock)") < adjustOffsetFn.indexOf("precisePosition.value"))
+    assertMarkerBefore(adjustOffsetFn, "synchronized(lyricsOperationLock)", "precisePosition.value")
 
     val resetOffsetFn =
       viewModel.substringAfter("fun resetLyricsSyncOffset()")
         .substringBefore("fun updateLyricsActiveLine(")
-    assertTrue(resetOffsetFn.indexOf("synchronized(lyricsOperationLock)") < resetOffsetFn.indexOf("precisePosition.value"))
+    assertMarkerBefore(resetOffsetFn, "synchronized(lyricsOperationLock)", "precisePosition.value")
 
     val loadFn =
       viewModel.substringAfter("fun loadLyricsForCurrentTrack(")
         .substringBefore("fun switchLyricsSource(")
     assertTrue(loadFn.contains("LyricsLoadRequest(expectedGeneration, rawPath"))
-    assertTrue(loadFn.contains("abortLyricsLoadIfStillOwnerLocked("))
     assertTrue(loadFn.contains("displayedLyricsTrack = expectedGeneration to rawPath"))
+    val loadCommitBlock =
+      loadFn.substringAfter("val pendingTranslation =")
+        .substringBefore("if (pendingTranslation != null)")
+    assertMarkerBefore(
+      loadCommitBlock,
+      "if (PlaybackSession.state.value.generation != expectedGeneration)",
+      "abortLyricsLoadIfStillOwnerLocked(",
+    )
 
     val switchFn =
       viewModel.substringAfter("fun switchLyricsSource(")
         .substringBefore("fun adjustLyricsSyncOffset(")
     assertTrue(switchFn.contains("++lyricsTranslateOperationId"))
-    assertTrue(switchFn.contains("abortLyricsLoadIfStillOwnerLocked("))
     assertTrue(switchFn.contains("displayedLyricsTrack = expectedGeneration to rawPath"))
+    val onlineBranch =
+      switchFn.substringAfter("if (onlineSnapshot != null)")
+        .substringBefore("val cacheKey =")
+    val onlineCommitBlock =
+      onlineBranch.substringAfter("val pendingTranslation =")
+        .substringBefore("if (pendingTranslation != null)")
+    assertMarkerBefore(
+      onlineCommitBlock,
+      "if (PlaybackSession.state.value.generation != expectedGeneration)",
+      "abortLyricsLoadIfStillOwnerLocked(",
+    )
+
+    val registerLoadFn =
+      viewModel.substringAfter("private fun registerAndStartLyricsLoad(")
+        .substringBefore("private fun isLyricsTrackRequestCurrent(")
+    assertMarkerBefore(registerLoadFn, "start = CoroutineStart.LAZY", "lyricsLoadJob = job")
+    assertMarkerBefore(registerLoadFn, "lyricsLoadJob = job", "job.start()")
 
     val translateFn =
       viewModel.substringAfter("fun translateLyrics(")
@@ -214,6 +296,8 @@ class EmbeddedLyricsExtractorTest {
     assertTrue(translateFn.contains("val appliedTrack = displayedLyricsTrack ?: return"))
     assertTrue(translateFn.contains("displayedLyricsEpoch != pending.displayedEpoch"))
     assertTrue(translateFn.contains("lyricsTranslateOperationId != pending.translateOpId"))
+    assertMarkerBefore(translateFn, "start = CoroutineStart.LAZY", "lyricsTranslateJob = job")
+    assertMarkerBefore(translateFn, "lyricsTranslateJob = job", "job.start()")
   }
 
   private fun buildId3v23Header(flags: Int, tagSize: Int): ByteArray =

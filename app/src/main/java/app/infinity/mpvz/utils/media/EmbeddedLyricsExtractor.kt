@@ -40,6 +40,59 @@ internal fun selectDurableLyricsMediaPath(vararg candidates: String?): String? =
     .mapNotNull { it?.trim()?.takeIf(String::isNotEmpty) }
     .firstOrNull { !isEphemeralFdMediaPath(it) }
 
+private fun percentDecodeUtf8(input: String): String {
+  if ('%' !in input) return input
+  val bytes = java.io.ByteArrayOutputStream(input.length)
+  var index = 0
+  while (index < input.length) {
+    val ch = input[index]
+    if (ch == '%' && index + 2 < input.length) {
+      val hi = Character.digit(input[index + 1], 16)
+      val lo = Character.digit(input[index + 2], 16)
+      if (hi >= 0 && lo >= 0) {
+        bytes.write((hi shl 4) or lo)
+        index += 3
+        continue
+      }
+    }
+    bytes.write(ch.toString().toByteArray(Charsets.UTF_8))
+    index++
+  }
+  return bytes.toString(Charsets.UTF_8.name())
+}
+
+private fun normalizeLyricsComparisonPath(path: String): String {
+  val trimmed = path.trim()
+  if (!trimmed.startsWith("file://", ignoreCase = true)) return trimmed
+  val afterScheme = trimmed.substring(7)
+  val localPath =
+    if (afterScheme.startsWith("localhost/", ignoreCase = true)) {
+      afterScheme.substring(9)
+    } else {
+      afterScheme
+    }
+  return percentDecodeUtf8(localPath)
+}
+
+internal fun selectDurableLyricsMediaPathForLoadedTrack(
+  rawPath: String,
+  loadedPlayableUri: String?,
+  itemPlayableUri: String?,
+  itemOriginalUri: String?,
+  itemFavoritePath: String?,
+): String {
+  val trimmedRaw = rawPath.trim()
+  val normalizedRaw = normalizeLyricsComparisonPath(trimmedRaw)
+  val matchesLoadedItem =
+    sequenceOf(loadedPlayableUri, itemPlayableUri, itemOriginalUri, itemFavoritePath)
+      .mapNotNull { it?.trim()?.takeIf(String::isNotEmpty) }
+      .any { candidate ->
+        candidate == trimmedRaw || normalizeLyricsComparisonPath(candidate) == normalizedRaw
+      }
+  if (!matchesLoadedItem) return rawPath
+  return selectDurableLyricsMediaPath(itemFavoritePath, itemOriginalUri, rawPath) ?: rawPath
+}
+
 object EmbeddedLyricsExtractor {
   private const val TAG = "EmbeddedLyricsExtractor"
 
