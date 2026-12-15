@@ -56,6 +56,11 @@ import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
 
+data class LoadedPlaybackTarget(
+  val playableUri: String,
+  val item: PlaybackItem,
+)
+
 data class PlaybackSessionState(
   val phase: PlaybackPhase = PlaybackPhase.UNINITIALIZED,
   val generation: Long = 0L,
@@ -63,6 +68,7 @@ data class PlaybackSessionState(
   val surfaceAttached: Boolean = false,
   val paused: Boolean = true,
   val currentItem: PlaybackItem? = null,
+  val loadedPlaybackTarget: LoadedPlaybackTarget? = null,
   val error: String? = null,
 )
 
@@ -537,7 +543,13 @@ object PlaybackSession : MPVLib.EventObserver {
           attachedSurfaceOwner = null
           loadedPlaybackItem = null
           clearTimelinePropertiesLocked()
-          updateState { it.copy(phase = PlaybackPhase.ERROR, error = error.message ?: error.javaClass.simpleName) }
+          updateState {
+            it.copy(
+              phase = PlaybackPhase.ERROR,
+              loadedPlaybackTarget = null,
+              error = error.message ?: error.javaClass.simpleName,
+            )
+          }
         }
         throw error
       }
@@ -738,6 +750,7 @@ object PlaybackSession : MPVLib.EventObserver {
         activeGeneration = 0L,
         paused = true,
         currentItem = _queue.value.currentItem,
+        loadedPlaybackTarget = null,
         error = null,
       )
     }
@@ -1217,6 +1230,7 @@ object PlaybackSession : MPVLib.EventObserver {
           generation = generation,
           paused = holdForPositionRestore || desiredPaused,
           currentItem = resolvedItem,
+          loadedPlaybackTarget = LoadedPlaybackTarget(playableUri = playableUri, item = resolvedItem),
           error = null,
         )
       }
@@ -2401,11 +2415,15 @@ object PlaybackSession : MPVLib.EventObserver {
     val current = _state.value
     if (current.phase !in setOf(PlaybackPhase.READY, PlaybackPhase.BACKGROUND)) return
     val activeHardwareDecoder = MPVLib.getPropertyString("hwdec-current").orEmpty()
-    if (!activeHardwareDecoder.contains("mediacodec", ignoreCase = true)) return
+    val isMediaCodec = activeHardwareDecoder.contains("mediacodec", ignoreCase = true)
+    if (!isMediaCodec && !mutedForTeardown) return
     val activeVid = MPVLib.getPropertyInt("vid") ?: -1
     if (activeVid > 0) {
       suspendedVideoTrack = SuspendedVideoTrack(activeVid, current.generation)
-      // Stop video decoding before the ANativeWindow disappears. Audio remains active.
+      // Stop video decoding before the ANativeWindow disappears when MediaCodec requires it,
+      // or during explicit exit teardown so software decoders do not spawn threads against
+      // vo=null. Keep software-decoded `vid` unchanged across normal surface handoffs so mpv
+      // does not discard cached packets and refetch HTTP data.
       runCatching { MPVLib.setPropertyString("vid", "no") }
     }
   }

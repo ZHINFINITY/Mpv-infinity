@@ -146,6 +146,28 @@ class OkHttpAwaitCancellationTest {
     scope.cancel()
   }
 
+  @Test
+  fun cancelledAwaitResponseCallerIsNotRetainedByWorkerOrOkHttpThreads() {
+    server.enqueue(MockResponse().setBody("late").setHeadersDelay(30, TimeUnit.SECONDS))
+    val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    var owner: Any? = Any()
+    val ownerRef = WeakReference(owner)
+    val job: Job = launchCapturingAwaitResponse(scope, owner!!)
+    owner = null
+    assertNotNull(server.takeRequest(5, TimeUnit.SECONDS))
+    job.cancel()
+    runBlocking { withTimeout(3_000) { job.join() } }
+    var attempts = 0
+    while (ownerRef.get() != null && attempts++ < 50) {
+      System.gc()
+      @Suppress("UNUSED_VARIABLE")
+      val pressure = ByteArray(1 shl 20)
+      Thread.sleep(20)
+    }
+    assertNull("cancelled awaitResponse still retains its owner (ViewModel leak)", ownerRef.get())
+    scope.cancel()
+  }
+
   private fun launchCapturing(
     scope: CoroutineScope,
     owner: Any,
@@ -154,5 +176,14 @@ class OkHttpAwaitCancellationTest {
       val response = call().awaitText()
       // Uses the owner after the call, exactly like the ViewModel lambda's this$0.
       owner.hashCode() + response.code
+    }
+
+  private fun launchCapturingAwaitResponse(
+    scope: CoroutineScope,
+    owner: Any,
+  ): Job =
+    scope.launch {
+      val code = call().awaitResponse().use { it.code }
+      owner.hashCode() + code
     }
 }
