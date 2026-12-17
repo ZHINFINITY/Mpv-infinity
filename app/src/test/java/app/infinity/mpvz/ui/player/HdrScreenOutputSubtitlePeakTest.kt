@@ -1,22 +1,13 @@
-/*
- * SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
- *
- * Copyright (c) 2026 ZHINFINITY. Mpv∞ Covered Code.
- * See LICENSE for terms.
- */
-package app.infinity.mpvz.ui.player
-
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
 
 /**
- * Pins the HDR screen-output subtitle contract: text subtitles and OSD must not follow
- * `hdr-reference-white` (203 nits) in HDR modes, where white subtitles render as dim gray.
- *
- * Regression: with the hdr-toys chain active, `sub-hdr-peak` was never set, so mpv's
- * `auto` made subtitles follow `hdr-reference-white` and white subs turned gray.
+ * Pins the HDR screen-output subtitle contract: subtitles must stay at mpv's default
+ * `sub-hdr-peak` (auto) in every HDR mode. Declaring a peak tone-maps white subtitle text down
+ * from that peak and renders it gray (matching mpvRx, which never sets the property).
  */
 class HdrScreenOutputSubtitlePeakTest {
   private val source: String =
@@ -30,33 +21,31 @@ class HdrScreenOutputSubtitlePeakTest {
   }
 
   @Test
-  fun commonSettings_pinsSubtitleHdrPeakAboveReferenceWhite() {
+  fun commonSettings_leavesSubHdrPeakAtMpvDefault() {
     val section = commonSettingsSection()
-    val peak = Regex("\"sub-hdr-peak\" to \"(\\d+)\"").find(section)?.groupValues?.get(1)?.toIntOrNull()
-    assertEquals("sub-hdr-peak must be pinned in commonSettings", 1000, peak)
+    assertFalse(
+      "sub-hdr-peak must not be pinned: a forced peak tone-maps subtitles gray",
+      section.contains("\"sub-hdr-peak\""),
+    )
     val referenceWhite = Regex("\"hdr-reference-white\" to \"(\\d+)\"").find(section)?.groupValues?.get(1)?.toIntOrNull()
     assertEquals("hdr-reference-white is unchanged at 203", 203, referenceWhite)
   }
 
   @Test
-  fun everyHdrModeIncludesSubtitlePeakInOwnedProperties() {
-    assertTrue(
-      "HDR-owned property list must include sub-hdr-peak so switching modes resets it",
-      "sub-hdr-peak" in source,
-    )
+  fun everyHdrModeOmitsSubtitlePeakFromOwnedProperties() {
     val start = source.indexOf("private val HDR_OWNED_PROPERTIES")
     assertTrue("HDR_OWNED_PROPERTIES must exist", start >= 0)
     val end = source.indexOf("internal fun hdrScreenOutputSettings", start)
     assertTrue("hdrScreenOutputSettings must follow HDR_OWNED_PROPERTIES", end > start)
     val owned = source.substring(start, end)
-    assertTrue(
-      "sub-hdr-peak must be in HDR_OWNED_PROPERTIES so mode switches clear it",
+    assertFalse(
+      "HDR-owned property list must not include sub-hdr-peak (mpv default auto keeps subs white)",
       owned.contains("\"sub-hdr-peak\""),
     )
   }
 
   @Test
-  fun everyModeIncludesSubtitlePeak() {
+  fun everyModeUsesCommonSettings() {
     // offSettings, hdrToysSettings and linearHdrSettings all delegate to commonSettings, which
     // is what keeps the complete-profile invariant satisfied for every mode.
     listOf("offSettings()", "hdrToysSettings(", "linearHdrSettings(").forEach { builder ->

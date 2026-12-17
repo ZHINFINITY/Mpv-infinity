@@ -2685,17 +2685,14 @@ class PlayerViewModel(
               val target = customButtonScriptTargetsByLanguage[language]
               if (rawScriptContent.isNotBlank() && target != null) {
                 if (!isCurrentCustomButtonSetup(generation)) throw CancellationException("Superseded custom-button setup")
-                val scriptVersion = CustomButtonScriptInstancePolicy.versionToken(generation)
+                // mpvRx parity: version = content hash, file name fixed per language. Re-setup
+                // with unchanged content reuses the same file and version, so the already-loaded
+                // mpv script instance stays valid instead of being replaced (which stopped the
+                // script's own state machine after the first run).
+                val scriptVersion = rawScriptContent.md5()
                 val scriptContent = buildCustomButtonsScript(rawScriptContent, scriptVersion, target)
-                val extension = target.fileName.substringAfterLast('.', "lua")
-                val uniqueId = UUID.randomUUID().toString()
-                val temporaryFile = File(scriptsDir, "custombuttons-${language.name.lowercase()}-$generation-$uniqueId.$extension.tmp")
-                generatedFiles += temporaryFile
-                temporaryFile.writeText(scriptContent)
-                if (!isCurrentCustomButtonSetup(generation)) throw CancellationException("Superseded custom-button setup")
-                val scriptFile = File(scriptsDir, "custombuttons-${language.name.lowercase()}-$generation-$uniqueId.$extension")
-                if (!temporaryFile.renameTo(scriptFile)) throw java.io.IOException("Could not publish generated ${target.fileName}")
-                generatedFiles.remove(temporaryFile)
+                val scriptFile = File(scriptsDir, target.fileName)
+                if (!scriptFile.isFile || scriptFile.readText() != scriptContent) scriptFile.writeText(scriptContent)
                 generatedFiles += scriptFile
                 generatedPaths[language] = scriptFile.absolutePath
                 generatedVersions[language] = scriptVersion

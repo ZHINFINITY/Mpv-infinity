@@ -91,7 +91,11 @@ class CustomButtonScriptPolicyTest {
     val completionLock = setupLocks.first { it.contains("customButtonsSetupComplete = true") }
     assertTrue(completionLock.contains("if (!isCurrentCustomButtonSetup(generation)) throw CancellationException"))
     assertFalse(completionLock.contains("catch (cancelled: CancellationException)"))
-    assertTrue(viewModel.contains("CustomButtonScriptInstancePolicy.versionToken(generation)"))
+    // mpvRx parity: version = content hash of the user's script and the file name is stable, so
+    // a re-setup with unchanged content never rewrites the file and the running mpv script
+    // instance (and its own state machine) survives.
+    assertTrue(viewModel.contains("val scriptVersion = rawScriptContent.md5()"))
+    assertTrue(viewModel.contains("val scriptFile = File(scriptsDir, target.fileName)"))
     assertTrue(viewModel.contains("mp.get_property_native(version_property) == instance_version"))
     assertTrue(viewModel.contains("mp.get_property_native(versionProperty) === instanceVersion"))
     assertTrue(viewModel.contains("if not is_active_instance() then return end"))
