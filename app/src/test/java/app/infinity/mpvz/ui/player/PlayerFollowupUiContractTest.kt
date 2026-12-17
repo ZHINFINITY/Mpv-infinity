@@ -912,8 +912,8 @@ class PlayerFollowupUiContractTest {
     // silently drop taps while a fresh script is still initializing.
     assertFalse(viewModel.contains("fun callCustomButton(id: String) {\n    if (!isCustomButtonHandlerReady(id)) return"))
     assertFalse(viewModel.contains("fun callCustomButtonLongPress(id: String) {\n    if (!isCustomButtonHandlerReady(id)) return"))
-    assertTrue(viewModel.contains("PlaybackSession.command(\"script-message\", \"call_button_$safeId\")"))
-    assertTrue(viewModel.contains("PlaybackSession.command(\"script-message\", \"call_button_long_$safeId\")"))
+    assertTrue(viewModel.contains("PlaybackSession.command(\"script-message\", \"call_button_\$safeId\")"))
+    assertTrue(viewModel.contains("PlaybackSession.command(\"script-message\", \"call_button_long_\$safeId\")"))
     // Generated button scripts live outside the staged scripts/ directory so asset
     // publishes cannot wipe them.
     assertFalse(viewModel.contains("val scriptsDir = File(appContext.filesDir, \"scripts\")"))
