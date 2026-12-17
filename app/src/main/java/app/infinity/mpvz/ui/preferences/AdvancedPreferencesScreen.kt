@@ -674,7 +674,7 @@ object AdvancedPreferencesScreen : Screen {
                       )
                     selectedScripts.isEmpty() ->
                       Text(
-                        stringResource(R.string.pref_manage_scripts_summary_none),
+                        stringResource(R.string.pref_manage_scripts_summary_all),
                         color = MaterialTheme.colorScheme.outline,
                       )
                     selectedScripts.size == 1 ->

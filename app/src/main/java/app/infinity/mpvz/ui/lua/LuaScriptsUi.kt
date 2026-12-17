@@ -150,6 +150,8 @@ fun LuaRuntimeStatusCard(
       !hasStorageLocation -> "Set an MPV config folder in Advanced settings to browse scripts."
       enabled && availableScriptsCount == 0 -> "Script runtime is on, but no .lua or .js files were found in your scripts folder."
       enabled && enabledScriptsCount == 0 -> "Script runtime is on. Tap a script below to arm it for playback."
+      enabled && enabledScriptsCount == availableScriptsCount ->
+        "All $availableScriptsCount scripts enabled for playback. Turn off any script to exclude it."
       enabled -> "$enabledScriptsCount of $availableScriptsCount scripts enabled for playback."
       else -> "Script runtime is off. Enabled scripts stay saved and can be reactivated anytime."
     }

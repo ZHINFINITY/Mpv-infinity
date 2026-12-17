@@ -69,11 +69,13 @@ object LuaScriptsScreen : Screen {
         selectedScripts = selectedScripts,
         onSelectionPruned = preferences.selectedLuaScripts::set,
       )
-    val enabledScriptsCount = selectedScripts.count { it in catalog.availableScripts }
+    val effectiveSelectedScripts =
+      if (enableLuaScripts && selectedScripts.isEmpty()) catalog.availableScripts.toSet() else selectedScripts
+    val enabledScriptsCount = effectiveSelectedScripts.count { it in catalog.availableScripts }
     val scriptsListEnabled = enableLuaScripts && mpvConfStorageLocation.isNotBlank()
 
     fun toggleScriptSelection(scriptName: String) {
-      val isEnabled = selectedScripts.contains(scriptName)
+      val isEnabled = effectiveSelectedScripts.contains(scriptName)
       val newSelection =
         if (isEnabled) {
           Toast
@@ -82,11 +84,11 @@ object LuaScriptsScreen : Screen {
               "$scriptName disabled. Reopen the video if the script stays active.",
               Toast.LENGTH_LONG,
             ).show()
-          selectedScripts - scriptName
+          effectiveSelectedScripts - scriptName
         } else {
-          selectedScripts + scriptName
+          effectiveSelectedScripts + scriptName
         }
-      preferences.selectedLuaScripts.set(newSelection)
+      preferences.selectedLuaScripts.set(newSelection.toList())
     }
 
     fun shareScript(scriptName: String) {
@@ -249,7 +251,7 @@ object LuaScriptsScreen : Screen {
             items(catalog.availableScripts, key = { it }) { scriptName ->
               LuaScriptToggleCard(
                 scriptName = scriptName,
-                selected = selectedScripts.contains(scriptName),
+                selected = effectiveSelectedScripts.contains(scriptName),
                 controlsEnabled = scriptsListEnabled,
                 onToggle = { toggleScriptSelection(scriptName) },
                 trailingContent = {

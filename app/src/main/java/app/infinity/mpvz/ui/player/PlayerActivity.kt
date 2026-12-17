@@ -2494,16 +2494,36 @@ class PlayerActivity :
           if (selectedScripts.isNotEmpty()) {
             loadScriptsAtRuntime(selectedScripts.toList())
           } else {
-            val allStagedScripts =
-              File(filesDir, "scripts")
-                .listFiles()
-                ?.filter { it.isFile && it.extension.lowercase() in setOf("lua", "js") }
-                ?.map { it.name }
-                .orEmpty()
-            if (allStagedScripts.isNotEmpty()) {
-              loadScriptsAtRuntime(allStagedScripts)
-            } else {
-              viewModel.showToast("Scripts enabled")
+            val mpvConfStorageUri = advancedPreferences.mpvConfStorageUri.get()
+            lifecycleScope.launch(Dispatchers.IO) {
+              val allScripts =
+                runCatching {
+                  if (mpvConfStorageUri.isNotBlank()) {
+                    openPersistedTreeDocument(this@PlayerActivity, mpvConfStorageUri)?.let { tree ->
+                      val rootChildren = listTreeFilesSafely(tree)
+                      val scriptsSubdir = findSubdirCaseInsensitive(tree, "scripts", rootChildren)
+                      val scriptsDir = scriptsSubdir ?: tree
+                      listTreeFilesSafely(scriptsDir)
+                        .map { it.name }
+                        .filter { name -> name.substringAfterLast('.', "").lowercase() in setOf("lua", "js") }
+                    }.orEmpty()
+                  } else {
+                    emptyList()
+                  }
+                }.getOrDefault(emptyList()).ifEmpty {
+                  File(filesDir, "scripts")
+                    .listFiles()
+                    ?.filter { it.isFile && it.extension.lowercase() in setOf("lua", "js") }
+                    ?.map { it.name }
+                    .orEmpty()
+                }
+              if (allScripts.isNotEmpty()) {
+                loadScriptsAtRuntime(allScripts)
+              } else {
+                withContext(Dispatchers.Main) {
+                  if (advancedPreferences.enableLuaScripts.get()) viewModel.showToast("Scripts enabled")
+                }
+              }
             }
           }
         } else {
@@ -4940,7 +4960,7 @@ class PlayerActivity :
   ): String {
     val selectedScripts = advancedPreferences.selectedLuaScripts.get().sorted().joinToString("\u0000")
     return buildString {
-      append("v1|uri=")
+      append("v2|uri=")
       append(mpvConfStorageUri)
       append("|lua=")
       append(advancedPreferences.enableLuaScripts.get())

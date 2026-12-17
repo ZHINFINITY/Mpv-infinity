@@ -907,6 +907,7 @@
   <string name="torrent_picker_episode_label">விருப்பம்: Season %1$d • Episode %2$d</string>
   <string name="torrent_picker_single_episode_label">விருப்பம்: Episode %1$d</string>
   <string name="pref_manage_scripts_summary_disabled">Set சேமிப்பிடம் location மற்றும் இயக்கு scripts முதல்</string>
+  <string name="pref_manage_scripts_summary_all">அனைத்து ஸ்கிரிப்ட்களும் இயக்கப்பட்டன</string>
   <string name="pref_manage_scripts_summary_none">scripts இல்லைஇயக்கப்பட்டது</string>
   <string name="pref_manage_scripts_summary_singular">1 script இயக்கப்பட்டது</string>
   <string name="pref_manage_scripts_summary_plural">%1$d scripts இயக்கப்பட்டது</string>

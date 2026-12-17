@@ -919,6 +919,7 @@
   <string name="torrent_picker_episode_label">الموسم %1$d • الحلقة %2$d</string>
   <string name="torrent_picker_single_episode_label">الحلقة %1$d</string>
   <string name="pref_manage_scripts_summary_disabled">حدد موقع التخزين وفعّل السكربتات أولًا</string>
+  <string name="pref_manage_scripts_summary_all">تم تمكين جميع البرامج النصية</string>
   <string name="pref_manage_scripts_summary_none">لا توجد سكربتات مفعّلة</string>
   <string name="pref_manage_scripts_summary_singular">تم تفعيل سكربت واحد</string>
   <string name="pref_manage_scripts_summary_plural">تم تفعيل %1$d سكربتًا</string>

@@ -968,6 +968,7 @@
   <string name="torrent_picker_single_episode_label">Episode %1$d</string>
   <string name="pref_manage_scripts_summary_disabled">Set storage location and enable scripts first</string>
   <string name="pref_manage_scripts_summary_none">No scripts enabled</string>
+  <string name="pref_manage_scripts_summary_all">All scripts enabled</string>
   <string name="pref_manage_scripts_summary_singular">1 script enabled</string>
   <string name="pref_manage_scripts_summary_plural">%1$d scripts enabled</string>
   <string name="pref_custom_buttons_title">Custom buttons</string>
