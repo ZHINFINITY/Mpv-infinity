@@ -19,7 +19,7 @@ assert "publisher.newStage(ownerToken, generation)" in PLAYER
 publish = section("  private fun publishMpvAssetStage(", "  private fun isMpvAssetPreparationCurrent(")
 assert "PlaybackActivityOwner.runIfOwner(ownerToken, false)" in publish
 assert "val published = publisher.publish(" in publish and "          stageRoot," in publish
-assert publish.index("val published = publisher.publish(") < publish.index("commitPendingMpvAssetPreferenceUpdates(pending)")
+assert publish.index("val published = publisher.publish(") < publish.index("commitPendingMpvAssetPreferenceUpdates(pending, stageRoot)")
 assert "pending.userAssetDirectoryUri == advancedPreferences.mpvConfStorageUri.get()" in publish
 startup_user_assets = section(
     "  private fun prepareUserMpvAssetsForStartup(", "  private fun currentUserMpvAssetSelection("
@@ -78,7 +78,10 @@ assert "runStagedMpvAssetUpdate(generation)" in section(
 assert "runStagedMpvAssetUpdate(" in section(
     "  private fun loadScriptsAtRuntime(scriptNames: List<String>)", "  // ==================== Helpers ===================="
 )
-assert "MpvAssetSetPublisher.withLivePathMutation(appContext.filesDir, listOf(\"scripts\"))" in VIEW_MODEL
+# Generated custom-button scripts live outside the staged scripts/ directory so asset
+# publishes cannot wipe them (mpvRx parity); they must not be written via the scripts path.
+assert "MpvAssetSetPublisher.withLivePathMutation(appContext.filesDir, listOf(\"scripts\"))" not in VIEW_MODEL
+assert "val scriptsDir = File(appContext.filesDir, \"custom-button-scripts\")" in VIEW_MODEL
 assert "syncScriptSupportDirectories(scriptsSubdir, assetRoot)" in PLAYER
 assert "syncScriptOpts(tree, rootChildren, assetRoot)" in PLAYER
 print("MPV staged asset contracts passed")

@@ -4901,14 +4901,17 @@ class PlayerActivity :
     pending.userAssetDirectoryUri = mpvConfStorageUri
     val currentSelection = currentUserMpvAssetSelection(mpvConfStorageUri = mpvConfStorageUri)
     val storedSelection = syncPreferences.getString(USER_MPV_ASSET_SELECTION, null)
+    val storedScriptInventory = syncPreferences.getStringSet(USER_MPV_ASSET_SCRIPTS, null)
     val cacheReady = hasLaunchReadyUserMpvAssetCache(assetRoot)
+    val scriptsReady = cachedScriptsMatchSelection(assetRoot, storedScriptInventory)
     val canAdoptExistingCache =
       storedSelection == null &&
         cacheReady &&
+        scriptsReady &&
         cachedConfigsMatchPreferences(assetRoot) &&
         cachedScriptsMatchSelection(assetRoot)
 
-    if (cacheReady && (storedSelection == currentSelection || canAdoptExistingCache)) {
+    if (cacheReady && scriptsReady && (storedSelection == currentSelection || canAdoptExistingCache)) {
       if (canAdoptExistingCache) pending.userAssetSelection = currentSelection
       Log.d(TAG, "Using cached MPV user assets for startup")
       return
@@ -4967,7 +4970,10 @@ class PlayerActivity :
     preferenceContent.isBlank() ||
       runCatching { File(assetRoot, fileName).readText() == preferenceContent }.getOrDefault(false)
 
-  private fun cachedScriptsMatchSelection(assetRoot: File): Boolean {
+  private fun cachedScriptsMatchSelection(
+    assetRoot: File,
+    storedInventory: Set<String>? = null,
+  ): Boolean {
     val cachedScripts =
       File(assetRoot, "scripts")
         .listFiles()
@@ -4976,12 +4982,17 @@ class PlayerActivity :
         ?.map(File::getName)
         ?.toSet()
         .orEmpty()
-    return if (advancedPreferences.enableLuaScripts.get()) {
-      val selectedScripts = advancedPreferences.selectedLuaScripts.get()
-      selectedScripts.isEmpty() || cachedScripts == selectedScripts
-    } else {
-      cachedScripts.isEmpty()
+    if (!advancedPreferences.enableLuaScripts.get()) {
+      return cachedScripts.isEmpty()
     }
+    val selectedScripts = advancedPreferences.selectedLuaScripts.get()
+    if (selectedScripts.isNotEmpty()) {
+      return cachedScripts == selectedScripts
+    }
+    // All scripts enabled: the cache counts as ready only when the on-disk scripts still match
+    // the inventory recorded by the last successful directory sync (mpvRx's scriptsReady gate).
+    // Without this, an empty cache from a swallowed SAF failure is adopted forever.
+    return storedInventory != null && cachedScripts.map { it } == storedInventory.map { it }.toSet()
   }
 
   private fun initializePlayerWithRendererFallback(ownerIsActive: () -> Boolean = { true }): String? {
@@ -5057,15 +5068,14 @@ class PlayerActivity :
     for (configName in listOf("mpv.conf", "input.conf")) {
       runCatching {
         val configFile = findFileCaseInsensitive(tree, configName, rootChildren)
-        val externalContent =
+        val readOutcome =
           configFile
             ?.takeIf { it.exists() && it.canRead() }
             ?.let { file ->
               runCatching { contentResolver.openInputStream(file.uri)?.use { input -> input.bufferedReader().readText() } }
-                .getOrNull()
             }
-            .orEmpty()
-        if (externalContent.isNotBlank()) {
+        val externalContent = readOutcome?.getOrNull()
+        if (externalContent != null && externalContent.isNotBlank()) {
           writeTextFileIfChanged(File(assetRoot, configName), externalContent)
           when (configName) {
             "mpv.conf" -> pending.mpvConf = externalContent
@@ -5073,7 +5083,9 @@ class PlayerActivity :
           }
           Log.d(TAG, "Synced config: $configName (${externalContent.length} chars)")
         } else {
-          if (configFile != null) {
+          if (readOutcome != null && readOutcome.exceptionOrNull() != null) {
+            Log.e(TAG, "Could not read $configName from the MPV directory", readOutcome.exceptionOrNull())
+          } else if (configFile != null) {
             Log.d(TAG, "Config in directory is empty, kept cached $configName")
           }
           val prefContent =
@@ -5337,7 +5349,7 @@ class PlayerActivity :
           { isMpvAssetGenerationCurrent(generation, generationState) },
           publishPaths,
         )
-        if (published) commitPendingMpvAssetPreferenceUpdates(pending)
+        if (published) commitPendingMpvAssetPreferenceUpdates(pending, stageRoot)
         published
       }
     }
@@ -5357,7 +5369,10 @@ class PlayerActivity :
       !isFinishing &&
       !isDestroyed
 
-  private fun commitPendingMpvAssetPreferenceUpdates(pending: PendingMpvAssetPreferenceUpdates) {
+  private fun commitPendingMpvAssetPreferenceUpdates(
+    pending: PendingMpvAssetPreferenceUpdates,
+    assetRoot: File? = null,
+  ) {
     pending.mpvConf?.let { content ->
       runCatching { advancedPreferences.mpvConf.set(content) }
         .onFailure { error -> Log.e(TAG, "Unable to cache synced mpv.conf", error) }
@@ -5372,6 +5387,20 @@ class PlayerActivity :
       val editor = preferences.edit()
       pending.bundledAssetsVersion?.let { editor.putLong("bundled_assets_version", it) }
       pending.userAssetSelection?.let { editor.putString(USER_MPV_ASSET_SELECTION, it) }
+      if (pending.userAssetSelection != null && assetRoot != null) {
+        // Record the script inventory of a successful sync so the startup cache-adopt gate
+        // can distinguish a real empty-folder sync from a swallowed SAF read failure.
+        editor.putStringSet(
+          USER_MPV_ASSET_SCRIPTS,
+          File(assetRoot, "scripts")
+            .listFiles()
+            ?.asSequence()
+            ?.filter { file -> file.isFile && file.extension.lowercase() in setOf("lua", "js") }
+            ?.map(File::getName)
+            ?.toSet()
+            .orEmpty(),
+        )
+      }
       runCatching { editor.apply() }
         .onFailure { error -> Log.e(TAG, "Unable to save MPV asset sync state", error) }
     }
@@ -12023,6 +12052,7 @@ class PlayerActivity :
     private const val DEFERRED_MPV_ASSET_SYNC_DELAY_MS = 5_000L
     private const val MPV_ASSET_SYNC_PREFERENCES = "mpv_asset_sync"
     private const val USER_MPV_ASSET_SELECTION = "user_mpv_asset_selection_v1"
+    private const val USER_MPV_ASSET_SCRIPTS = "user_mpv_asset_scripts_v1"
     private const val VIDEO_SESSION_INTENT_REQUEST_CODE = 1200
     private const val AUDIO_SESSION_INTENT_REQUEST_CODE = 1201
 

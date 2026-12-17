@@ -908,8 +908,16 @@ class PlayerFollowupUiContractTest {
 
     val viewModel = read("app/src/main/java/app/infinity/mpvz/ui/player/PlayerViewModel.kt")
     assertTrue(viewModel.contains("PlaybackSession.getPropertyString(target.versionProperty) == expectedVersion"))
-    assertTrue(viewModel.contains("fun callCustomButton(id: String) {\n    if (!isCustomButtonHandlerReady(id)) return"))
-    assertTrue(viewModel.contains("fun callCustomButtonLongPress(id: String) {\n    if (!isCustomButtonHandlerReady(id)) return"))
+    // Custom button clicks are sent unconditionally (mpvRx parity): the ready gate must not
+    // silently drop taps while a fresh script is still initializing.
+    assertFalse(viewModel.contains("fun callCustomButton(id: String) {\n    if (!isCustomButtonHandlerReady(id)) return"))
+    assertFalse(viewModel.contains("fun callCustomButtonLongPress(id: String) {\n    if (!isCustomButtonHandlerReady(id)) return"))
+    assertTrue(viewModel.contains("PlaybackSession.command(\"script-message\", \"call_button_$safeId\")"))
+    assertTrue(viewModel.contains("PlaybackSession.command(\"script-message\", \"call_button_long_$safeId\")"))
+    // Generated button scripts live outside the staged scripts/ directory so asset
+    // publishes cannot wipe them.
+    assertFalse(viewModel.contains("val scriptsDir = File(appContext.filesDir, \"scripts\")"))
+    assertTrue(viewModel.contains("val scriptsDir = File(appContext.filesDir, \"custom-button-scripts\")"))
     assertTrue(viewModel.contains("scriptsSnapshot.versions[language] ?: continue"))
 
     val sink = read("app/src/main/java/app/infinity/mpvz/ui/player/Media3FlowVideoSink.kt")

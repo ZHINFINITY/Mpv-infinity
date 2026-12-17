@@ -2670,36 +2670,35 @@ class PlayerViewModel(
 
           val generatedPaths = mutableMapOf<CustomButtonScriptLanguage, String>()
           val generatedVersions = mutableMapOf<CustomButtonScriptLanguage, String>()
-          val scriptsDir = File(appContext.filesDir, "scripts")
+          // Generated button scripts live outside the staged asset root: the mpv asset publish
+          // replaces `filesDir/scripts` wholesale, which used to wipe them before mpv could
+          // load them (mpvRx keeps its generated scripts in a separate directory too).
+          val scriptsDir = File(appContext.filesDir, "custom-button-scripts")
 
           customButtonFilesMutex.withLock {
             if (!isCurrentCustomButtonSetup(generation)) throw CancellationException("Superseded custom-button setup")
-            MpvAssetSetPublisher.withLivePathMutation(appContext.filesDir, listOf("scripts")) {
-              if (!scriptsDir.exists()) scriptsDir.mkdirs()
-            }
+            if (!scriptsDir.exists()) scriptsDir.mkdirs()
 
             scriptBodies.forEach { (language, bodyBuilder) ->
               if (!isCurrentCustomButtonSetup(generation)) throw CancellationException("Superseded custom-button setup")
               val rawScriptContent = bodyBuilder.toString()
               val target = customButtonScriptTargetsByLanguage[language]
               if (rawScriptContent.isNotBlank() && target != null) {
-                MpvAssetSetPublisher.withLivePathMutation(appContext.filesDir, listOf("scripts")) {
-                  if (!isCurrentCustomButtonSetup(generation)) throw CancellationException("Superseded custom-button setup")
-                  val scriptVersion = CustomButtonScriptInstancePolicy.versionToken(generation)
-                  val scriptContent = buildCustomButtonsScript(rawScriptContent, scriptVersion, target)
-                  val extension = target.fileName.substringAfterLast('.', "lua")
-                  val uniqueId = UUID.randomUUID().toString()
-                  val temporaryFile = File(scriptsDir, "custombuttons-${language.name.lowercase()}-$generation-$uniqueId.$extension.tmp")
-                  generatedFiles += temporaryFile
-                  temporaryFile.writeText(scriptContent)
-                  if (!isCurrentCustomButtonSetup(generation)) throw CancellationException("Superseded custom-button setup")
-                  val scriptFile = File(scriptsDir, "custombuttons-${language.name.lowercase()}-$generation-$uniqueId.$extension")
-                  if (!temporaryFile.renameTo(scriptFile)) throw java.io.IOException("Could not publish generated ${target.fileName}")
-                  generatedFiles.remove(temporaryFile)
-                  generatedFiles += scriptFile
-                  generatedPaths[language] = scriptFile.absolutePath
-                  generatedVersions[language] = scriptVersion
-                }
+                if (!isCurrentCustomButtonSetup(generation)) throw CancellationException("Superseded custom-button setup")
+                val scriptVersion = CustomButtonScriptInstancePolicy.versionToken(generation)
+                val scriptContent = buildCustomButtonsScript(rawScriptContent, scriptVersion, target)
+                val extension = target.fileName.substringAfterLast('.', "lua")
+                val uniqueId = UUID.randomUUID().toString()
+                val temporaryFile = File(scriptsDir, "custombuttons-${language.name.lowercase()}-$generation-$uniqueId.$extension.tmp")
+                generatedFiles += temporaryFile
+                temporaryFile.writeText(scriptContent)
+                if (!isCurrentCustomButtonSetup(generation)) throw CancellationException("Superseded custom-button setup")
+                val scriptFile = File(scriptsDir, "custombuttons-${language.name.lowercase()}-$generation-$uniqueId.$extension")
+                if (!temporaryFile.renameTo(scriptFile)) throw java.io.IOException("Could not publish generated ${target.fileName}")
+                generatedFiles.remove(temporaryFile)
+                generatedFiles += scriptFile
+                generatedPaths[language] = scriptFile.absolutePath
+                generatedVersions[language] = scriptVersion
               }
             }
 
@@ -2769,6 +2768,12 @@ class PlayerViewModel(
             if (!isCurrentCustomButtonSetup(generation)) throw CancellationException("Superseded custom-button setup")
             customButtonsSetupComplete = true
           }
+          // The core can become ready while this setup was writing the generated scripts.
+          // Without this reload the deferred scripts would never be loaded, because
+          // onMpvCoreInitialized already saw setup as in-flight and skipped its own reload.
+          if (isMpvReadyForCustomButtons && customButtonScriptsSnapshot.paths.isNotEmpty()) {
+            reloadCustomButtonsScript("custom_buttons_setup_completed_after_core_ready")
+          }
         } catch (cancelled: CancellationException) {
           throw cancelled
         } catch (e: Exception) {
@@ -2777,11 +2782,11 @@ class PlayerViewModel(
           }
         } finally {
           if (generatedFiles.isNotEmpty()) {
-            MpvAssetSetPublisher.withLivePathMutation(appContext.filesDir, listOf("scripts")) {
-              generatedFiles.forEach { file ->
-                if (customButtonScriptsSnapshot.paths.values.none { it == file.absolutePath }) {
-                  runCatching { file.delete() }
-                }
+            // Generated files live in custom-button-scripts/, outside the staged asset root,
+            // so removing orphans needs no staged mutation of the live scripts directory.
+            generatedFiles.forEach { file ->
+              if (customButtonScriptsSnapshot.paths.values.none { it == file.absolutePath }) {
+                runCatching { file.delete() }
               }
             }
           }
@@ -2897,12 +2902,13 @@ class PlayerViewModel(
   }
 
   private fun deleteCustomButtonsScriptFiles(activePaths: Set<String> = emptySet()) {
-    MpvAssetSetPublisher.withLivePathMutation(appContext.filesDir, listOf("scripts")) {
-      runCatching {
-        val activeNames = activePaths.map { File(it).name }.toSet()
-        val scriptsDir = File(appContext.filesDir, "scripts")
-        val targetNames = customButtonScriptTargets.map { it.fileName }.toSet()
-        scriptsDir.listFiles()?.forEach { file ->
+    runCatching {
+      val activeNames = activePaths.map { File(it).name }.toSet()
+      val targetNames = customButtonScriptTargets.map { it.fileName }.toSet()
+      val generatedDir = File(appContext.filesDir, "custom-button-scripts")
+      val legacyScriptsDir = File(appContext.filesDir, "scripts")
+      (sequenceOf(generatedDir) + sequenceOf(legacyScriptsDir)).forEach { dir ->
+        dir.listFiles()?.forEach { file ->
           if (CustomButtonScriptFilePolicy.isManaged(file.name, targetNames) && file.name !in activeNames) {
             file.delete()
           }
@@ -2976,13 +2982,14 @@ class PlayerViewModel(
   }
 
   fun callCustomButton(id: String) {
-    if (!isCustomButtonHandlerReady(id)) return
+    // Send unconditionally like mpvRx: a script that is still initializing swallows and
+    // re-issues nothing, but dropping the click here made fresh buttons feel dead.
     val safeId = id.replace("-", "_")
     PlaybackSession.command("script-message", "call_button_$safeId")
   }
 
   fun callCustomButtonLongPress(id: String) {
-    if (!isCustomButtonHandlerReady(id)) return
+    // Sent unconditionally, same as the tap path (see callCustomButton).
     val safeId = id.replace("-", "_")
     PlaybackSession.command("script-message", "call_button_long_$safeId")
   }
