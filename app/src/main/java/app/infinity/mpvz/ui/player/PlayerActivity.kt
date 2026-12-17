@@ -2494,37 +2494,7 @@ class PlayerActivity :
           if (selectedScripts.isNotEmpty()) {
             loadScriptsAtRuntime(selectedScripts.toList())
           } else {
-            val mpvConfStorageUri = advancedPreferences.mpvConfStorageUri.get()
-            lifecycleScope.launch(Dispatchers.IO) {
-              val allScripts =
-                runCatching {
-                  if (mpvConfStorageUri.isNotBlank()) {
-                    openPersistedTreeDocument(this@PlayerActivity, mpvConfStorageUri)?.let { tree ->
-                      val rootChildren = listTreeFilesSafely(tree)
-                      val scriptsSubdir = findSubdirCaseInsensitive(tree, "scripts", rootChildren)
-                      val scriptsDir = scriptsSubdir ?: tree
-                      listTreeFilesSafely(scriptsDir)
-                        .mapNotNull { it.name }
-                        .filter { name -> name.substringAfterLast('.', "").lowercase() in setOf("lua", "js") }
-                    }.orEmpty()
-                  } else {
-                    emptyList()
-                  }
-                }.getOrDefault(emptyList()).ifEmpty {
-                  File(filesDir, "scripts")
-                    .listFiles()
-                    ?.filter { it.isFile && it.extension.lowercase() in setOf("lua", "js") }
-                    ?.map { it.name }
-                    .orEmpty()
-                }
-              if (allScripts.isNotEmpty()) {
-                loadScriptsAtRuntime(allScripts)
-              } else {
-                withContext(Dispatchers.Main) {
-                  if (advancedPreferences.enableLuaScripts.get()) viewModel.showToast("Scripts enabled")
-                }
-              }
-            }
+            loadAllAvailableScriptsAtRuntime()
           }
         } else {
           mpvScriptAssetGeneration.incrementAndGet()
@@ -5702,6 +5672,40 @@ class PlayerActivity :
 
     target.parentFile?.mkdirs()
     target.writeText(content)
+  }
+
+  private fun loadAllAvailableScriptsAtRuntime() {
+    val mpvConfStorageUri = advancedPreferences.mpvConfStorageUri.get()
+    lifecycleScope.launch(Dispatchers.IO) {
+      val allScripts =
+        runCatching {
+          if (mpvConfStorageUri.isNotBlank()) {
+            openPersistedTreeDocument(this@PlayerActivity, mpvConfStorageUri)?.let { tree ->
+              val rootChildren = listTreeFilesSafely(tree)
+              val scriptsSubdir = findSubdirCaseInsensitive(tree, "scripts", rootChildren)
+              val scriptsDir = scriptsSubdir ?: tree
+              listTreeFilesSafely(scriptsDir)
+                .mapNotNull { it.name }
+                .filter { name -> name.substringAfterLast('.', "").lowercase() in setOf("lua", "js") }
+            }.orEmpty()
+          } else {
+            emptyList()
+          }
+        }.getOrDefault(emptyList()).ifEmpty {
+          File(filesDir, "scripts")
+            .listFiles()
+            ?.filter { it.isFile && it.extension.lowercase() in setOf("lua", "js") }
+            ?.map { it.name }
+            .orEmpty()
+        }
+      if (allScripts.isNotEmpty()) {
+        loadScriptsAtRuntime(allScripts)
+      } else {
+        withContext(Dispatchers.Main) {
+          if (advancedPreferences.enableLuaScripts.get()) viewModel.showToast("Scripts enabled")
+        }
+      }
+    }
   }
 
   /** Stages and loads a selection as one generation so parallel selections cannot supersede one another. */
