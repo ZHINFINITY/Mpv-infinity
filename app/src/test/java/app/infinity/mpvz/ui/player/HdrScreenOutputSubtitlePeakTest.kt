@@ -44,10 +44,14 @@ class HdrScreenOutputSubtitlePeakTest {
       "HDR-owned property list must include sub-hdr-peak so switching modes resets it",
       "sub-hdr-peak" in source,
     )
-    val owned = source.substringBefore("enum class HdrScreenMode")
+    val start = source.indexOf("private val HDR_OWNED_PROPERTIES")
+    assertTrue("HDR_OWNED_PROPERTIES must exist", start >= 0)
+    val end = source.indexOf("internal fun hdrScreenOutputSettings", start)
+    assertTrue("hdrScreenOutputSettings must follow HDR_OWNED_PROPERTIES", end > start)
+    val owned = source.substring(start, end)
     assertTrue(
       "sub-hdr-peak must be in HDR_OWNED_PROPERTIES so mode switches clear it",
-      owned.contains("sub-hdr-peak"),
+      owned.contains("\"sub-hdr-peak\""),
     )
   }
 
