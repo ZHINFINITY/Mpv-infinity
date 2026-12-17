@@ -2504,7 +2504,7 @@ class PlayerActivity :
                       val scriptsSubdir = findSubdirCaseInsensitive(tree, "scripts", rootChildren)
                       val scriptsDir = scriptsSubdir ?: tree
                       listTreeFilesSafely(scriptsDir)
-                        .map { it.name }
+                        .mapNotNull { it.name }
                         .filter { name -> name.substringAfterLast('.', "").lowercase() in setOf("lua", "js") }
                     }.orEmpty()
                   } else {

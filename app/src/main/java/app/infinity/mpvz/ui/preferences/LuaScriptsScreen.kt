@@ -88,7 +88,7 @@ object LuaScriptsScreen : Screen {
         } else {
           effectiveSelectedScripts + scriptName
         }
-      preferences.selectedLuaScripts.set(newSelection.toList())
+      preferences.selectedLuaScripts.set(newSelection)
     }
 
     fun shareScript(scriptName: String) {
