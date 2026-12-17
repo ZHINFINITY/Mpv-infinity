@@ -2494,7 +2494,17 @@ class PlayerActivity :
           if (selectedScripts.isNotEmpty()) {
             loadScriptsAtRuntime(selectedScripts.toList())
           } else {
-            viewModel.showToast("Scripts enabled")
+            val allStagedScripts =
+              File(filesDir, "scripts")
+                .listFiles()
+                ?.filter { it.isFile && it.extension.lowercase() in setOf("lua", "js") }
+                ?.map { it.name }
+                .orEmpty()
+            if (allStagedScripts.isNotEmpty()) {
+              loadScriptsAtRuntime(allStagedScripts)
+            } else {
+              viewModel.showToast("Scripts enabled")
+            }
           }
         } else {
           mpvScriptAssetGeneration.incrementAndGet()
@@ -4977,7 +4987,8 @@ class PlayerActivity :
         ?.toSet()
         .orEmpty()
     return if (advancedPreferences.enableLuaScripts.get()) {
-      cachedScripts == advancedPreferences.selectedLuaScripts.get()
+      val selectedScripts = advancedPreferences.selectedLuaScripts.get()
+      selectedScripts.isEmpty() || cachedScripts == selectedScripts
     } else {
       cachedScripts.isEmpty()
     }
@@ -5056,17 +5067,25 @@ class PlayerActivity :
     for (configName in listOf("mpv.conf", "input.conf")) {
       runCatching {
         val configFile = findFileCaseInsensitive(tree, configName, rootChildren)
-        if (configFile != null && configFile.exists() && configFile.canRead()) {
-          contentResolver.openInputStream(configFile.uri)?.use { input ->
-            val content = input.bufferedReader().readText()
-            writeTextFileIfChanged(File(assetRoot, configName), content)
-            when (configName) {
-              "mpv.conf" -> pending.mpvConf = content
-              "input.conf" -> pending.inputConf = content
+        val externalContent =
+          configFile
+            ?.takeIf { it.exists() && it.canRead() }
+            ?.let { file ->
+              runCatching { contentResolver.openInputStream(file.uri)?.use { input -> input.bufferedReader().readText() } }
+                .getOrNull()
             }
-            Log.d(TAG, "Synced config: $configName (${content.length} chars)")
+            .orEmpty()
+        if (externalContent.isNotBlank()) {
+          writeTextFileIfChanged(File(assetRoot, configName), externalContent)
+          when (configName) {
+            "mpv.conf" -> pending.mpvConf = externalContent
+            "input.conf" -> pending.inputConf = externalContent
           }
+          Log.d(TAG, "Synced config: $configName (${externalContent.length} chars)")
         } else {
+          if (configFile != null) {
+            Log.d(TAG, "Config in directory is empty, kept cached $configName")
+          }
           val prefContent =
             when (configName) {
               "mpv.conf" -> advancedPreferences.mpvConf.get()
@@ -5123,7 +5142,7 @@ class PlayerActivity :
         sourceDir = sourceDir,
         destinationDir = internalScriptsDir,
         includeFile = { name -> name.substringAfterLast('.', "").lowercase() in scriptExtensions },
-        allowedNames = selectedScripts,
+        allowedNames = selectedScripts.takeIf { it.isNotEmpty() },
         protectedNames = protectedCustomButtonScripts,
         deleteMissing = true,
       )
@@ -5683,7 +5702,9 @@ class PlayerActivity :
       mpvScriptAssetLoadMutex.withLock {
         if (!advancedPreferences.enableLuaScripts.get()) return@withLock
         val selectedScripts = advancedPreferences.selectedLuaScripts.get()
-        val requestedScripts = requestedScriptNames.filter { it in selectedScripts }
+        val requestedScripts = requestedScriptNames.filter { it in selectedScripts }.ifEmpty {
+          if (selectedScripts.isEmpty()) requestedScriptNames else emptyList()
+        }
         if (requestedScripts.isEmpty()) return@withLock
         val generation = mpvScriptAssetGeneration.incrementAndGet()
         runCatching {
@@ -5743,7 +5764,7 @@ class PlayerActivity :
               }
               val currentlyEnabled = advancedPreferences.enableLuaScripts.get()
               val currentSelection = advancedPreferences.selectedLuaScripts.get()
-              stagedScriptNames = if (currentlyEnabled) stagedNames.filter { it in currentSelection } else emptyList()
+              stagedScriptNames = if (currentlyEnabled) stagedNames.filter { it in currentSelection }.ifEmpty { if (currentSelection.isEmpty()) stagedNames else emptyList() } else emptyList()
               stagedNames.filterNot { it in stagedScriptNames }.forEach { name ->
                 File(stagedScriptsDir, name).delete()
               }
@@ -5752,7 +5773,7 @@ class PlayerActivity :
             }
           if (stagedScriptNames.isEmpty()) {
             val selectedFailures =
-              if (advancedPreferences.enableLuaScripts.get()) {
+              if (advancedPreferences.enableLuaScripts.get() && advancedPreferences.selectedLuaScripts.get().isNotEmpty()) {
                 failedScriptNames.filter { it in advancedPreferences.selectedLuaScripts.get() }
               } else {
                 emptyList()
@@ -5774,9 +5795,21 @@ class PlayerActivity :
               val scriptsEnabled = advancedPreferences.enableLuaScripts.get()
               val currentSelection = advancedPreferences.selectedLuaScripts.get()
               val scriptsToLoad =
-                if (scriptsEnabled) stagedScriptNames.filter { it in currentSelection } else emptyList()
+                if (!scriptsEnabled) {
+                  emptyList()
+                } else if (currentSelection.isEmpty()) {
+                  stagedScriptNames
+                } else {
+                  stagedScriptNames.filter { it in currentSelection }
+                }
               val unavailableScripts =
-                if (scriptsEnabled) failedScriptNames.filter { it in currentSelection } else emptyList()
+                if (!scriptsEnabled) {
+                  emptyList()
+                } else if (currentSelection.isEmpty()) {
+                  failedScriptNames
+                } else {
+                  failedScriptNames.filter { it in currentSelection }
+                }
               if (
                 !canIssueMpvCommands() ||
                 mpvScriptAssetGeneration.get() != generation ||

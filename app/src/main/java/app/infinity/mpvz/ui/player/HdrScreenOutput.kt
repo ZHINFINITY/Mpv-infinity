@@ -82,6 +82,7 @@ private val HDR_OWNED_PROPERTIES =
     "inverse-tone-mapping",
     "hdr-compute-peak",
     "hdr-reference-white",
+    "sub-hdr-peak",
     "tone-mapping-visualize",
     "glsl-shader-opts",
   )
@@ -125,6 +126,10 @@ private fun commonSettings(
     "inverse-tone-mapping" to inverseToneMapping,
     "hdr-compute-peak" to hdrComputePeak,
     "hdr-reference-white" to "203",
+    // Text subs and OSD default to "auto", which follows hdr-reference-white (203 nits) and
+    // renders white subtitles as dim gray against bright HDR. Pin them near the display peak
+    // so they stay full white (gpu-next only; harmless on the legacy renderer).
+    "sub-hdr-peak" to "1000",
     "tone-mapping-visualize" to "no",
     "glsl-shader-opts" to shaderOptions,
   )

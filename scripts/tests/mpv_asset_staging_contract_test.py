@@ -49,10 +49,16 @@ for start, end in [
     assert "assetRoot" in block, start
     assert "File(filesDir," not in block, start
 
-assert "pending.mpvConf = content" in section(
+assert "pending.mpvConf = externalContent" in section(
     "  private fun syncConfigFiles(", "  // ==================== Scripts Sync"
 )
-assert "pending.inputConf = content" in section(
+assert "pending.inputConf = externalContent" in section(
+    "  private fun syncConfigFiles(", "  // ==================== Scripts Sync"
+)
+assert "externalContent.isNotBlank()" in section(
+    "  private fun syncConfigFiles(", "  // ==================== Scripts Sync"
+)
+assert "kept cached" in section(
     "  private fun syncConfigFiles(", "  // ==================== Scripts Sync"
 )
 assert "advancedPreferences.mpvConf.set(content)" not in section(
