@@ -907,10 +907,13 @@ class PlayerFollowupUiContractTest {
     assertTrue(activity.contains("expandM3uForRequest &&"))
 
     val viewModel = read("app/src/main/java/app/infinity/mpvz/ui/player/PlayerViewModel.kt")
-    // The process-wide core keeps user-data flags and script clients across sessions, so every
-    // reload replaces the tracked client instead of trusting a persisted loaded flag.
+    // mpv has no unload-script command: superseded clients are made inert by the instance-version
+    // guard wrapped around every callback the generated Lua script registers.
     assertTrue(viewModel.contains("PlaybackSession.loadCustomButtonScript(file)"))
-    assertTrue(viewModel.contains("PlaybackSession.unloadCustomButtonScript(File(appContext.filesDir, \"custom-button-scripts/\${target.fileName}\"))"))
+    assertTrue(!viewModel.contains("unloadCustomButtonScript"))
+    assertTrue(viewModel.contains("'register_event', 'register_script_message', 'register_idle', 'observe_property'"))
+    assertTrue(viewModel.contains("if not is_active_instance() then return end"))
+    assertTrue(viewModel.contains("loadPublishedCustomButtonsScriptsNow(\"mpv_core_initialized\")"))
     // Custom button clicks are sent unconditionally (mpvRx parity): the ready gate must not
     // silently drop taps while a fresh script is still initializing.
     assertFalse(viewModel.contains("fun callCustomButton(id: String) {\n    if (!isCustomButtonHandlerReady(id)) return"))
@@ -923,8 +926,8 @@ class PlayerFollowupUiContractTest {
     assertTrue(viewModel.contains("val scriptsDir = File(appContext.filesDir, \"custom-button-scripts\")"))
     val sessionSource = read("app/src/main/java/app/infinity/mpvz/ui/player/PlaybackSession.kt")
     assertTrue(sessionSource.contains("MPVLib.commandNode(\"load-script\", file.absolutePath)?.get(\"client_id\")?.asInt()"))
-    assertTrue(sessionSource.contains("MPVLib.command(\"unload-script\", clientId.toString())"))
-    assertTrue(sessionSource.contains("customButtonScriptClients.clear()"))
+    assertTrue(!sessionSource.contains("unload-script"))
+    assertTrue(!sessionSource.contains("customButtonScriptClients"))
 
     val sink = read("app/src/main/java/app/infinity/mpvz/ui/player/Media3FlowVideoSink.kt")
     assertTrue(sink.contains("destroyPresentationSlotTarget(slot)"))

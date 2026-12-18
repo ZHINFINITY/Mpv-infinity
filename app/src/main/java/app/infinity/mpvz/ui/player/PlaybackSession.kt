@@ -294,7 +294,6 @@ object PlaybackSession : MPVLib.EventObserver {
   private var playbackTransitionAudioGuardCanRestore = false
   private var mutedForTeardown = false
   private val activeAmbientShaderPaths = linkedSetOf<String>()
-  private val customButtonScriptClients = linkedMapOf<String, Int>()
   private var desiredAmbientScaleX = 1.0
   private var desiredAmbientScaleY = 1.0
 
@@ -328,7 +327,6 @@ object PlaybackSession : MPVLib.EventObserver {
       // service and Activity registrations alive across replacement; each Activity
       // explicitly rebinds its Main-thread callback epoch before issuing loadfile.
       observedProperties.clear()
-      customButtonScriptClients.clear()
       activeCoreConfigurationKey = null
       activeSurfaceFrameRateHintHz = null
       attachedSurfaceOwner = null
@@ -519,7 +517,6 @@ object PlaybackSession : MPVLib.EventObserver {
           initialized = true
           retiringCore = false
           activeCoreConfigurationKey = coreConfigurationKey
-          customButtonScriptClients.clear()
           updateState { it.copy(phase = PlaybackPhase.IDLE, paused = true, error = null) }
         }
         true
@@ -540,7 +537,6 @@ object PlaybackSession : MPVLib.EventObserver {
           activeSurfaceFrameRateHintHz = null
           attachedSurfaceOwner = null
           loadedPlaybackItem = null
-          customButtonScriptClients.clear()
           clearTimelinePropertiesLocked()
           updateState { it.copy(phase = PlaybackPhase.ERROR, error = error.message ?: error.javaClass.simpleName) }
         }
@@ -1465,30 +1461,16 @@ object PlaybackSession : MPVLib.EventObserver {
   fun commandNode(vararg command: String): MPVNode? = withCore(null) { MPVLib.commandNode(*command) }
 
   /**
-   * Loads a generated custom-button script into the process-wide core, shutting down any earlier
-   * instance loaded from the same file first. The core is reused across player sessions, so
-   * without the unload a new session's load leaves the previous session's script client alive
-   * alongside it and toggles stack more clients.
+   * Loads a generated custom-button script into the process-wide core. mpv has no command to
+   * unload a script client, so every load adds a new client; superseded clients are made inert by
+   * the instance-version guard inside the generated script. The core is reused across player
+   * sessions, so a fresh load per session still replaces the active handler.
    */
   fun loadCustomButtonScript(file: File): Boolean =
     withReadyCore(false) {
-      customButtonScriptClients.remove(file.absolutePath)?.let { clientId ->
-        runCatching { MPVLib.command("unload-script", clientId.toString()) }
-      }
       val clientId =
         runCatching { MPVLib.commandNode("load-script", file.absolutePath)?.get("client_id")?.asInt() }.getOrNull()
-      if (clientId != null && clientId > 0) {
-        customButtonScriptClients[file.absolutePath] = clientId.toInt()
-        true
-      } else {
-        false
-      }
-    }
-
-  fun unloadCustomButtonScript(file: File): Boolean =
-    withReadyCore(false) {
-      val clientId = customButtonScriptClients.remove(file.absolutePath) ?: return@withReadyCore false
-      runCatching { MPVLib.command("unload-script", clientId.toString()) }.isSuccess
+      clientId != null && clientId > 0
     }
 
   fun observeProperty(

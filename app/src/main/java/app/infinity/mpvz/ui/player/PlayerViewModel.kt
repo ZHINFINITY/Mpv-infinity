@@ -1919,6 +1919,7 @@ class PlayerViewModel(
   private val customButtonsLoadMutex = Mutex()
   private val customButtonFilesMutex = Mutex()
   private val customButtonScriptsLock = Any()
+  private val loadedCustomButtonScriptVersions = mutableMapOf<CustomButtonScriptLanguage, String>()
   private val customButtonSetupGeneration = AtomicLong(0L)
 
   private data class CustomButtonScriptsSnapshot(
@@ -2253,7 +2254,9 @@ class PlayerViewModel(
     scheduleAmbientUpdate(0)
     startMpvStateCollectors()
     isMpvReadyForCustomButtons = true
+    synchronized(customButtonScriptsLock) { loadedCustomButtonScriptVersions.clear() }
     if (customButtonsSetupComplete || customButtonsSetupJob?.isActive == true) {
+      loadPublishedCustomButtonsScriptsNow("mpv_core_initialized")
       reloadCustomButtonsScript("mpv_core_initialized")
     } else {
       setupCustomButtons()
@@ -2712,13 +2715,11 @@ class PlayerViewModel(
             }
             if (!published) throw CancellationException("Superseded custom-button setup")
             deleteCustomButtonsScriptFiles(activePaths = publishedPaths.values.toSet())
-            withContext(Dispatchers.Main) {
-              synchronized(customButtonScriptsLock) {
-                if (isCurrentCustomButtonSetup(generation)) {
-                  customButtonScriptTargets
-                    .filter { it.language !in publishedPaths.keys }
-                    .forEach(::deactivateCustomButtonsScript)
-                }
+            synchronized(customButtonScriptsLock) {
+              if (isCurrentCustomButtonSetup(generation)) {
+                customButtonScriptTargets
+                  .filter { it.language !in publishedPaths.keys }
+                  .forEach(::deactivateCustomButtonsScript)
               }
             }
             if (!isCurrentCustomButtonSetup(generation)) throw CancellationException("Superseded custom-button setup")
@@ -2727,19 +2728,16 @@ class PlayerViewModel(
               if (isMpvReadyForCustomButtons) {
                 customButtonsLoadMutex.withLock {
                   if (!isCurrentCustomButtonSetup(generation)) throw CancellationException("Superseded custom-button setup")
-                  withContext(Dispatchers.Main) {
-                    synchronized(customButtonScriptsLock) {
-                      if (isCurrentCustomButtonSetup(generation)) deactivateLegacyCustomButtonsScript()
-                    }
+                  synchronized(customButtonScriptsLock) {
+                    if (isCurrentCustomButtonSetup(generation)) deactivateLegacyCustomButtonsScript()
                   }
                   if (!isCurrentCustomButtonSetup(generation)) throw CancellationException("Superseded custom-button setup")
                   publishedPaths.forEach { (language, scriptPath) ->
                     if (!isCurrentCustomButtonSetup(generation)) throw CancellationException("Superseded custom-button setup")
                     val target = customButtonScriptTargetsByLanguage[language] ?: return@forEach
-                    val loaded = withContext(Dispatchers.Main) {
-                      synchronized(customButtonScriptsLock) {
-                        if (isCurrentCustomButtonSetup(generation)) loadCustomButtonsScript(File(scriptPath), target) else false
-                      }
+                    val version = publishedVersions[language].orEmpty()
+                    val loaded = synchronized(customButtonScriptsLock) {
+                      if (isCurrentCustomButtonSetup(generation)) loadCustomButtonsScript(File(scriptPath), target, version) else false
                     }
                     if (!loaded && isCurrentCustomButtonSetup(generation)) {
                       android.util.Log.w("PlayerViewModel", "Failed to load ${target.fileName}")
@@ -2751,12 +2749,10 @@ class PlayerViewModel(
               }
             } else {
               deleteCustomButtonsScriptFiles()
-              withContext(Dispatchers.Main) {
-                synchronized(customButtonScriptsLock) {
-                  if (isCurrentCustomButtonSetup(generation)) {
-                    customButtonScriptTargets.forEach(::deactivateCustomButtonsScript)
-                    deactivateLegacyCustomButtonsScript()
-                  }
+              synchronized(customButtonScriptsLock) {
+                if (isCurrentCustomButtonSetup(generation)) {
+                  customButtonScriptTargets.forEach(::deactivateCustomButtonsScript)
+                  deactivateLegacyCustomButtonsScript()
                 }
               }
             }
@@ -2794,6 +2790,33 @@ class PlayerViewModel(
   private fun isCurrentCustomButtonSetup(generation: Long): Boolean =
     customButtonSetupGeneration.get() == generation
 
+  private fun loadPublishedCustomButtonsScriptsNow(reason: String) {
+    val scriptsSnapshot = customButtonScriptsSnapshot
+    val scriptPaths = scriptsSnapshot.paths
+    if (scriptPaths.isEmpty() || !isCurrentCustomButtonSetup(scriptsSnapshot.generation)) return
+    if (!customButtonsLoadMutex.tryLock()) return
+    try {
+      if (!isMpvReadyForCustomButtons) return
+      if (!isCurrentCustomButtonSetup(scriptsSnapshot.generation)) return
+      synchronized(customButtonScriptsLock) {
+        if (!isCurrentCustomButtonSetup(scriptsSnapshot.generation)) return
+        deactivateLegacyCustomButtonsScript()
+        for ((language, scriptPath) in scriptPaths) {
+          val target = customButtonScriptTargetsByLanguage[language] ?: continue
+          val file = File(scriptPath)
+          if (!file.exists()) continue
+          val version = scriptsSnapshot.versions[language].orEmpty()
+          val loaded = loadCustomButtonsScript(file, target, version)
+          if (!loaded) {
+            android.util.Log.w("PlayerViewModel", "${target.fileName} load failed during $reason")
+          }
+        }
+      }
+    } finally {
+      customButtonsLoadMutex.unlock()
+    }
+  }
+
   private fun reloadCustomButtonsScript(reason: String) {
     if (!isMpvReadyForCustomButtons) return
 
@@ -2804,10 +2827,8 @@ class PlayerViewModel(
         val scriptPaths = scriptsSnapshot.paths
         if (scriptPaths.isEmpty() || !isCurrentCustomButtonSetup(scriptsSnapshot.generation)) return@withLock
 
-        withContext(Dispatchers.Main) {
-          synchronized(customButtonScriptsLock) {
-            if (isCurrentCustomButtonSetup(scriptsSnapshot.generation)) deactivateLegacyCustomButtonsScript()
-          }
+        synchronized(customButtonScriptsLock) {
+          if (isCurrentCustomButtonSetup(scriptsSnapshot.generation)) deactivateLegacyCustomButtonsScript()
         }
         if (!isCurrentCustomButtonSetup(scriptsSnapshot.generation)) return@withLock
 
@@ -2822,15 +2843,13 @@ class PlayerViewModel(
             break
           }
 
-          // The mpv core is reused across player sessions, so the previous session's script
-          // client can still be registered and its loaded flag still says "1". Always replace it
-          // with a fresh client when a core/session starts or the buttons change;
-          // PlaybackSession.loadCustomButtonScript unloads the tracked previous client first so
-          // sessions and toggles never stack duplicate handlers.
+          val version = scriptsSnapshot.versions[language].orEmpty()
           val loaded =
-            withContext(Dispatchers.Main) {
-              synchronized(customButtonScriptsLock) {
-                if (isCurrentCustomButtonSetup(scriptsSnapshot.generation)) loadCustomButtonsScript(file, target) else false
+            synchronized(customButtonScriptsLock) {
+              if (isCurrentCustomButtonSetup(scriptsSnapshot.generation)) {
+                loadCustomButtonsScript(file, target, version)
+              } else {
+                false
               }
             }
           if (!loaded) {
@@ -2847,19 +2866,23 @@ class PlayerViewModel(
   private fun loadCustomButtonsScript(
     file: File,
     target: CustomButtonScriptTarget,
+    version: String,
   ): Boolean {
+    if (version.isNotEmpty() && loadedCustomButtonScriptVersions[target.language] == version) return true
     runCatching { PlaybackSession.setPropertyString(target.loadedFlagProperty, "0") }
 
     val loaded = PlaybackSession.loadCustomButtonScript(file)
     if (!loaded) {
       android.util.Log.w("PlayerViewModel", "load-script failed for ${target.fileName}")
+    } else if (version.isNotEmpty()) {
+      loadedCustomButtonScriptVersions[target.language] = version
     }
     return loaded
   }
 
   private fun deactivateCustomButtonsScript(target: CustomButtonScriptTarget) {
+    loadedCustomButtonScriptVersions.remove(target.language)
     runCatching {
-      PlaybackSession.unloadCustomButtonScript(File(appContext.filesDir, "custom-button-scripts/${target.fileName}"))
       PlaybackSession.setPropertyString(target.loadedFlagProperty, "0")
       PlaybackSession.setPropertyString(target.versionProperty, "")
     }
@@ -2903,6 +2926,31 @@ class PlayerViewModel(
           appendLine("mp.set_property_native(loaded_flag_property, '1')")
           appendLine("local function is_active_instance()")
           appendLine("    return mp.get_property_native(version_property) == instance_version")
+          appendLine("end")
+          appendLine("local __mpvz_callback_methods = {")
+          appendLine("    'register_event', 'register_script_message', 'register_idle', 'observe_property',")
+          appendLine("    'add_periodic_timer', 'add_timeout', 'add_timer',")
+          appendLine("    'add_key_binding', 'add_forced_key_binding', 'hook', 'command_native_async',")
+          appendLine("}")
+          appendLine("local __mpvz_unpack = table.unpack or unpack")
+          appendLine("for _, __mpvz_name in ipairs(__mpvz_callback_methods) do")
+          appendLine("    local __mpvz_original = mp[__mpvz_name]")
+          appendLine("    if type(__mpvz_original) == 'function' then")
+          appendLine("        mp[__mpvz_name] = function(...)")
+          appendLine("            local __mpvz_args = {...}")
+          appendLine("            local __mpvz_n = select('#', ...)")
+          appendLine("            for __mpvz_i = 1, __mpvz_n do")
+          appendLine("                local __mpvz_callback = __mpvz_args[__mpvz_i]")
+          appendLine("                if type(__mpvz_callback) == 'function' then")
+          appendLine("                    __mpvz_args[__mpvz_i] = function(...)")
+          appendLine("                        if not is_active_instance() then return end")
+          appendLine("                        return __mpvz_callback(...)")
+          appendLine("                    end")
+          appendLine("                end")
+          appendLine("            end")
+          appendLine("            return __mpvz_original(__mpvz_unpack(__mpvz_args, 1, __mpvz_n))")
+          appendLine("        end")
+          appendLine("    end")
           appendLine("end")
           appendLine()
           append(body)
