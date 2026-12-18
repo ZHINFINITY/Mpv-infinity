@@ -192,6 +192,9 @@ const char *placeboLogLevelName(enum pl_log_level level) {
 }
 
 void placeboLogCallback(void *, enum pl_log_level level, const char *message) {
+    // Direct flow_log/optical_log/qcom_log calls bypass libplacebo's own log_level filter.
+    if (level > PL_LOG_INFO)
+        return;
     const int priority = level <= PL_LOG_ERR ? ANDROID_LOG_ERROR
         : level == PL_LOG_WARN ? ANDROID_LOG_WARN : ANDROID_LOG_INFO;
     logFlow(priority,
