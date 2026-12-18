@@ -34,12 +34,25 @@ class MpvFlowLogConfigTest {
       ),
     )
     assertEquals(
-      "all=warn,vo/gpu-next=info",
+      "all=warn",
       MpvFlowLogConfig.messageLevelOption(
         mpvFlowEnabled = true,
         frameInterpolationEnabled = true,
         verboseLogging = true,
         debugBuild = false,
+      ),
+    )
+  }
+
+  @Test
+  fun debugBuildFlowKeepsCadenceInfoWhenVerboseOff() {
+    assertEquals(
+      "all=warn,vo/gpu-next=info",
+      MpvFlowLogConfig.messageLevelOption(
+        mpvFlowEnabled = true,
+        frameInterpolationEnabled = true,
+        verboseLogging = false,
+        debugBuild = true,
       ),
     )
   }
