@@ -151,7 +151,9 @@ import `is`.xyz.mpv.MPVLib
 import `is`.xyz.mpv.MPVNode
 import `is`.xyz.mpv.Utils
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.DelicateCoroutinesApi
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
@@ -7227,7 +7229,9 @@ class PlayerActivity :
 
     reportJellyfinStop()
     currentUri?.toString()?.let { url ->
-      jellyfinSessionReporter = JellyfinSessionReporter.create(url, lifecycleScope, networkHttpClient)
+      // Reporters outlive the Activity: the stop report runs during onDestroy, when lifecycleScope
+      // is already being cancelled and would drop the request.
+      jellyfinSessionReporter = JellyfinSessionReporter.create(url, JELLYFIN_REPORT_SCOPE, networkHttpClient)
       jellyfinSessionReporter?.reportPlaybackStart((viewModel.pos ?: 0).toLong() * 1000L)
       startJellyfinProgressLoop()
     }
@@ -11981,6 +11985,7 @@ class PlayerActivity :
   }
 
   companion object {
+    private val JELLYFIN_REPORT_SCOPE = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val MPV_ASSET_PREPARATION_LOCK = Any()
     private const val MPV_ASSET_PREPARATION_WAIT_TIMEOUT_MS = 5_000L
     private const val WATCH_STATS_TICK_SECONDS = 15L

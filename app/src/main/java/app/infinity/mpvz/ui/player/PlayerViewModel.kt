@@ -2685,11 +2685,11 @@ class PlayerViewModel(
               val target = customButtonScriptTargetsByLanguage[language]
               if (rawScriptContent.isNotBlank() && target != null) {
                 if (!isCurrentCustomButtonSetup(generation)) throw CancellationException("Superseded custom-button setup")
-                // mpvRx parity: version = content hash, file name fixed per language. Re-setup
-                // with unchanged content reuses the same file and version, so the already-loaded
-                // mpv script instance stays valid instead of being replaced (which stopped the
-                // script's own state machine after the first run).
-                val scriptVersion = rawScriptContent.md5()
+                // The mpv core is reused across player sessions, so every setup gets its own
+                // instance token: the freshly loaded script claims the version property and any
+                // previous client still finishing shutdown stops passing is_active_instance().
+                // The content hash prefix keeps the version traceable to the buttons that built it.
+                val scriptVersion = "${rawScriptContent.md5()}-${CustomButtonScriptInstancePolicy.versionToken(generation)}"
                 val scriptContent = buildCustomButtonsScript(rawScriptContent, scriptVersion, target)
                 val scriptFile = File(scriptsDir, target.fileName)
                 if (!scriptFile.isFile || scriptFile.readText() != scriptContent) scriptFile.writeText(scriptContent)
@@ -2814,16 +2814,6 @@ class PlayerViewModel(
         for ((language, scriptPath) in scriptPaths) {
           val target = customButtonScriptTargetsByLanguage[language] ?: continue
           if (!isCurrentCustomButtonSetup(scriptsSnapshot.generation)) return@withLock
-          val expectedVersion = scriptsSnapshot.versions[language] ?: continue
-          val isLoaded =
-            withContext(Dispatchers.Main) {
-              synchronized(customButtonScriptsLock) {
-                isCurrentCustomButtonSetup(scriptsSnapshot.generation) &&
-                  isCustomButtonsScriptLoaded(target, expectedVersion)
-              }
-            }
-          if (!isCurrentCustomButtonSetup(scriptsSnapshot.generation)) return@withLock
-          if (isLoaded) continue
 
           val file = File(scriptPath)
           if (!file.exists()) {
@@ -2832,6 +2822,11 @@ class PlayerViewModel(
             break
           }
 
+          // The mpv core is reused across player sessions, so the previous session's script
+          // client can still be registered and its loaded flag still says "1". Always replace it
+          // with a fresh client when a core/session starts or the buttons change;
+          // PlaybackSession.loadCustomButtonScript unloads the tracked previous client first so
+          // sessions and toggles never stack duplicate handlers.
           val loaded =
             withContext(Dispatchers.Main) {
               synchronized(customButtonScriptsLock) {
@@ -2849,43 +2844,22 @@ class PlayerViewModel(
     }
   }
 
-  private fun isCustomButtonsScriptLoaded(
-    target: CustomButtonScriptTarget,
-    expectedVersion: String,
-  ): Boolean =
-    runCatching {
-      PlaybackSession.getPropertyString(target.loadedFlagProperty) == "1" &&
-        PlaybackSession.getPropertyString(target.versionProperty) == expectedVersion
-    }.getOrDefault(false)
-
-  private fun areCustomButtonHandlersReady(): Boolean {
-    val scriptsSnapshot = customButtonScriptsSnapshot
-    val scriptPaths = scriptsSnapshot.paths
-    if (scriptPaths.isEmpty()) return true
-    return scriptPaths.keys.all { language ->
-      val target = customButtonScriptTargetsByLanguage[language] ?: return@all false
-      val expectedVersion = scriptsSnapshot.versions[language] ?: return@all false
-      isCustomButtonsScriptLoaded(target, expectedVersion)
-    }
-  }
-
   private fun loadCustomButtonsScript(
     file: File,
     target: CustomButtonScriptTarget,
   ): Boolean {
     runCatching { PlaybackSession.setPropertyString(target.loadedFlagProperty, "0") }
 
-    return runCatching {
-      PlaybackSession.command("load-script", file.absolutePath)
-      true
-    }.getOrElse {
-      android.util.Log.w("PlayerViewModel", "load-script failed for ${target.fileName}: ${it.message}")
-      false
+    val loaded = PlaybackSession.loadCustomButtonScript(file)
+    if (!loaded) {
+      android.util.Log.w("PlayerViewModel", "load-script failed for ${target.fileName}")
     }
+    return loaded
   }
 
   private fun deactivateCustomButtonsScript(target: CustomButtonScriptTarget) {
     runCatching {
+      PlaybackSession.unloadCustomButtonScript(File(appContext.filesDir, "custom-button-scripts/${target.fileName}"))
       PlaybackSession.setPropertyString(target.loadedFlagProperty, "0")
       PlaybackSession.setPropertyString(target.versionProperty, "")
     }
@@ -2925,10 +2899,6 @@ class PlayerViewModel(
           appendLine("local loaded_flag_property = '${target.loadedFlagProperty.toScriptLiteral()}'")
           appendLine("local version_property = '${target.versionProperty.toScriptLiteral()}'")
           appendLine("local instance_version = '${version.toScriptLiteral()}'")
-          appendLine("if mp.get_property_native(version_property) == instance_version then")
-          appendLine("    mp.set_property_native(loaded_flag_property, '1')")
-          appendLine("    return")
-          appendLine("end")
           appendLine("mp.set_property_native(version_property, instance_version)")
           appendLine("mp.set_property_native(loaded_flag_property, '1')")
           appendLine("local function is_active_instance()")
@@ -2943,40 +2913,15 @@ class PlayerViewModel(
           appendLine("var loadedFlagProperty = '${target.loadedFlagProperty.toScriptLiteral()}';")
           appendLine("var versionProperty = '${target.versionProperty.toScriptLiteral()}';")
           appendLine("var instanceVersion = '${version.toScriptLiteral()}';")
-          appendLine("if (mp.get_property_native(versionProperty) === instanceVersion) {")
-          appendLine("    mp.set_property_native(loadedFlagProperty, '1');")
-          appendLine("} else {")
-          appendLine("    mp.set_property_native(versionProperty, instanceVersion);")
-          appendLine("    mp.set_property_native(loadedFlagProperty, '1');")
-          appendLine("    var isActiveInstance = function() {")
-          appendLine("        return mp.get_property_native(versionProperty) === instanceVersion;")
-          appendLine("    };")
+          appendLine("mp.set_property_native(versionProperty, instanceVersion);")
+          appendLine("mp.set_property_native(loadedFlagProperty, '1');")
+          appendLine("var isActiveInstance = function() {")
+          appendLine("    return mp.get_property_native(versionProperty) === instanceVersion;")
+          appendLine("};")
           appendLine()
-          append(body.prependIndent("    "))
-          appendLine()
-          appendLine("}")
+          append(body)
         }
     }
-
-  private fun isCustomButtonHandlerReady(id: String): Boolean {
-    val scriptsSnapshot = customButtonScriptsSnapshot
-    val jsonString = playerPreferences.customButtons.get()
-    val slots =
-      runCatching {
-        json.decodeFromString<app.infinity.mpvz.ui.preferences.CustomButtonSlots>(jsonString)
-      }.getOrNull()
-    val language =
-      slots?.slots?.firstOrNull { it?.id == id }?.scriptLanguage
-        ?: runCatching {
-          json.decodeFromString<List<app.infinity.mpvz.ui.preferences.CustomButton>>(jsonString)
-            .firstOrNull { it.id == id }?.scriptLanguage
-        }.getOrNull()
-        ?: return false
-    val target = customButtonScriptTargetsByLanguage[language] ?: return false
-    val expectedVersion = scriptsSnapshot.versions[language] ?: return false
-    if (scriptsSnapshot.paths[language].isNullOrBlank()) return false
-    return isCustomButtonsScriptLoaded(target, expectedVersion)
-  }
 
   fun callCustomButton(id: String) {
     // Send unconditionally like mpvRx: a script that is still initializing swallows and
@@ -3142,6 +3087,7 @@ class PlayerViewModel(
       setOf(
         // Common & modern
         "srt",
+        "subrip",
         "vtt",
         "ass",
         "ssa",

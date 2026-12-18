@@ -907,7 +907,10 @@ class PlayerFollowupUiContractTest {
     assertTrue(activity.contains("expandM3uForRequest &&"))
 
     val viewModel = read("app/src/main/java/app/infinity/mpvz/ui/player/PlayerViewModel.kt")
-    assertTrue(viewModel.contains("PlaybackSession.getPropertyString(target.versionProperty) == expectedVersion"))
+    // The process-wide core keeps user-data flags and script clients across sessions, so every
+    // reload replaces the tracked client instead of trusting a persisted loaded flag.
+    assertTrue(viewModel.contains("PlaybackSession.loadCustomButtonScript(file)"))
+    assertTrue(viewModel.contains("PlaybackSession.unloadCustomButtonScript(File(appContext.filesDir, \"custom-button-scripts/\${target.fileName}\"))"))
     // Custom button clicks are sent unconditionally (mpvRx parity): the ready gate must not
     // silently drop taps while a fresh script is still initializing.
     assertFalse(viewModel.contains("fun callCustomButton(id: String) {\n    if (!isCustomButtonHandlerReady(id)) return"))
@@ -918,7 +921,10 @@ class PlayerFollowupUiContractTest {
     // publishes cannot wipe them.
     assertFalse(viewModel.contains("val scriptsDir = File(appContext.filesDir, \"scripts\")"))
     assertTrue(viewModel.contains("val scriptsDir = File(appContext.filesDir, \"custom-button-scripts\")"))
-    assertTrue(viewModel.contains("scriptsSnapshot.versions[language] ?: continue"))
+    val sessionSource = read("app/src/main/java/app/infinity/mpvz/ui/player/PlaybackSession.kt")
+    assertTrue(sessionSource.contains("MPVLib.commandNode(\"load-script\", file.absolutePath)?.get(\"client_id\")?.asInt()"))
+    assertTrue(sessionSource.contains("MPVLib.command(\"unload-script\", clientId.toString())"))
+    assertTrue(sessionSource.contains("customButtonScriptClients.clear()"))
 
     val sink = read("app/src/main/java/app/infinity/mpvz/ui/player/Media3FlowVideoSink.kt")
     assertTrue(sink.contains("destroyPresentationSlotTarget(slot)"))
@@ -1251,5 +1257,34 @@ class PlayerFollowupUiContractTest {
       ),
     )
     assertFalse(session.contains("fun getPropertyDoubleNow(property: String): Double? = withReadyCore("))
+  }
+
+  // #157: the Jellyfin stop report was launched on lifecycleScope during onDestroy, when that
+  // scope is already cancelled, so "watched to the end" never reached the server.
+  @Test
+  fun jellyfinSessionReporterOutlivesActivityDestroy() {
+    val activity = read("app/src/main/java/app/infinity/mpvz/ui/player/PlayerActivity.kt")
+
+    assertTrue(
+      activity.contains("JellyfinSessionReporter.create(url, JELLYFIN_REPORT_SCOPE, networkHttpClient)"),
+    )
+    assertTrue(
+      activity.contains(
+        "private val JELLYFIN_REPORT_SCOPE = CoroutineScope(SupervisorJob() + Dispatchers.IO)",
+      ),
+    )
+  }
+
+  // #204: Jellyfin reports SRT streams with codec "subrip"; the app rejected that extension as
+  // an invalid subtitle format before mpv could load it.
+  @Test
+  fun jellyfinSubtitleUrlsUsePlayableExtensions() {
+    val client = read("app/src/main/java/app/infinity/mpvz/data/jellyfin/JellyfinClient.kt")
+    val viewModel = read("app/src/main/java/app/infinity/mpvz/ui/player/PlayerViewModel.kt")
+
+    assertTrue(client.contains("\"subrip\", \"srt\", \"application/x-subrip\", \"text/srt\", \"s_text/srt\" -> \"srt\""))
+    assertTrue(client.contains("Subtitles/\$index/Stream.\$extension"))
+    assertTrue(client.contains("\"webvtt\", \"vtt\", \"text/vtt\" -> \"vtt\""))
+    assertTrue(viewModel.contains("\"srt\",\n        \"subrip\",\n        \"vtt\","))
   }
 }

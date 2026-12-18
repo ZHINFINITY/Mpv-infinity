@@ -91,13 +91,19 @@ class CustomButtonScriptPolicyTest {
     val completionLock = setupLocks.first { it.contains("customButtonsSetupComplete = true") }
     assertTrue(completionLock.contains("if (!isCurrentCustomButtonSetup(generation)) throw CancellationException"))
     assertFalse(completionLock.contains("catch (cancelled: CancellationException)"))
-    // mpvRx parity: version = content hash of the user's script and the file name is stable, so
-    // a re-setup with unchanged content never rewrites the file and the running mpv script
-    // instance (and its own state machine) survives.
-    assertTrue(viewModel.contains("val scriptVersion = rawScriptContent.md5()"))
+    // The core is reused across sessions, so each setup token is unique (content hash plus the
+    // per-process instance token) and the file name is stable per language.
+    assertTrue(
+      viewModel.contains(
+        "val scriptVersion = \"\${rawScriptContent.md5()}-\${CustomButtonScriptInstancePolicy.versionToken(generation)}\"",
+      ),
+    )
     assertTrue(viewModel.contains("val scriptFile = File(scriptsDir, target.fileName)"))
-    assertTrue(viewModel.contains("mp.get_property_native(version_property) == instance_version"))
-    assertTrue(viewModel.contains("mp.get_property_native(versionProperty) === instanceVersion"))
+    // A freshly loaded instance always claims the version property; the old early-return guard
+    // would silently skip handler registration when the version matched.
+    assertFalse(viewModel.contains("if mp.get_property_native(version_property) == instance_version then"))
+    assertTrue(viewModel.contains("return mp.get_property_native(version_property) == instance_version"))
+    assertTrue(viewModel.contains("return mp.get_property_native(versionProperty) === instanceVersion"))
     assertTrue(viewModel.contains("if not is_active_instance() then return end"))
     assertTrue(viewModel.contains("if (!isActiveInstance()) return;"))
   }
