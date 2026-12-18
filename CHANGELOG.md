@@ -1,5 +1,16 @@
 # Changelog
 
+## 2.2.9
+
+Bug fixes and improvements.
+
+- Login: yt-dlp sign-in no longer crashes when the custom user agent contains pasted multi-line header text; the user agent is cleaned up before use.
+- Battery and heat: release builds no longer write continuous MPV Flow and Native player diagnostics; verbose logging is debug-only, and the statistics overlay still shows cadence data while it is open.
+- Volume and brightness overlay: the liquid-glass fill is stronger and more vivid (including above 100% volume and below 0% brightness), the pill glass look is refined, and the video stays visible behind the sliders while adjusting.
+- Music: embedded album art now shows for local audio files in the player, media controls and notification.
+- Lyrics: lyrics refresh when the track changes (including when starting music from the file manager) instead of staying stuck on the previous song.
+- Search: Jellyfin, Navidrome and library search bars and the server-address fields keep a consistent single-line height; the Navidrome search bar now opens below the status bar like the other tabs.
+
 ## 2.2.8
 
 Subtitles, translations, archive playback and player stability.
