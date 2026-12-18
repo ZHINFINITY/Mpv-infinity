@@ -130,6 +130,7 @@ enum FlowDiagnosticBit : uint64_t {
     DIAG_SYNC_BACKPRESSURE = 1ull << 18,
     DIAG_OUTPUT_STORAGE_READY = 1ull << 19,
     DIAG_OUTPUT_STORAGE_FALLBACK = 1ull << 20,
+    DIAG_SYNC_SUMMARY = 1ull << 21,
 };
 
 enum EglDiagnosticBit : uint32_t {
@@ -361,7 +362,7 @@ void logSyncSummaryIfReady(FlowContext *context) {
     if (!context || context->syncOperationsSinceSummary < 120)
         return;
     context->syncOperationsSinceSummary = 0;
-    logFlow(ANDROID_LOG_INFO,
+    logFlowOnce(context, DIAG_SYNC_SUMMARY, ANDROID_LOG_INFO,
             "MPVFLOW_DIAGNOSTIC component=native-media3 event=sync_handoff_summary "
             "mode=%s async_release=%llu async_hold=%llu fallback_release=%llu "
             "fallback_hold=%llu cpu_sync_wait_count=%llu cpu_sync_wait_total_ms=%.3f "
