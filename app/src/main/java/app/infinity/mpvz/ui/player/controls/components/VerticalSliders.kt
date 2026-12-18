@@ -24,8 +24,16 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -110,7 +118,11 @@ private fun LevelPill(
     remember(colors.primaryContainer, colors.primary, liquidGlassSurfaces) {
       if (liquidGlassSurfaces) {
         Brush.verticalGradient(
-          listOf(colors.primary.copy(alpha = 0.32f), colors.primary.copy(alpha = 0.52f)),
+          listOf(
+            colors.primary.copy(alpha = 0.30f),
+            colors.primary.copy(alpha = 0.46f),
+            colors.primary.copy(alpha = 0.58f),
+          ),
         )
       } else {
         Brush.verticalGradient(listOf(colors.primaryContainer, colors.primary))
@@ -120,11 +132,28 @@ private fun LevelPill(
     remember(colors.errorContainer, colors.error, liquidGlassSurfaces) {
       if (liquidGlassSurfaces) {
         Brush.verticalGradient(
-          listOf(colors.error.copy(alpha = 0.32f), colors.error.copy(alpha = 0.52f)),
+          listOf(
+            colors.error.copy(alpha = 0.30f),
+            colors.error.copy(alpha = 0.46f),
+            colors.error.copy(alpha = 0.58f),
+          ),
         )
       } else {
         Brush.verticalGradient(listOf(colors.errorContainer, colors.error))
       }
+    }
+  val baseLabelStyle = MaterialTheme.typography.labelLarge
+  val labelStyle =
+    remember(baseLabelStyle, liquidGlassSurfaces) {
+      baseLabelStyle.copy(
+        fontFeatureSettings = "tnum",
+        shadow =
+          if (liquidGlassSurfaces) {
+            Shadow(Color.Black.copy(alpha = 0.45f), Offset(0f, 1f), blurRadius = 6f)
+          } else {
+            null
+          },
+      )
     }
 
   Box(
@@ -137,14 +166,15 @@ private fun LevelPill(
     Box(
       Modifier
         .matchParentSize()
-        .background(if (liquidGlassSurfaces) Color.Transparent else Color.Black.copy(alpha = 0.45f)),
+        .drawBehind { drawLevelPillGlass(liquidGlassSurfaces) },
     )
     Box(
       Modifier
         .align(Alignment.BottomCenter)
         .fillMaxWidth()
         .fillMaxHeight(animatedLevel)
-        .background(fillBrush),
+        .background(fillBrush)
+        .liquidFillCrest(liquidGlassSurfaces),
     )
     if (animatedOverflow > 0f) {
       Box(
@@ -152,12 +182,13 @@ private fun LevelPill(
           .align(Alignment.BottomCenter)
           .fillMaxWidth()
           .fillMaxHeight(animatedOverflow)
-          .background(overflowBrush),
+          .background(overflowBrush)
+          .liquidFillCrest(liquidGlassSurfaces),
       )
     }
     Text(
       text = label,
-      style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
+      style = labelStyle,
       fontWeight = FontWeight.Bold,
       textAlign = TextAlign.Center,
       color = labelColor,
@@ -181,6 +212,70 @@ private fun LevelPill(
     )
   }
 }
+
+private fun DrawScope.drawLevelPillGlass(glass: Boolean) {
+  if (!glass) {
+    drawRect(Color.Black.copy(alpha = 0.45f))
+    return
+  }
+  val radius = CornerRadius(size.minDimension / 2f, size.minDimension / 2f)
+  drawRoundRect(
+    Brush.verticalGradient(
+      listOf(Color.Black.copy(alpha = 0.08f), Color.Black.copy(alpha = 0.16f)),
+    ),
+    cornerRadius = radius,
+  )
+  drawRoundRect(
+    Brush.verticalGradient(
+      0f to Color.White.copy(alpha = 0.30f),
+      0.16f to Color.White.copy(alpha = 0.10f),
+      0.42f to Color.Transparent,
+      1f to Color.Black.copy(alpha = 0.08f),
+    ),
+    cornerRadius = radius,
+  )
+  drawRoundRect(
+    Brush.verticalGradient(
+      0f to Color.White.copy(alpha = 0.58f),
+      0.35f to Color.White.copy(alpha = 0.14f),
+      0.7f to Color.White.copy(alpha = 0.06f),
+      1f to Color.Black.copy(alpha = 0.26f),
+    ),
+    cornerRadius = radius,
+    style = Stroke(width = 1.dp.toPx()),
+  )
+  val glintWidth = size.width * 0.22f
+  val glintHeight = size.minDimension * 0.34f
+  drawRoundRect(
+    Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.16f), Color.Transparent)),
+    topLeft = Offset(size.width * 0.16f, size.height * 0.06f),
+    size = Size(glintWidth, glintHeight),
+    cornerRadius = CornerRadius(glintWidth / 2f, glintWidth / 2f),
+  )
+}
+
+private fun Modifier.liquidFillCrest(enabled: Boolean): Modifier =
+  if (!enabled) {
+    this
+  } else {
+    drawWithContent {
+      drawContent()
+      val lineHeight = 1.dp.toPx().coerceAtMost(size.height)
+      val crestHeight = 12.dp.toPx().coerceAtMost(size.height * 0.45f)
+      drawRect(
+        Brush.verticalGradient(
+          listOf(Color.White.copy(alpha = 0.30f), Color.Transparent),
+          startY = 0f,
+          endY = crestHeight,
+        ),
+        size = Size(size.width, crestHeight),
+      )
+      drawRect(
+        Color.White.copy(alpha = 0.42f),
+        size = Size(size.width, lineHeight),
+      )
+    }
+  }
 
 @Composable
 fun BrightnessSlider(

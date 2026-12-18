@@ -2735,6 +2735,8 @@ class PlayerActivity :
         val controls by viewModel.controlsShown.collectAsState()
         val sheet by viewModel.sheetShown.collectAsState()
         val panel by viewModel.panelShown.collectAsState()
+        val volumeSliderShown by viewModel.isVolumeSliderShown.collectAsState()
+        val brightnessSliderShown by viewModel.isBrightnessSliderShown.collectAsState()
         val audioOnly by viewModel.isAudioOnly.collectAsState()
         val state by PlaybackSession.state.collectAsState()
         val native by nativePlaybackSnapshot.collectAsState()
@@ -2759,7 +2761,7 @@ class PlayerActivity :
         app.infinity.mpvz.ui.theme.LiquidGlassBackdropHost(
           surfaceView = surface,
           enabled = glass,
-          visible = !isInPictureInPictureMode && (controls || glassDrawerVisible || sheet != Sheets.None || panel != Panels.None),
+          visible = !isInPictureInPictureMode && (controls || glassDrawerVisible || sheet != Sheets.None || panel != Panels.None || volumeSliderShown || brightnessSliderShown),
           audioOnly = audioOnly || hasPreclassifiedMusicLaunch(),
           hdr = hdr,
           generation = Triple(glassMediaGeneration, state.generation, state.currentItem?.stableId),
