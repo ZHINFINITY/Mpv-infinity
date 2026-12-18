@@ -41,6 +41,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import app.infinity.mpvz.R
+import app.infinity.mpvz.network.UserAgentSanitizer
 import app.infinity.mpvz.preferences.YtdlPreferences
 import app.infinity.mpvz.preferences.preference.collectAsState
 import app.infinity.mpvz.presentation.Screen
@@ -161,7 +162,9 @@ object YtdlpSettingsScreen : Screen {
     }
 
     if (showCustomUserAgentSheet) {
-      var draftUserAgent by remember(showCustomUserAgentSheet) { mutableStateOf(customUserAgent) }
+      var draftUserAgent by remember(showCustomUserAgentSheet) {
+        mutableStateOf(UserAgentSanitizer.sanitize(customUserAgent))
+      }
       GlassModalBottomSheet(
       containerColor = settingsGlassContainerColor(androidx.compose.material3.MaterialTheme.colorScheme.surfaceContainerLow),
       paneModifier = androidx.compose.ui.Modifier.settingsGlassSurface(cornerRadius = 28.dp, independent = true),
@@ -202,7 +205,7 @@ object YtdlpSettingsScreen : Screen {
             }
             Button(
               onClick = {
-                ytdlPreferences.customUserAgent.set(draftUserAgent.trim())
+                ytdlPreferences.customUserAgent.set(UserAgentSanitizer.sanitize(draftUserAgent))
                 showCustomUserAgentSheet = false
               },
               modifier = Modifier.weight(1f),
@@ -433,7 +436,8 @@ private fun WebsiteCookieLoginDialog(
   val mobileWebViewUserAgent = "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/153.0.0.0 Mobile Safari/537.36"
 
   fun userAgentFor(url: String): String {
-    if (customUserAgent.isNotBlank()) return customUserAgent.trim()
+    val sanitizedCustomUserAgent = UserAgentSanitizer.sanitize(customUserAgent)
+    if (sanitizedCustomUserAgent.isNotBlank()) return sanitizedCustomUserAgent
     val host = runCatching { java.net.URI(url).host?.lowercase().orEmpty() }.getOrDefault("")
     return if (host == "youtube.com" || host.endsWith(".youtube.com") || host == "google.com" || host.endsWith(".google.com")) {
       mobileWebViewUserAgent

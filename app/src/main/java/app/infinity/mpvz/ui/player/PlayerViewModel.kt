@@ -1112,6 +1112,7 @@ class PlayerViewModel(
   val lyricsUiState = MutableStateFlow(LyricsUiState())
 
   private data class LyricsLoadRequest(
+    val trackId: String,
     val path: String,
     val title: String,
     val artist: String,
@@ -1182,6 +1183,19 @@ class PlayerViewModel(
     val path = PlaybackSession.getPropertyString("path") ?: PlaybackSession.getPropertyString("stream-open-filename") ?: return
     if (path.isBlank()) return
 
+    // mpv reports descriptor-loaded local files (content:// opened by a file manager) as
+    // fd:// or fdclose://N, which is only unique for the current load. Key the track identity
+    // on the queue item's stable id and real URI so a new song is never treated as the same
+    // track and served the previous song's lyrics.
+    val sessionItem = PlaybackSession.state.value.currentItem ?: PlaybackSession.queue.value.currentItem
+    val lyricsMediaPath =
+      when {
+        path.startsWith("fd://") || path.startsWith("fdclose://") ->
+          sessionItem?.originalUri?.takeIf { it.isNotBlank() } ?: sessionItem?.playableUri?.takeIf { it.isNotBlank() } ?: path
+        else -> path
+      }
+    val trackId = sessionItem?.stableId ?: lyricsMediaPath
+
     val title = currentMediaTitle.takeIf { it.isNotBlank() }
       ?: PlaybackSession.getPropertyString("metadata/by-key/Title")
       ?: PlaybackSession.getPropertyString("media-title")
@@ -1193,11 +1207,11 @@ class PlayerViewModel(
       ?: ""
 
     val duration = PlaybackSession.getPropertyInt("duration") ?: 0
-    val request = LyricsLoadRequest(path, title, artist, duration)
+    val request = LyricsLoadRequest(trackId, lyricsMediaPath, title, artist, duration)
     if (!forceRefresh && request == lastLyricsLoadRequest) return
     lastLyricsLoadRequest = request
 
-    lyricsUiState.value = lyricsUiState.value.copy(isLoading = true, errorMessage = null, syncOffsetMs = 0)
+    lyricsUiState.value = LyricsUiState(isLoading = true)
 
     // Cancel any in-flight lyrics load/translate for the previous track, otherwise a slow
     // fetch for the old song can resolve after the new song's fetch and overwrite it with
@@ -1207,7 +1221,7 @@ class PlayerViewModel(
 
     lyricsLoadJob = viewModelScope.launch(Dispatchers.IO) {
       val result = lyricsRepository.loadLyricsForTrack(
-        mediaPath = path,
+        mediaPath = lyricsMediaPath,
         title = title,
         artist = artist,
         durationSeconds = duration,
@@ -1216,9 +1230,11 @@ class PlayerViewModel(
 
       // The track may have changed again while this fetch was in-flight; only apply the
       // result if we're still on the same track (extra guard on top of job cancellation).
-      val stillCurrentPath = PlaybackSession.getPropertyString("path")
-        ?: PlaybackSession.getPropertyString("stream-open-filename")
-      if (stillCurrentPath != path) return@launch
+      val stillCurrentTrackId =
+        (PlaybackSession.state.value.currentItem ?: PlaybackSession.queue.value.currentItem)?.stableId
+          ?: PlaybackSession.getPropertyString("path")
+          ?: PlaybackSession.getPropertyString("stream-open-filename")
+      if (stillCurrentTrackId != trackId) return@launch
 
       val activeIndex = app.infinity.mpvz.utils.media.LyricsUtils.getActiveLineIndex(
         syncedLines = result.activeLyrics?.synced,
@@ -1254,6 +1270,16 @@ class PlayerViewModel(
     val path = PlaybackSession.getPropertyString("path") ?: PlaybackSession.getPropertyString("stream-open-filename") ?: return
     if (path.isBlank()) return
 
+    // Resolve to the same per-track media path loadLyricsForCurrentTrack used, otherwise the
+    // cache lookup misses for descriptor-loaded local files (fd:// / fdclose://).
+    val sessionItem = PlaybackSession.state.value.currentItem ?: PlaybackSession.queue.value.currentItem
+    val lyricsMediaPath =
+      when {
+        path.startsWith("fd://") || path.startsWith("fdclose://") ->
+          sessionItem?.originalUri?.takeIf { it.isNotBlank() } ?: sessionItem?.playableUri?.takeIf { it.isNotBlank() } ?: path
+        else -> path
+      }
+
     val current = lyricsUiState.value
     val autoTranslate = audioPreferences.lyricsAutoTranslate.get()
     val defaultTargetLang = audioPreferences.lyricsTargetLanguage.get().ifBlank { "en" }
@@ -1278,7 +1304,7 @@ class PlayerViewModel(
           ?: ""
         val duration = PlaybackSession.getPropertyInt("duration") ?: 0
 
-        val online = lyricsRepository.fetchOnlineLyrics(title, artist, duration)
+        val online = lyricsRepository.fetchOnlineLyrics(title, artist, duration, mediaPath = lyricsMediaPath)
 
         val updatedSources = (current.availableSources + app.infinity.mpvz.domain.lyrics.LyricsSourceType.ONLINE).distinct()
         val activeLyrics = online ?: current.embeddedLyrics
@@ -1307,7 +1333,7 @@ class PlayerViewModel(
       return
     }
 
-    val updatedResult = lyricsRepository.switchSource(path, sourceType)
+    val updatedResult = lyricsRepository.switchSource(lyricsMediaPath, sourceType)
     if (updatedResult != null) {
       val activeLyrics = updatedResult.activeLyrics
       val activeIndex = app.infinity.mpvz.utils.media.LyricsUtils.getActiveLineIndex(

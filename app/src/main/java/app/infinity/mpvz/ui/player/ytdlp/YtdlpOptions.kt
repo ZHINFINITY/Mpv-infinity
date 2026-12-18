@@ -7,6 +7,7 @@
 
 package app.infinity.mpvz.ui.player.ytdlp
 
+import app.infinity.mpvz.network.UserAgentSanitizer
 import app.infinity.mpvz.preferences.SubtitlesPreferences
 import app.infinity.mpvz.preferences.YtdlPreferences
 
@@ -116,7 +117,7 @@ data class YtdlpOptionSettings(
         writeSubs = ytdlPreferences.writeSubs.get(),
         writeAutoSubs = ytdlPreferences.writeAutoSubs.get(),
         subtitleLanguages = explicitSubtitleLanguages.ifBlank { preferredSubtitleLanguages.ifBlank { "all" } },
-        userAgent = ytdlPreferences.customUserAgent.get(),
+        userAgent = UserAgentSanitizer.sanitize(ytdlPreferences.customUserAgent.get()),
         referer = ytdlPreferences.referer.get(),
         cookiesFile = ytdlPreferences.cookiesFile.get(),
         proxy = ytdlPreferences.proxy.get(),

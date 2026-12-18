@@ -93,6 +93,7 @@ import app.infinity.mpvz.domain.anime4k.Anime4KManager
 import app.infinity.mpvz.domain.network.NetworkPlaybackUri
 import app.infinity.mpvz.domain.playbackstate.repository.PlaybackStateRepository
 import app.infinity.mpvz.domain.torrent.TorrentStreamRequest
+import app.infinity.mpvz.domain.thumbnail.LocalEmbeddedArtwork
 import app.infinity.mpvz.domain.torrent.TorrentStreamException
 import app.infinity.mpvz.domain.torrent.TorrentStreamResult
 import app.infinity.mpvz.domain.torrent.TorrentStreamingEngine
@@ -1304,6 +1305,41 @@ class PlayerActivity :
   private var acceptedPreparedPlaybackLaunch: PreparedPlaybackLaunch? = null
   private var restoredAudioPlaybackSnapshot: AudioPlaybackResumeSnapshot? = null
   private var audioPlaybackSessionAttachableAtLaunch = false
+  private var localArtworkResolutionJob: Job? = null
+
+  /**
+   * Extracts embedded artwork for local queue items that have none yet and publishes it back to
+   * the session, so the now-playing screen, notification and media control all show the cover.
+   */
+  private fun resolveLocalQueueArtwork() {
+    if (!ownsPlaybackSession()) return
+    val pending =
+      PlaybackSession.queue.value.items.filter { item ->
+        item.artworkUri.isNullOrBlank() &&
+          (LocalEmbeddedArtwork.isLocalSource(item.originalUri) || LocalEmbeddedArtwork.isLocalSource(item.playableUri))
+      }
+    if (pending.isEmpty()) return
+    localArtworkResolutionJob?.cancel()
+    localArtworkResolutionJob =
+      lifecycleScope.launch {
+        val resolved =
+          withContext(Dispatchers.IO) {
+            pending.mapNotNull { item ->
+              val source =
+                item.originalUri.takeIf { LocalEmbeddedArtwork.isLocalSource(it) }
+                  ?: item.playableUri.takeIf { LocalEmbeddedArtwork.isLocalSource(it) }
+                  ?: return@mapNotNull null
+              val artwork =
+                LocalEmbeddedArtwork.resolveArtworkUri(applicationContext, source)
+                  ?: return@mapNotNull null
+              item.stableId to artwork
+            }
+          }
+        resolved.forEach { (stableId, artworkUri) ->
+          PlaybackSession.updateItemArtwork(stableId, artworkUri)
+        }
+      }
+  }
 
   /**
    * Playlist ID for tracking play history (optional, only for custom playlists)
@@ -2735,6 +2771,8 @@ class PlayerActivity :
         val controls by viewModel.controlsShown.collectAsState()
         val sheet by viewModel.sheetShown.collectAsState()
         val panel by viewModel.panelShown.collectAsState()
+        val volumeSliderShown by viewModel.isVolumeSliderShown.collectAsState()
+        val brightnessSliderShown by viewModel.isBrightnessSliderShown.collectAsState()
         val audioOnly by viewModel.isAudioOnly.collectAsState()
         val state by PlaybackSession.state.collectAsState()
         val native by nativePlaybackSnapshot.collectAsState()
@@ -2759,7 +2797,7 @@ class PlayerActivity :
         app.infinity.mpvz.ui.theme.LiquidGlassBackdropHost(
           surfaceView = surface,
           enabled = glass,
-          visible = !isInPictureInPictureMode && (controls || glassDrawerVisible || sheet != Sheets.None || panel != Panels.None),
+          visible = !isInPictureInPictureMode && (controls || glassDrawerVisible || sheet != Sheets.None || panel != Panels.None || volumeSliderShown || brightnessSliderShown),
           audioOnly = audioOnly || hasPreclassifiedMusicLaunch(),
           hdr = hdr,
           generation = Triple(glassMediaGeneration, state.generation, state.currentItem?.stableId),
@@ -4501,6 +4539,7 @@ class PlayerActivity :
     PlaybackSession.setRepeatMode(savedQueue.repeatMode)
     PlaybackSession.setShuffleEnabled(savedQueue.shuffleEnabled)
     viewModel.refreshPlaylistItems()
+    resolveLocalQueueArtwork()
   }
 
   private fun AudioPlaybackResumeSnapshot.toPositionRestoreOverride() =
@@ -4544,6 +4583,7 @@ class PlayerActivity :
     playlistTotalCount = playlist.size
     networkPlaylistPaths = queueState.items.map { item -> item.networkSource?.relativePath.orEmpty() }
     networkPlaylistTitles = queueState.items.map { item -> item.title.orEmpty() }
+    networkPlaylistArtworkUrls = queueState.items.map { item -> item.artworkUri.orEmpty() }
     networkPlaylistHeaders = queueState.items.map(PlaybackItem::headers)
     networkPlaylistConnectionId = currentItem.networkSource?.connectionId ?: -1L
 
@@ -4598,6 +4638,7 @@ class PlayerActivity :
       )
     }
     viewModel.refreshPlaylistItems()
+    resolveLocalQueueArtwork()
     syncBackgroundPlaybackService(updateThumbnail = false)
     return true
   }
@@ -4644,6 +4685,7 @@ class PlayerActivity :
     networkPlaylistArtworkUrls = restoredItems.map { item -> item.artworkUri.orEmpty() }
     networkPlaylistHeaders = restoredItems.map(PlaybackItem::headers)
     networkPlaylistConnectionId = currentItem.networkSource?.connectionId ?: -1L
+    resolveLocalQueueArtwork()
     return true
   }
 
@@ -11517,6 +11559,7 @@ class PlayerActivity :
     )
     PlaybackSession.setRepeatMode(viewModel.repeatMode.value)
     PlaybackSession.setShuffleEnabled(viewModel.shuffleEnabled.value)
+    resolveLocalQueueArtwork()
   }
 
   private fun buildNetworkMediaIdentifier(

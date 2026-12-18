@@ -306,6 +306,8 @@ private fun TorrentReadyScreen(
                 Text(
                   stringResource(R.string.ui_search_episodes),
                   style = MaterialTheme.typography.bodySmall,
+                  maxLines = 1,
+                  overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                 )
               },
               leadingIcon = {

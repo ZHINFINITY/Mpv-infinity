@@ -572,10 +572,16 @@ mpv_view_source = MPV_VIEW.read_text(encoding="utf-8")
 flow_log_config_source = MPVFLOW_LOG_CONFIG.read_text(encoding="utf-8")
 qcom_source = (ROOT / "app/src/main/cpp/mpvflow/mpvflow_vulkan_qcom.c").read_text(encoding="utf-8")
 assert "MpvFlowLogConfig.messageLevelOption(" in mpv_view_source
+assert "MpvFlowLogConfig.effectiveMessageLevelOption(" in mpv_view_source
 assert 'PlaybackSession.setOptionString("msg-level", logLevel)' in mpv_view_source
-assert "requested_msg_level=$logLevel" in mpv_view_source
+assert "logger_policy=$logLevel" in mpv_view_source
+assert 'const val WARN_ONLY = "all=warn"' in flow_log_config_source
 assert 'const val FLOW_VERBOSE_DIAGNOSTICS = "all=warn,vo/gpu-next=info"' in flow_log_config_source
-assert "mpvFlowEnabled -> FLOW_VERBOSE_DIAGNOSTICS" in flow_log_config_source
+assert 'const val FLOW_TRACE_DIAGNOSTICS = "all=warn,vo/gpu-next=v"' in flow_log_config_source
+assert "mpvFlowEnabled && debugBuild && verboseLogging -> FLOW_TRACE_DIAGNOSTICS" in flow_log_config_source
+assert "mpvFlowEnabled && debugBuild -> FLOW_VERBOSE_DIAGNOSTICS" in flow_log_config_source
+assert "mpvFlowEnabled -> WARN_ONLY" in flow_log_config_source
+assert "mpvFlowEnabled -> FLOW_VERBOSE_DIAGNOSTICS" not in flow_log_config_source
 child_only_policy = "all=info,vo/gpu-next/libplacebo=v"
 parent_policy = "all=info,vo/gpu-next=v"
 assert mpv_module_level("vo/gpu-next", child_only_policy) == "info"
@@ -594,7 +600,7 @@ vo_option_call = "PlaybackSession.setVideoOutput(backend.vo)"
 assert mpv_view_source.index(logger_option_call) < mpv_view_source.index(vo_option_call), (
     "Flow must apply the parent logger threshold before the gpu-next VO/libplacebo logger is created"
 )
-assert "event=logger_config" in mpv_view_source and "msg_level_apply_rc=" in mpv_view_source
+assert "event=logger_config" in mpv_view_source and "apply_rc=" in mpv_view_source
 assert "if (qcom->dispatches == 1 || qcom->dispatches % 120 == 0)" in qcom_source
 assert "if (qcom->dispatches % 120 == 0)" in qcom_source, (
     "QCOM timing reports must remain periodic, not add per-dispatch log overhead"

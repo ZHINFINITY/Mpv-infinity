@@ -182,6 +182,8 @@ data class MpvHelpScreen(
                   app.infinity.mpvz.R.string.ui_search_commands_options_properties,
                 ),
               color = MaterialTheme.colorScheme.outline,
+              maxLines = 1,
+              overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
             )
           },
           leadingIcon = {
