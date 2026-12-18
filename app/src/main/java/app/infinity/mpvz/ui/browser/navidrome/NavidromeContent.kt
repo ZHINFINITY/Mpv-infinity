@@ -173,7 +173,6 @@ fun NavidromeContent(
           query = uiState.searchQuery,
           onQueryChange = viewModel::onSearchQueryChanged,
           onSearch = viewModel::onSearchQueryChanged,
-          windowInsets = androidx.compose.foundation.layout.WindowInsets(0.dp),
           placeholder = {
             Text(
               "Search songs, albums, artists...",
