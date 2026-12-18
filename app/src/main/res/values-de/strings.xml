@@ -919,6 +919,7 @@ Bitte starten Sie die App neu, damit alle Änderungen wirksam werden.</string>
   <string name="torrent_picker_episode_label">Staffel %1$d • Folge %2$d</string>
   <string name="torrent_picker_single_episode_label">Folge %1$d</string>
   <string name="pref_manage_scripts_summary_disabled">Zuerst Speicherort festlegen und Skripte aktivieren</string>
+  <string name="pref_manage_scripts_summary_all">Alle Skripte aktiviert</string>
   <string name="pref_manage_scripts_summary_none">Keine Skripte aktiviert</string>
   <string name="pref_manage_scripts_summary_singular">1 Skript aktiviert</string>
   <string name="pref_manage_scripts_summary_plural">%1$d Skripte aktiviert</string>

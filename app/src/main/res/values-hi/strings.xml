@@ -907,6 +907,7 @@
   <string name="torrent_picker_episode_label">सीज़न %1$d • एपिसोड %2$d</string>
   <string name="torrent_picker_single_episode_label">एपिसोड %1$d</string>
   <string name="pref_manage_scripts_summary_disabled">पहले स्टोरेज लोकेशन सेट करें और स्क्रिप्ट्स सक्षम करें</string>
+  <string name="pref_manage_scripts_summary_all">सभी स्क्रिप्ट सक्षम हैं</string>
   <string name="pref_manage_scripts_summary_none">कोई स्क्रिप्ट सक्षम नहीं</string>
   <string name="pref_manage_scripts_summary_singular">1 स्क्रिप्ट सक्षम है</string>
   <string name="pref_manage_scripts_summary_plural">%1$d स्क्रिप्ट सक्षम हैं</string>

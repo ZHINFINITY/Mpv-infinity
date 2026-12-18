@@ -919,6 +919,7 @@ Reinicie o aplicativo para que todas as alterações entrem em vigor.</string>
   <string name="torrent_picker_episode_label">Temporada %1$d • Episódio %2$d</string>
   <string name="torrent_picker_single_episode_label">Episódio %1$d</string>
   <string name="pref_manage_scripts_summary_disabled">Defina o local de armazenamento e ative os scripts primeiro</string>
+  <string name="pref_manage_scripts_summary_all">Todos os scripts ativados</string>
   <string name="pref_manage_scripts_summary_none">Nenhum script ativado</string>
   <string name="pref_manage_scripts_summary_singular">1 script ativado</string>
   <string name="pref_manage_scripts_summary_plural">%1$d scripts ativados</string>

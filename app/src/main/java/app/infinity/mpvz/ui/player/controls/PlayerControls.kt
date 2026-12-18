@@ -164,7 +164,7 @@ import app.infinity.mpvz.ui.player.controls.components.LocalHidePlayerButtonsBac
 import app.infinity.mpvz.ui.player.controls.components.MultipleSpeedPlayerUpdate
 import app.infinity.mpvz.ui.player.controls.components.SeekPlayerUpdate
 import app.infinity.mpvz.ui.player.controls.components.SeekbarWithTimers
-import app.infinity.mpvz.ui.player.controls.components.SlideToUnlock
+import app.infinity.mpvz.ui.player.controls.components.ControlsLockButton
 import app.infinity.mpvz.ui.player.controls.components.TextPlayerUpdate
 import app.infinity.mpvz.ui.player.controls.components.VolumeSlider
 import app.infinity.mpvz.ui.player.controls.components.playerButtonBorderColor
@@ -698,7 +698,6 @@ fun PlayerControls(
       }
     }
 
-  var isUnlockSliderDragging by remember { mutableStateOf(false) }
   var isPlayerDrawerShown by remember { mutableStateOf(false) }
   LaunchedEffect(showControlsDrawer) {
     if (!showControlsDrawer && isPlayerDrawerShown) {
@@ -731,7 +730,6 @@ fun PlayerControls(
     isSeeking,
     resetControlsTimestamp,
     areControlsLocked,
-    isUnlockSliderDragging,
     isAudioOnly,
     isPlayerDrawerShown,
     showControlsDrawer,
@@ -742,7 +740,7 @@ fun PlayerControls(
         paused = paused,
         bufferingOrWaiting = showBufferingIndicator || isWaitingForVideo,
         isSeeking = isSeeking,
-        isUnlockSliderDragging = isUnlockSliderDragging,
+        isUnlockSliderDragging = false,
         drawerBlocksAutoHide = showControlsDrawer && isPlayerDrawerShown,
       )
     ) {
@@ -1486,9 +1484,8 @@ fun PlayerControls(
                   end.linkTo(parent.end)
                 },
           ) {
-            SlideToUnlock(
+            ControlsLockButton(
               onUnlock = { viewModel.unlockControls() },
-              onDraggingChanged = { isDragging -> isUnlockSliderDragging = isDragging },
             )
           }
 

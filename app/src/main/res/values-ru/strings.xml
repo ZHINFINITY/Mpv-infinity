@@ -919,6 +919,7 @@
   <string name="torrent_picker_episode_label">Сезон %1$d • Серия %2$d</string>
   <string name="torrent_picker_single_episode_label">Серия %1$d</string>
   <string name="pref_manage_scripts_summary_disabled">Сначала задайте место хранения и включите скрипты</string>
+  <string name="pref_manage_scripts_summary_all">Все скрипты включены</string>
   <string name="pref_manage_scripts_summary_none">Нет включённых скриптов</string>
   <string name="pref_manage_scripts_summary_singular">Включён 1 скрипт</string>
   <string name="pref_manage_scripts_summary_plural">Включено скриптов: %1$d</string>

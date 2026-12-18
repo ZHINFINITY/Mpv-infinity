@@ -82,6 +82,7 @@ private val HDR_OWNED_PROPERTIES =
     "inverse-tone-mapping",
     "hdr-compute-peak",
     "hdr-reference-white",
+    "sub-hdr-peak",
     "tone-mapping-visualize",
     "glsl-shader-opts",
   )
@@ -125,6 +126,9 @@ private fun commonSettings(
     "inverse-tone-mapping" to inverseToneMapping,
     "hdr-compute-peak" to hdrComputePeak,
     "hdr-reference-white" to "203",
+    // Pin the subtitle diffuse white to 1000 nits. The shipped libmpv 0.41 default is `sdr`
+    // (203 nits), which tone-maps white subtitle text down to gray on HDR output.
+    "sub-hdr-peak" to "1000",
     "tone-mapping-visualize" to "no",
     "glsl-shader-opts" to shaderOptions,
   )

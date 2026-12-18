@@ -919,6 +919,7 @@
   <string name="torrent_picker_episode_label">第 %1$d 季 • 第 %2$d 集</string>
   <string name="torrent_picker_single_episode_label">第 %1$d 集</string>
   <string name="pref_manage_scripts_summary_disabled">请先设置存储位置并启用脚本</string>
+  <string name="pref_manage_scripts_summary_all">所有脚本均已启用</string>
   <string name="pref_manage_scripts_summary_none">没有启用的脚本</string>
   <string name="pref_manage_scripts_summary_singular">已启用 1 个脚本</string>
   <string name="pref_manage_scripts_summary_plural">已启用 %1$d 个脚本</string>

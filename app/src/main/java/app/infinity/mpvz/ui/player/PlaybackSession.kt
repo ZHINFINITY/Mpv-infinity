@@ -15,6 +15,7 @@ import android.os.Looper
 import android.util.Log
 import android.view.Surface
 import app.infinity.mpvz.data.network.proxy.HlsStreamingProxy
+import java.io.File
 import app.infinity.mpvz.data.network.proxy.DirectLinkProxy
 import app.infinity.mpvz.data.network.proxy.NetworkStreamingProxy
 import app.infinity.mpvz.domain.archive.ZipArchiveMedia
@@ -1458,6 +1459,19 @@ object PlaybackSession : MPVLib.EventObserver {
     }
 
   fun commandNode(vararg command: String): MPVNode? = withCore(null) { MPVLib.commandNode(*command) }
+
+  /**
+   * Loads a generated custom-button script into the process-wide core. mpv has no command to
+   * unload a script client, so every load adds a new client; superseded clients are made inert by
+   * the instance-version guard inside the generated script. The core is reused across player
+   * sessions, so a fresh load per session still replaces the active handler.
+   */
+  fun loadCustomButtonScript(file: File): Boolean =
+    withReadyCore(false) {
+      val clientId =
+        runCatching { MPVLib.commandNode("load-script", file.absolutePath)?.get("client_id")?.asInt() }.getOrNull()
+      clientId != null && clientId > 0
+    }
 
   fun observeProperty(
     property: String,

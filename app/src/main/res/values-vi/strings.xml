@@ -907,6 +907,7 @@
   <string name="torrent_picker_episode_label">Phần %1$d • Tập %2$d</string>
   <string name="torrent_picker_single_episode_label">Tập %1$d</string>
   <string name="pref_manage_scripts_summary_disabled">Đặt vị trí lưu trữ và bật tập lệnh trước</string>
+  <string name="pref_manage_scripts_summary_all">Tất cả tập lệnh đều được kích hoạt</string>
   <string name="pref_manage_scripts_summary_none">Không có tập lệnh nào được kích hoạt</string>
   <string name="pref_manage_scripts_summary_singular">Đã bật 1 tập lệnh</string>
   <string name="pref_manage_scripts_summary_plural">Đã bật tập lệnh %1$d</string>

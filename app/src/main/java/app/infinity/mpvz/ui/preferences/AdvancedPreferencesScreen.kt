@@ -61,6 +61,7 @@ import app.infinity.mpvz.domain.playbackstate.repository.PlaybackStateRepository
 import app.infinity.mpvz.domain.thumbnail.ThumbnailRepository
 import app.infinity.mpvz.preferences.AdvancedPreferences
 import app.infinity.mpvz.preferences.FoldersPreferences
+import app.infinity.mpvz.preferences.LuaScriptSelection
 import app.infinity.mpvz.preferences.SettingsManager
 import app.infinity.mpvz.preferences.SubtitlesPreferences
 import app.infinity.mpvz.preferences.preference.collectAsState
@@ -672,9 +673,14 @@ object AdvancedPreferencesScreen : Screen {
                         stringResource(R.string.pref_manage_scripts_summary_disabled),
                         color = MaterialTheme.colorScheme.outline,
                       )
-                    selectedScripts.isEmpty() ->
+                    LuaScriptSelection.isExplicitNone(selectedScripts) ->
                       Text(
                         stringResource(R.string.pref_manage_scripts_summary_none),
+                        color = MaterialTheme.colorScheme.outline,
+                      )
+                    selectedScripts.isEmpty() ->
+                      Text(
+                        stringResource(R.string.pref_manage_scripts_summary_all),
                         color = MaterialTheme.colorScheme.outline,
                       )
                     selectedScripts.size == 1 ->

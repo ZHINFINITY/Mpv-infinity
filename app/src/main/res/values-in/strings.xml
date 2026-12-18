@@ -907,6 +907,7 @@
   <string name="torrent_picker_episode_label">Musim %1$d • Episode %2$d</string>
   <string name="torrent_picker_single_episode_label">Episode %1$d</string>
   <string name="pref_manage_scripts_summary_disabled">Tetapkan lokasi penyimpanan dan aktifkan skrip terlebih dahulu</string>
+  <string name="pref_manage_scripts_summary_all">Semua skrip diaktifkan</string>
   <string name="pref_manage_scripts_summary_none">Tidak ada skrip yang diaktifkan</string>
   <string name="pref_manage_scripts_summary_singular">1 skrip diaktifkan</string>
   <string name="pref_manage_scripts_summary_plural">%1$d skrip diaktifkan</string>
