@@ -45,6 +45,7 @@ import app.infinity.mpvz.database.entities.PlaybackStateEntity
 import app.infinity.mpvz.database.repository.PlaylistRepository
 import app.infinity.mpvz.domain.playbackstate.repository.PlaybackStateRepository
 import app.infinity.mpvz.domain.thumbnail.EmbeddedArtworkResolver
+import app.infinity.mpvz.domain.thumbnail.LocalEmbeddedArtwork
 import app.infinity.mpvz.domain.torrent.TorrentStreamingEngine
 import app.infinity.mpvz.preferences.AdvancedPreferences
 import app.infinity.mpvz.preferences.AudioPreferences
@@ -1445,7 +1446,7 @@ class MediaPlaybackService :
     resetUserClosedSessionForNewPlayback(sessionState, item.stableId, item.originalUri)
     val identity = MediaSessionItemIdentity(item.stableId, item.originalUri)
     val itemGeneration = mediaIdentityTracker.advance(identity)
-    val artworkChanged = activeArtworkUri != item.artworkUri
+    val artworkChanged = activeArtworkUri != sessionArtworkKey(item)
     val isAudio = resolveNotificationIsAudio(item, notificationIsAudio)
     notificationIsAudio = isAudio
     usesAudioBackgroundPlayback = isAudio
@@ -1462,7 +1463,7 @@ class MediaPlaybackService :
     mediaTitle = FileTypeUtils.stripExtension(item.title.orEmpty()).ifBlank { getString(R.string.player_unknown_video) }
     mediaArtist = item.artist.orEmpty()
     mediaUri = item.originalUri
-    activeArtworkUri = item.artworkUri
+    activeArtworkUri = sessionArtworkKey(item)
     if (itemChanged) {
       currentPositionSeconds = 0.0
       lastPublishedPositionSeconds = 0.0
@@ -1662,19 +1663,26 @@ class MediaPlaybackService :
     }
   }
 
+  private fun sessionArtworkKey(item: PlaybackItem): String? =
+    LocalEmbeddedArtwork.keyForItem(item.artworkUri, item.originalUri, item.playableUri)
+
   private fun loadSessionArtwork(
     item: PlaybackItem,
     expectedGeneration: Long = mediaIdentityTracker.generation(),
   ) {
-    val artworkUri = item.artworkUri?.takeIf { it.isNotBlank() } ?: return
+    val artworkKey = sessionArtworkKey(item) ?: return
     val identity = MediaSessionItemIdentity(item.stableId, item.originalUri)
     serviceScope.launch {
+      val artworkUri =
+        withContext(Dispatchers.IO) {
+          LocalEmbeddedArtwork.resolveKey(this@MediaPlaybackService, artworkKey)
+        } ?: return@launch
       val loaded =
         withContext(Dispatchers.IO) {
           EmbeddedArtworkResolver.decodeArtworkUri(this@MediaPlaybackService, artworkUri)
         } ?: return@launch
       if (!mediaIdentityTracker.isCurrent(identity, expectedGeneration) ||
-        activeArtworkUri != artworkUri || radioPictureBlock != null
+        activeArtworkUri != artworkKey || radioPictureBlock != null
       ) {
         return@launch
       }
@@ -1846,7 +1854,8 @@ class MediaPlaybackService :
       } else null
     }
     val effectiveCurrentTitle = radioPresentation?.title ?: currentTitle
-    val effectiveCurrentArtwork = radioPresentation?.artworkUri ?: currentItem?.artworkUri
+    val effectiveCurrentArtwork =
+      radioPresentation?.artworkUri ?: currentItem?.let(::sessionArtworkKey)
     if (currentItem != null &&
       (currentItem.stableId != mediaIdentifier ||
         currentItem.originalUri != mediaUri ||
