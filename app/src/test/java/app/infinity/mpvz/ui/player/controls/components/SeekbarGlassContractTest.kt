@@ -79,12 +79,15 @@ class SeekbarGlassContractTest {
   }
 
   @Test
-  fun volumeAndBrightnessTracksFollowSeekbarStylesWithoutBulkyTrackCapsule() {
+  fun volumeAndBrightnessOverlayIsABorderlessPillSizedBySeekbarStyle() {
     val tracks = source("ui/player/controls/components/VerticalSliders.kt")
-    assertFalse(tracks.contains("cornerRadius = 999.dp"))
-    assertEquals(2, Regex("\\.playerGlassPane\\(enabled = liquidGlassSurfaces, cornerRadius = 24.dp\\)").findAll(tracks).count())
+    assertEquals(
+      1,
+      Regex("\\.playerGlassPane\\(enabled = liquidGlassSurfaces, cornerRadius = 999\\.dp, drawRim = false\\)").findAll(tracks).count(),
+    )
+    assertFalse(tracks.contains("playerGlassPane(enabled = liquidGlassSurfaces, cornerRadius = 999.dp)"))
+    assertFalse(tracks.contains("glassRimLight"))
     assertTrue(tracks.contains("appearance.seekbarStyle.collectAsState()"))
-    assertTrue(tracks.contains("playerPreferences.useWavySeekbar.collectAsState()"))
     listOf("SeekbarStyle.Normal", "SeekbarStyle.Slim", "SeekbarStyle.Standard", "SeekbarStyle.Thick", "SeekbarStyle.Wavy")
       .forEach { assertTrue(it, tracks.contains(it)) }
   }

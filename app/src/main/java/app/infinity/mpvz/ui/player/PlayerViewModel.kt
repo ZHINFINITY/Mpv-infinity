@@ -141,7 +141,6 @@ import kotlin.math.roundToInt
 import kotlin.properties.ReadOnlyProperty
 import kotlin.random.Random
 import kotlin.reflect.KProperty
-import java.util.UUID
 import kotlinx.coroutines.CancellationException
 
 enum class AutoCropState {
@@ -151,13 +150,6 @@ enum class AutoCropState {
   NO_BARS,
   UNSUPPORTED,
   ERROR,
-}
-
-internal object CustomButtonScriptInstancePolicy {
-  private val processToken = UUID.randomUUID().toString()
-  private val instanceSequence = AtomicLong(0L)
-
-  fun versionToken(generation: Long): String = "$processToken-instance-$generation-${instanceSequence.incrementAndGet()}"
 }
 
 internal object CustomButtonScriptFilePolicy {
@@ -2688,11 +2680,11 @@ class PlayerViewModel(
               val target = customButtonScriptTargetsByLanguage[language]
               if (rawScriptContent.isNotBlank() && target != null) {
                 if (!isCurrentCustomButtonSetup(generation)) throw CancellationException("Superseded custom-button setup")
-                // The mpv core is reused across player sessions, so every setup gets its own
-                // instance token: the freshly loaded script claims the version property and any
-                // previous client still finishing shutdown stops passing is_active_instance().
-                // The content hash prefix keeps the version traceable to the buttons that built it.
-                val scriptVersion = "${rawScriptContent.md5()}-${CustomButtonScriptInstancePolicy.versionToken(generation)}"
+                // The mpv core is reused across player sessions and keeps loaded scripts alive.
+                // Key the version on the script content so an unchanged script is loaded once and
+                // keeps its timers and state across sessions; a new content hash loads a fresh
+                // client whose version property makes the superseded client's callbacks inert.
+                val scriptVersion = rawScriptContent.md5()
                 val scriptContent = buildCustomButtonsScript(rawScriptContent, scriptVersion, target)
                 val scriptFile = File(scriptsDir, target.fileName)
                 if (!scriptFile.isFile || scriptFile.readText() != scriptContent) scriptFile.writeText(scriptContent)
@@ -2868,17 +2860,34 @@ class PlayerViewModel(
     target: CustomButtonScriptTarget,
     version: String,
   ): Boolean {
-    if (version.isNotEmpty() && loadedCustomButtonScriptVersions[target.language] == version) return true
+    if (version.isEmpty()) {
+      val loaded = PlaybackSession.loadCustomButtonScript(file)
+      if (!loaded) android.util.Log.w("PlayerViewModel", "load-script failed for ${target.fileName}")
+      return loaded
+    }
+    if (isCustomButtonsScriptActiveInCore(target, version)) {
+      loadedCustomButtonScriptVersions[target.language] = version
+      return true
+    }
     runCatching { PlaybackSession.setPropertyString(target.loadedFlagProperty, "0") }
 
     val loaded = PlaybackSession.loadCustomButtonScript(file)
     if (!loaded) {
       android.util.Log.w("PlayerViewModel", "load-script failed for ${target.fileName}")
-    } else if (version.isNotEmpty()) {
+    } else {
       loadedCustomButtonScriptVersions[target.language] = version
     }
     return loaded
   }
+
+  private fun isCustomButtonsScriptActiveInCore(
+    target: CustomButtonScriptTarget,
+    version: String,
+  ): Boolean =
+    runCatching {
+      PlaybackSession.getPropertyString(target.versionProperty) == version &&
+        PlaybackSession.getPropertyString(target.loadedFlagProperty) == "1"
+    }.getOrDefault(false)
 
   private fun deactivateCustomButtonsScript(target: CustomButtonScriptTarget) {
     loadedCustomButtonScriptVersions.remove(target.language)

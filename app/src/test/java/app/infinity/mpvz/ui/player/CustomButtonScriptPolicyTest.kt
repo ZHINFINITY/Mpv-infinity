@@ -8,7 +8,6 @@ package app.infinity.mpvz.ui.player
 
 import java.io.File
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -70,17 +69,7 @@ class CustomButtonScriptPolicyTest {
   }
 
   @Test
-  fun returningToSameButtonContentGetsANewLuaAndJavaScriptInstanceToken() {
-    val firstA = CustomButtonScriptInstancePolicy.versionToken(10L)
-    val versionB = CustomButtonScriptInstancePolicy.versionToken(11L)
-    val secondA = CustomButtonScriptInstancePolicy.versionToken(12L)
-    val recreatedSetup = CustomButtonScriptInstancePolicy.versionToken(10L)
-
-    assertNotEquals(firstA, versionB)
-    assertNotEquals(firstA, secondA)
-    assertNotEquals(versionB, secondA)
-    assertNotEquals(firstA, recreatedSetup)
-
+  fun unchangedButtonContentReusesTheLoadedScriptInstanceAcrossSessions() {
     val root = File("src/main/java").takeIf { it.exists() } ?: File("app/src/main/java")
     val viewModel = File(root, "app/infinity/mpvz/ui/player/PlayerViewModel.kt").readText()
     val setup = viewModel.substringAfter("private fun setupCustomButtons() {")
@@ -91,16 +80,15 @@ class CustomButtonScriptPolicyTest {
     val completionLock = setupLocks.first { it.contains("customButtonsSetupComplete = true") }
     assertTrue(completionLock.contains("if (!isCurrentCustomButtonSetup(generation)) throw CancellationException"))
     assertFalse(completionLock.contains("catch (cancelled: CancellationException)"))
-    // The core is reused across sessions, so each setup token is unique (content hash plus the
-    // per-process instance token) and the file name is stable per language.
-    assertTrue(
-      viewModel.contains(
-        "val scriptVersion = \"\${rawScriptContent.md5()}-\${CustomButtonScriptInstancePolicy.versionToken(generation)}\"",
-      ),
-    )
+    // The core is reused across sessions and keeps loaded scripts alive, so the version is the
+    // content hash: an unchanged script is not reloaded and a changed one supersedes the old.
+    assertTrue(viewModel.contains("val scriptVersion = rawScriptContent.md5()"))
+    assertFalse(viewModel.contains("CustomButtonScriptInstancePolicy"))
+    assertTrue(viewModel.contains("isCustomButtonsScriptActiveInCore(target, version)"))
+    assertTrue(viewModel.contains("PlaybackSession.getPropertyString(target.versionProperty) == version"))
+    assertTrue(viewModel.contains("PlaybackSession.getPropertyString(target.loadedFlagProperty) == \"1\""))
     assertTrue(viewModel.contains("val scriptFile = File(scriptsDir, target.fileName)"))
-    // A freshly loaded instance always claims the version property; the old early-return guard
-    // would silently skip handler registration when the version matched.
+    // A freshly loaded instance claims the version property; a live matching version is reused.
     assertFalse(viewModel.contains("if mp.get_property_native(version_property) == instance_version then"))
     assertTrue(viewModel.contains("return mp.get_property_native(version_property) == instance_version"))
     assertTrue(viewModel.contains("return mp.get_property_native(versionProperty) === instanceVersion"))
