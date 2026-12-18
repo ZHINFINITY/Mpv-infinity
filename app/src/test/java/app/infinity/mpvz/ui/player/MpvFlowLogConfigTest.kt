@@ -7,6 +7,7 @@
 package app.infinity.mpvz.ui.player
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 
 class MpvFlowLogConfigTest {
@@ -96,5 +97,55 @@ class MpvFlowLogConfigTest {
         verboseLogging = false,
       ),
     )
+  }
+
+  @Test
+  fun releaseFlowEnablesCadenceInfoOnlyWhileStatsOverlayIsVisible() {
+    val basePolicy =
+      MpvFlowLogConfig.messageLevelOption(
+        mpvFlowEnabled = true,
+        frameInterpolationEnabled = true,
+        verboseLogging = false,
+        debugBuild = false,
+      )
+    try {
+      assertEquals("all=warn", MpvFlowLogConfig.effectiveMessageLevelOption(basePolicy, mpvFlowEnabled = true))
+      assertEquals(
+        "all=warn,vo/gpu-next=info",
+        MpvFlowLogConfig.statsOverlayDiagnosticsPolicy(),
+      )
+      assertEquals(
+        "all=warn,vo/gpu-next=info",
+        MpvFlowLogConfig.effectiveMessageLevelOption(basePolicy, mpvFlowEnabled = true),
+      )
+      assertEquals("all=warn", MpvFlowLogConfig.statsOverlayDiagnosticsRestorePolicy())
+      assertEquals("all=warn", MpvFlowLogConfig.effectiveMessageLevelOption(basePolicy, mpvFlowEnabled = true))
+    } finally {
+      MpvFlowLogConfig.statsOverlayDiagnosticsRestorePolicy()
+    }
+  }
+
+  @Test
+  fun statsOverlayDoesNotRaiseLoggingWhenFlowIsInactiveOrAlreadyVerbose() {
+    try {
+      MpvFlowLogConfig.effectiveMessageLevelOption("all=warn", mpvFlowEnabled = false)
+      assertNull(MpvFlowLogConfig.statsOverlayDiagnosticsPolicy())
+      MpvFlowLogConfig.statsOverlayDiagnosticsRestorePolicy()
+
+      val debugFlowPolicy =
+        MpvFlowLogConfig.messageLevelOption(
+          mpvFlowEnabled = true,
+          frameInterpolationEnabled = true,
+          verboseLogging = false,
+          debugBuild = true,
+        )
+      assertEquals(
+        "all=warn,vo/gpu-next=info",
+        MpvFlowLogConfig.effectiveMessageLevelOption(debugFlowPolicy, mpvFlowEnabled = true),
+      )
+      assertNull(MpvFlowLogConfig.statsOverlayDiagnosticsPolicy())
+    } finally {
+      MpvFlowLogConfig.statsOverlayDiagnosticsRestorePolicy()
+    }
   }
 }

@@ -9,6 +9,7 @@ package app.infinity.mpvz.ui.player.controls
 
 import app.infinity.mpvz.ui.player.StatsLuaOverlay
 import app.infinity.mpvz.ui.player.DeclaredPlaybackMediaKind
+import app.infinity.mpvz.ui.player.MpvFlowLogConfig
 import app.infinity.mpvz.ui.player.PlaybackSession
 import app.infinity.mpvz.ui.player.PlaybackPhase
 import app.infinity.mpvz.ui.player.declaredMediaKind
@@ -77,6 +78,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -2713,6 +2715,18 @@ private fun CustomStatsPageSixOverlay(
   modifier: Modifier = Modifier,
 ) {
   val context = LocalContext.current.applicationContext
+  DisposableEffect(Unit) {
+    val elevatedPolicy = MpvFlowLogConfig.statsOverlayDiagnosticsPolicy()
+    if (elevatedPolicy != null) {
+      PlaybackSession.setIntegrationOptionString("msg-level", elevatedPolicy)
+    }
+    onDispose {
+      val restorePolicy = MpvFlowLogConfig.statsOverlayDiagnosticsRestorePolicy()
+      if (elevatedPolicy != null && restorePolicy != null) {
+        PlaybackSession.setIntegrationOptionString("msg-level", restorePolicy)
+      }
+    }
+  }
   val torrentState by viewModel.torrentState.collectAsState()
   val isHdrOutputEnabled by viewModel.isHdrScreenOutputEnabled.collectAsState()
   val hdrScreenMode by viewModel.hdrScreenMode.collectAsState()
