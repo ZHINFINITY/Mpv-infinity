@@ -53,4 +53,9 @@ internal object MpvFlowLogConfig {
     statsOverlayVisible = false
     return activeFlowPolicy?.takeIf { it == WARN_ONLY }
   }
+
+  fun currentMessageLevelOption(): String? =
+    activeFlowPolicy?.takeIf { it == WARN_ONLY }?.let {
+      if (statsOverlayVisible) FLOW_VERBOSE_DIAGNOSTICS else WARN_ONLY
+    }
 }

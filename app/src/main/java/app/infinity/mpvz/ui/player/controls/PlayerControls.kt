@@ -2722,7 +2722,7 @@ private fun CustomStatsPageSixOverlay(
     }
     onDispose {
       val restorePolicy = MpvFlowLogConfig.statsOverlayDiagnosticsRestorePolicy()
-      if (elevatedPolicy != null && restorePolicy != null) {
+      if (restorePolicy != null) {
         PlaybackSession.setIntegrationOptionString("msg-level", restorePolicy)
       }
     }

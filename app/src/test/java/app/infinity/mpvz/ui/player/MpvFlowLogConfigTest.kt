@@ -148,4 +148,34 @@ class MpvFlowLogConfigTest {
       MpvFlowLogConfig.statsOverlayDiagnosticsRestorePolicy()
     }
   }
+
+  @Test
+  fun publicationReappliesOverlayPolicyAfterCoreBecomesReady() {
+    val basePolicy =
+      MpvFlowLogConfig.messageLevelOption(
+        mpvFlowEnabled = true,
+        frameInterpolationEnabled = true,
+        verboseLogging = false,
+        debugBuild = false,
+      )
+    try {
+      MpvFlowLogConfig.effectiveMessageLevelOption("all=warn", mpvFlowEnabled = false)
+      assertNull(MpvFlowLogConfig.currentMessageLevelOption())
+
+      MpvFlowLogConfig.effectiveMessageLevelOption(basePolicy, mpvFlowEnabled = true)
+      assertEquals("all=warn", MpvFlowLogConfig.currentMessageLevelOption())
+
+      MpvFlowLogConfig.statsOverlayDiagnosticsPolicy()
+      assertEquals("all=warn,vo/gpu-next=info", MpvFlowLogConfig.currentMessageLevelOption())
+
+      MpvFlowLogConfig.statsOverlayDiagnosticsRestorePolicy()
+      assertEquals("all=warn", MpvFlowLogConfig.currentMessageLevelOption())
+
+      MpvFlowLogConfig.effectiveMessageLevelOption("all=warn", mpvFlowEnabled = false)
+      assertNull(MpvFlowLogConfig.currentMessageLevelOption())
+    } finally {
+      MpvFlowLogConfig.statsOverlayDiagnosticsRestorePolicy()
+      MpvFlowLogConfig.effectiveMessageLevelOption("all=warn", mpvFlowEnabled = false)
+    }
+  }
 }

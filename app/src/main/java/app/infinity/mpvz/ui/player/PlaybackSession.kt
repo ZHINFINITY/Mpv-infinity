@@ -518,6 +518,9 @@ object PlaybackSession : MPVLib.EventObserver {
           retiringCore = false
           activeCoreConfigurationKey = coreConfigurationKey
           updateState { it.copy(phase = PlaybackPhase.IDLE, paused = true, error = null) }
+          MpvFlowLogConfig.currentMessageLevelOption()?.let { policy ->
+            setIntegrationOptionString("msg-level", policy)
+          }
         }
         true
       } catch (error: Throwable) {
