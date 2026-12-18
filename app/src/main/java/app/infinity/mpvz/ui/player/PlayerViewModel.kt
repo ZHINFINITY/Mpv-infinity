@@ -1066,6 +1066,7 @@ class PlayerViewModel(
   val equalizerState = MutableStateFlow(restoreEqualizerState())
   private val audioEqualizerManager = AudioEqualizerManager()
   private var equalizerMpvDebounceJob: Job? = null
+  private var lastAppliedAppAfFilters: List<String> = emptyList()
 
   private fun restoreEqualizerState(): EqualizerState =
     EqualizerState(
@@ -1532,7 +1533,10 @@ class PlayerViewModel(
       }
     }
 
-    val afString = filterList.joinToString(",")
+    val appFilters = filterList.flatMap { AudioFilterMergePolicy.splitFilters(it) }
+    val currentAf = runCatching { PlaybackSession.getPropertyString("af") }.getOrNull()
+    val afString = AudioFilterMergePolicy.merge(appFilters, currentAf, lastAppliedAppAfFilters)
+    lastAppliedAppAfFilters = appFilters
     PlaybackSession.setPropertyString("af", afString)
   }
 
@@ -2247,6 +2251,7 @@ class PlayerViewModel(
     startMpvStateCollectors()
     isMpvReadyForCustomButtons = true
     synchronized(customButtonScriptsLock) { loadedCustomButtonScriptVersions.clear() }
+    lastAppliedAppAfFilters = emptyList()
     if (customButtonsSetupComplete || customButtonsSetupJob?.isActive == true) {
       loadPublishedCustomButtonsScriptsNow("mpv_core_initialized")
       reloadCustomButtonsScript("mpv_core_initialized")
@@ -2885,7 +2890,9 @@ class PlayerViewModel(
     version: String,
   ): Boolean =
     runCatching {
-      PlaybackSession.getPropertyString(target.versionProperty) == version &&
+      val activeVersion = PlaybackSession.getPropertyString(target.versionProperty)
+      activeVersion != null &&
+        activeVersion.startsWith("$version:") &&
         PlaybackSession.getPropertyString(target.loadedFlagProperty) == "1"
     }.getOrDefault(false)
 
@@ -2931,10 +2938,22 @@ class PlayerViewModel(
           appendLine("local loaded_flag_property = '${target.loadedFlagProperty.toScriptLiteral()}'")
           appendLine("local version_property = '${target.versionProperty.toScriptLiteral()}'")
           appendLine("local instance_version = '${version.toScriptLiteral()}'")
-          appendLine("mp.set_property_native(version_property, instance_version)")
+          appendLine("local instance_token = instance_version .. ':' .. tostring({})")
+          appendLine("mp.set_property_native(version_property, instance_token)")
           appendLine("mp.set_property_native(loaded_flag_property, '1')")
           appendLine("local function is_active_instance()")
-          appendLine("    return mp.get_property_native(version_property) == instance_version")
+          appendLine("    return mp.get_property_native(version_property) == instance_token")
+          appendLine("end")
+          appendLine("local __mpvz_wrapped_callbacks = setmetatable({}, { __mode = 'k' })")
+          appendLine("local function __mpvz_wrap_callback(__mpvz_callback)")
+          appendLine("    local __mpvz_wrapped = __mpvz_wrapped_callbacks[__mpvz_callback]")
+          appendLine("    if __mpvz_wrapped then return __mpvz_wrapped end")
+          appendLine("    __mpvz_wrapped = function(...)")
+          appendLine("        if not is_active_instance() then return end")
+          appendLine("        return __mpvz_callback(...)")
+          appendLine("    end")
+          appendLine("    __mpvz_wrapped_callbacks[__mpvz_callback] = __mpvz_wrapped")
+          appendLine("    return __mpvz_wrapped")
           appendLine("end")
           appendLine("local __mpvz_callback_methods = {")
           appendLine("    'register_event', 'register_script_message', 'register_idle', 'observe_property',")
@@ -2951,14 +2970,17 @@ class PlayerViewModel(
           appendLine("            for __mpvz_i = 1, __mpvz_n do")
           appendLine("                local __mpvz_callback = __mpvz_args[__mpvz_i]")
           appendLine("                if type(__mpvz_callback) == 'function' then")
-          appendLine("                    __mpvz_args[__mpvz_i] = function(...)")
-          appendLine("                        if not is_active_instance() then return end")
-          appendLine("                        return __mpvz_callback(...)")
-          appendLine("                    end")
+          appendLine("                    __mpvz_args[__mpvz_i] = __mpvz_wrap_callback(__mpvz_callback)")
           appendLine("                end")
           appendLine("            end")
           appendLine("            return __mpvz_original(__mpvz_unpack(__mpvz_args, 1, __mpvz_n))")
           appendLine("        end")
+          appendLine("    end")
+          appendLine("end")
+          appendLine("local __mpvz_original_unobserve_property = mp.unobserve_property")
+          appendLine("if type(__mpvz_original_unobserve_property) == 'function' then")
+          appendLine("    mp.unobserve_property = function(__mpvz_callback)")
+          appendLine("        return __mpvz_original_unobserve_property(__mpvz_wrapped_callbacks[__mpvz_callback] or __mpvz_callback)")
           appendLine("    end")
           appendLine("end")
           appendLine()
@@ -2970,10 +2992,11 @@ class PlayerViewModel(
           appendLine("var loadedFlagProperty = '${target.loadedFlagProperty.toScriptLiteral()}';")
           appendLine("var versionProperty = '${target.versionProperty.toScriptLiteral()}';")
           appendLine("var instanceVersion = '${version.toScriptLiteral()}';")
-          appendLine("mp.set_property_native(versionProperty, instanceVersion);")
+          appendLine("var instanceToken = instanceVersion + ':' + Math.random().toString(36).slice(2) + Date.now().toString(36);")
+          appendLine("mp.set_property_native(versionProperty, instanceToken);")
           appendLine("mp.set_property_native(loadedFlagProperty, '1');")
           appendLine("var isActiveInstance = function() {")
-          appendLine("    return mp.get_property_native(versionProperty) === instanceVersion;")
+          appendLine("    return mp.get_property_native(versionProperty) === instanceToken;")
           appendLine("};")
           appendLine()
           append(body)
@@ -7869,4 +7892,54 @@ fun <T> Flow<T>.collectAsState(
 private fun String.md5(): String {
   val digest = MessageDigest.getInstance("MD5").digest(toByteArray())
   return digest.joinToString("") { byte -> "%02x".format(byte) }
+}
+
+internal object AudioFilterMergePolicy {
+  fun splitFilters(af: String): List<String> {
+    val result = mutableListOf<String>()
+    val current = StringBuilder()
+    var depth = 0
+    var escaped = false
+    for (character in af) {
+      when {
+        escaped -> {
+          current.append(character)
+          escaped = false
+        }
+        character == '\\' -> {
+          current.append(character)
+          escaped = true
+        }
+        character == '[' -> {
+          depth++
+          current.append(character)
+        }
+        character == ']' -> {
+          if (depth > 0) depth--
+          current.append(character)
+        }
+        character == ',' && depth == 0 -> {
+          val item = current.toString().trim()
+          if (item.isNotEmpty()) result.add(item)
+          current.clear()
+        }
+        else -> current.append(character)
+      }
+    }
+    val last = current.toString().trim()
+    if (last.isNotEmpty()) result.add(last)
+    return result
+  }
+
+  fun merge(
+    appFilters: List<String>,
+    currentAf: String?,
+    lastAppliedAppFilters: List<String>,
+  ): String {
+    val owned = lastAppliedAppFilters.toSet()
+    val foreign = splitFilters(currentAf.orEmpty())
+      .filter { it !in owned && it !in appFilters }
+      .distinct()
+    return (appFilters + foreign).joinToString(",")
+  }
 }

@@ -92,7 +92,7 @@ private fun LevelPill(
   val overflowOnTop = animatedOverflow >= animatedLevel
   val iconTint by animateColorAsState(
     when {
-      !iconCovered -> Color.White
+      !iconCovered || liquidGlassSurfaces -> Color.White
       overflowOnTop -> colors.onError
       else -> colors.onPrimary
     },
@@ -100,19 +100,31 @@ private fun LevelPill(
   )
   val labelColor by animateColorAsState(
     when {
-      !labelCovered -> Color.White
+      !labelCovered || liquidGlassSurfaces -> Color.White
       overflowOnTop -> colors.onErrorContainer
       else -> colors.onPrimaryContainer
     },
     label = "level_pill_label",
   )
   val fillBrush =
-    remember(colors.primaryContainer, colors.primary) {
-      Brush.verticalGradient(listOf(colors.primaryContainer, colors.primary))
+    remember(colors.primaryContainer, colors.primary, liquidGlassSurfaces) {
+      if (liquidGlassSurfaces) {
+        Brush.verticalGradient(
+          listOf(colors.primary.copy(alpha = 0.32f), colors.primary.copy(alpha = 0.52f)),
+        )
+      } else {
+        Brush.verticalGradient(listOf(colors.primaryContainer, colors.primary))
+      }
     }
   val overflowBrush =
-    remember(colors.errorContainer, colors.error) {
-      Brush.verticalGradient(listOf(colors.errorContainer, colors.error))
+    remember(colors.errorContainer, colors.error, liquidGlassSurfaces) {
+      if (liquidGlassSurfaces) {
+        Brush.verticalGradient(
+          listOf(colors.error.copy(alpha = 0.32f), colors.error.copy(alpha = 0.52f)),
+        )
+      } else {
+        Brush.verticalGradient(listOf(colors.errorContainer, colors.error))
+      }
     }
 
   Box(

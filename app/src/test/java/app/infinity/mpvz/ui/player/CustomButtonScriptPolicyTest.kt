@@ -85,14 +85,54 @@ class CustomButtonScriptPolicyTest {
     assertTrue(viewModel.contains("val scriptVersion = rawScriptContent.md5()"))
     assertFalse(viewModel.contains("CustomButtonScriptInstancePolicy"))
     assertTrue(viewModel.contains("isCustomButtonsScriptActiveInCore(target, version)"))
-    assertTrue(viewModel.contains("PlaybackSession.getPropertyString(target.versionProperty) == version"))
+    assertTrue(viewModel.contains("activeVersion.startsWith(\"\$version:\")"))
     assertTrue(viewModel.contains("PlaybackSession.getPropertyString(target.loadedFlagProperty) == \"1\""))
     assertTrue(viewModel.contains("val scriptFile = File(scriptsDir, target.fileName)"))
-    // A freshly loaded instance claims the version property; a live matching version is reused.
-    assertFalse(viewModel.contains("if mp.get_property_native(version_property) == instance_version then"))
-    assertTrue(viewModel.contains("return mp.get_property_native(version_property) == instance_version"))
-    assertTrue(viewModel.contains("return mp.get_property_native(versionProperty) === instanceVersion"))
+    // Each loaded script client claims a unique token, so a reloaded or stale client can never
+    // become active again alongside the current one.
+    assertTrue(viewModel.contains("local instance_token = instance_version .. ':' .. tostring({})"))
+    assertTrue(viewModel.contains("mp.set_property_native(version_property, instance_token)"))
+    assertTrue(viewModel.contains("return mp.get_property_native(version_property) == instance_token"))
+    assertTrue(viewModel.contains("instanceToken = instanceVersion + ':' + Math.random()"))
+    assertTrue(viewModel.contains("return mp.get_property_native(versionProperty) === instanceToken"))
     assertTrue(viewModel.contains("if not is_active_instance() then return end"))
     assertTrue(viewModel.contains("if (!isActiveInstance()) return;"))
+  }
+
+  @Test
+  fun wrappedLuaCallbacksKeepIdentitySoUnobservePropertyRemovesTheObserver() {
+    val root = File("src/main/java").takeIf { it.exists() } ?: File("app/src/main/java")
+    val viewModel = File(root, "app/infinity/mpvz/ui/player/PlayerViewModel.kt").readText()
+
+    assertTrue(viewModel.contains("local __mpvz_wrapped_callbacks = setmetatable({}, { __mode = 'k' })"))
+    assertTrue(viewModel.contains("local __mpvz_wrapped = __mpvz_wrapped_callbacks[__mpvz_callback]"))
+    assertTrue(viewModel.contains("__mpvz_wrapped_callbacks[__mpvz_callback] = __mpvz_wrapped"))
+    assertTrue(viewModel.contains("__mpvz_original_unobserve_property(__mpvz_wrapped_callbacks[__mpvz_callback] or __mpvz_callback)"))
+  }
+
+  @Test
+  fun equalizerAfUpdatePreservesFiltersAddedByCustomScripts() {
+    val appFilters = listOf("lavfi=[equalizer=f=1000:t=q:w=1:g=3]", "dynaudnorm")
+    val scriptFilter = "lavfi=[silencedetect=noise=-30dB:d=0.5]"
+
+    val first = AudioFilterMergePolicy.merge(
+      appFilters,
+      currentAf = "$scriptFilter,lavfi=[equalizer=f=1000:t=q:w=1:g=3]",
+      lastAppliedAppFilters = emptyList(),
+    )
+    assertTrue(first.contains(scriptFilter))
+    assertTrue(first.contains("dynaudnorm"))
+
+    val second = AudioFilterMergePolicy.merge(
+      appFilters = listOf("dynaudnorm", "volume=volume=2.00dB"),
+      currentAf = "dynaudnorm,$scriptFilter,lavfi=[equalizer=f=1000:t=q:w=1:g=3]",
+      lastAppliedAppFilters = appFilters,
+    )
+    assertTrue(second.contains("volume=volume=2.00dB"))
+    assertTrue(second.contains(scriptFilter))
+    assertFalse(second.contains("lavfi=[equalizer=f=1000:t=q:w=1:g=3]"))
+
+    assertTrue(AudioFilterMergePolicy.splitFilters("lavfi=[a,b,c],pan=[stereo|c0=c1|c1=c0]").size == 2)
+    assertTrue(AudioFilterMergePolicy.merge(emptyList(), null, emptyList()).isEmpty())
   }
 }
