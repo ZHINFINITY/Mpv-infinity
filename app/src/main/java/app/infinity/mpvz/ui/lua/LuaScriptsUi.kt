@@ -42,6 +42,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import androidx.documentfile.provider.DocumentFile
 import app.infinity.mpvz.R
+import app.infinity.mpvz.preferences.LuaScriptSelection
 import app.infinity.mpvz.ui.icons.Icon
 import app.infinity.mpvz.ui.icons.Icons
 import kotlinx.coroutines.Dispatchers
@@ -98,8 +99,9 @@ fun rememberLuaScriptsCatalog(
       .onSuccess { scripts ->
         state = LuaScriptsCatalogState(availableScripts = scripts, isLoading = false)
 
-        val validSelection = selectedScripts.filterTo(linkedSetOf()) { it in scripts }
-        if (validSelection.size != selectedScripts.size) {
+        val explicitSelection = LuaScriptSelection.explicitNames(selectedScripts)
+        val validSelection = explicitSelection.filterTo(linkedSetOf()) { it in scripts }
+        if (validSelection.size != explicitSelection.size) {
           onSelectionPruned(validSelection)
         }
       }.onFailure { error ->

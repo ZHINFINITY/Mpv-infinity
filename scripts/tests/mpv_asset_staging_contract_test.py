@@ -19,7 +19,9 @@ assert "publisher.newStage(ownerToken, generation)" in PLAYER
 publish = section("  private fun publishMpvAssetStage(", "  private fun isMpvAssetPreparationCurrent(")
 assert "PlaybackActivityOwner.runIfOwner(ownerToken, false)" in publish
 assert "val published = publisher.publish(" in publish and "          stageRoot," in publish
-assert publish.index("val published = publisher.publish(") < publish.index("commitPendingMpvAssetPreferenceUpdates(pending, stageRoot)")
+assert publish.index("val published = publisher.publish(") < publish.index("commitPendingMpvAssetPreferenceUpdates(pending, stagedScriptInventory)")
+staged_update = section("  private fun runStagedMpvAssetUpdate(", "  private fun publishMpvAssetStage(")
+assert staged_update.index("val stagedScriptInventory") < staged_update.index("publishMpvAssetStage(")
 assert "pending.userAssetDirectoryUri == advancedPreferences.mpvConfStorageUri.get()" in publish
 startup_user_assets = section(
     "  private fun prepareUserMpvAssetsForStartup(", "  private fun currentUserMpvAssetSelection("

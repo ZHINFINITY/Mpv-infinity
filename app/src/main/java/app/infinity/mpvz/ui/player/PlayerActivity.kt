@@ -108,6 +108,7 @@ import app.infinity.mpvz.preferences.AudioPreferences
 import app.infinity.mpvz.preferences.BrowserPreferences
 import app.infinity.mpvz.preferences.DecoderPreferences
 import app.infinity.mpvz.preferences.InterpolationRuntimeApplyPolicy
+import app.infinity.mpvz.preferences.LuaScriptSelection
 import app.infinity.mpvz.preferences.MpvConfigControlledFeatures
 import app.infinity.mpvz.preferences.MpvConfigOverridePolicy
 import app.infinity.mpvz.preferences.PlayerPreferences
@@ -2477,15 +2478,16 @@ class PlayerActivity :
 
     // Observe selected Lua scripts for runtime loading
     lifecycleScope.launch {
-      var previousScripts = advancedPreferences.selectedLuaScripts.get()
+      var previousScripts = enabledScriptNames(advancedPreferences.selectedLuaScripts.get())
       advancedPreferences.selectedLuaScripts.changes().collect { newScripts ->
+        val newEnabledScripts = enabledScriptNames(newScripts)
         if (!advancedPreferences.enableLuaScripts.get()) {
-          previousScripts = newScripts
+          previousScripts = newEnabledScripts
           return@collect
         }
-        val addedScripts = newScripts - previousScripts
+        val addedScripts = newEnabledScripts - previousScripts
         if (addedScripts.isNotEmpty()) loadScriptsAtRuntime(addedScripts.toList())
-        previousScripts = newScripts
+        previousScripts = newEnabledScripts
       }
     }
 
@@ -2493,7 +2495,9 @@ class PlayerActivity :
       advancedPreferences.enableLuaScripts.changes().drop(1).collect { enabled ->
         if (enabled) {
           val selectedScripts = advancedPreferences.selectedLuaScripts.get()
-          if (selectedScripts.isNotEmpty()) {
+          if (LuaScriptSelection.isExplicitNone(selectedScripts)) {
+            // Explicit "no scripts" selection: nothing to load.
+          } else if (selectedScripts.isNotEmpty()) {
             loadScriptsAtRuntime(selectedScripts.toList())
           } else {
             loadAllAvailableScriptsAtRuntime()
@@ -4933,7 +4937,13 @@ class PlayerActivity :
     mpvConfContent: String = advancedPreferences.mpvConf.get(),
     inputConfContent: String = advancedPreferences.inputConf.get(),
   ): String {
-    val selectedScripts = advancedPreferences.selectedLuaScripts.get().sorted().joinToString("\u0000")
+    val storedSelection = advancedPreferences.selectedLuaScripts.get()
+    val selectedScripts =
+      if (LuaScriptSelection.isExplicitNone(storedSelection)) {
+        "<none>"
+      } else {
+        LuaScriptSelection.explicitNames(storedSelection).sorted().joinToString("\u0000")
+      }
     return buildString {
       append("v2|uri=")
       append(mpvConfStorageUri)
@@ -4987,14 +4997,32 @@ class PlayerActivity :
     if (!advancedPreferences.enableLuaScripts.get()) {
       return cachedScripts.isEmpty()
     }
-    val selectedScripts = advancedPreferences.selectedLuaScripts.get()
-    if (selectedScripts.isNotEmpty()) {
-      return cachedScripts == selectedScripts
+    val storedSelection = advancedPreferences.selectedLuaScripts.get()
+    if (LuaScriptSelection.isExplicitNone(storedSelection)) {
+      return cachedScripts.isEmpty()
+    }
+    if (storedSelection.isNotEmpty()) {
+      return cachedScripts == storedSelection
     }
     // All scripts enabled: the cache counts as ready only when the on-disk scripts still match
     // the inventory recorded by the last successful directory sync (mpvRx's scriptsReady gate).
     // Without this, an empty cache from a swallowed SAF failure is adopted forever.
-    return storedInventory != null && cachedScripts.map { it } == storedInventory.map { it }.toSet()
+    return storedInventory != null && cachedScripts.toSet() == storedInventory
+  }
+
+  private fun enabledScriptNames(storedSelection: Set<String>): Set<String> {
+    if (!LuaScriptSelection.isExplicitNone(storedSelection) && storedSelection.isNotEmpty()) {
+      return storedSelection
+    }
+    val availableScripts =
+      File(filesDir, "scripts")
+        .listFiles()
+        ?.asSequence()
+        ?.filter { file -> file.isFile && file.extension.lowercase() in setOf("lua", "js") }
+        ?.map(File::getName)
+        ?.toList()
+        .orEmpty()
+    return LuaScriptSelection.effectiveNames(availableScripts, storedSelection)
   }
 
   private fun initializePlayerWithRendererFallback(ownerIsActive: () -> Boolean = { true }): String? {
@@ -5129,7 +5157,13 @@ class PlayerActivity :
     val scriptsSubdir = findSubdirCaseInsensitive(tree, "scripts", rootChildren)
     val sourceDir = scriptsSubdir ?: tree
     val scriptExtensions = setOf("lua", "js")
-    val selectedScripts = advancedPreferences.selectedLuaScripts.get()
+    val storedSelection = advancedPreferences.selectedLuaScripts.get()
+    val allowedScripts =
+      when {
+        LuaScriptSelection.isExplicitNone(storedSelection) -> emptySet()
+        storedSelection.isEmpty() -> null
+        else -> storedSelection
+      }
     val protectedCustomButtonScripts =
       internalScriptsDir.listFiles()
         ?.asSequence()
@@ -5146,7 +5180,7 @@ class PlayerActivity :
         sourceDir = sourceDir,
         destinationDir = internalScriptsDir,
         includeFile = { name -> name.substringAfterLast('.', "").lowercase() in scriptExtensions },
-        allowedNames = selectedScripts.takeIf { it.isNotEmpty() },
+        allowedNames = allowedScripts,
         protectedNames = protectedCustomButtonScripts,
         deleteMissing = true,
       )
@@ -5307,8 +5341,19 @@ class PlayerActivity :
         if (!isMpvAssetPreparationCurrent(ownerToken, generation, generationState)) return false
         val pending = PendingMpvAssetPreferenceUpdates()
         if (!prepare(stage, pending)) return false
+        // Snapshot the staged script inventory before publish: after the stage is moved into
+        // place a concurrent runtime update can mutate the live directory, and the recorded
+        // inventory must describe exactly what this sync published.
+        val stagedScriptInventory =
+          File(stage, "scripts")
+            .listFiles()
+            ?.asSequence()
+            ?.filter { it.isFile && it.extension.lowercase() in setOf("lua", "js") }
+            ?.map(File::getName)
+            ?.toSet()
+            .orEmpty()
         if (!isMpvAssetPreparationCurrent(ownerToken, generation, generationState)) return false
-        if (publishMpvAssetStage(publisher, stage, ownerToken, generation, generationState, pending, publishPaths)) {
+        if (publishMpvAssetStage(publisher, stage, ownerToken, generation, generationState, pending, publishPaths, stagedScriptInventory)) {
           return true
         }
         retryRevisionConflict =
@@ -5338,6 +5383,7 @@ class PlayerActivity :
     generationState: AtomicLong,
     pending: PendingMpvAssetPreferenceUpdates,
     publishPaths: List<String>,
+    stagedScriptInventory: Set<String>,
   ): Boolean =
     PlaybackActivityOwner.runIfOwner(ownerToken, false) {
       val userAssetDirectoryIsCurrent =
@@ -5351,7 +5397,7 @@ class PlayerActivity :
           { isMpvAssetGenerationCurrent(generation, generationState) },
           publishPaths,
         )
-        if (published) commitPendingMpvAssetPreferenceUpdates(pending, stageRoot)
+        if (published) commitPendingMpvAssetPreferenceUpdates(pending, stagedScriptInventory)
         published
       }
     }
@@ -5373,7 +5419,7 @@ class PlayerActivity :
 
   private fun commitPendingMpvAssetPreferenceUpdates(
     pending: PendingMpvAssetPreferenceUpdates,
-    assetRoot: File? = null,
+    stagedScriptInventory: Set<String>? = null,
   ) {
     pending.mpvConf?.let { content ->
       runCatching { advancedPreferences.mpvConf.set(content) }
@@ -5389,19 +5435,10 @@ class PlayerActivity :
       val editor = preferences.edit()
       pending.bundledAssetsVersion?.let { editor.putLong("bundled_assets_version", it) }
       pending.userAssetSelection?.let { editor.putString(USER_MPV_ASSET_SELECTION, it) }
-      if (pending.userAssetSelection != null && assetRoot != null) {
+      if (pending.userAssetSelection != null && stagedScriptInventory != null) {
         // Record the script inventory of a successful sync so the startup cache-adopt gate
         // can distinguish a real empty-folder sync from a swallowed SAF read failure.
-        editor.putStringSet(
-          USER_MPV_ASSET_SCRIPTS,
-          File(assetRoot, "scripts")
-            .listFiles()
-            ?.asSequence()
-            ?.filter { file -> file.isFile && file.extension.lowercase() in setOf("lua", "js") }
-            ?.map(File::getName)
-            ?.toSet()
-            .orEmpty(),
-        )
+        editor.putStringSet(USER_MPV_ASSET_SCRIPTS, stagedScriptInventory)
       }
       runCatching { editor.apply() }
         .onFailure { error -> Log.e(TAG, "Unable to save MPV asset sync state", error) }
@@ -5756,9 +5793,14 @@ class PlayerActivity :
     lifecycleScope.launch(Dispatchers.IO) {
       mpvScriptAssetLoadMutex.withLock {
         if (!advancedPreferences.enableLuaScripts.get()) return@withLock
-        val selectedScripts = advancedPreferences.selectedLuaScripts.get()
+        val storedSelection = advancedPreferences.selectedLuaScripts.get()
+        val selectedScripts = LuaScriptSelection.explicitNames(storedSelection)
         val requestedScripts = requestedScriptNames.filter { it in selectedScripts }.ifEmpty {
-          if (selectedScripts.isEmpty()) requestedScriptNames else emptyList()
+          if (!LuaScriptSelection.isExplicitNone(storedSelection) && storedSelection.isEmpty()) {
+            requestedScriptNames
+          } else {
+            emptyList()
+          }
         }
         if (requestedScripts.isEmpty()) return@withLock
         val generation = mpvScriptAssetGeneration.incrementAndGet()
@@ -5771,14 +5813,15 @@ class PlayerActivity :
               generationState = mpvScriptAssetGeneration,
               publishPaths = listOf("scripts", "script-modules", "script-opts"),
             ) { assetRoot, _ ->
+              // An inaccessible provider must not abort staging: the internal-cache fallback
+              // discovery above found cached scripts, so stage cached-only copies instead.
               val tree = openPersistedTreeDocument(this@PlayerActivity, mpvConfStorageUri)
-                ?: return@runStagedMpvAssetUpdate false
-              val rootChildren = listTreeFilesSafely(tree)
-              val scriptsSubdir = findSubdirCaseInsensitive(tree, "scripts", rootChildren)
+              val rootChildren: Array<DocumentFile> = tree?.let { listTreeFilesSafely(it) } ?: emptyArray()
+              val scriptsSubdir = tree?.let { findSubdirCaseInsensitive(it, "scripts", rootChildren) }
               val scriptsDir = scriptsSubdir ?: tree
               val stagedScriptsDir = File(assetRoot, "scripts").apply { mkdirs() }
               syncScriptSupportDirectories(scriptsSubdir, assetRoot)
-              syncScriptOpts(tree, rootChildren, assetRoot)
+              if (tree != null) syncScriptOpts(tree, rootChildren, assetRoot)
 
               val stagedNames = mutableListOf<String>()
               val failedNames = mutableListOf<String>()
@@ -5796,7 +5839,10 @@ class PlayerActivity :
                       .getOrNull()
                       ?.takeIf { it.isFile }
                   }
-                val scriptFile = listTreeFilesSafely(scriptsDir).firstOrNull { it.name == scriptName }
+                val scriptFile =
+                  scriptsDir
+                    ?.let { listTreeFilesSafely(it) }
+                    ?.firstOrNull { it.name == scriptName }
                 if (scriptFile != null && (targetFile.isFile.not() || cachedBackup != null)) {
                   val copyResult = runCatching { copyDocumentToFileIfNeeded(scriptFile, targetFile) }
                   if (copyResult.isFailure) {
@@ -5819,7 +5865,14 @@ class PlayerActivity :
               }
               val currentlyEnabled = advancedPreferences.enableLuaScripts.get()
               val currentSelection = advancedPreferences.selectedLuaScripts.get()
-              stagedScriptNames = if (currentlyEnabled) stagedNames.filter { it in currentSelection }.ifEmpty { if (currentSelection.isEmpty()) stagedNames else emptyList() } else emptyList()
+              stagedScriptNames =
+                if (!currentlyEnabled || LuaScriptSelection.isExplicitNone(currentSelection)) {
+                  emptyList()
+                } else if (currentSelection.isEmpty()) {
+                  stagedNames
+                } else {
+                  stagedNames.filter { it in currentSelection }
+                }
               stagedNames.filterNot { it in stagedScriptNames }.forEach { name ->
                 File(stagedScriptsDir, name).delete()
               }
@@ -5827,11 +5880,15 @@ class PlayerActivity :
               currentlyEnabled && stagedScriptNames.isNotEmpty()
             }
           if (stagedScriptNames.isEmpty()) {
+            val enabledScripts = advancedPreferences.enableLuaScripts.get()
+            val currentSelection = advancedPreferences.selectedLuaScripts.get()
             val selectedFailures =
-              if (advancedPreferences.enableLuaScripts.get() && advancedPreferences.selectedLuaScripts.get().isNotEmpty()) {
-                failedScriptNames.filter { it in advancedPreferences.selectedLuaScripts.get() }
-              } else {
-                emptyList()
+              when {
+                !enabledScripts -> emptyList()
+                LuaScriptSelection.isExplicitNone(currentSelection) -> emptyList()
+                currentSelection.isNotEmpty() -> failedScriptNames.filter { it in currentSelection }
+                // All-mode: every discovered script was requested, so report every failure.
+                else -> failedScriptNames
               }
             if (selectedFailures.isNotEmpty()) {
               withContext(Dispatchers.Main) {
@@ -5849,8 +5906,9 @@ class PlayerActivity :
             PlaybackActivityOwner.runIfOwner(ownerToken, false) {
               val scriptsEnabled = advancedPreferences.enableLuaScripts.get()
               val currentSelection = advancedPreferences.selectedLuaScripts.get()
+              val scriptsActive = scriptsEnabled && !LuaScriptSelection.isExplicitNone(currentSelection)
               val scriptsToLoad =
-                if (!scriptsEnabled) {
+                if (!scriptsActive) {
                   emptyList()
                 } else if (currentSelection.isEmpty()) {
                   stagedScriptNames
@@ -5858,7 +5916,7 @@ class PlayerActivity :
                   stagedScriptNames.filter { it in currentSelection }
                 }
               val unavailableScripts =
-                if (!scriptsEnabled) {
+                if (!scriptsActive) {
                   emptyList()
                 } else if (currentSelection.isEmpty()) {
                   failedScriptNames

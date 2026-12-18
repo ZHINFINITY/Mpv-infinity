@@ -2609,6 +2609,15 @@ class PlayerViewModel(
         customButtonScriptsSnapshot = CustomButtonScriptsSnapshot(nextGeneration, emptyMap(), emptyMap())
       }
     }
+    // Invalidate the previous generation's script client up front: until the regenerated
+    // script loads and sets its version property, a stale handler would still answer taps
+    // and long presses with the old command.
+    if (isMpvReadyForCustomButtons) {
+      synchronized(customButtonScriptsLock) {
+        customButtonScriptTargets.forEach(::deactivateCustomButtonsScript)
+        deactivateLegacyCustomButtonsScript()
+      }
+    }
     val jsonString = playerPreferences.customButtons.get()
     _customButtons.value = parseCustomButtonUiStates(jsonString)
     customButtonsSetupJob =
@@ -2772,11 +2781,14 @@ class PlayerViewModel(
           }
         } finally {
           if (generatedFiles.isNotEmpty()) {
-            // Generated files live in custom-button-scripts/, outside the staged asset root,
-            // so removing orphans needs no staged mutation of the live scripts directory.
-            generatedFiles.forEach { file ->
-              if (customButtonScriptsSnapshot.paths.values.none { it == file.absolutePath }) {
-                runCatching { file.delete() }
+            // A superseded setup can race a newer one that is still writing its files: hold the
+            // file mutex and only remove orphans the live snapshot does not reference.
+            customButtonFilesMutex.withLock {
+              val referencedPaths = customButtonScriptsSnapshot.paths.values.toSet()
+              generatedFiles.forEach { file ->
+                if (file.absolutePath !in referencedPaths) {
+                  runCatching { file.delete() }
+                }
               }
             }
           }

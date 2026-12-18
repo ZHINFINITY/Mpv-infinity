@@ -60,6 +60,7 @@ import app.infinity.mpvz.R
 import app.infinity.mpvz.domain.anime4k.Anime4KManager
 import app.infinity.mpvz.preferences.AdvancedPreferences
 import app.infinity.mpvz.preferences.AppearancePreferences
+import app.infinity.mpvz.preferences.LuaScriptSelection
 import app.infinity.mpvz.preferences.preference.collectAsState
 import app.infinity.mpvz.presentation.components.PlayerSheet
 import app.infinity.mpvz.ui.icons.Icon
@@ -110,7 +111,8 @@ fun MoreSheet(
   val advancedPreferences = koinInject<AdvancedPreferences>()
   val statisticsPage by advancedPreferences.enabledStatisticsPage.collectAsState()
   val enableLuaScripts by advancedPreferences.enableLuaScripts.collectAsState()
-  val selectedLuaScripts by advancedPreferences.selectedLuaScripts.collectAsState()
+  val selectedLuaScriptsState by advancedPreferences.selectedLuaScripts.collectAsState()
+  val selectedLuaScripts = LuaScriptSelection.explicitNames(selectedLuaScriptsState)
   val mpvConfStorageLocation by advancedPreferences.mpvConfStorageUri.collectAsState()
   val showActionLabels = LocalConfiguration.current.orientation != Configuration.ORIENTATION_PORTRAIT
 

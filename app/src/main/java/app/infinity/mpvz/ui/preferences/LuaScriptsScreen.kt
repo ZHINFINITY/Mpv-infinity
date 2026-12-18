@@ -35,6 +35,7 @@ import androidx.core.net.toUri
 import androidx.documentfile.provider.DocumentFile
 import app.infinity.mpvz.R
 import app.infinity.mpvz.preferences.AdvancedPreferences
+import app.infinity.mpvz.preferences.LuaScriptSelection
 import app.infinity.mpvz.preferences.preference.collectAsState
 import app.infinity.mpvz.presentation.Screen
 import app.infinity.mpvz.ui.icons.Icon
@@ -67,10 +68,14 @@ object LuaScriptsScreen : Screen {
       rememberLuaScriptsCatalog(
         storageUri = mpvConfStorageLocation,
         selectedScripts = selectedScripts,
-        onSelectionPruned = preferences.selectedLuaScripts::set,
+        onSelectionPruned = { preferences.selectedLuaScripts.set(LuaScriptSelection.encode(it)) },
       )
     val effectiveSelectedScripts =
-      if (enableLuaScripts && selectedScripts.isEmpty()) catalog.availableScripts.toSet() else selectedScripts
+      if (enableLuaScripts) {
+        LuaScriptSelection.effectiveNames(catalog.availableScripts, selectedScripts)
+      } else {
+        LuaScriptSelection.explicitNames(selectedScripts)
+      }
     val enabledScriptsCount = effectiveSelectedScripts.count { it in catalog.availableScripts }
     val scriptsListEnabled = enableLuaScripts && mpvConfStorageLocation.isNotBlank()
 
@@ -88,7 +93,7 @@ object LuaScriptsScreen : Screen {
         } else {
           effectiveSelectedScripts + scriptName
         }
-      preferences.selectedLuaScripts.set(newSelection)
+      preferences.selectedLuaScripts.set(LuaScriptSelection.encode(newSelection))
     }
 
     fun shareScript(scriptName: String) {

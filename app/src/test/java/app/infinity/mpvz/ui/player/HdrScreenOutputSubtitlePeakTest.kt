@@ -1,13 +1,12 @@
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
 
 /**
- * Pins the HDR screen-output subtitle contract: subtitles must stay at mpv's default
- * `sub-hdr-peak` (auto) in every HDR mode. Declaring a peak tone-maps white subtitle text down
- * from that peak and renders it gray (matching mpvRx, which never sets the property).
+ * Pins the HDR screen-output subtitle contract: every HDR mode must pin `sub-hdr-peak` to
+ * 1000 nits. The shipped libmpv 0.41 default is `sdr` (203 nits), which tone-maps white
+ * subtitle text down to gray on HDR output.
  */
 class HdrScreenOutputSubtitlePeakTest {
   private val source: String =
@@ -20,26 +19,32 @@ class HdrScreenOutputSubtitlePeakTest {
     return source.substring(start, end)
   }
 
+  private fun ownedPropertiesSection(): String {
+    val start = source.indexOf("private val HDR_OWNED_PROPERTIES")
+    assertTrue("HDR_OWNED_PROPERTIES must exist", start >= 0)
+    val end = source.indexOf("\nprivate fun ", start + 1).let { if (it < 0) source.length else it }
+    assertTrue("HDR_OWNED_PROPERTIES must end before the next declaration", end > start)
+    return source.substring(start, end)
+  }
+
   @Test
-  fun commonSettings_leavesSubHdrPeakAtMpvDefault() {
+  fun commonSettings_pinsSubHdrPeakTo1000() {
     val section = commonSettingsSection()
-    assertFalse(
-      "sub-hdr-peak must not be pinned: a forced peak tone-maps subtitles gray",
-      section.contains("\"sub-hdr-peak\""),
+    val pinned = Regex("\"sub-hdr-peak\" to \"(\\d+)\"").find(section)?.groupValues?.get(1)?.toIntOrNull()
+    assertEquals(
+      "sub-hdr-peak must be pinned to 1000 nits: the libmpv 0.41 default (sdr, 203) tone-maps white subtitles gray",
+      1000,
+      pinned,
     )
     val referenceWhite = Regex("\"hdr-reference-white\" to \"(\\d+)\"").find(section)?.groupValues?.get(1)?.toIntOrNull()
     assertEquals("hdr-reference-white is unchanged at 203", 203, referenceWhite)
   }
 
   @Test
-  fun everyHdrModeOmitsSubtitlePeakFromOwnedProperties() {
-    val start = source.indexOf("private val HDR_OWNED_PROPERTIES")
-    assertTrue("HDR_OWNED_PROPERTIES must exist", start >= 0)
-    val end = source.indexOf("internal fun hdrScreenOutputSettings", start)
-    assertTrue("hdrScreenOutputSettings must follow HDR_OWNED_PROPERTIES", end > start)
-    val owned = source.substring(start, end)
-    assertFalse(
-      "HDR-owned property list must not include sub-hdr-peak (mpv default auto keeps subs white)",
+  fun everyHdrModeOwnsSubHdrPeak() {
+    val owned = ownedPropertiesSection()
+    assertTrue(
+      "HDR-owned property list must include sub-hdr-peak: every mode pins it, so the complete-profile invariant requires ownership",
       owned.contains("\"sub-hdr-peak\""),
     )
   }
