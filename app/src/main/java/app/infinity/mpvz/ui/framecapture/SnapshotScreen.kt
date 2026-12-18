@@ -331,7 +331,13 @@ object SnapshotScreen : Screen {
               onSearch = { },
               modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
               inputFieldModifier = Modifier.focusRequester(focusRequester),
-              placeholder = { Text(stringResource(R.string.snapshot_search_folder_placeholder)) },
+              placeholder = {
+                Text(
+                  stringResource(R.string.snapshot_search_folder_placeholder),
+                  maxLines = 1,
+                  overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                )
+              },
               leadingIcon = {
                 Icon(
                   Icons.RoundedFilled.Search,

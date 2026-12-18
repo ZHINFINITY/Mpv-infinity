@@ -484,7 +484,13 @@ fun MusicLibraryContent(
             modifier = Modifier
               .fillMaxWidth()
               .padding(horizontal = 16.dp, vertical = 8.dp),
-            placeholder = { Text(if (selectedTab == MusicTab.FOLDERS) "Search folders & songs..." else "Search songs, albums, artists...") },
+            placeholder = {
+              Text(
+                if (selectedTab == MusicTab.FOLDERS) "Search folders & songs..." else "Search songs, albums, artists...",
+                maxLines = 1,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+              )
+            },
             leadingIcon = {
               IconButton(onClick = {
                 isSearchActive = false

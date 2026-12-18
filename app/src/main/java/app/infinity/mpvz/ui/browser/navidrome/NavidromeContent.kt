@@ -174,7 +174,13 @@ fun NavidromeContent(
           onQueryChange = viewModel::onSearchQueryChanged,
           onSearch = viewModel::onSearchQueryChanged,
           windowInsets = androidx.compose.foundation.layout.WindowInsets(0.dp),
-          placeholder = { Text("Search songs, albums, artists...") },
+          placeholder = {
+            Text(
+              "Search songs, albums, artists...",
+              maxLines = 1,
+              overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+            )
+          },
           leadingIcon = { Icon(Icons.RoundedFilled.Search, contentDescription = "Search") },
           trailingIcon = {
             IconButton(onClick = {
