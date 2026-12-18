@@ -542,6 +542,7 @@ class MPVView(
         mpvFlowEnabled = mpvFlowFrameInterpolationEnabled,
         frameInterpolationEnabled = frameInterpolationEnabled,
         verboseLogging = advancedPreferences.verboseLogging.get(),
+        debugBuild = BuildConfig.DEBUG,
       )
     val flowLogLevelApplyResult =
       if (mpvFlowFrameInterpolationEnabled) PlaybackSession.setOptionString("msg-level", logLevel) else null

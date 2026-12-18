@@ -23,6 +23,41 @@ class MpvFlowLogConfigTest {
   }
 
   @Test
+  fun releaseBuildNeverEnablesVerboseLogging() {
+    assertEquals(
+      "all=warn",
+      MpvFlowLogConfig.messageLevelOption(
+        mpvFlowEnabled = false,
+        frameInterpolationEnabled = false,
+        verboseLogging = true,
+        debugBuild = false,
+      ),
+    )
+    assertEquals(
+      "all=warn,vo/gpu-next=info",
+      MpvFlowLogConfig.messageLevelOption(
+        mpvFlowEnabled = true,
+        frameInterpolationEnabled = true,
+        verboseLogging = true,
+        debugBuild = false,
+      ),
+    )
+  }
+
+  @Test
+  fun debugBuildVerboseFlowRaisesOnlyGpuNextToVerbose() {
+    assertEquals(
+      "all=warn,vo/gpu-next=v",
+      MpvFlowLogConfig.messageLevelOption(
+        mpvFlowEnabled = true,
+        frameInterpolationEnabled = true,
+        verboseLogging = true,
+        debugBuild = true,
+      ),
+    )
+  }
+
+  @Test
   fun nonFlowLoggingLevelsRemainUnchanged() {
     assertEquals(
       "all=info",

@@ -10,6 +10,7 @@ package app.infinity.mpvz.ui.player.controls.components
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -24,8 +25,14 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -40,10 +47,10 @@ import app.infinity.mpvz.ui.icons.Icon
 import app.infinity.mpvz.ui.icons.Icons
 import org.koin.compose.koinInject
 
-private val LevelPillHeight = 200.dp
-private val LevelPillInset = 16.dp
-private val LevelPillIconSize = 24.dp
-private val LevelPillLabelHeight = 20.dp
+private val LevelPillHeight = 140.dp
+private val LevelPillInset = 11.dp
+private val LevelPillIconSize = 20.dp
+private val LevelPillLabelHeight = 18.dp
 
 fun percentage(
   value: Float,
@@ -64,11 +71,11 @@ private fun rememberSeekbarStyle(): SeekbarStyle {
 
 private fun levelPillWidth(style: SeekbarStyle): Dp =
   when (style) {
-    SeekbarStyle.Slim -> 40.dp
-    SeekbarStyle.Normal -> 44.dp
-    SeekbarStyle.Standard -> 52.dp
-    SeekbarStyle.Thick -> 64.dp
-    SeekbarStyle.Wavy -> 52.dp
+    SeekbarStyle.Slim -> 36.dp
+    SeekbarStyle.Normal -> 38.dp
+    SeekbarStyle.Standard -> 40.dp
+    SeekbarStyle.Thick -> 42.dp
+    SeekbarStyle.Wavy -> 40.dp
   }
 
 @Composable
@@ -110,7 +117,11 @@ private fun LevelPill(
     remember(colors.primaryContainer, colors.primary, liquidGlassSurfaces) {
       if (liquidGlassSurfaces) {
         Brush.verticalGradient(
-          listOf(colors.primary.copy(alpha = 0.32f), colors.primary.copy(alpha = 0.52f)),
+          listOf(
+            colors.primary.copy(alpha = 0.46f),
+            colors.primary.copy(alpha = 0.34f),
+            colors.primary.copy(alpha = 0.68f),
+          ),
         )
       } else {
         Brush.verticalGradient(listOf(colors.primaryContainer, colors.primary))
@@ -120,7 +131,11 @@ private fun LevelPill(
     remember(colors.errorContainer, colors.error, liquidGlassSurfaces) {
       if (liquidGlassSurfaces) {
         Brush.verticalGradient(
-          listOf(colors.error.copy(alpha = 0.32f), colors.error.copy(alpha = 0.52f)),
+          listOf(
+            colors.error.copy(alpha = 0.46f),
+            colors.error.copy(alpha = 0.34f),
+            colors.error.copy(alpha = 0.68f),
+          ),
         )
       } else {
         Brush.verticalGradient(listOf(colors.errorContainer, colors.error))
@@ -155,9 +170,66 @@ private fun LevelPill(
           .background(overflowBrush),
       )
     }
+    if (liquidGlassSurfaces) {
+      Canvas(Modifier.matchParentSize()) {
+        val radius = size.width / 2f
+        val inset = 0.75.dp.toPx()
+        drawRoundRect(
+          brush =
+            Brush.verticalGradient(
+              colors = listOf(Color.White.copy(alpha = 0.26f), Color.White.copy(alpha = 0.04f), Color.Transparent),
+              startY = 0f,
+              endY = size.height * 0.55f,
+            ),
+          cornerRadius = CornerRadius(radius, radius),
+        )
+        drawRoundRect(
+          brush =
+            Brush.verticalGradient(
+              colors = listOf(Color.White.copy(alpha = 0.62f), Color.White.copy(alpha = 0.10f), Color.White.copy(alpha = 0.28f)),
+            ),
+          topLeft = Offset(inset, inset),
+          size = Size(size.width - inset * 2f, size.height - inset * 2f),
+          cornerRadius = CornerRadius(radius - inset, radius - inset),
+          style = Stroke(width = 1.dp.toPx()),
+        )
+        val meniscus = maxOf(animatedLevel, animatedOverflow)
+        if (meniscus > 0.001f) {
+          val y = (size.height * (1f - meniscus.coerceIn(0f, 1f))).coerceIn(inset, size.height - inset)
+          val edgeInset = 3.dp.toPx()
+          val glowHeight = 7.dp.toPx().coerceAtMost(size.height - y)
+          drawRect(
+            brush =
+              Brush.verticalGradient(
+                colors = listOf(Color.White.copy(alpha = 0.20f), Color.Transparent),
+                startY = y,
+                endY = y + glowHeight,
+              ),
+            topLeft = Offset(edgeInset, y),
+            size = Size(size.width - edgeInset * 2f, glowHeight),
+          )
+          drawLine(
+            brush =
+              Brush.horizontalGradient(
+                colors = listOf(Color.White.copy(alpha = 0.10f), Color.White.copy(alpha = 0.78f), Color.White.copy(alpha = 0.10f)),
+                startX = edgeInset,
+                endX = size.width - edgeInset,
+              ),
+            start = Offset(edgeInset, y),
+            end = Offset(size.width - edgeInset, y),
+            strokeWidth = 1.5.dp.toPx(),
+            cap = StrokeCap.Round,
+          )
+        }
+      }
+    }
     Text(
       text = label,
-      style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
+      style =
+        MaterialTheme.typography.labelMedium.copy(
+          fontFeatureSettings = "tnum",
+          shadow = Shadow(Color.Black.copy(alpha = 0.38f), Offset(0f, 1f), blurRadius = 3f),
+        ),
       fontWeight = FontWeight.Bold,
       textAlign = TextAlign.Center,
       color = labelColor,

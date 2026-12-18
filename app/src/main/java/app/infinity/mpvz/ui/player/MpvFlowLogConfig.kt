@@ -9,16 +9,19 @@ package app.infinity.mpvz.ui.player
 internal object MpvFlowLogConfig {
   // MPV emits measured runtime_cadence at INFO; WARN here would erase FPS statistics.
   const val FLOW_VERBOSE_DIAGNOSTICS = "all=warn,vo/gpu-next=info"
+  const val FLOW_TRACE_DIAGNOSTICS = "all=warn,vo/gpu-next=v"
 
   fun messageLevelOption(
     mpvFlowEnabled: Boolean,
     frameInterpolationEnabled: Boolean,
     verboseLogging: Boolean,
+    debugBuild: Boolean = true,
   ): String =
     when {
+      mpvFlowEnabled && debugBuild && verboseLogging -> FLOW_TRACE_DIAGNOSTICS
       mpvFlowEnabled -> FLOW_VERBOSE_DIAGNOSTICS
       frameInterpolationEnabled -> "all=info"
-      verboseLogging -> "all=v"
+      verboseLogging && debugBuild -> "all=v"
       else -> "all=warn"
     }
 }
