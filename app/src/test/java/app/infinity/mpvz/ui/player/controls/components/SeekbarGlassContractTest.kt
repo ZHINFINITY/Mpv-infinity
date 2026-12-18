@@ -79,13 +79,25 @@ class SeekbarGlassContractTest {
   }
 
   @Test
-  fun volumeAndBrightnessTracksUseRoundedGlobalGlassAndRaisedAccentFills() {
+  fun volumeAndBrightnessTracksFollowSeekbarStylesWithoutBulkyTrackCapsule() {
     val tracks = source("ui/player/controls/components/VerticalSliders.kt")
-    assertEquals(2, Regex("\\.playerGlassPane\\(enabled = useGlass, cornerRadius = 999.dp\\)").findAll(tracks).count())
-    assertEquals(2, Regex("\\.glassRimLight\\(CircleShape, ambient = colorEnd, highContrast = true\\)").findAll(tracks).count())
-    assertTrue(tracks.contains("val useGlass = glassEnabled && preferenceEnabled"))
-    assertTrue(tracks.contains("preferenceEnabled by appearance.liquidGlassSurfaces.collectAsState()"))
-    assertEquals(2, Regex("glassEnabled = liquidGlassSurfaces").findAll(tracks).count())
+    assertFalse(tracks.contains("cornerRadius = 999.dp"))
+    assertEquals(2, Regex("\\.playerGlassPane\\(enabled = liquidGlassSurfaces, cornerRadius = 24.dp\\)").findAll(tracks).count())
+    assertTrue(tracks.contains("appearance.seekbarStyle.collectAsState()"))
+    assertTrue(tracks.contains("playerPreferences.useWavySeekbar.collectAsState()"))
+    listOf("SeekbarStyle.Normal", "SeekbarStyle.Slim", "SeekbarStyle.Standard", "SeekbarStyle.Thick", "SeekbarStyle.Wavy")
+      .forEach { assertTrue(it, tracks.contains(it)) }
+  }
+
+  @Test
+  fun lockedControlsUseSmallLockButtonInsteadOfSlideToUnlock() {
+    val lock = source("ui/player/controls/components/SlideToUnlock.kt")
+    val controls = source("ui/player/controls/PlayerControls.kt")
+    assertTrue(lock.contains("fun ControlsLockButton("))
+    assertTrue(lock.contains("Icons.RoundedFilled.Lock"))
+    assertFalse(lock.contains("detectHorizontalDragGestures"))
+    assertTrue(controls.contains("ControlsLockButton("))
+    assertFalse(controls.contains("SlideToUnlock("))
   }
 }
 
