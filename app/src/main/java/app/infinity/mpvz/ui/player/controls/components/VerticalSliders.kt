@@ -119,9 +119,9 @@ private fun LevelPill(
       if (liquidGlassSurfaces) {
         Brush.verticalGradient(
           listOf(
-            colors.primary.copy(alpha = 0.30f),
-            colors.primary.copy(alpha = 0.46f),
-            colors.primary.copy(alpha = 0.58f),
+            colors.primary.copy(alpha = 0.62f),
+            colors.primary.copy(alpha = 0.78f),
+            colors.primary.copy(alpha = 0.92f),
           ),
         )
       } else {
@@ -133,9 +133,9 @@ private fun LevelPill(
       if (liquidGlassSurfaces) {
         Brush.verticalGradient(
           listOf(
-            colors.error.copy(alpha = 0.30f),
-            colors.error.copy(alpha = 0.46f),
-            colors.error.copy(alpha = 0.58f),
+            colors.error.copy(alpha = 0.68f),
+            colors.error.copy(alpha = 0.84f),
+            colors.error.copy(alpha = 0.95f),
           ),
         )
       } else {
