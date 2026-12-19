@@ -1,8 +1,63 @@
 diff --git a/player/audio.c b/player/audio.c
-index b3e975dd2..c330b4d47 100644
+index b3e975dd2..7f7a67170 100644
 --- a/player/audio.c
 +++ b/player/audio.c
-@@ -193,6 +193,164 @@ void audio_update_volume(struct MPContext *mpctx)
+@@ -85,6 +85,54 @@ static void update_speed_filters(struct MPContext *mpctx)
+     mp_output_chain_set_audio_speed(ao_c->filter, speed, resample, drop);
+ }
+ 
++static void audio_speed_record_pair(struct MPContext *mpctx, double speed,
++                                    double base_speed)
++{
++    if (!(speed > 0) || !(base_speed > 0))
++        return;
++    int count = mpctx->audio_speed_pair_count;
++    int match = -1;
++    for (int i = 0; i < count; i++) {
++        struct ao_speed_pair *p = &mpctx->audio_speed_pairs[i];
++        if (fabs(p->speed - speed) <= 1e-9 &&
++            fabs(p->base_speed - base_speed) <= 1e-9) {
++            match = i;
++            break;
++        }
++    }
++    if (match < 0) {
++        if (count == AO_SPEED_PAIR_MAX) {
++            for (int i = 1; i < count; i++)
++                mpctx->audio_speed_pairs[i - 1] = mpctx->audio_speed_pairs[i];
++            count--;
++        }
++        match = count++;
++    } else {
++        for (int i = match + 1; i < count; i++)
++            mpctx->audio_speed_pairs[i - 1] = mpctx->audio_speed_pairs[i];
++        match = count - 1;
++    }
++    mpctx->audio_speed_pairs[match].speed = speed;
++    mpctx->audio_speed_pairs[match].base_speed = base_speed;
++    mpctx->audio_speed_pair_count = count;
++}
++
++// Nominal playback speed at which audio stamped with effective `speed` was
++// produced, independent of later speed_factor_a changes.
++static double audio_speed_nominal_base(struct MPContext *mpctx, double speed)
++{
++    if (!(speed > 0))
++        return mpctx->opts->playback_speed;
++    for (int i = mpctx->audio_speed_pair_count - 1; i >= 0; i--) {
++        struct ao_speed_pair *p = &mpctx->audio_speed_pairs[i];
++        if (fabs(p->speed - speed) <= 1e-4 * speed)
++            return p->base_speed;
++    }
++    if (mpctx->speed_factor_a > 0)
++        return speed / mpctx->speed_factor_a;
++    return speed;
++}
++
+ static int recreate_audio_filters(struct MPContext *mpctx)
+ {
+     struct ao_chain *ao_c = mpctx->ao_chain;
+@@ -193,12 +241,172 @@ void audio_update_volume(struct MPContext *mpctx)
      ao_set_gain(ao_c->ao, gain);
  }
  
@@ -167,7 +222,15 @@ index b3e975dd2..c330b4d47 100644
  // Call this if opts->playback_speed or mpctx->speed_factor_* change.
  void update_playback_speed(struct MPContext *mpctx)
  {
-@@ -219,6 +377,7 @@ static bool has_video_track(struct MPContext *mpctx)
+     mpctx->audio_speed = mpctx->opts->playback_speed * mpctx->speed_factor_a;
+     mpctx->video_speed = mpctx->opts->playback_speed * mpctx->speed_factor_v;
+ 
++    audio_speed_record_pair(mpctx, mpctx->audio_speed,
++                            mpctx->opts->playback_speed);
+     update_speed_filters(mpctx);
+ }
+ 
+@@ -219,6 +427,7 @@ static bool has_video_track(struct MPContext *mpctx)
  static void ao_chain_reset_state(struct ao_chain *ao_c)
  {
      ao_c->last_out_pts = MP_NOPTS_VALUE;
@@ -175,7 +238,7 @@ index b3e975dd2..c330b4d47 100644
      ao_c->out_eof = false;
      ao_c->start_pts_known = false;
      ao_c->start_pts = MP_NOPTS_VALUE;
-@@ -619,14 +778,52 @@ double written_audio_pts(struct MPContext *mpctx)
+@@ -619,14 +828,52 @@ double written_audio_pts(struct MPContext *mpctx)
      return mpctx->ao_chain ? mpctx->ao_chain->last_out_pts : MP_NOPTS_VALUE;
  }
  
@@ -232,7 +295,7 @@ index b3e975dd2..c330b4d47 100644
  }
  
  // This garbage is needed for untimed AOs. These consume audio infinitely fast,
-@@ -731,10 +928,34 @@ static void ao_process(struct mp_filter *f)
+@@ -731,10 +978,32 @@ static void ao_process(struct mp_filter *f)
          }
  
          mpctx->shown_aframes += samples;
@@ -257,19 +320,17 @@ index b3e975dd2..c330b4d47 100644
 +                if (fabs(tail->speed - speed) <= 1e-4 * speed) {
 +                    base_speed = tail->base_speed;
 +                } else {
-+                    base_speed = mpctx->speed_factor_a > 0
-+                        ? speed / mpctx->speed_factor_a : speed;
++                    base_speed = audio_speed_nominal_base(mpctx, speed);
 +                }
 +            } else {
-+                base_speed = mpctx->speed_factor_a > 0
-+                    ? speed / mpctx->speed_factor_a : speed;
++                base_speed = audio_speed_nominal_base(mpctx, speed);
 +            }
 +        }
 +        ao_speed_hist_push(ao_c, wall_dur, speed, base_speed);
          update_throttle(mpctx);
  
          // Gapless case: the AO is still playing from previous file. It makes
-@@ -943,6 +1164,7 @@ void fill_audio_out_buffers(struct MPContext *mpctx)
+@@ -943,6 +1212,7 @@ void fill_audio_out_buffers(struct MPContext *mpctx)
              mp_wakeup_core(mpctx);
              // stops untimed AOs, stops pull AOs from streaming silence
              ao_reset(ao_c->ao);
@@ -277,7 +338,7 @@ index b3e975dd2..c330b4d47 100644
          } else {
              if (!ao_c->ao_underrun) {
                  MP_WARN(mpctx, "Audio device underrun detected.\n");
-@@ -988,4 +1210,6 @@ void clear_audio_output_buffers(struct MPContext *mpctx)
+@@ -988,4 +1258,6 @@ void clear_audio_output_buffers(struct MPContext *mpctx)
  {
      if (mpctx->ao)
          ao_reset(mpctx->ao);
@@ -285,10 +346,10 @@ index b3e975dd2..c330b4d47 100644
 +        ao_speed_hist_reset(mpctx->ao_chain);
  }
 diff --git a/player/core.h b/player/core.h
-index 2889d352b..887f128c4 100644
+index 2889d352b..6d91bbf63 100644
 --- a/player/core.h
 +++ b/player/core.h
-@@ -182,6 +182,14 @@ struct vo_chain {
+@@ -182,6 +182,21 @@ struct vo_chain {
      bool underrun_signaled;
  };
  
@@ -300,10 +361,17 @@ index 2889d352b..887f128c4 100644
 +    double base_speed;
 +};
 +
++#define AO_SPEED_PAIR_MAX 8
++
++struct ao_speed_pair {
++    double speed;
++    double base_speed;
++};
++
  // Like vo_chain, for audio.
  struct ao_chain {
      struct mp_log *log;
-@@ -200,6 +208,13 @@ struct ao_chain {
+@@ -200,6 +215,13 @@ struct ao_chain {
      bool out_eof;
      double last_out_pts;
  
@@ -317,15 +385,19 @@ index 2889d352b..887f128c4 100644
      double start_pts;
      bool start_pts_known;
  
-@@ -355,6 +370,7 @@ typedef struct MPContext {
+@@ -355,6 +377,11 @@ typedef struct MPContext {
      double avd_filtered;
      // Timing error (in seconds) due to rounding on vsync boundaries
      double display_sync_error;
 +    double display_sync_speed;
++    // Recent (effective audio speed, nominal playback speed) pairs recorded
++    // whenever playback speed changes.
++    struct ao_speed_pair audio_speed_pairs[AO_SPEED_PAIR_MAX];
++    int audio_speed_pair_count;
      // Number of mistimed frames.
      int mistimed_frames_total;
      bool hrseek_active;     // skip all data until hrseek_pts
-@@ -511,6 +527,10 @@ void reinit_audio_chain(struct MPContext *mpctx);
+@@ -511,6 +538,10 @@ void reinit_audio_chain(struct MPContext *mpctx);
  int init_audio_decoder(struct MPContext *mpctx, struct track *track);
  int reinit_audio_filters(struct MPContext *mpctx);
  double playing_audio_pts(struct MPContext *mpctx);
@@ -337,7 +409,7 @@ index 2889d352b..887f128c4 100644
  double written_audio_pts(struct MPContext *mpctx);
  void clear_audio_output_buffers(struct MPContext *mpctx);
 diff --git a/player/video.c b/player/video.c
-index 60430224d..8cb046d48 100644
+index 60430224d..0ba0531f0 100644
 --- a/player/video.c
 +++ b/player/video.c
 @@ -397,9 +397,19 @@ static void handle_new_frame(struct MPContext *mpctx)
@@ -476,17 +548,19 @@ index 60430224d..8cb046d48 100644
      }
  }
  
-@@ -1282,7 +1309,12 @@ void write_video(struct MPContext *mpctx)
+@@ -1282,7 +1309,14 @@ void write_video(struct MPContext *mpctx)
      if (opts->untimed || (vo->driver->caps & VO_CAP_UNTIMED))
          diff = -1; // disable frame dropping and aspects of frame timing
      if (diff >= 0) {
 -        diff /= mpctx->video_speed;
-+        double speed = (mpctx->ao_chain && mpctx->audio_status == STATUS_PLAYING &&
-+                        mpctx->ao && !ao_untimed(mpctx->ao) &&
-+                        !mpctx->display_sync_active)
-+                       ? audio_speed_at_media(mpctx, mpctx->delay)
-+                       : mpctx->video_speed;
-+        diff /= speed;
++        if (mpctx->ao_chain && mpctx->audio_status == STATUS_PLAYING &&
++            mpctx->ao && !ao_untimed(mpctx->ao) &&
++            !mpctx->display_sync_active) {
++            diff = audio_media_to_wall(mpctx, mpctx->delay) -
++                   audio_media_to_wall(mpctx, mpctx->delay - diff);
++        } else {
++            diff /= mpctx->video_speed;
++        }
          frame->duration = MP_TIME_S_TO_NS(MPCLAMP(diff, 0, 10));
      }
  
