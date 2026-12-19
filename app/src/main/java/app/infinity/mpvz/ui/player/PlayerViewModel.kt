@@ -5468,16 +5468,10 @@ class PlayerViewModel(
   fun rightSeek() {
     val currentPosition = if (host.isNativeEngineActive()) nativePlaybackPositionSeconds().toInt() else (pos ?: 0)
     val currentDuration = if (host.isNativeEngineActive()) nativePlaybackDurationSeconds().toInt() else (duration ?: 0)
+    val canSeekForward = currentDuration <= 0 || currentPosition < currentDuration
     _seekState.update { s ->
       s.copy(
-        amount =
-          if (currentPosition <
-            currentDuration
-          ) {
-            s.amount + doubleTapToSeekDuration
-          } else {
-            s.amount
-          },
+        amount = if (canSeekForward) s.amount + doubleTapToSeekDuration else s.amount,
         isForwards = true,
       )
     }
