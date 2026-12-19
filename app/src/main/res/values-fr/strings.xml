@@ -15,6 +15,7 @@
   <string name="player_interpolation_target_fps">FPS cible</string>
   <string name="toast_interpolation_pending_next_playback">Les changements d’interpolation seront appliqués à la prochaine lecture : ce moteur ne possède pas d’API d’options en direct sûre ; la lecture actuelle n’a pas été redémarrée.</string>
   <string name="toast_interpolation_pending_next_playback_reason">Appliqué à la prochaine lecture : ce moteur ne possède pas d’API d’options en direct sûre ; la lecture actuelle n’a pas été redémarrée.</string>
+  <string name="toast_hwplus_requires_vulkan">Activez Vulkan pour HW+</string>
   <string name="toast_interpolation_pending_native_sink">Appliqué à la prochaine lecture : le moteur Native Vulkan Flow n’est pas disponible pour cette session ; la lecture actuelle n’a pas été redémarrée.</string>
   <string name="toast_interpolation_applied_live">Interpolation mise à jour pour la lecture actuelle.</string>
   <string name="player_interpolation_next_playback_note">Les mises à jour Native Vulkan sont appliquées en direct pendant cette lecture lorsque son sink de flux est déjà actif. MPV, ou un sink Native indisponible, enregistre les changements pour la prochaine lecture sans redémarrer.</string>

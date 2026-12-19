@@ -15,6 +15,7 @@
   <string name="player_interpolation_target_fps">معدل الإطارات المستهدف</string>
   <string name="toast_interpolation_pending_next_playback">تُؤجَّل تغييرات الاستيفاء حتى التشغيل التالي: لا تملك هذه الواجهة الخلفية واجهة آمنة لتغيير الخيارات مباشرة؛ ولم يُعَد تشغيل التشغيل الحالي.</string>
   <string name="toast_interpolation_pending_next_playback_reason">مؤجَّل حتى التشغيل التالي: لا تملك هذه الواجهة الخلفية واجهة آمنة لتغيير الخيارات مباشرة؛ ولم يُعَد تشغيل التشغيل الحالي.</string>
+  <string name="toast_hwplus_requires_vulkan">فعّل Vulkan لـ HW+</string>
   <string name="toast_interpolation_pending_native_sink">مؤجَّل حتى التشغيل التالي: مُصبّ تدفق Vulkan الأصلي غير متاح لهذه الجلسة؛ ولم يُعَد تشغيل التشغيل الحالي.</string>
   <string name="toast_interpolation_applied_live">تم تحديث الاستيفاء للتشغيل الحالي.</string>
   <string name="player_interpolation_next_playback_note">يحدّث Vulkan الأصلي هذا التشغيل مباشرةً عندما يكون مُصبّ التدفق نشطًا مسبقًا. أما MPV، أو المُصبّ الأصلي غير المتاح، فيحفظ التغييرات للتشغيل التالي من دون إعادة التشغيل.</string>

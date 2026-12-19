@@ -15,6 +15,7 @@
   <string name="player_interpolation_target_fps">هدفFPS</string>
   <string name="toast_interpolation_pending_next_playback">تغییرات Interpolation تا پخش بعدی کاهش می یابد: این backend هیچ API گزینه ای امن ندارد؛ پخش فعلی دوباره راه اندازی نشده است.</string>
   <string name="toast_interpolation_pending_next_playback_reason">نقص تا پخش بعدی: این backend هیچ API گزینه زندگی امن ندارد؛ پخش فعلی دوباره شروع نشده است.</string>
+  <string name="toast_hwplus_requires_vulkan">Vulkan را برای HW+ فعال کنید</string>
   <string name="toast_interpolation_pending_native_sink">کمبود تا پخش بعدی: بومیVulkanسینک جریان برای این جلسه در دسترس نیست؛ پخش فعلی دوباره شروع نشده است.</string>
   <string name="toast_interpolation_applied_live">Interpolation به روز شده برای پخش فعلی.</string>
   <string name="player_interpolation_next_playback_note">بومی بومیVulkanبه روز رسانی این پخش زنده هنگامی که جریان آن در حال حاضر فعال است.MPVیا یک سینک بومی در دسترس نیست، تغییراتی را برای پخش بعدی بدون شروع مجدد ذخیره می کند.</string>

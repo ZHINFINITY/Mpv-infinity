@@ -15,6 +15,7 @@
   <string name="player_interpolation_target_fps">लक्ष्य FPS</string>
   <string name="toast_interpolation_pending_next_playback">इंटरपोलेशन में बदलाव अगले प्लेबैक तक स्थगित हैं: इस बैकएंड में सुरक्षित लाइव विकल्प API नहीं है; वर्तमान प्लेबैक फिर से शुरू नहीं किया गया।</string>
   <string name="toast_interpolation_pending_next_playback_reason">अगले प्लेबैक तक स्थगित: इस बैकएंड में सुरक्षित लाइव विकल्प API नहीं है; वर्तमान प्लेबैक फिर से शुरू नहीं किया गया।</string>
+  <string name="toast_hwplus_requires_vulkan">HW+ के लिए Vulkan सक्षम करें</string>
   <string name="toast_interpolation_pending_native_sink">अगले प्लेबैक तक स्थगित: इस सत्र के लिए Native Vulkan फ़्लो सिंक उपलब्ध नहीं है; वर्तमान प्लेबैक फिर से शुरू नहीं किया गया।</string>
   <string name="toast_interpolation_applied_live">वर्तमान प्लेबैक के लिए इंटरपोलेशन अपडेट किया गया।</string>
   <string name="player_interpolation_next_playback_note">Native Vulkan इस प्लेबैक के दौरान लाइव अपडेट करता है, जब उसका फ़्लो सिंक पहले से सक्रिय हो। MPV या अनुपलब्ध Native सिंक बदलावों को बिना रीस्टार्ट किए अगले प्लेबैक के लिए सहेजता है।</string>

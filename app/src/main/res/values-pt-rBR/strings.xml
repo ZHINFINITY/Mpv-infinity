@@ -15,6 +15,7 @@
   <string name="player_interpolation_target_fps">FPS alvo</string>
   <string name="toast_interpolation_pending_next_playback">As alterações de interpolação serão aplicadas na próxima reprodução: este backend não oferece uma API segura para alterações ao vivo; a reprodução atual não foi reiniciada.</string>
   <string name="toast_interpolation_pending_next_playback_reason">Aplicação adiada até a próxima reprodução: este backend não oferece uma API segura para alterações ao vivo; a reprodução atual não foi reiniciada.</string>
+  <string name="toast_hwplus_requires_vulkan">Ative o Vulkan para HW+</string>
   <string name="toast_interpolation_pending_native_sink">Aplicação adiada até a próxima reprodução: o fluxo Native Vulkan não está disponível nesta sessão; a reprodução atual não foi reiniciada.</string>
   <string name="toast_interpolation_applied_live">Interpolação atualizada para a reprodução atual.</string>
   <string name="player_interpolation_next_playback_note">O Native Vulkan atualiza esta reprodução ao vivo quando o sink de fluxo já está ativo. O MPV, ou um sink Native indisponível, salva as alterações para a próxima reprodução sem reiniciar.</string>

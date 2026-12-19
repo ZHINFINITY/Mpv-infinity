@@ -15,6 +15,7 @@
   <string name="player_interpolation_target_fps">Docelowa liczba klatek/s</string>
   <string name="toast_interpolation_pending_next_playback">Interpolation zmiany są deferred do następny odtwarzanie: ten zaplecze has brak bezpieczny live opcja API; bieżący odtwarzanie był nie restarted.</string>
   <string name="toast_interpolation_pending_next_playback_reason">Deferred do następny odtwarzanie: ten zaplecze has brak bezpieczny live opcja API; bieżący odtwarzanie był nie restarted.</string>
+  <string name="toast_hwplus_requires_vulkan">Włącz Vulkan dla HW+</string>
   <string name="toast_interpolation_pending_native_sink">Deferred do następny odtwarzanie: Native Vulkan flow sink jest unavailable dla ten sesja; bieżący odtwarzanie był nie restarted.</string>
   <string name="toast_interpolation_applied_live">Interpolation updated dla ten bieżący odtwarzanie.</string>
   <string name="player_interpolation_next_playback_note">Native Vulkan updates ten odtwarzanie live gdy jego flow sink jest already aktywny. MPV, lub unavailable Native sink, saves zmiany dla następny odtwarzanie bez restarting.</string>
