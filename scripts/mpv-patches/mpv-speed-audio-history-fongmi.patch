@@ -232,18 +232,20 @@ index 04c6abacd..52dc817c3 100644
  // Whether enabled user filters or requested speed processing require PCM.
  bool mp_output_chain_requires_pcm(struct mp_output_chain *p);
 diff --git a/filters/f_swresample.c b/filters/f_swresample.c
-index 136048172..212b481f6 100644
+index 136048172..78bce31fb 100644
 --- a/filters/f_swresample.c
 +++ b/filters/f_swresample.c
-@@ -55,6 +55,7 @@ struct priv {
+@@ -55,6 +55,9 @@ struct priv {
      struct mp_aframe *input;
  
      double cmd_speed;
 +    double base_speed;
++    double pending_base_speed;
++    bool base_speed_pending;
      double speed;
  
      struct mp_swresample public;
-@@ -405,6 +406,8 @@ static struct mp_frame filter_resample_output(struct priv *p,
+@@ -405,6 +408,8 @@ static struct mp_frame filter_resample_output(struct priv *p,
                             (p->input ? mp_aframe_duration(p->input) : 0);
              mp_aframe_set_pts(out, p->current_pts - delay);
              mp_aframe_mul_speed(out, p->speed);
@@ -252,19 +254,33 @@ index 136048172..212b481f6 100644
          }
      } else {
          TA_FREEP(&out);
-@@ -585,6 +588,7 @@ static bool swresample_command(struct mp_filter *f, struct mp_filter_command *cm
+@@ -513,6 +518,10 @@ static void swresample_process(struct mp_filter *f)
+         }
+ 
+         p->input = input;
++        if (input && p->base_speed_pending) {
++            p->base_speed = p->pending_base_speed;
++            p->base_speed_pending = false;
++        }
+     }
+ 
+     int new_rate = rate_from_speed(p->in_rate_user, p->speed);
+@@ -585,6 +594,8 @@ static bool swresample_command(struct mp_filter *f, struct mp_filter_command *cm
  
      if (cmd->type == MP_FILTER_COMMAND_SET_SPEED_RESAMPLE) {
          p->cmd_speed = cmd->speed;
-+        p->base_speed = cmd->base_speed;
++        p->pending_base_speed = cmd->base_speed;
++        p->base_speed_pending = true;
          return true;
      }
  
-@@ -622,6 +626,7 @@ struct mp_swresample *mp_swresample_create(struct mp_filter *parent,
+@@ -622,6 +633,9 @@ struct mp_swresample *mp_swresample_create(struct mp_filter *parent,
      p->public.f = f;
      p->public.speed = 1.0;
      p->cmd_speed = 1.0;
 +    p->base_speed = 0.0;
++    p->pending_base_speed = 0.0;
++    p->base_speed_pending = false;
      p->log = f->log;
  
      if (opts) {
@@ -785,3 +801,34 @@ index 93db06c4e..b3c7a8e75 100644
          frame->duration = MP_TIME_S_TO_NS(MPCLAMP(diff, 0, 10));
      }
  
+diff --git a/test/output_chain.c b/test/output_chain.c
+index 14e134aad..25ac3f07b 100644
+--- a/test/output_chain.c
++++ b/test/output_chain.c
+@@ -133,7 +133,7 @@ static void test_processing_negotiation(void)
+     const double processing[][3] = {{1.25, 1, 1}, {1, 1.01, 1}, {1, 1, 0.9}};
+     for (int n = 0; n < MP_ARRAY_SIZE(processing); n++) {
+         mp_output_chain_set_audio_speed(&chain.public,
+-            processing[n][0], processing[n][1], processing[n][2]);
++            processing[n][0], processing[n][1], processing[n][2], 0.0);
+         assert_true(mp_output_chain_requires_pcm(&chain.public));
+         in.frame = make_frame(AF_FORMAT_RAW_DTSHD);
+         output_chain_process(&filter);
+@@ -145,7 +145,7 @@ static void test_processing_negotiation(void)
+         in.frame = MP_NO_FRAME;
+     }
+ 
+-    mp_output_chain_set_audio_speed(&chain.public, 1, 1, 1);
++    mp_output_chain_set_audio_speed(&chain.public, 1, 1, 1, 0.0);
+     assert_false(mp_output_chain_requires_pcm(&chain.public));
+     in.frame = make_frame(AF_FORMAT_RAW_DTSHD);
+     output_chain_process(&filter);
+@@ -184,7 +184,7 @@ static void test_buffered_tail_policy_change(void)
+     // There is no next compressed input frame: only the tail inside the
+     // chain can reveal that applying a speed command would require PCM.
+     speed_commands = 0;
+-    mp_output_chain_set_audio_speed(&chain.public, 1.25, 1.01, 0.9);
++    mp_output_chain_set_audio_speed(&chain.public, 1.25, 1.01, 0.9, 0.0);
+     assert_true(chain.public.passthrough_rejected);
+     assert_true(chain.audio_speed_pending);
+     assert_int_equal(speed_commands, 0);

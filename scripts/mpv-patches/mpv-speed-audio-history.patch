@@ -209,18 +209,20 @@ index a9c022778..f33961ad0 100644
  // Total delay incurred by the filter chain, as measured by the recent filtered
  // frames. The intention is that this sums the measured delays for each filter,
 diff --git a/filters/f_swresample.c b/filters/f_swresample.c
-index 56ff62d37..14c243249 100644
+index 56ff62d37..6f3fa3366 100644
 --- a/filters/f_swresample.c
 +++ b/filters/f_swresample.c
-@@ -60,6 +60,7 @@ struct priv {
+@@ -60,6 +60,9 @@ struct priv {
      struct mp_aframe *input;
  
      double cmd_speed;
 +    double base_speed;
++    double pending_base_speed;
++    bool base_speed_pending;
      double speed;
  
      struct mp_swresample public;
-@@ -387,6 +388,8 @@ static struct mp_frame filter_resample_output(struct priv *p,
+@@ -387,6 +390,8 @@ static struct mp_frame filter_resample_output(struct priv *p,
                             (p->input ? mp_aframe_duration(p->input) : 0);
              mp_aframe_set_pts(out, p->current_pts - delay);
              mp_aframe_mul_speed(out, p->speed);
@@ -229,19 +231,33 @@ index 56ff62d37..14c243249 100644
          }
      } else {
          TA_FREEP(&out);
-@@ -567,6 +570,7 @@ static bool swresample_command(struct mp_filter *f, struct mp_filter_command *cm
+@@ -495,6 +500,10 @@ static void swresample_process(struct mp_filter *f)
+         }
+ 
+         p->input = input;
++        if (input && p->base_speed_pending) {
++            p->base_speed = p->pending_base_speed;
++            p->base_speed_pending = false;
++        }
+     }
+ 
+     int new_rate = rate_from_speed(p->in_rate_user, p->speed);
+@@ -567,6 +576,8 @@ static bool swresample_command(struct mp_filter *f, struct mp_filter_command *cm
  
      if (cmd->type == MP_FILTER_COMMAND_SET_SPEED_RESAMPLE) {
          p->cmd_speed = cmd->speed;
-+        p->base_speed = cmd->base_speed;
++        p->pending_base_speed = cmd->base_speed;
++        p->base_speed_pending = true;
          return true;
      }
  
-@@ -604,6 +608,7 @@ struct mp_swresample *mp_swresample_create(struct mp_filter *parent,
+@@ -604,6 +615,9 @@ struct mp_swresample *mp_swresample_create(struct mp_filter *parent,
      p->public.f = f;
      p->public.speed = 1.0;
      p->cmd_speed = 1.0;
 +    p->base_speed = 0.0;
++    p->pending_base_speed = 0.0;
++    p->base_speed_pending = false;
      p->log = f->log;
  
      if (opts) {
