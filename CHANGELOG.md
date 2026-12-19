@@ -1,5 +1,14 @@
 # Changelog
 
+## 3.0.0
+
+Player controls, playback speed and improvements.
+
+- Player controls: controls no longer vanish and stay hidden after opening a new video or tapping the screen. They show right away, come back on the first tap, and double-tap forward now shows its seek amount on new videos too.
+- Playback speed: the short freeze and stutter when switching to 2x speed is fixed on both engines. The Native engine re-anchors frame timing on speed change and skips redundant rebuilds, and the MPV engine no longer stalls on the old-speed audio buffer.
+- Decoder settings: the Vulkan HW+ warning is hidden on the Native engine (it does not need Vulkan), and the MPV engine shows a short "Enable Vulkan for HW+" toast instead of a long explanation.
+- Improvements: audio speed patches now carry the nominal playback speed, speed patch application is verified at build time, and the stats overlay contract test is updated.
+
 ## 2.2.9
 
 Bug fixes and improvements.
