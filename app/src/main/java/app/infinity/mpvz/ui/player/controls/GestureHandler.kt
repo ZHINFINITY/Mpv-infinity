@@ -266,11 +266,10 @@ fun GestureHandler(
   var isDoubleTapSeeking by remember { mutableStateOf(false) }
   var lastSeekRegion by remember { mutableStateOf<String?>(null) }
   var lastSeekTime by remember { mutableStateOf<Long?>(null) }
-  LaunchedEffect(seekAmount) {
+  LaunchedEffect(seekAmount, lastSeekTime) {
     delay(800)
     isDoubleTapSeeking = false
     lastSeekRegion = null
-    lastSeekTime = null
     viewModel.updateSeekAmount(0)
     viewModel.updateSeekText(null)
     delay(100)
@@ -398,7 +397,6 @@ fun GestureHandler(
       delay(100)
       isDoubleTapSeeking = false
       lastSeekRegion = null
-      lastSeekTime = null
     }
   }
 
