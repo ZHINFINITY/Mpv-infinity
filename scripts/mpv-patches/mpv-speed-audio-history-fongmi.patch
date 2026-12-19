@@ -1,8 +1,317 @@
+diff --git a/audio/aframe.c b/audio/aframe.c
+index c6a5e8ac9..0f06d22d5 100644
+--- a/audio/aframe.c
++++ b/audio/aframe.c
+@@ -40,10 +40,12 @@ struct mp_aframe {
+     int format;
+     double pts;
+     double speed;
++    double base_speed;
+ };
+ 
+ struct avframe_opaque {
+     double speed;
++    double base_speed;
+ };
+ 
+ static void free_frame(void *ptr)
+@@ -74,6 +76,7 @@ struct mp_aframe *mp_aframe_new_ref(struct mp_aframe *frame)
+     dst->format = frame->format;
+     dst->pts = frame->pts;
+     dst->speed = frame->speed;
++    dst->base_speed = frame->base_speed;
+ 
+     if (frame->encoded) {
+         mp_aframe_config_copy(dst, frame);
+@@ -100,6 +103,7 @@ void mp_aframe_reset(struct mp_aframe *frame)
+     frame->format = 0;
+     frame->pts = MP_NOPTS_VALUE;
+     frame->speed = 1.0;
++    frame->base_speed = 0.0;
+ }
+ 
+ // Remove all actual audio data and leave only the metadata.
+@@ -183,6 +187,7 @@ struct mp_aframe *mp_aframe_from_avframe(struct AVFrame *av_frame)
+     if (av_frame->opaque_ref) {
+         struct avframe_opaque *op = (void *)av_frame->opaque_ref->data;
+         frame->speed = op->speed;
++        frame->base_speed = op->base_speed;
+     }
+ 
+     return frame;
+@@ -202,14 +207,19 @@ struct AVFrame *mp_aframe_to_avframe(struct mp_aframe *frame)
+     if (!mp_chmap_is_lavc(&frame->chmap))
+         return NULL;
+ 
+-    if (!frame->av_frame->opaque_ref && frame->speed != 1.0) {
++    if (!frame->av_frame->opaque_ref &&
++        (frame->speed != 1.0 || frame->base_speed != 0.0))
++    {
+         frame->av_frame->opaque_ref =
+             av_buffer_alloc(sizeof(struct avframe_opaque));
+         if (!frame->av_frame->opaque_ref)
+             return NULL;
++    }
+ 
++    if (frame->av_frame->opaque_ref) {
+         struct avframe_opaque *op = (void *)frame->av_frame->opaque_ref->data;
+         op->speed = frame->speed;
++        op->base_speed = frame->base_speed;
+     }
+ 
+     return av_frame_clone(frame->av_frame);
+@@ -258,6 +268,7 @@ void mp_aframe_copy_attributes(struct mp_aframe *dst, struct mp_aframe *src)
+ {
+     dst->pts = src->pts;
+     dst->speed = src->speed;
++    dst->base_speed = src->base_speed;
+ 
+     int rate = dst->av_frame->sample_rate;
+ 
+@@ -415,6 +426,17 @@ double mp_aframe_get_speed(struct mp_aframe *frame)
+     return frame->speed;
+ }
+ 
++// Nominal playback speed this frame was produced at, or 0 if unset.
++void mp_aframe_set_base_speed(struct mp_aframe *frame, double factor)
++{
++    frame->base_speed = factor;
++}
++
++double mp_aframe_get_base_speed(struct mp_aframe *frame)
++{
++    return frame->base_speed;
++}
++
+ // Matters for speed changed frames (such as a frame which has been resampled
+ // to play at a different speed).
+ // Return the sample rate at which the frame would have to be played to result
+diff --git a/audio/aframe.h b/audio/aframe.h
+index d92fd3efe..5d5969b2e 100644
+--- a/audio/aframe.h
++++ b/audio/aframe.h
+@@ -45,6 +45,7 @@ int mp_aframe_get_rate(struct mp_aframe *frame);
+ int mp_aframe_get_size(struct mp_aframe *frame);
+ double mp_aframe_get_pts(struct mp_aframe *frame);
+ double mp_aframe_get_speed(struct mp_aframe *frame);
++double mp_aframe_get_base_speed(struct mp_aframe *frame);
+ double mp_aframe_get_effective_rate(struct mp_aframe *frame);
+ 
+ bool mp_aframe_set_format(struct mp_aframe *frame, int format);
+@@ -54,6 +55,7 @@ bool mp_aframe_set_size(struct mp_aframe *frame, int samples);
+ void mp_aframe_set_pts(struct mp_aframe *frame, double pts);
+ void mp_aframe_set_speed(struct mp_aframe *frame, double factor);
+ void mp_aframe_mul_speed(struct mp_aframe *frame, double factor);
++void mp_aframe_set_base_speed(struct mp_aframe *frame, double factor);
+ 
+ int mp_aframe_get_planes(struct mp_aframe *frame);
+ int mp_aframe_get_total_plane_samples(struct mp_aframe *frame);
+diff --git a/filters/f_autoconvert.c b/filters/f_autoconvert.c
+index d5c9b9cdb..9e4c9c1cc 100644
+--- a/filters/f_autoconvert.c
++++ b/filters/f_autoconvert.c
+@@ -44,6 +44,7 @@ struct priv {
+     struct mp_chmap in_chmap;
+ 
+     double audio_speed;
++    double audio_base_speed;
+     bool resampling_forced;
+ 
+     bool format_change_blocked;
+@@ -476,6 +477,7 @@ cont:
+         struct mp_filter_command cmd = {
+             .type = MP_FILTER_COMMAND_SET_SPEED_RESAMPLE,
+             .speed = p->audio_speed,
++            .base_speed = p->audio_base_speed,
+         };
+         mp_filter_command(p->sub.filter, &cmd);
+     }
+@@ -520,6 +522,7 @@ static bool autoconvert_command(struct mp_filter *f, struct mp_filter_command *c
+ 
+     if (cmd->type == MP_FILTER_COMMAND_SET_SPEED_RESAMPLE) {
+         p->audio_speed = cmd->speed;
++        p->audio_base_speed = cmd->base_speed;
+         // If we needed resampling once, keep forcing resampling, as it might be
+         // quickly changing between 1.0 and other values for A/V compensation.
+         if (p->audio_speed != 1.0)
+@@ -575,6 +578,7 @@ struct mp_autoconvert *mp_autoconvert_create(struct mp_filter *parent)
+     p->public.f = f;
+     p->log = f->log;
+     p->audio_speed = 1.0;
++    p->audio_base_speed = 0.0;
+     p->sub.in = f->ppins[0];
+     p->sub.out = f->ppins[1];
+ 
+diff --git a/filters/f_output_chain.c b/filters/f_output_chain.c
+index 0bd18dc2f..38b5fa074 100644
+--- a/filters/f_output_chain.c
++++ b/filters/f_output_chain.c
+@@ -55,7 +55,7 @@ struct chain {
+     struct ao *ao;
+     bool audio_speed_requires_pcm;
+     bool audio_speed_pending;
+-    double audio_speed, audio_resample, audio_drop;
++    double audio_speed, audio_resample, audio_drop, audio_base_speed;
+ 
+     struct mp_output_chain public;
+ };
+@@ -572,13 +572,14 @@ bool mp_output_chain_command(struct mp_output_chain *c, const char *target,
+ // supports it, reset *speed, then keep setting the speed on the other filters.
+ // The purpose of this is to make sure only 1 filter changes speed.
+ static void set_speed_any(struct mp_user_filter **filters, int num_filters,
+-                          int command, double *speed)
++                          int command, double *speed, double base_speed)
+ {
+     for (int n = num_filters - 1; n >= 0; n--) {
+         mp_assert(*speed);
+         struct mp_filter_command cmd = {
+             .type = command,
+             .speed = *speed,
++            .base_speed = base_speed,
+         };
+         if (mp_filter_command(filters[n]->f, &cmd))
+             *speed = 1.0;
+@@ -586,13 +587,15 @@ static void set_speed_any(struct mp_user_filter **filters, int num_filters,
+ }
+ 
+ void mp_output_chain_set_audio_speed(struct mp_output_chain *c,
+-                                     double speed, double resample, double drop)
++                                     double speed, double resample, double drop,
++                                     double base_speed)
+ {
+     struct chain *p = c->f->priv;
+     p->audio_speed_requires_pcm = speed != 1.0 || resample != 1.0 || drop != 1.0;
+     p->audio_speed = speed;
+     p->audio_resample = resample;
+     p->audio_drop = drop;
++    p->audio_base_speed = base_speed;
+     p->audio_speed_pending = true;
+ 
+     // A compressed tail may already be buffered in the chain, with no next
+@@ -608,22 +611,23 @@ static void apply_audio_speed(struct chain *p)
+     double speed = p->audio_speed;
+     double resample = p->audio_resample;
+     double drop = p->audio_drop;
++    double base_speed = p->audio_base_speed;
+     p->audio_speed_pending = false;
+ 
+     // We always resample with the final libavresample instance.
+     set_speed_any(p->post_filters, p->num_post_filters,
+-                  MP_FILTER_COMMAND_SET_SPEED_RESAMPLE, &resample);
++                  MP_FILTER_COMMAND_SET_SPEED_RESAMPLE, &resample, base_speed);
+ 
+     // If users have filters like "scaletempo" insert anywhere, use that,
+     // otherwise use the builtin ones.
+     set_speed_any(p->user_filters, p->num_user_filters,
+-                  MP_FILTER_COMMAND_SET_SPEED, &speed);
++                  MP_FILTER_COMMAND_SET_SPEED, &speed, 0.0);
+     set_speed_any(p->post_filters, p->num_post_filters,
+-                  MP_FILTER_COMMAND_SET_SPEED, &speed);
++                  MP_FILTER_COMMAND_SET_SPEED, &speed, 0.0);
+     set_speed_any(p->user_filters, p->num_user_filters,
+-                  MP_FILTER_COMMAND_SET_SPEED_DROP, &drop);
++                  MP_FILTER_COMMAND_SET_SPEED_DROP, &drop, 0.0);
+     set_speed_any(p->post_filters, p->num_post_filters,
+-                  MP_FILTER_COMMAND_SET_SPEED_DROP, &drop);
++                  MP_FILTER_COMMAND_SET_SPEED_DROP, &drop, 0.0);
+ }
+ 
+ bool mp_output_chain_requires_pcm(struct mp_output_chain *c)
+diff --git a/filters/f_output_chain.h b/filters/f_output_chain.h
+index 04c6abacd..52dc817c3 100644
+--- a/filters/f_output_chain.h
++++ b/filters/f_output_chain.h
+@@ -81,7 +81,8 @@ bool mp_output_chain_update_filters(struct mp_output_chain *p,
+ 
+ // Desired audio speed, with resample being strict resampling.
+ void mp_output_chain_set_audio_speed(struct mp_output_chain *p,
+-                                     double speed, double resample, double drop);
++                                     double speed, double resample, double drop,
++                                     double base_speed);
+ 
+ // Whether enabled user filters or requested speed processing require PCM.
+ bool mp_output_chain_requires_pcm(struct mp_output_chain *p);
+diff --git a/filters/f_swresample.c b/filters/f_swresample.c
+index 136048172..78bce31fb 100644
+--- a/filters/f_swresample.c
++++ b/filters/f_swresample.c
+@@ -55,6 +55,9 @@ struct priv {
+     struct mp_aframe *input;
+ 
+     double cmd_speed;
++    double base_speed;
++    double pending_base_speed;
++    bool base_speed_pending;
+     double speed;
+ 
+     struct mp_swresample public;
+@@ -405,6 +408,8 @@ static struct mp_frame filter_resample_output(struct priv *p,
+                            (p->input ? mp_aframe_duration(p->input) : 0);
+             mp_aframe_set_pts(out, p->current_pts - delay);
+             mp_aframe_mul_speed(out, p->speed);
++            if (p->base_speed > 0)
++                mp_aframe_set_base_speed(out, p->base_speed);
+         }
+     } else {
+         TA_FREEP(&out);
+@@ -513,6 +518,10 @@ static void swresample_process(struct mp_filter *f)
+         }
+ 
+         p->input = input;
++        if (input && p->base_speed_pending) {
++            p->base_speed = p->pending_base_speed;
++            p->base_speed_pending = false;
++        }
+     }
+ 
+     int new_rate = rate_from_speed(p->in_rate_user, p->speed);
+@@ -585,6 +594,8 @@ static bool swresample_command(struct mp_filter *f, struct mp_filter_command *cm
+ 
+     if (cmd->type == MP_FILTER_COMMAND_SET_SPEED_RESAMPLE) {
+         p->cmd_speed = cmd->speed;
++        p->pending_base_speed = cmd->base_speed;
++        p->base_speed_pending = true;
+         return true;
+     }
+ 
+@@ -622,6 +633,9 @@ struct mp_swresample *mp_swresample_create(struct mp_filter *parent,
+     p->public.f = f;
+     p->public.speed = 1.0;
+     p->cmd_speed = 1.0;
++    p->base_speed = 0.0;
++    p->pending_base_speed = 0.0;
++    p->base_speed_pending = false;
+     p->log = f->log;
+ 
+     if (opts) {
+diff --git a/filters/filter.h b/filters/filter.h
+index 5bf1e48a8..805c3c2cd 100644
+--- a/filters/filter.h
++++ b/filters/filter.h
+@@ -387,6 +387,8 @@ struct mp_filter_command {
+ 
+     // For MP_FILTER_COMMAND_SET_SPEED and MP_FILTER_COMMAND_SET_SPEED_RESAMPLE
+     double speed;
++    // For MP_FILTER_COMMAND_SET_SPEED_RESAMPLE: nominal playback speed
++    double base_speed;
+ 
+     // For MP_FILTER_COMMAND_IS_ACTIVE
+     bool is_active;
 diff --git a/player/audio.c b/player/audio.c
-index 9f40534d6..ba50b7efd 100644
+index 9f40534d6..82e7f5f76 100644
 --- a/player/audio.c
 +++ b/player/audio.c
-@@ -193,6 +193,164 @@ void audio_update_volume(struct MPContext *mpctx)
+@@ -82,7 +82,8 @@ static void update_speed_filters(struct MPContext *mpctx)
+             break;
+     }
+ 
+-    mp_output_chain_set_audio_speed(ao_c->filter, speed, resample, drop);
++    mp_output_chain_set_audio_speed(ao_c->filter, speed, resample, drop,
++                                    mpctx->opts->playback_speed);
+ }
+ 
+ static int recreate_audio_filters(struct MPContext *mpctx)
+@@ -193,6 +194,164 @@ void audio_update_volume(struct MPContext *mpctx)
      ao_set_gain(ao_c->ao, gain);
  }
  
@@ -167,7 +476,7 @@ index 9f40534d6..ba50b7efd 100644
  // Call this if opts->playback_speed or mpctx->speed_factor_* change.
  void update_playback_speed(struct MPContext *mpctx)
  {
-@@ -219,6 +377,7 @@ static bool has_video_track(struct MPContext *mpctx)
+@@ -219,6 +378,7 @@ static bool has_video_track(struct MPContext *mpctx)
  static void ao_chain_reset_state(struct ao_chain *ao_c)
  {
      ao_c->last_out_pts = MP_NOPTS_VALUE;
@@ -175,7 +484,7 @@ index 9f40534d6..ba50b7efd 100644
      ao_c->out_eof = false;
      ao_c->start_pts_known = false;
      ao_c->start_pts = MP_NOPTS_VALUE;
-@@ -672,14 +831,52 @@ double written_audio_pts(struct MPContext *mpctx)
+@@ -672,14 +832,52 @@ double written_audio_pts(struct MPContext *mpctx)
      return mpctx->ao_chain ? mpctx->ao_chain->last_out_pts : MP_NOPTS_VALUE;
  }
  
@@ -232,7 +541,7 @@ index 9f40534d6..ba50b7efd 100644
  }
  
  // This garbage is needed for untimed AOs. These consume audio infinitely fast,
-@@ -783,10 +980,34 @@ static void ao_process(struct mp_filter *f)
+@@ -783,10 +981,34 @@ static void ao_process(struct mp_filter *f)
          }
  
          mpctx->shown_aframes += samples;
@@ -247,29 +556,29 @@ index 9f40534d6..ba50b7efd 100644
 -            mpctx->delay += samples / real_samplerate;
 +            mpctx->delay += wall_dur * speed;
          ao_c->last_out_pts = mp_aframe_end_pts(af);
-+        double base_speed = mpctx->opts->playback_speed;
-+        if (mpctx->audio_speed > 0 &&
-+            fabs(speed - mpctx->audio_speed) > 1e-4 * mpctx->audio_speed)
-+        {
-+            if (ao_c->speed_hist_count > 0) {
-+                struct ao_speed_seg *tail =
-+                    ao_speed_hist_at(ao_c, ao_c->speed_hist_count - 1);
-+                if (fabs(tail->speed - speed) <= 1e-4 * speed) {
-+                    base_speed = tail->base_speed;
-+                } else {
-+                    base_speed = mpctx->speed_factor_a > 0
-+                        ? speed / mpctx->speed_factor_a : speed;
++        double base_speed = mp_aframe_get_base_speed(af);
++        if (!(base_speed > 0)) {
++            base_speed = mpctx->opts->playback_speed;
++            if (mpctx->audio_speed > 0 &&
++                fabs(speed - mpctx->audio_speed) > 1e-4 * mpctx->audio_speed)
++            {
++                if (ao_c->speed_hist_count > 0) {
++                    struct ao_speed_seg *tail =
++                        ao_speed_hist_at(ao_c, ao_c->speed_hist_count - 1);
++                    if (fabs(tail->speed - speed) <= 1e-4 * speed)
++                        base_speed = tail->base_speed;
++                    else if (mpctx->speed_factor_a > 0)
++                        base_speed = speed / mpctx->speed_factor_a;
++                } else if (mpctx->speed_factor_a > 0) {
++                    base_speed = speed / mpctx->speed_factor_a;
 +                }
-+            } else {
-+                base_speed = mpctx->speed_factor_a > 0
-+                    ? speed / mpctx->speed_factor_a : speed;
 +            }
 +        }
 +        ao_speed_hist_push(ao_c, wall_dur, speed, base_speed);
          update_throttle(mpctx);
  
          // Gapless case: the AO is still playing from previous file. It makes
-@@ -1028,6 +1249,7 @@ void fill_audio_out_buffers(struct MPContext *mpctx)
+@@ -1028,6 +1250,7 @@ void fill_audio_out_buffers(struct MPContext *mpctx)
              mp_wakeup_core(mpctx);
              // stops untimed AOs, stops pull AOs from streaming silence
              ao_reset(ao_c->ao);
@@ -277,7 +586,7 @@ index 9f40534d6..ba50b7efd 100644
          } else {
              if (!ao_c->ao_underrun) {
                  MP_WARN(mpctx, "Audio device underrun detected.\n");
-@@ -1073,4 +1295,6 @@ void clear_audio_output_buffers(struct MPContext *mpctx)
+@@ -1073,4 +1296,6 @@ void clear_audio_output_buffers(struct MPContext *mpctx)
  {
      if (mpctx->ao)
          ao_reset(mpctx->ao);
@@ -337,7 +646,7 @@ index 23e34302c..f1c744d76 100644
  double written_audio_pts(struct MPContext *mpctx);
  void clear_audio_output_buffers(struct MPContext *mpctx);
 diff --git a/player/video.c b/player/video.c
-index 93db06c4e..e06da3afc 100644
+index 93db06c4e..b3c7a8e75 100644
 --- a/player/video.c
 +++ b/player/video.c
 @@ -649,9 +649,19 @@ static void handle_new_frame(struct MPContext *mpctx)
@@ -476,17 +785,50 @@ index 93db06c4e..e06da3afc 100644
      }
  }
  
-@@ -1572,7 +1599,12 @@ void write_video(struct MPContext *mpctx)
+@@ -1572,7 +1599,14 @@ void write_video(struct MPContext *mpctx)
      if (opts->untimed || (vo->driver->caps & VO_CAP_UNTIMED))
          diff = -1; // disable frame dropping and aspects of frame timing
      if (diff >= 0) {
 -        diff /= mpctx->video_speed;
-+        double speed = (mpctx->ao_chain && mpctx->audio_status == STATUS_PLAYING &&
-+                        mpctx->ao && !ao_untimed(mpctx->ao) &&
-+                        !mpctx->display_sync_active)
-+                       ? audio_speed_at_media(mpctx, mpctx->delay)
-+                       : mpctx->video_speed;
-+        diff /= speed;
++        if (mpctx->ao_chain && mpctx->audio_status == STATUS_PLAYING &&
++            mpctx->ao && !ao_untimed(mpctx->ao) &&
++            !mpctx->display_sync_active) {
++            diff = audio_media_to_wall(mpctx, mpctx->delay) -
++                   audio_media_to_wall(mpctx, mpctx->delay - diff);
++        } else {
++            diff /= mpctx->video_speed;
++        }
          frame->duration = MP_TIME_S_TO_NS(MPCLAMP(diff, 0, 10));
      }
  
+diff --git a/test/output_chain.c b/test/output_chain.c
+index 14e134aad..25ac3f07b 100644
+--- a/test/output_chain.c
++++ b/test/output_chain.c
+@@ -133,7 +133,7 @@ static void test_processing_negotiation(void)
+     const double processing[][3] = {{1.25, 1, 1}, {1, 1.01, 1}, {1, 1, 0.9}};
+     for (int n = 0; n < MP_ARRAY_SIZE(processing); n++) {
+         mp_output_chain_set_audio_speed(&chain.public,
+-            processing[n][0], processing[n][1], processing[n][2]);
++            processing[n][0], processing[n][1], processing[n][2], 0.0);
+         assert_true(mp_output_chain_requires_pcm(&chain.public));
+         in.frame = make_frame(AF_FORMAT_RAW_DTSHD);
+         output_chain_process(&filter);
+@@ -145,7 +145,7 @@ static void test_processing_negotiation(void)
+         in.frame = MP_NO_FRAME;
+     }
+ 
+-    mp_output_chain_set_audio_speed(&chain.public, 1, 1, 1);
++    mp_output_chain_set_audio_speed(&chain.public, 1, 1, 1, 0.0);
+     assert_false(mp_output_chain_requires_pcm(&chain.public));
+     in.frame = make_frame(AF_FORMAT_RAW_DTSHD);
+     output_chain_process(&filter);
+@@ -184,7 +184,7 @@ static void test_buffered_tail_policy_change(void)
+     // There is no next compressed input frame: only the tail inside the
+     // chain can reveal that applying a speed command would require PCM.
+     speed_commands = 0;
+-    mp_output_chain_set_audio_speed(&chain.public, 1.25, 1.01, 0.9);
++    mp_output_chain_set_audio_speed(&chain.public, 1.25, 1.01, 0.9, 0.0);
+     assert_true(chain.public.passthrough_rejected);
+     assert_true(chain.audio_speed_pending);
+     assert_int_equal(speed_commands, 0);
