@@ -10,6 +10,7 @@ to drain at the old speed. Backported to the pinned FongMi mpv revision in scrip
 """
 from __future__ import annotations
 
+import os
 import subprocess
 from pathlib import Path
 
@@ -26,14 +27,22 @@ def apply_one(mpv_dir: Path, patch: Path, marker: str, label: str) -> bool:
         raise ValueError(f"missing {audio}")
     if marker in audio.read_text(encoding="utf-8"):
         return False
+    # The build extracts mpv into a directory without .git below a parent checkout.
+    # Without a ceiling git apply resolves the patch against that parent repository,
+    # applies nothing, and still exits 0.
+    env = os.environ.copy()
+    env["GIT_CEILING_DIRECTORIES"] = str(mpv_dir.resolve().parent)
     result = subprocess.run(
         ["git", "apply", "--whitespace=nowarn", str(patch)],
         cwd=str(mpv_dir),
         capture_output=True,
         text=True,
+        env=env,
     )
     if result.returncode != 0:
         raise ValueError(f"{label} patch failed: {result.stderr.strip()}")
+    if marker not in audio.read_text(encoding="utf-8"):
+        raise ValueError(f"{label} patch left {audio} unchanged")
     return True
 
 
