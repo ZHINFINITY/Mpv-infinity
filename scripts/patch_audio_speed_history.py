@@ -25,13 +25,34 @@ def apply_one(mpv_dir: Path, patch: Path, marker: str, label: str) -> bool:
     audio = mpv_dir / "player/audio.c"
     if not audio.is_file():
         raise ValueError(f"missing {audio}")
-    if marker in audio.read_text(encoding="utf-8"):
-        return False
     # The build extracts mpv into a directory without .git below a parent checkout.
     # Without a ceiling git apply resolves the patch against that parent repository,
     # applies nothing, and still exits 0.
     env = os.environ.copy()
     env["GIT_CEILING_DIRECTORIES"] = str(mpv_dir.resolve().parent)
+    if marker in audio.read_text(encoding="utf-8"):
+        # A marker from an older patch revision must not skip updated hunks.
+        def reverses(candidate: Path) -> bool:
+            check = subprocess.run(
+                ["git", "apply", "--reverse", "--check", "--whitespace=nowarn",
+                 str(candidate)],
+                cwd=str(mpv_dir),
+                capture_output=True,
+                text=True,
+                env=env,
+            )
+            return check.returncode == 0
+
+        # The trim patch stacks on the history patch and edits some of its
+        # lines, so a current tree verifies as either stack reversing.
+        if not reverses(patch) and not (
+            patch == PATCH and reverses(TRIM_PATCH)
+        ):
+            raise ValueError(
+                f"{label} marker present but installed changes differ from "
+                f"{patch.name}; use a freshly extracted mpv tree"
+            )
+        return False
     result = subprocess.run(
         ["git", "apply", "--whitespace=nowarn", str(patch)],
         cwd=str(mpv_dir),
