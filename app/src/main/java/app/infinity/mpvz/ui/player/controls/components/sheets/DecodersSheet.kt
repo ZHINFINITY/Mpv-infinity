@@ -83,9 +83,15 @@ fun DecodersSheet(
               enabled = true,
               onClick = {
                 if (decoder == Decoder.HWPlus && !directMediaCodecAllowed) {
+                  val messageRes =
+                    if (isVulkanActive && !BuildConfig.MPV_SUPPORTS_MEDIACODEC_VULKAN) {
+                      R.string.toast_hwplus_unsupported_build
+                    } else {
+                      R.string.toast_hwplus_requires_vulkan
+                    }
                   Toast.makeText(
                     context,
-                    context.getString(R.string.toast_hwplus_requires_vulkan),
+                    context.getString(messageRes),
                     Toast.LENGTH_SHORT,
                   ).show()
                 } else {

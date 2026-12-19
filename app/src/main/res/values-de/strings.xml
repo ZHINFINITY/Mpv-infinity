@@ -16,6 +16,7 @@
   <string name="toast_interpolation_pending_next_playback">Änderungen an der Interpolation werden bis zur nächsten Wiedergabe zurückgestellt: Dieses Backend bietet keine sichere Live-Option-API; die aktuelle Wiedergabe wurde nicht neu gestartet.</string>
   <string name="toast_interpolation_pending_next_playback_reason">Bis zur nächsten Wiedergabe zurückgestellt: Dieses Backend bietet keine sichere Live-Option-API; die aktuelle Wiedergabe wurde nicht neu gestartet.</string>
   <string name="toast_hwplus_requires_vulkan">Vulkan für HW+ aktivieren</string>
+  <string name="toast_hwplus_unsupported_build">HW+ ist in diesem Build nicht verfügbar</string>
   <string name="toast_interpolation_pending_native_sink">Bis zur nächsten Wiedergabe zurückgestellt: Der native Vulkan-Flow-Sink ist für diese Sitzung nicht verfügbar; die aktuelle Wiedergabe wurde nicht neu gestartet.</string>
   <string name="toast_interpolation_applied_live">Interpolation für die aktuelle Wiedergabe aktualisiert.</string>
   <string name="player_interpolation_next_playback_note">Native Vulkan aktualisiert diese Wiedergabe live, wenn sein Flow-Sink bereits aktiv ist. MPV oder ein nicht verfügbarer nativer Sink speichert Änderungen für die nächste Wiedergabe, ohne neu zu starten.</string>

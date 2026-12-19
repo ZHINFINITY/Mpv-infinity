@@ -16,6 +16,7 @@
   <string name="toast_interpolation_pending_next_playback">Los cambios de interpolación se aplicarán en la próxima reproducción: este backend no tiene una API segura para cambiar opciones en directo; la reproducción actual no se reinició.</string>
   <string name="toast_interpolation_pending_next_playback_reason">Se aplicará en la próxima reproducción: este backend no tiene una API segura para cambiar opciones en directo; la reproducción actual no se reinició.</string>
   <string name="toast_hwplus_requires_vulkan">Activa Vulkan para HW+</string>
+  <string name="toast_hwplus_unsupported_build">HW+ no está disponible en esta compilación</string>
   <string name="toast_interpolation_pending_native_sink">Se aplicará en la próxima reproducción: el sumidero de flujo Vulkan nativo no está disponible en esta sesión; la reproducción actual no se reinició.</string>
   <string name="toast_interpolation_applied_live">Interpolación actualizada para la reproducción actual.</string>
   <string name="player_interpolation_next_playback_note">Vulkan nativo actualiza esta reproducción en directo cuando su sumidero de flujo ya está activo. MPV, o un sumidero nativo no disponible, guarda los cambios para la próxima reproducción sin reiniciarla.</string>

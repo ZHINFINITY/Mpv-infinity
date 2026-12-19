@@ -16,6 +16,7 @@
   <string name="toast_interpolation_pending_next_playback">Interpolation மாற்றங்கள் ஆகும் deferred வரை அடுத்த இயக்கம்: இந்த backend has இல்லை பாதுகாப்பான live விருப்பம் API; தற்போதைய இயக்கம் இருந்தது இல்லை restarted.</string>
   <string name="toast_interpolation_pending_next_playback_reason">Deferred வரை அடுத்த இயக்கம்: இந்த backend has இல்லை பாதுகாப்பான live விருப்பம் API; தற்போதைய இயக்கம் இருந்தது இல்லை restarted.</string>
   <string name="toast_hwplus_requires_vulkan">HW+க்கு Vulkan ஐ இயக்கவும்</string>
+  <string name="toast_hwplus_unsupported_build">இந்த பில்டில் HW+ கிடைக்கவில்லை</string>
   <string name="toast_interpolation_pending_native_sink">Deferred வரை அடுத்த இயக்கம்: உள்ளமைந்த Vulkan flow sink ஆகும் கிடைக்கவில்லை க்காக இந்த session; தற்போதைய இயக்கம் இருந்தது இல்லை restarted.</string>
   <string name="toast_interpolation_applied_live">Interpolation updated க்காக தற்போதைய இயக்கம்.</string>
   <string name="player_interpolation_next_playback_note">உள்ளமைந்த Vulkan புதுப்பிப்புகள் இந்த இயக்கம் live எப்போது அதன் flow sink ஆகும் already செயலில். MPV, அல்லது ஒரு கிடைக்கவில்லை உள்ளமைந்த sink, saves மாற்றங்கள் க்காக அடுத்த இயக்கம் இல்லாமல் restarting.</string>

@@ -16,6 +16,7 @@
   <string name="toast_interpolation_pending_next_playback">Perubahan interpolasi ditunda hingga pemutaran berikutnya: backend ini tidak memiliki API opsi live yang aman; pemutaran saat ini tidak dimulai ulang.</string>
   <string name="toast_interpolation_pending_next_playback_reason">Ditunda hingga pemutaran berikutnya: backend ini tidak memiliki API opsi live yang aman; pemutaran saat ini tidak dimulai ulang.</string>
   <string name="toast_hwplus_requires_vulkan">Aktifkan Vulkan untuk HW+</string>
+  <string name="toast_hwplus_unsupported_build">HW+ tidak tersedia di build ini</string>
   <string name="toast_interpolation_pending_native_sink">Ditunda hingga pemutaran berikutnya: sink alur Native Vulkan tidak tersedia untuk sesi ini; pemutaran saat ini tidak dimulai ulang.</string>
   <string name="toast_interpolation_applied_live">Interpolasi diperbarui untuk pemutaran saat ini.</string>
   <string name="player_interpolation_next_playback_note">Native Vulkan memperbarui pemutaran ini secara langsung jika sink alurnya sudah aktif. MPV, atau sink Native yang tidak tersedia, menyimpan perubahan untuk pemutaran berikutnya tanpa memulai ulang.</string>
