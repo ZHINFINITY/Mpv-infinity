@@ -15,6 +15,8 @@
   <string name="player_interpolation_target_fps">目標FPS</string>
   <string name="toast_interpolation_pending_next_playback">補間の変更は次回の再生まで保留されます。このバックエンドには安全なライブ設定APIがないため、現在の再生は再起動されません。</string>
   <string name="toast_interpolation_pending_next_playback_reason">次回の再生まで保留されます。このバックエンドには安全なライブ設定APIがないため、現在の再生は再起動されません。</string>
+  <string name="toast_hwplus_requires_vulkan">HW+ を使うには Vulkan を有効にしてください</string>
+  <string name="toast_hwplus_unsupported_build">このビルドでは HW+ は利用できません</string>
   <string name="toast_interpolation_pending_native_sink">次回の再生まで保留されます。このセッションではNative Vulkanフローのシンクを利用できないため、現在の再生は再起動されません。</string>
   <string name="toast_interpolation_applied_live">現在の再生に補間を適用しました。</string>
   <string name="player_interpolation_next_playback_note">Native Vulkanはフローのシンクがすでに有効なら今回の再生にライブ適用します。MPV、または利用できないNativeシンクでは、再起動せず次回の再生に変更を保存します。</string>

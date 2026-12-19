@@ -5468,16 +5468,10 @@ class PlayerViewModel(
   fun rightSeek() {
     val currentPosition = if (host.isNativeEngineActive()) nativePlaybackPositionSeconds().toInt() else (pos ?: 0)
     val currentDuration = if (host.isNativeEngineActive()) nativePlaybackDurationSeconds().toInt() else (duration ?: 0)
+    val canSeekForward = currentDuration <= 0 || currentPosition < currentDuration
     _seekState.update { s ->
       s.copy(
-        amount =
-          if (currentPosition <
-            currentDuration
-          ) {
-            s.amount + doubleTapToSeekDuration
-          } else {
-            s.amount
-          },
+        amount = if (canSeekForward) s.amount + doubleTapToSeekDuration else s.amount,
         isForwards = true,
       )
     }
@@ -5684,8 +5678,15 @@ class PlayerViewModel(
 
   fun setPlaybackSpeed(speed: Float) {
     val clamped = speed.coerceIn(0.25f, 8f)
-    if (host.isNativeEngineActive()) host.nativeSetSpeed(clamped)
-    else PlaybackSession.setPropertyFloat("speed", clamped)
+    val attachedHost = hostReference.get()
+    if (attachedHost?.isNativeEngineActive() == true) {
+      if (kotlin.math.abs(attachedHost.nativePlaybackSpeed() - clamped) < 0.001f) return
+      attachedHost.nativeSetSpeed(clamped)
+    } else {
+      val currentSpeed = PlaybackSession.getPropertyFloat("speed")
+      if (currentSpeed != null && kotlin.math.abs(currentSpeed - clamped) < 0.001f) return
+      PlaybackSession.setPropertyFloat("speed", clamped)
+    }
   }
 
   fun isNativePlaying(): Boolean = host.isNativePlaying()
