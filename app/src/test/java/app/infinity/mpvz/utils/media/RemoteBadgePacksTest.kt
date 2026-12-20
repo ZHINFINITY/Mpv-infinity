@@ -44,6 +44,34 @@ class RemoteBadgePacksTest {
   }
 
   @Test
+  fun staleInvalidManifestCleanupDoesNotDeletePublishedReplacement() {
+    val dir = Files.createTempDirectory("badge-pack-invalidate").toFile()
+    try {
+      val manifest = File(dir, "pack.json")
+      manifest.writeText("{not valid json")
+      val invalidText = manifest.readText()
+
+      assertFalse(RemoteBadgePacks.removeManifestIfUnchanged(manifest, invalidText + " "))
+      assertTrue(manifest.isFile)
+
+      val replacement = """{"filters":[]}"""
+      assertTrue(
+        RemoteBadgePacks.writeFileAtomically(manifest) { tempFile ->
+          tempFile.writeText(replacement)
+        },
+      )
+      assertFalse(RemoteBadgePacks.removeManifestIfUnchanged(manifest, invalidText))
+      assertTrue(manifest.isFile)
+      assertEquals(replacement, manifest.readText())
+
+      assertTrue(RemoteBadgePacks.removeManifestIfUnchanged(manifest, replacement))
+      assertFalse(manifest.exists())
+    } finally {
+      dir.deleteRecursively()
+    }
+  }
+
+  @Test
   fun writeFileAtomicallyIsolatesConcurrentWritersAndCleansUpOnFailure() {
     val dir = Files.createTempDirectory("badge-pack-atomic").toFile()
     try {

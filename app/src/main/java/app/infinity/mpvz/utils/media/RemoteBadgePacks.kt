@@ -68,6 +68,7 @@ object RemoteBadgePacks {
   }
 
   @Volatile private var cached: Pair<String, List<MediaBadge>>? = null
+  private val manifestLock = Any()
 
   fun dirFor(context: Context, styleId: String): File =
     File(context.applicationContext.filesDir, "badge-packs/$styleId")
@@ -79,10 +80,18 @@ object RemoteBadgePacks {
     return withContext(Dispatchers.IO) {
       val dir = dirFor(context, styleId)
       val jsonFile = File(dir, "pack.json")
-      val fromDisk = jsonFile.isFile
+      val diskText =
+        synchronized(manifestLock) {
+          if (jsonFile.isFile) {
+            runCatching { jsonFile.readText() }.getOrDefault("")
+          } else {
+            null
+          }
+        }
+      val fromDisk = diskText != null
       val text =
-        if (fromDisk) {
-          runCatching { jsonFile.readText() }.getOrNull().orEmpty()
+        if (diskText != null) {
+          diskText
         } else {
           try {
             val downloaded =
@@ -101,14 +110,16 @@ object RemoteBadgePacks {
       val parsedBadges = parsePackOrNull(text, dir)
       if (parsedBadges == null) {
         if (fromDisk) {
-          runCatching { jsonFile.delete() }
+          removeManifestIfUnchanged(jsonFile, text)
         }
         return@withContext emptyList()
       }
       if (!fromDisk) {
-        runCatching {
-          writeFileAtomically(jsonFile) { tempFile ->
-            tempFile.writeText(text)
+        synchronized(manifestLock) {
+          runCatching {
+            writeFileAtomically(jsonFile) { tempFile ->
+              tempFile.writeText(text)
+            }
           }
         }
       }
@@ -172,6 +183,17 @@ object RemoteBadgePacks {
       }
     } catch (_: Exception) {
       null
+    }
+
+  internal fun removeManifestIfUnchanged(manifestFile: File, invalidText: String): Boolean =
+    synchronized(manifestLock) {
+      val currentText =
+        runCatching { if (manifestFile.isFile) manifestFile.readText() else null }.getOrNull()
+      if (currentText == null || currentText != invalidText) {
+        false
+      } else {
+        runCatching { manifestFile.delete() }.getOrDefault(false)
+      }
     }
 
   internal fun writeFileAtomically(dest: File, writeTo: (File) -> Unit): Boolean {
