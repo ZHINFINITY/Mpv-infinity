@@ -173,6 +173,18 @@ class GestureTapPolicyTest {
     assertTrue(source.contains("pointerActiveForLongPress = false"))
   }
 
+  @Test
+  fun speedHoldRestoreDoesNotDependOnCompositionScope() {
+    val source = read("app/src/main/java/app/infinity/mpvz/ui/player/controls/GestureHandler.kt")
+    val restoreBlock =
+      source
+        .substringAfter("val restoreCommands = SpeedGesturePolicy.restore(originalSpeed, isSpeedLocked)")
+        .substringBefore("viewModel.playerUpdate.update { PlayerUpdates.None }")
+    assertTrue(restoreBlock.contains("restoreCommands.forEach { command ->"))
+    assertTrue(restoreBlock.contains("viewModel.setPlaybackSpeed(command.speed)"))
+    assertFalse(restoreBlock.contains("coroutineScope.launch"))
+  }
+
   private fun read(relativePath: String): String {
     var dir = File(System.getProperty("user.dir") ?: ".").absoluteFile
     repeat(4) {

@@ -1132,11 +1132,12 @@ fun GestureHandler(
                 hasSwipedEnough = false
                 if (!isSpeedLocked) {
                   // A single restore avoids rebuilding the MPV audio filter chain five times.
+                  // Restore synchronously: rememberCoroutineScope is cancelled when the
+                  // composition is disposed mid-hold, which would otherwise skip the restore
+                  // and leave playback stuck at HOLD_SPEED.
                   val restoreCommands = SpeedGesturePolicy.restore(originalSpeed, isSpeedLocked)
-                  coroutineScope.launch {
-                    restoreCommands.forEach { command ->
-                      viewModel.setPlaybackSpeed(command.speed)
-                    }
+                  restoreCommands.forEach { command ->
+                    viewModel.setPlaybackSpeed(command.speed)
                   }
                 }
                 viewModel.playerUpdate.update { PlayerUpdates.None }
