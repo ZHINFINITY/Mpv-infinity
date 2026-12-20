@@ -4,6 +4,7 @@ import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FilterInputStream
+import java.nio.file.Files
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -57,15 +58,39 @@ class EmbeddedLyricsExtractorTest {
       ),
     )
 
-    // Matching percent-encoded file:// URI against raw local file path preserves favoritePath.
+    // Matching percent-encoded file:// URI against raw local file path preserves distinct favoritePath.
     assertEquals(
-      "/storage/emulated/0/Music/My Song #1.mp3",
+      "/storage/emulated/0/Favorites/My Song #1.mp3",
       selectDurableLyricsMediaPathForLoadedTrack(
         rawPath = "/storage/emulated/0/Music/My Song #1.mp3",
         loadedPlayableUri = "file:///storage/emulated/0/Music/My%20Song%20%231.mp3",
-        itemPlayableUri = "/storage/emulated/0/Music/My Song #1.mp3",
-        itemOriginalUri = "/storage/emulated/0/Music/My Song #1.mp3",
-        itemFavoritePath = "/storage/emulated/0/Music/My Song #1.mp3",
+        itemPlayableUri = "/storage/emulated/0/Music/Other.mp3",
+        itemOriginalUri = "/storage/emulated/0/Music/Other.mp3",
+        itemFavoritePath = "/storage/emulated/0/Favorites/My Song #1.mp3",
+      ),
+    )
+
+    // SAF audiobook resolved to a readable filesystem path must not regress to unreadable content:// URI.
+    assertEquals(
+      "/storage/emulated/0/Audiobooks/Book/ch01.mp3",
+      selectDurableLyricsMediaPathForLoadedTrack(
+        rawPath = "/storage/emulated/0/Audiobooks/Book/ch01.mp3",
+        loadedPlayableUri = "/storage/emulated/0/Audiobooks/Book/ch01.mp3",
+        itemPlayableUri = "content://com.android.externalstorage.documents/tree/primary%3AAudiobooks/document/ch01.mp3",
+        itemOriginalUri = "content://com.android.externalstorage.documents/tree/primary%3AAudiobooks/document/ch01.mp3",
+        itemFavoritePath = null,
+      ),
+    )
+
+    // Non-file synthetic favoritePath must not clobber a readable local filesystem path.
+    assertEquals(
+      "/storage/emulated/0/Audiobooks/Book/ch01.mp3",
+      selectDurableLyricsMediaPathForLoadedTrack(
+        rawPath = "/storage/emulated/0/Audiobooks/Book/ch01.mp3",
+        loadedPlayableUri = "/storage/emulated/0/Audiobooks/Book/ch01.mp3",
+        itemPlayableUri = "/storage/emulated/0/Audiobooks/Book/ch01.mp3",
+        itemOriginalUri = "/storage/emulated/0/Audiobooks/Book/ch01.mp3",
+        itemFavoritePath = "jellyfin:item-99",
       ),
     )
 
@@ -80,6 +105,58 @@ class EmbeddedLyricsExtractorTest {
         itemFavoritePath = "/storage/emulated/0/Music/Song A.mp3",
       ),
     )
+
+    assertTrue(
+      isLoadedMediaPathMatchingPlaybackItem(
+        rawPath = "/storage/emulated/0/Music/Song A.mp3",
+        loadedPlayableUri = "file:///storage/emulated/0/Music/Song%20A.mp3",
+        itemPlayableUri = "content://media/external/audio/media/42",
+        itemOriginalUri = "content://media/external/audio/media/42",
+        itemFavoritePath = null,
+      ),
+    )
+    assertFalse(
+      isLoadedMediaPathMatchingPlaybackItem(
+        rawPath = "/storage/emulated/0/Movies/Episode B.mp4",
+        loadedPlayableUri = "/storage/emulated/0/Music/Song A.mp3",
+        itemPlayableUri = "content://media/external/audio/media/42",
+        itemOriginalUri = "content://media/external/audio/media/42",
+        itemFavoritePath = "/storage/emulated/0/Music/Song A.mp3",
+      ),
+    )
+  }
+
+  @Test
+  fun findLocalLrcFileReadsAdjacentSidecarForSafResolvedPathAndEncodedFileUri() {
+    val tempDir = Files.createTempDirectory("lyrics-sidecar-test").toFile()
+    try {
+      val bookDir = File(tempDir, "My Book #1").apply { mkdirs() }
+      val audioFile = File(bookDir, "chapter 01.mp3").apply { writeBytes(byteArrayOf(1, 2, 3)) }
+      File(bookDir, "chapter 01.lrc").writeText("[00:01.00]Chapter sidecar line\n")
+
+      val safContentUri =
+        "content://com.android.externalstorage.documents/tree/primary%3AMy%20Book%20%231/document/chapter%2001.mp3"
+      val durableSafPath =
+        selectDurableLyricsMediaPathForLoadedTrack(
+          rawPath = audioFile.absolutePath,
+          loadedPlayableUri = audioFile.absolutePath,
+          itemPlayableUri = safContentUri,
+          itemOriginalUri = safContentUri,
+          itemFavoritePath = null,
+        )
+      assertEquals(audioFile.absolutePath, durableSafPath)
+      val fromSafPath = EmbeddedLyricsExtractor.findLocalLrcFile(durableSafPath)
+      assertEquals("Chapter sidecar line", fromSafPath?.synced?.firstOrNull()?.line)
+
+      val encodedFileUri =
+        "file://${bookDir.absolutePath.replace(" ", "%20").replace("#", "%23")}/chapter%2001.mp3"
+      val fromEncodedUri = EmbeddedLyricsExtractor.findLocalLrcFile(encodedFileUri)
+      assertEquals("Chapter sidecar line", fromEncodedUri?.synced?.firstOrNull()?.line)
+
+      assertNull(EmbeddedLyricsExtractor.findLocalLrcFile(safContentUri))
+    } finally {
+      tempDir.deleteRecursively()
+    }
   }
 
   @Test
@@ -256,6 +333,7 @@ class EmbeddedLyricsExtractorTest {
     val loadFn =
       viewModel.substringAfter("fun loadLyricsForCurrentTrack(")
         .substringBefore("fun switchLyricsSource(")
+    assertMarkerBefore(loadFn, "matchingLoadedLyricsItem(rawPath)", "isAudioOnly.value || matchingQueueItem?.isDefinitelyAudioOnly() == true")
     assertTrue(loadFn.contains("LyricsLoadRequest(expectedGeneration, rawPath"))
     assertTrue(loadFn.contains("displayedLyricsTrack = expectedGeneration to rawPath"))
     val loadCommitBlock =
@@ -294,8 +372,18 @@ class EmbeddedLyricsExtractorTest {
       viewModel.substringAfter("fun translateLyrics(")
         .substringBefore("fun toggleLyricsTranslation(")
     assertTrue(translateFn.contains("val appliedTrack = displayedLyricsTrack ?: return"))
-    assertTrue(translateFn.contains("displayedLyricsEpoch != pending.displayedEpoch"))
-    assertTrue(translateFn.contains("lyricsTranslateOperationId != pending.translateOpId"))
+    assertTrue(translateFn.contains("displayedLyricsEpoch == pending.displayedEpoch"))
+    assertTrue(translateFn.contains("lyricsTranslateOperationId == pending.translateOpId"))
+    assertMarkerBefore(
+      translateFn,
+      "entryPath == pending.path &&",
+      "lyricsTranslationService.translateLyrics(",
+    )
+    assertMarkerBefore(
+      translateFn,
+      "PlaybackSession.state.value.generation == pending.expectedGeneration",
+      "lyricsTranslationService.translateLyrics(",
+    )
     assertMarkerBefore(translateFn, "start = CoroutineStart.LAZY", "lyricsTranslateJob = job")
     assertMarkerBefore(translateFn, "lyricsTranslateJob = job", "job.start()")
   }

@@ -1203,6 +1203,20 @@ class PlayerViewModel(
     }
   }
 
+  private fun matchingLoadedLyricsItem(rawPath: String): PlaybackItem? {
+    val target = PlaybackSession.state.value.loadedPlaybackTarget
+    val candidateItem = target?.item ?: PlaybackSession.queue.value.currentItem ?: return null
+    return candidateItem.takeIf { item ->
+      app.infinity.mpvz.utils.media.isLoadedMediaPathMatchingPlaybackItem(
+        rawPath = rawPath,
+        loadedPlayableUri = target?.playableUri,
+        itemPlayableUri = item.playableUri,
+        itemOriginalUri = item.originalUri,
+        itemFavoritePath = item.favoritePath,
+      )
+    }
+  }
+
   private fun resolveDurableLyricsMediaPath(rawPath: String): String {
     val target = PlaybackSession.state.value.loadedPlaybackTarget
     val candidateItem = target?.item ?: PlaybackSession.queue.value.currentItem
@@ -1296,8 +1310,8 @@ class PlayerViewModel(
     val rawPath = PlaybackSession.getPropertyString("path") ?: PlaybackSession.getPropertyString("stream-open-filename") ?: return
     if (rawPath.isBlank()) return
 
-    val currentQueueItem = PlaybackSession.queue.value.currentItem
-    val isAudioTrack = isAudioOnly.value || currentQueueItem?.isDefinitelyAudioOnly() == true
+    val matchingQueueItem = matchingLoadedLyricsItem(rawPath)
+    val isAudioTrack = isAudioOnly.value || matchingQueueItem?.isDefinitelyAudioOnly() == true
     if (!forceRefresh && !isAudioTrack) {
       synchronized(lyricsOperationLock) {
         val belongsToCurrentTrack =
@@ -1717,9 +1731,33 @@ class PlayerViewModel(
     launchLyricsTranslation(pending)
   }
 
+  private fun isPendingTranslationOwnerLocked(pending: PendingLyricsTranslation): Boolean =
+    displayedLyricsEpoch == pending.displayedEpoch &&
+      lyricsTranslateOperationId == pending.translateOpId
+
+  private fun clearTranslatingIfPendingOwner(pending: PendingLyricsTranslation) {
+    synchronized(lyricsOperationLock) {
+      if (isPendingTranslationOwnerLocked(pending)) {
+        lyricsUiState.value = lyricsUiState.value.copy(isTranslating = false)
+      }
+    }
+  }
+
   private fun launchLyricsTranslation(pending: PendingLyricsTranslation) {
     val job =
       viewModelScope.launch(context = Dispatchers.IO, start = CoroutineStart.LAZY) {
+        val entryPath =
+          PlaybackSession.getPropertyString("path")
+            ?: PlaybackSession.getPropertyString("stream-open-filename")
+        val isEntryCurrent =
+          entryPath == pending.path &&
+            PlaybackSession.state.value.generation == pending.expectedGeneration &&
+            synchronized(lyricsOperationLock) { isPendingTranslationOwnerLocked(pending) }
+        if (!isEntryCurrent) {
+          clearTranslatingIfPendingOwner(pending)
+          return@launch
+        }
+
         val outcome = lyricsTranslationService.translateLyrics(
           lyrics = pending.baseLyrics,
           targetLanguage = pending.targetLang,
@@ -1730,23 +1768,13 @@ class PlayerViewModel(
         val stillCurrentPath = PlaybackSession.getPropertyString("path")
           ?: PlaybackSession.getPropertyString("stream-open-filename")
         if (stillCurrentPath != pending.path || PlaybackSession.state.value.generation != pending.expectedGeneration) {
-          synchronized(lyricsOperationLock) {
-            if (
-              displayedLyricsEpoch == pending.displayedEpoch &&
-              lyricsTranslateOperationId == pending.translateOpId
-            ) {
-              lyricsUiState.value = lyricsUiState.value.copy(isTranslating = false)
-            }
-          }
+          clearTranslatingIfPendingOwner(pending)
           return@launch
         }
 
         if (!outcome.isSuccessful) {
           synchronized(lyricsOperationLock) {
-            if (
-              displayedLyricsEpoch != pending.displayedEpoch ||
-              lyricsTranslateOperationId != pending.translateOpId
-            ) {
+            if (!isPendingTranslationOwnerLocked(pending)) {
               return@launch
             }
             if (PlaybackSession.state.value.generation != pending.expectedGeneration) {
@@ -1765,10 +1793,7 @@ class PlayerViewModel(
 
         val translated = outcome.lyrics
         synchronized(lyricsOperationLock) {
-          if (
-            displayedLyricsEpoch != pending.displayedEpoch ||
-            lyricsTranslateOperationId != pending.translateOpId
-          ) {
+          if (!isPendingTranslationOwnerLocked(pending)) {
             return@launch
           }
           if (PlaybackSession.state.value.generation != pending.expectedGeneration) {
@@ -1795,12 +1820,15 @@ class PlayerViewModel(
     val registered =
       synchronized(lyricsOperationLock) {
         if (
-          displayedLyricsEpoch == pending.displayedEpoch &&
-          lyricsTranslateOperationId == pending.translateOpId
+          isPendingTranslationOwnerLocked(pending) &&
+          PlaybackSession.state.value.generation == pending.expectedGeneration
         ) {
           lyricsTranslateJob = job
           true
         } else {
+          if (isPendingTranslationOwnerLocked(pending)) {
+            lyricsUiState.value = lyricsUiState.value.copy(isTranslating = false)
+          }
           false
         }
       }

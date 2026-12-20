@@ -74,6 +74,37 @@ private fun normalizeLyricsComparisonPath(path: String): String {
   return percentDecodeUtf8(localPath)
 }
 
+private fun isLocalFileMediaPath(path: String): Boolean {
+  val trimmed = path.trim()
+  return trimmed.startsWith("/") || trimmed.startsWith("file://", ignoreCase = true)
+}
+
+internal fun extractLocalFilesystemPath(mediaPath: String): String? {
+  val trimmed = mediaPath.trim()
+  if (trimmed.startsWith("/")) return trimmed
+  if (trimmed.startsWith("file://", ignoreCase = true)) {
+    return normalizeLyricsComparisonPath(trimmed).takeIf { it.startsWith("/") }
+  }
+  return null
+}
+
+internal fun isLoadedMediaPathMatchingPlaybackItem(
+  rawPath: String,
+  loadedPlayableUri: String?,
+  itemPlayableUri: String?,
+  itemOriginalUri: String?,
+  itemFavoritePath: String?,
+): Boolean {
+  val trimmedRaw = rawPath.trim()
+  if (trimmedRaw.isEmpty()) return false
+  val normalizedRaw = normalizeLyricsComparisonPath(trimmedRaw)
+  return sequenceOf(loadedPlayableUri, itemPlayableUri, itemOriginalUri, itemFavoritePath)
+    .mapNotNull { it?.trim()?.takeIf(String::isNotEmpty) }
+    .any { candidate ->
+      candidate == trimmedRaw || normalizeLyricsComparisonPath(candidate) == normalizedRaw
+    }
+}
+
 internal fun selectDurableLyricsMediaPathForLoadedTrack(
   rawPath: String,
   loadedPlayableUri: String?,
@@ -81,16 +112,32 @@ internal fun selectDurableLyricsMediaPathForLoadedTrack(
   itemOriginalUri: String?,
   itemFavoritePath: String?,
 ): String {
-  val trimmedRaw = rawPath.trim()
-  val normalizedRaw = normalizeLyricsComparisonPath(trimmedRaw)
   val matchesLoadedItem =
-    sequenceOf(loadedPlayableUri, itemPlayableUri, itemOriginalUri, itemFavoritePath)
-      .mapNotNull { it?.trim()?.takeIf(String::isNotEmpty) }
-      .any { candidate ->
-        candidate == trimmedRaw || normalizeLyricsComparisonPath(candidate) == normalizedRaw
-      }
+    isLoadedMediaPathMatchingPlaybackItem(
+      rawPath = rawPath,
+      loadedPlayableUri = loadedPlayableUri,
+      itemPlayableUri = itemPlayableUri,
+      itemOriginalUri = itemOriginalUri,
+      itemFavoritePath = itemFavoritePath,
+    )
   if (!matchesLoadedItem) return rawPath
-  return selectDurableLyricsMediaPath(itemFavoritePath, itemOriginalUri, rawPath) ?: rawPath
+
+  val trimmedRaw = rawPath.trim()
+  val preferredFavorite =
+    itemFavoritePath
+      ?.trim()
+      ?.takeIf { candidate ->
+        candidate.isNotEmpty() &&
+          !isEphemeralFdMediaPath(candidate) &&
+          (!isLocalFileMediaPath(trimmedRaw) || isLocalFileMediaPath(candidate))
+      }
+  if (preferredFavorite != null) return preferredFavorite
+
+  // Preserve readable local filesystem paths (e.g. SAF audiobooks resolved by openContentFd
+  // to a real local path) so findLocalLrcFile can probe adjacent .lrc sidecar files.
+  if (!isEphemeralFdMediaPath(trimmedRaw)) return rawPath
+
+  return selectDurableLyricsMediaPath(itemOriginalUri, itemPlayableUri, rawPath) ?: rawPath
 }
 
 object EmbeddedLyricsExtractor {
@@ -148,11 +195,7 @@ object EmbeddedLyricsExtractor {
     try {
       val activeRetriever = MediaMetadataRetriever()
       retriever = activeRetriever
-      val cleanPath = when {
-        mediaPath.startsWith("file://") -> mediaPath.removePrefix("file://")
-        mediaPath.startsWith("content://") -> null
-        else -> mediaPath
-      }
+      val cleanPath = extractLocalFilesystemPath(mediaPath)
 
       if (cleanPath != null) {
         activeRetriever.setDataSource(cleanPath)
@@ -242,17 +285,15 @@ object EmbeddedLyricsExtractor {
 
   private fun findLyricsDirectlyFromMedia(context: Context, mediaPath: String): String? {
     return runCatching {
-      val cleanPath = when {
-        mediaPath.startsWith("file://") -> mediaPath.removePrefix("file://")
-        mediaPath.startsWith("content://") -> null
-        else -> mediaPath
-      }
+      val cleanPath = extractLocalFilesystemPath(mediaPath)
       val inputStream = if (cleanPath != null) {
         val file = File(cleanPath)
         if (!file.exists() || !file.canRead()) return null
         file.inputStream()
+      } else if (mediaPath.trim().startsWith("content://", ignoreCase = true)) {
+        context.contentResolver.openInputStream(Uri.parse(mediaPath.trim()))
       } else {
-        context.contentResolver.openInputStream(Uri.parse(mediaPath))
+        null
       }
       inputStream?.use { extractLyricsFromStream(it) }
     }.getOrNull()
@@ -377,9 +418,9 @@ object EmbeddedLyricsExtractor {
     return null
   }
 
-  private fun findLocalLrcFile(mediaPath: String): Lyrics? {
+  internal fun findLocalLrcFile(mediaPath: String): Lyrics? {
     return try {
-      val cleanPath = mediaPath.removePrefix("file://")
+      val cleanPath = extractLocalFilesystemPath(mediaPath) ?: return null
       val audioFile = File(cleanPath)
       if (!audioFile.exists()) return null
 
