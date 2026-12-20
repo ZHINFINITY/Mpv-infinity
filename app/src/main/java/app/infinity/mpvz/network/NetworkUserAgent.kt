@@ -21,7 +21,7 @@ object NetworkUserAgent {
     context: Context,
     customUserAgent: String? = null,
   ): String {
-    customUserAgent?.trim()?.takeIf(String::isNotEmpty)?.let { return it }
+    UserAgentSanitizer.sanitize(customUserAgent).takeIf(String::isNotEmpty)?.let { return it }
     cachedWebViewUserAgent?.let { return it }
 
     if (Looper.myLooper() == Looper.getMainLooper()) {

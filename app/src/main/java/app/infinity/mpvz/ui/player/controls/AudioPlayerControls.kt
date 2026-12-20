@@ -1127,6 +1127,8 @@ fun AudioPlayerControls(
   )
 
   val currentArtworkUri = if (isRadio) radioPresentation.artworkUri else sourceArtworkUri
+  // mpv reports descriptor-loaded local files as fd:// or fdclose://, which no retriever can
+  // reopen; prefer the queue item's content:// or file:// source for embedded artwork instead.
   val durableAudioSource =
     MusicArtworkPolicy.selectDurableTrackSource(
       currentMediaSource?.takeIf { isAudiobook },

@@ -32,7 +32,7 @@ class ReferenceUiRollbackContractTest {
       // Mpv-infinity aspect-recovery follow-up: decoder changes can retry the remembered failed video track.
       // Local playback follow-up: suppress local-startup false buffering until the first frame while retaining remote cache stalls.
       // Native follow-up: loading-ahead does not show a buffering spinner while Media3 is playing.
-      "app/src/main/java/app/infinity/mpvz/ui/player/controls/PlayerControls.kt" to "c5745ca27c32b1254dd71c9b5cfc0be72d4e1f3420a69933d630690fb91234a1" /* Badge size and mpv named-color parser updates; translated overlay removed with the old cue translator; repeat/shuffle overlay reflects the real session state */,
+      "app/src/main/java/app/infinity/mpvz/ui/player/controls/PlayerControls.kt" to "b8f3a9453879686d0792ad6d10ff37c98bf7a72cfffe47221398271af618d7f7" /* Badge size and mpv named-color parser updates; translated overlay removed with the old cue translator; repeat/shuffle overlay reflects the real session state; compact lock button replaces the slide-to-unlock pill; statistics overlay raises gpu-next log level only while visible */,
       // Owner follow-up: music uses its legacy visual rail while video retains the global-glass path.
       "app/src/main/java/app/infinity/mpvz/ui/player/controls/components/Seekbar.kt" to "5e3cbc03be3aa7b35f464e0ee313615192d8d1cdcfbc7e8a819b7a6c2331843c",
       // Build 1910: shared rimLight/thick-surface routing is intentionally owned by this stream.
@@ -41,7 +41,7 @@ class ReferenceUiRollbackContractTest {
       // Accessibility follow-up: shared press, slider, and lens feedback respects reduced motion.
       // UI follow-up: density-aware tick-dot spacing keeps dense slider marks distinct.
       // Device-support follow-up: shared player glass is disabled when the device cannot support it.
-      "app/src/main/java/app/infinity/mpvz/ui/player/controls/components/GlassControls.kt" to "589995f4a16d83f78803f173b86dcd05931f6cdba434bceccaed706bdeac304a" /* mpvRx-style 3D switch thumb: GlassSwitchDepthPolicy rocks the thumb on its pressed edge (rotationX/scaleY spring). Toggle feedback: haptic on/off. The checked-state accent halo, spring scale pop and translucent accent track tint were reverted: they drew a coloured circle around the thumb and the on state now reads from the lens thumb alone. */,
+      "app/src/main/java/app/infinity/mpvz/ui/player/controls/components/GlassControls.kt" to "ca3af291f5159cc43c523030881a7823a41c7467fd822d9a8761bfb2af3ee998" /* playerGlassPane gains drawRim=false so the volume/brightness level pill draws no border; mpvRx-style 3D switch thumb: GlassSwitchDepthPolicy rocks the thumb on its pressed edge (rotationX/scaleY spring). Toggle feedback: haptic on/off. The checked-state accent halo, spring scale pop and translucent accent track tint were reverted: they drew a coloured circle around the thumb and the on state now reads from the lens thumb alone. */,
       // Build 1910: player sheets opt into the centralized inner thickness bands.
       // Build 1910 integration: edge-attached landscape sheets draw one rim on the asymmetric shape.
       // mpvRx mini-player port: extracted PlayerSheetDragHandle (slim centered bar) for the remodeled mini player.

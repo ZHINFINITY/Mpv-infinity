@@ -551,6 +551,8 @@ fun FileSystemBrowserScreen(path: String? = null) {
                 } else {
                   "Search in ${breadcrumbs.lastOrNull()?.name ?: "folder"}..."
                 },
+                maxLines = 1,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
               )
             },
             leadingIcon = {

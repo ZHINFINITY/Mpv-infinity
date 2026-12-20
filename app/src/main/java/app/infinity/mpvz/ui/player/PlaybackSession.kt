@@ -15,6 +15,7 @@ import android.os.Looper
 import android.util.Log
 import android.view.Surface
 import app.infinity.mpvz.data.network.proxy.HlsStreamingProxy
+import java.io.File
 import app.infinity.mpvz.data.network.proxy.DirectLinkProxy
 import app.infinity.mpvz.data.network.proxy.NetworkStreamingProxy
 import app.infinity.mpvz.domain.archive.ZipArchiveMedia
@@ -517,6 +518,9 @@ object PlaybackSession : MPVLib.EventObserver {
           retiringCore = false
           activeCoreConfigurationKey = coreConfigurationKey
           updateState { it.copy(phase = PlaybackPhase.IDLE, paused = true, error = null) }
+          MpvFlowLogConfig.currentMessageLevelOption()?.let { policy ->
+            setIntegrationOptionString("msg-level", policy)
+          }
         }
         true
       } catch (error: Throwable) {
@@ -793,6 +797,35 @@ object PlaybackSession : MPVLib.EventObserver {
   fun clearQueue() {
     replaceQueue(emptyList(), -1)
   }
+
+  /**
+   * Attaches album art discovered after an item was queued (for example embedded artwork extracted
+   * from a local file). Only fills items that still have no artwork so playlist, database and
+   * launch artwork is never replaced.
+   */
+  fun updateItemArtwork(
+    stableId: String,
+    artworkUri: String,
+  ): Boolean =
+    nativeLock.withLock {
+      val artwork = artworkUri.takeIf { it.isNotBlank() } ?: return@withLock false
+      val queue = _queue.value
+      var updated = false
+      val items =
+        queue.items.map { item ->
+          if (item.stableId == stableId && item.artworkUri.isNullOrBlank()) {
+            updated = true
+            item.copy(artworkUri = artwork)
+          } else {
+            item
+          }
+        }
+      if (!updated) return@withLock false
+      val next = queue.copy(items = items)
+      _queue.value = next
+      updateState { it.copy(currentItem = next.currentItem) }
+      true
+    }
 
   fun moveQueueItem(
     from: Int,
@@ -1458,6 +1491,19 @@ object PlaybackSession : MPVLib.EventObserver {
     }
 
   fun commandNode(vararg command: String): MPVNode? = withCore(null) { MPVLib.commandNode(*command) }
+
+  /**
+   * Loads a generated custom-button script into the process-wide core. mpv has no command to
+   * unload a script client, so every load adds a new client; superseded clients are made inert by
+   * the instance-version guard inside the generated script. The core is reused across player
+   * sessions, so a fresh load per session still replaces the active handler.
+   */
+  fun loadCustomButtonScript(file: File): Boolean =
+    withReadyCore(false) {
+      val clientId =
+        runCatching { MPVLib.commandNode("load-script", file.absolutePath)?.get("client_id")?.asInt() }.getOrNull()
+      clientId != null && clientId > 0
+    }
 
   fun observeProperty(
     property: String,

@@ -789,7 +789,13 @@ object CodecCapabilitiesScreen : Screen {
               onQueryChange = { searchQuery = it },
               onSearch = {},
               windowInsets = androidx.compose.foundation.layout.WindowInsets(0.dp),
-              placeholder = { Text(stringResource(R.string.pref_codecs_search_placeholder)) },
+              placeholder = {
+                Text(
+                  stringResource(R.string.pref_codecs_search_placeholder),
+                  maxLines = 1,
+                  overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                )
+              },
               leadingIcon = {
                 Icon(
                   imageVector = Icons.RoundedFilled.Search,

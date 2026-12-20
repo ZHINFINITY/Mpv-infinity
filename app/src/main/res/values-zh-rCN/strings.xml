@@ -15,6 +15,8 @@
   <string name="player_interpolation_target_fps">目标帧率</string>
   <string name="toast_interpolation_pending_next_playback">插帧更改将延迟到下次播放：此后端没有安全的实时选项 API；当前播放未重启。</string>
   <string name="toast_interpolation_pending_next_playback_reason">将延迟到下次播放：此后端没有安全的实时选项 API；当前播放未重启。</string>
+  <string name="toast_hwplus_requires_vulkan">为 HW+ 启用 Vulkan</string>
+  <string name="toast_hwplus_unsupported_build">此版本不支持 HW+</string>
   <string name="toast_interpolation_pending_native_sink">将延迟到下次播放：本次会话无法使用 Native Vulkan 流接收器；当前播放未重启。</string>
   <string name="toast_interpolation_applied_live">已更新当前播放的插帧设置。</string>
   <string name="player_interpolation_next_playback_note">当 Native Vulkan 的流接收器已处于活动状态时，会实时更新本次播放。MPV 或不可用的 Native 接收器会将更改保存到下次播放，且不会重启。</string>
@@ -919,6 +921,7 @@
   <string name="torrent_picker_episode_label">第 %1$d 季 • 第 %2$d 集</string>
   <string name="torrent_picker_single_episode_label">第 %1$d 集</string>
   <string name="pref_manage_scripts_summary_disabled">请先设置存储位置并启用脚本</string>
+  <string name="pref_manage_scripts_summary_all">所有脚本均已启用</string>
   <string name="pref_manage_scripts_summary_none">没有启用的脚本</string>
   <string name="pref_manage_scripts_summary_singular">已启用 1 个脚本</string>
   <string name="pref_manage_scripts_summary_plural">已启用 %1$d 个脚本</string>

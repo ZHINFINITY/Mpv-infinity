@@ -130,6 +130,7 @@ enum FlowDiagnosticBit : uint64_t {
     DIAG_SYNC_BACKPRESSURE = 1ull << 18,
     DIAG_OUTPUT_STORAGE_READY = 1ull << 19,
     DIAG_OUTPUT_STORAGE_FALLBACK = 1ull << 20,
+    DIAG_SYNC_SUMMARY = 1ull << 21,
 };
 
 enum EglDiagnosticBit : uint32_t {
@@ -192,6 +193,9 @@ const char *placeboLogLevelName(enum pl_log_level level) {
 }
 
 void placeboLogCallback(void *, enum pl_log_level level, const char *message) {
+    // Direct flow_log/optical_log/qcom_log calls bypass libplacebo's own log_level filter.
+    if (level > PL_LOG_INFO)
+        return;
     const int priority = level <= PL_LOG_ERR ? ANDROID_LOG_ERROR
         : level == PL_LOG_WARN ? ANDROID_LOG_WARN : ANDROID_LOG_INFO;
     logFlow(priority,
@@ -358,7 +362,7 @@ void logSyncSummaryIfReady(FlowContext *context) {
     if (!context || context->syncOperationsSinceSummary < 120)
         return;
     context->syncOperationsSinceSummary = 0;
-    logFlow(ANDROID_LOG_INFO,
+    logFlowOnce(context, DIAG_SYNC_SUMMARY, ANDROID_LOG_INFO,
             "MPVFLOW_DIAGNOSTIC component=native-media3 event=sync_handoff_summary "
             "mode=%s async_release=%llu async_hold=%llu fallback_release=%llu "
             "fallback_hold=%llu cpu_sync_wait_count=%llu cpu_sync_wait_total_ms=%.3f "

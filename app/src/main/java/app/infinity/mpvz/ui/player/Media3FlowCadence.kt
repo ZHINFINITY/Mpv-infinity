@@ -1,6 +1,7 @@
 package app.infinity.mpvz.ui.player
 
 import java.util.ArrayDeque
+import kotlin.math.abs
 import kotlin.math.floor
 import kotlin.math.roundToLong
 
@@ -138,6 +139,29 @@ internal object Media3FlowCadence {
         wallDeltaUs.coerceAtLeast(0.0) > maxLookAheadUs.toDouble()
     ) return null
     return nowNs
+  }
+
+  /** True when a speed change alters the media-time-per-tick ratio enough to require re-anchoring. */
+  fun shouldReanchorCadenceForSpeedChange(previousSpeed: Float, nextSpeed: Float): Boolean {
+    if (!previousSpeed.isFinite() || !nextSpeed.isFinite() || previousSpeed <= 0f || nextSpeed <= 0f) {
+      return false
+    }
+    return abs(previousSpeed - nextSpeed) > 1e-4f
+  }
+
+  /** Projects a playback clock anchor forward to [nowElapsedUs] at [speed] before changing speed. */
+  fun projectClockPositionUs(
+    clockPositionUs: Long,
+    clockElapsedUs: Long,
+    nowElapsedUs: Long,
+    speed: Float,
+    running: Boolean,
+  ): Long? {
+    if (clockElapsedUs <= 0L || !speed.isFinite() || speed <= 0f) return null
+    val elapsedSinceClockUs =
+      if (running && nowElapsedUs >= clockElapsedUs) nowElapsedUs - clockElapsedUs else 0L
+    val elapsedMediaUs = (elapsedSinceClockUs.toDouble() * speed.toDouble()).roundToLong()
+    return checkedAdd(clockPositionUs, elapsedMediaUs)
   }
 
   /** Returns the newest source-frame index that is not ahead of [targetPtsUs], or null if none is due. */

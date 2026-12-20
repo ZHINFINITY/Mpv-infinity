@@ -141,7 +141,6 @@ import kotlin.math.roundToInt
 import kotlin.properties.ReadOnlyProperty
 import kotlin.random.Random
 import kotlin.reflect.KProperty
-import java.util.UUID
 import kotlinx.coroutines.CancellationException
 
 enum class AutoCropState {
@@ -151,13 +150,6 @@ enum class AutoCropState {
   NO_BARS,
   UNSUPPORTED,
   ERROR,
-}
-
-internal object CustomButtonScriptInstancePolicy {
-  private val processToken = UUID.randomUUID().toString()
-  private val instanceSequence = AtomicLong(0L)
-
-  fun versionToken(generation: Long): String = "$processToken-instance-$generation-${instanceSequence.incrementAndGet()}"
 }
 
 internal object CustomButtonScriptFilePolicy {
@@ -1074,6 +1066,7 @@ class PlayerViewModel(
   val equalizerState = MutableStateFlow(restoreEqualizerState())
   private val audioEqualizerManager = AudioEqualizerManager()
   private var equalizerMpvDebounceJob: Job? = null
+  private var lastAppliedAppAfFilters: List<String> = emptyList()
 
   private fun restoreEqualizerState(): EqualizerState =
     EqualizerState(
@@ -1119,6 +1112,7 @@ class PlayerViewModel(
   val lyricsUiState = MutableStateFlow(LyricsUiState())
 
   private data class LyricsLoadRequest(
+    val trackId: String,
     val path: String,
     val title: String,
     val artist: String,
@@ -1189,6 +1183,19 @@ class PlayerViewModel(
     val path = PlaybackSession.getPropertyString("path") ?: PlaybackSession.getPropertyString("stream-open-filename") ?: return
     if (path.isBlank()) return
 
+    // mpv reports descriptor-loaded local files (content:// opened by a file manager) as
+    // fd:// or fdclose://N, which is only unique for the current load. Key the track identity
+    // on the queue item's stable id and real URI so a new song is never treated as the same
+    // track and served the previous song's lyrics.
+    val sessionItem = PlaybackSession.state.value.currentItem ?: PlaybackSession.queue.value.currentItem
+    val lyricsMediaPath =
+      when {
+        path.startsWith("fd://") || path.startsWith("fdclose://") ->
+          sessionItem?.originalUri?.takeIf { it.isNotBlank() } ?: sessionItem?.playableUri?.takeIf { it.isNotBlank() } ?: path
+        else -> path
+      }
+    val trackId = sessionItem?.stableId ?: lyricsMediaPath
+
     val title = currentMediaTitle.takeIf { it.isNotBlank() }
       ?: PlaybackSession.getPropertyString("metadata/by-key/Title")
       ?: PlaybackSession.getPropertyString("media-title")
@@ -1200,11 +1207,11 @@ class PlayerViewModel(
       ?: ""
 
     val duration = PlaybackSession.getPropertyInt("duration") ?: 0
-    val request = LyricsLoadRequest(path, title, artist, duration)
+    val request = LyricsLoadRequest(trackId, lyricsMediaPath, title, artist, duration)
     if (!forceRefresh && request == lastLyricsLoadRequest) return
     lastLyricsLoadRequest = request
 
-    lyricsUiState.value = lyricsUiState.value.copy(isLoading = true, errorMessage = null, syncOffsetMs = 0)
+    lyricsUiState.value = LyricsUiState(isLoading = true)
 
     // Cancel any in-flight lyrics load/translate for the previous track, otherwise a slow
     // fetch for the old song can resolve after the new song's fetch and overwrite it with
@@ -1214,7 +1221,7 @@ class PlayerViewModel(
 
     lyricsLoadJob = viewModelScope.launch(Dispatchers.IO) {
       val result = lyricsRepository.loadLyricsForTrack(
-        mediaPath = path,
+        mediaPath = lyricsMediaPath,
         title = title,
         artist = artist,
         durationSeconds = duration,
@@ -1223,9 +1230,11 @@ class PlayerViewModel(
 
       // The track may have changed again while this fetch was in-flight; only apply the
       // result if we're still on the same track (extra guard on top of job cancellation).
-      val stillCurrentPath = PlaybackSession.getPropertyString("path")
-        ?: PlaybackSession.getPropertyString("stream-open-filename")
-      if (stillCurrentPath != path) return@launch
+      val stillCurrentTrackId =
+        (PlaybackSession.state.value.currentItem ?: PlaybackSession.queue.value.currentItem)?.stableId
+          ?: PlaybackSession.getPropertyString("path")
+          ?: PlaybackSession.getPropertyString("stream-open-filename")
+      if (stillCurrentTrackId != trackId) return@launch
 
       val activeIndex = app.infinity.mpvz.utils.media.LyricsUtils.getActiveLineIndex(
         syncedLines = result.activeLyrics?.synced,
@@ -1261,6 +1270,16 @@ class PlayerViewModel(
     val path = PlaybackSession.getPropertyString("path") ?: PlaybackSession.getPropertyString("stream-open-filename") ?: return
     if (path.isBlank()) return
 
+    // Resolve to the same per-track media path loadLyricsForCurrentTrack used, otherwise the
+    // cache lookup misses for descriptor-loaded local files (fd:// / fdclose://).
+    val sessionItem = PlaybackSession.state.value.currentItem ?: PlaybackSession.queue.value.currentItem
+    val lyricsMediaPath =
+      when {
+        path.startsWith("fd://") || path.startsWith("fdclose://") ->
+          sessionItem?.originalUri?.takeIf { it.isNotBlank() } ?: sessionItem?.playableUri?.takeIf { it.isNotBlank() } ?: path
+        else -> path
+      }
+
     val current = lyricsUiState.value
     val autoTranslate = audioPreferences.lyricsAutoTranslate.get()
     val defaultTargetLang = audioPreferences.lyricsTargetLanguage.get().ifBlank { "en" }
@@ -1285,7 +1304,7 @@ class PlayerViewModel(
           ?: ""
         val duration = PlaybackSession.getPropertyInt("duration") ?: 0
 
-        val online = lyricsRepository.fetchOnlineLyrics(title, artist, duration)
+        val online = lyricsRepository.fetchOnlineLyrics(title, artist, duration, mediaPath = lyricsMediaPath)
 
         val updatedSources = (current.availableSources + app.infinity.mpvz.domain.lyrics.LyricsSourceType.ONLINE).distinct()
         val activeLyrics = online ?: current.embeddedLyrics
@@ -1314,7 +1333,7 @@ class PlayerViewModel(
       return
     }
 
-    val updatedResult = lyricsRepository.switchSource(path, sourceType)
+    val updatedResult = lyricsRepository.switchSource(lyricsMediaPath, sourceType)
     if (updatedResult != null) {
       val activeLyrics = updatedResult.activeLyrics
       val activeIndex = app.infinity.mpvz.utils.media.LyricsUtils.getActiveLineIndex(
@@ -1540,7 +1559,10 @@ class PlayerViewModel(
       }
     }
 
-    val afString = filterList.joinToString(",")
+    val appFilters = filterList.flatMap { AudioFilterMergePolicy.splitFilters(it) }
+    val currentAf = runCatching { PlaybackSession.getPropertyString("af") }.getOrNull()
+    val afString = AudioFilterMergePolicy.merge(appFilters, currentAf, lastAppliedAppAfFilters)
+    lastAppliedAppAfFilters = appFilters
     PlaybackSession.setPropertyString("af", afString)
   }
 
@@ -1919,6 +1941,7 @@ class PlayerViewModel(
   private val customButtonsLoadMutex = Mutex()
   private val customButtonFilesMutex = Mutex()
   private val customButtonScriptsLock = Any()
+  private val loadedCustomButtonScriptVersions = mutableMapOf<CustomButtonScriptLanguage, String>()
   private val customButtonSetupGeneration = AtomicLong(0L)
 
   private data class CustomButtonScriptsSnapshot(
@@ -2253,7 +2276,10 @@ class PlayerViewModel(
     scheduleAmbientUpdate(0)
     startMpvStateCollectors()
     isMpvReadyForCustomButtons = true
+    synchronized(customButtonScriptsLock) { loadedCustomButtonScriptVersions.clear() }
+    lastAppliedAppAfFilters = emptyList()
     if (customButtonsSetupComplete || customButtonsSetupJob?.isActive == true) {
+      loadPublishedCustomButtonsScriptsNow("mpv_core_initialized")
       reloadCustomButtonsScript("mpv_core_initialized")
     } else {
       setupCustomButtons()
@@ -2609,6 +2635,15 @@ class PlayerViewModel(
         customButtonScriptsSnapshot = CustomButtonScriptsSnapshot(nextGeneration, emptyMap(), emptyMap())
       }
     }
+    // Invalidate the previous generation's script client up front: until the regenerated
+    // script loads and sets its version property, a stale handler would still answer taps
+    // and long presses with the old command.
+    if (isMpvReadyForCustomButtons) {
+      synchronized(customButtonScriptsLock) {
+        customButtonScriptTargets.forEach(::deactivateCustomButtonsScript)
+        deactivateLegacyCustomButtonsScript()
+      }
+    }
     val jsonString = playerPreferences.customButtons.get()
     _customButtons.value = parseCustomButtonUiStates(jsonString)
     customButtonsSetupJob =
@@ -2670,36 +2705,32 @@ class PlayerViewModel(
 
           val generatedPaths = mutableMapOf<CustomButtonScriptLanguage, String>()
           val generatedVersions = mutableMapOf<CustomButtonScriptLanguage, String>()
-          val scriptsDir = File(appContext.filesDir, "scripts")
+          // Generated button scripts live outside the staged asset root: the mpv asset publish
+          // replaces `filesDir/scripts` wholesale, which used to wipe them before mpv could
+          // load them (mpvRx keeps its generated scripts in a separate directory too).
+          val scriptsDir = File(appContext.filesDir, "custom-button-scripts")
 
           customButtonFilesMutex.withLock {
             if (!isCurrentCustomButtonSetup(generation)) throw CancellationException("Superseded custom-button setup")
-            MpvAssetSetPublisher.withLivePathMutation(appContext.filesDir, listOf("scripts")) {
-              if (!scriptsDir.exists()) scriptsDir.mkdirs()
-            }
+            if (!scriptsDir.exists()) scriptsDir.mkdirs()
 
             scriptBodies.forEach { (language, bodyBuilder) ->
               if (!isCurrentCustomButtonSetup(generation)) throw CancellationException("Superseded custom-button setup")
               val rawScriptContent = bodyBuilder.toString()
               val target = customButtonScriptTargetsByLanguage[language]
               if (rawScriptContent.isNotBlank() && target != null) {
-                MpvAssetSetPublisher.withLivePathMutation(appContext.filesDir, listOf("scripts")) {
-                  if (!isCurrentCustomButtonSetup(generation)) throw CancellationException("Superseded custom-button setup")
-                  val scriptVersion = CustomButtonScriptInstancePolicy.versionToken(generation)
-                  val scriptContent = buildCustomButtonsScript(rawScriptContent, scriptVersion, target)
-                  val extension = target.fileName.substringAfterLast('.', "lua")
-                  val uniqueId = UUID.randomUUID().toString()
-                  val temporaryFile = File(scriptsDir, "custombuttons-${language.name.lowercase()}-$generation-$uniqueId.$extension.tmp")
-                  generatedFiles += temporaryFile
-                  temporaryFile.writeText(scriptContent)
-                  if (!isCurrentCustomButtonSetup(generation)) throw CancellationException("Superseded custom-button setup")
-                  val scriptFile = File(scriptsDir, "custombuttons-${language.name.lowercase()}-$generation-$uniqueId.$extension")
-                  if (!temporaryFile.renameTo(scriptFile)) throw java.io.IOException("Could not publish generated ${target.fileName}")
-                  generatedFiles.remove(temporaryFile)
-                  generatedFiles += scriptFile
-                  generatedPaths[language] = scriptFile.absolutePath
-                  generatedVersions[language] = scriptVersion
-                }
+                if (!isCurrentCustomButtonSetup(generation)) throw CancellationException("Superseded custom-button setup")
+                // The mpv core is reused across player sessions and keeps loaded scripts alive.
+                // Key the version on the script content so an unchanged script is loaded once and
+                // keeps its timers and state across sessions; a new content hash loads a fresh
+                // client whose version property makes the superseded client's callbacks inert.
+                val scriptVersion = rawScriptContent.md5()
+                val scriptContent = buildCustomButtonsScript(rawScriptContent, scriptVersion, target)
+                val scriptFile = File(scriptsDir, target.fileName)
+                if (!scriptFile.isFile || scriptFile.readText() != scriptContent) scriptFile.writeText(scriptContent)
+                generatedFiles += scriptFile
+                generatedPaths[language] = scriptFile.absolutePath
+                generatedVersions[language] = scriptVersion
               }
             }
 
@@ -2716,13 +2747,11 @@ class PlayerViewModel(
             }
             if (!published) throw CancellationException("Superseded custom-button setup")
             deleteCustomButtonsScriptFiles(activePaths = publishedPaths.values.toSet())
-            withContext(Dispatchers.Main) {
-              synchronized(customButtonScriptsLock) {
-                if (isCurrentCustomButtonSetup(generation)) {
-                  customButtonScriptTargets
-                    .filter { it.language !in publishedPaths.keys }
-                    .forEach(::deactivateCustomButtonsScript)
-                }
+            synchronized(customButtonScriptsLock) {
+              if (isCurrentCustomButtonSetup(generation)) {
+                customButtonScriptTargets
+                  .filter { it.language !in publishedPaths.keys }
+                  .forEach(::deactivateCustomButtonsScript)
               }
             }
             if (!isCurrentCustomButtonSetup(generation)) throw CancellationException("Superseded custom-button setup")
@@ -2731,19 +2760,16 @@ class PlayerViewModel(
               if (isMpvReadyForCustomButtons) {
                 customButtonsLoadMutex.withLock {
                   if (!isCurrentCustomButtonSetup(generation)) throw CancellationException("Superseded custom-button setup")
-                  withContext(Dispatchers.Main) {
-                    synchronized(customButtonScriptsLock) {
-                      if (isCurrentCustomButtonSetup(generation)) deactivateLegacyCustomButtonsScript()
-                    }
+                  synchronized(customButtonScriptsLock) {
+                    if (isCurrentCustomButtonSetup(generation)) deactivateLegacyCustomButtonsScript()
                   }
                   if (!isCurrentCustomButtonSetup(generation)) throw CancellationException("Superseded custom-button setup")
                   publishedPaths.forEach { (language, scriptPath) ->
                     if (!isCurrentCustomButtonSetup(generation)) throw CancellationException("Superseded custom-button setup")
                     val target = customButtonScriptTargetsByLanguage[language] ?: return@forEach
-                    val loaded = withContext(Dispatchers.Main) {
-                      synchronized(customButtonScriptsLock) {
-                        if (isCurrentCustomButtonSetup(generation)) loadCustomButtonsScript(File(scriptPath), target) else false
-                      }
+                    val version = publishedVersions[language].orEmpty()
+                    val loaded = synchronized(customButtonScriptsLock) {
+                      if (isCurrentCustomButtonSetup(generation)) loadCustomButtonsScript(File(scriptPath), target, version) else false
                     }
                     if (!loaded && isCurrentCustomButtonSetup(generation)) {
                       android.util.Log.w("PlayerViewModel", "Failed to load ${target.fileName}")
@@ -2755,12 +2781,10 @@ class PlayerViewModel(
               }
             } else {
               deleteCustomButtonsScriptFiles()
-              withContext(Dispatchers.Main) {
-                synchronized(customButtonScriptsLock) {
-                  if (isCurrentCustomButtonSetup(generation)) {
-                    customButtonScriptTargets.forEach(::deactivateCustomButtonsScript)
-                    deactivateLegacyCustomButtonsScript()
-                  }
+              synchronized(customButtonScriptsLock) {
+                if (isCurrentCustomButtonSetup(generation)) {
+                  customButtonScriptTargets.forEach(::deactivateCustomButtonsScript)
+                  deactivateLegacyCustomButtonsScript()
                 }
               }
             }
@@ -2768,6 +2792,12 @@ class PlayerViewModel(
           synchronized(customButtonScriptsLock) {
             if (!isCurrentCustomButtonSetup(generation)) throw CancellationException("Superseded custom-button setup")
             customButtonsSetupComplete = true
+          }
+          // The core can become ready while this setup was writing the generated scripts.
+          // Without this reload the deferred scripts would never be loaded, because
+          // onMpvCoreInitialized already saw setup as in-flight and skipped its own reload.
+          if (isMpvReadyForCustomButtons && customButtonScriptsSnapshot.paths.isNotEmpty()) {
+            reloadCustomButtonsScript("custom_buttons_setup_completed_after_core_ready")
           }
         } catch (cancelled: CancellationException) {
           throw cancelled
@@ -2777,9 +2807,12 @@ class PlayerViewModel(
           }
         } finally {
           if (generatedFiles.isNotEmpty()) {
-            MpvAssetSetPublisher.withLivePathMutation(appContext.filesDir, listOf("scripts")) {
+            // A superseded setup can race a newer one that is still writing its files: hold the
+            // file mutex and only remove orphans the live snapshot does not reference.
+            customButtonFilesMutex.withLock {
+              val referencedPaths = customButtonScriptsSnapshot.paths.values.toSet()
               generatedFiles.forEach { file ->
-                if (customButtonScriptsSnapshot.paths.values.none { it == file.absolutePath }) {
+                if (file.absolutePath !in referencedPaths) {
                   runCatching { file.delete() }
                 }
               }
@@ -2792,6 +2825,33 @@ class PlayerViewModel(
   private fun isCurrentCustomButtonSetup(generation: Long): Boolean =
     customButtonSetupGeneration.get() == generation
 
+  private fun loadPublishedCustomButtonsScriptsNow(reason: String) {
+    val scriptsSnapshot = customButtonScriptsSnapshot
+    val scriptPaths = scriptsSnapshot.paths
+    if (scriptPaths.isEmpty() || !isCurrentCustomButtonSetup(scriptsSnapshot.generation)) return
+    if (!customButtonsLoadMutex.tryLock()) return
+    try {
+      if (!isMpvReadyForCustomButtons) return
+      if (!isCurrentCustomButtonSetup(scriptsSnapshot.generation)) return
+      synchronized(customButtonScriptsLock) {
+        if (!isCurrentCustomButtonSetup(scriptsSnapshot.generation)) return
+        deactivateLegacyCustomButtonsScript()
+        for ((language, scriptPath) in scriptPaths) {
+          val target = customButtonScriptTargetsByLanguage[language] ?: continue
+          val file = File(scriptPath)
+          if (!file.exists()) continue
+          val version = scriptsSnapshot.versions[language].orEmpty()
+          val loaded = loadCustomButtonsScript(file, target, version)
+          if (!loaded) {
+            android.util.Log.w("PlayerViewModel", "${target.fileName} load failed during $reason")
+          }
+        }
+      }
+    } finally {
+      customButtonsLoadMutex.unlock()
+    }
+  }
+
   private fun reloadCustomButtonsScript(reason: String) {
     if (!isMpvReadyForCustomButtons) return
 
@@ -2802,26 +2862,14 @@ class PlayerViewModel(
         val scriptPaths = scriptsSnapshot.paths
         if (scriptPaths.isEmpty() || !isCurrentCustomButtonSetup(scriptsSnapshot.generation)) return@withLock
 
-        withContext(Dispatchers.Main) {
-          synchronized(customButtonScriptsLock) {
-            if (isCurrentCustomButtonSetup(scriptsSnapshot.generation)) deactivateLegacyCustomButtonsScript()
-          }
+        synchronized(customButtonScriptsLock) {
+          if (isCurrentCustomButtonSetup(scriptsSnapshot.generation)) deactivateLegacyCustomButtonsScript()
         }
         if (!isCurrentCustomButtonSetup(scriptsSnapshot.generation)) return@withLock
 
         for ((language, scriptPath) in scriptPaths) {
           val target = customButtonScriptTargetsByLanguage[language] ?: continue
           if (!isCurrentCustomButtonSetup(scriptsSnapshot.generation)) return@withLock
-          val expectedVersion = scriptsSnapshot.versions[language] ?: continue
-          val isLoaded =
-            withContext(Dispatchers.Main) {
-              synchronized(customButtonScriptsLock) {
-                isCurrentCustomButtonSetup(scriptsSnapshot.generation) &&
-                  isCustomButtonsScriptLoaded(target, expectedVersion)
-              }
-            }
-          if (!isCurrentCustomButtonSetup(scriptsSnapshot.generation)) return@withLock
-          if (isLoaded) continue
 
           val file = File(scriptPath)
           if (!file.exists()) {
@@ -2830,10 +2878,13 @@ class PlayerViewModel(
             break
           }
 
+          val version = scriptsSnapshot.versions[language].orEmpty()
           val loaded =
-            withContext(Dispatchers.Main) {
-              synchronized(customButtonScriptsLock) {
-                if (isCurrentCustomButtonSetup(scriptsSnapshot.generation)) loadCustomButtonsScript(file, target) else false
+            synchronized(customButtonScriptsLock) {
+              if (isCurrentCustomButtonSetup(scriptsSnapshot.generation)) {
+                loadCustomButtonsScript(file, target, version)
+              } else {
+                false
               }
             }
           if (!loaded) {
@@ -2847,42 +2898,44 @@ class PlayerViewModel(
     }
   }
 
-  private fun isCustomButtonsScriptLoaded(
-    target: CustomButtonScriptTarget,
-    expectedVersion: String,
-  ): Boolean =
-    runCatching {
-      PlaybackSession.getPropertyString(target.loadedFlagProperty) == "1" &&
-        PlaybackSession.getPropertyString(target.versionProperty) == expectedVersion
-    }.getOrDefault(false)
-
-  private fun areCustomButtonHandlersReady(): Boolean {
-    val scriptsSnapshot = customButtonScriptsSnapshot
-    val scriptPaths = scriptsSnapshot.paths
-    if (scriptPaths.isEmpty()) return true
-    return scriptPaths.keys.all { language ->
-      val target = customButtonScriptTargetsByLanguage[language] ?: return@all false
-      val expectedVersion = scriptsSnapshot.versions[language] ?: return@all false
-      isCustomButtonsScriptLoaded(target, expectedVersion)
-    }
-  }
-
   private fun loadCustomButtonsScript(
     file: File,
     target: CustomButtonScriptTarget,
+    version: String,
   ): Boolean {
+    if (version.isEmpty()) {
+      val loaded = PlaybackSession.loadCustomButtonScript(file)
+      if (!loaded) android.util.Log.w("PlayerViewModel", "load-script failed for ${target.fileName}")
+      return loaded
+    }
+    if (isCustomButtonsScriptActiveInCore(target, version)) {
+      loadedCustomButtonScriptVersions[target.language] = version
+      return true
+    }
     runCatching { PlaybackSession.setPropertyString(target.loadedFlagProperty, "0") }
 
-    return runCatching {
-      PlaybackSession.command("load-script", file.absolutePath)
-      true
-    }.getOrElse {
-      android.util.Log.w("PlayerViewModel", "load-script failed for ${target.fileName}: ${it.message}")
-      false
+    val loaded = PlaybackSession.loadCustomButtonScript(file)
+    if (!loaded) {
+      android.util.Log.w("PlayerViewModel", "load-script failed for ${target.fileName}")
+    } else {
+      loadedCustomButtonScriptVersions[target.language] = version
     }
+    return loaded
   }
 
+  private fun isCustomButtonsScriptActiveInCore(
+    target: CustomButtonScriptTarget,
+    version: String,
+  ): Boolean =
+    runCatching {
+      val activeVersion = PlaybackSession.getPropertyString(target.versionProperty)
+      activeVersion != null &&
+        activeVersion.startsWith("$version:") &&
+        PlaybackSession.getPropertyString(target.loadedFlagProperty) == "1"
+    }.getOrDefault(false)
+
   private fun deactivateCustomButtonsScript(target: CustomButtonScriptTarget) {
+    loadedCustomButtonScriptVersions.remove(target.language)
     runCatching {
       PlaybackSession.setPropertyString(target.loadedFlagProperty, "0")
       PlaybackSession.setPropertyString(target.versionProperty, "")
@@ -2897,12 +2950,13 @@ class PlayerViewModel(
   }
 
   private fun deleteCustomButtonsScriptFiles(activePaths: Set<String> = emptySet()) {
-    MpvAssetSetPublisher.withLivePathMutation(appContext.filesDir, listOf("scripts")) {
-      runCatching {
-        val activeNames = activePaths.map { File(it).name }.toSet()
-        val scriptsDir = File(appContext.filesDir, "scripts")
-        val targetNames = customButtonScriptTargets.map { it.fileName }.toSet()
-        scriptsDir.listFiles()?.forEach { file ->
+    runCatching {
+      val activeNames = activePaths.map { File(it).name }.toSet()
+      val targetNames = customButtonScriptTargets.map { it.fileName }.toSet()
+      val generatedDir = File(appContext.filesDir, "custom-button-scripts")
+      val legacyScriptsDir = File(appContext.filesDir, "scripts")
+      (sequenceOf(generatedDir) + sequenceOf(legacyScriptsDir)).forEach { dir ->
+        dir.listFiles()?.forEach { file ->
           if (CustomButtonScriptFilePolicy.isManaged(file.name, targetNames) && file.name !in activeNames) {
             file.delete()
           }
@@ -2922,14 +2976,50 @@ class PlayerViewModel(
           appendLine("local loaded_flag_property = '${target.loadedFlagProperty.toScriptLiteral()}'")
           appendLine("local version_property = '${target.versionProperty.toScriptLiteral()}'")
           appendLine("local instance_version = '${version.toScriptLiteral()}'")
-          appendLine("if mp.get_property_native(version_property) == instance_version then")
-          appendLine("    mp.set_property_native(loaded_flag_property, '1')")
-          appendLine("    return")
-          appendLine("end")
-          appendLine("mp.set_property_native(version_property, instance_version)")
+          appendLine("local instance_token = instance_version .. ':' .. tostring({})")
+          appendLine("mp.set_property_native(version_property, instance_token)")
           appendLine("mp.set_property_native(loaded_flag_property, '1')")
           appendLine("local function is_active_instance()")
-          appendLine("    return mp.get_property_native(version_property) == instance_version")
+          appendLine("    return mp.get_property_native(version_property) == instance_token")
+          appendLine("end")
+          appendLine("local __mpvz_wrapped_callbacks = setmetatable({}, { __mode = 'k' })")
+          appendLine("local function __mpvz_wrap_callback(__mpvz_callback)")
+          appendLine("    local __mpvz_wrapped = __mpvz_wrapped_callbacks[__mpvz_callback]")
+          appendLine("    if __mpvz_wrapped then return __mpvz_wrapped end")
+          appendLine("    __mpvz_wrapped = function(...)")
+          appendLine("        if not is_active_instance() then return end")
+          appendLine("        return __mpvz_callback(...)")
+          appendLine("    end")
+          appendLine("    __mpvz_wrapped_callbacks[__mpvz_callback] = __mpvz_wrapped")
+          appendLine("    return __mpvz_wrapped")
+          appendLine("end")
+          appendLine("local __mpvz_callback_methods = {")
+          appendLine("    'register_event', 'register_script_message', 'register_idle', 'observe_property',")
+          appendLine("    'add_periodic_timer', 'add_timeout', 'add_timer',")
+          appendLine("    'add_key_binding', 'add_forced_key_binding', 'hook', 'command_native_async',")
+          appendLine("}")
+          appendLine("local __mpvz_unpack = table.unpack or unpack")
+          appendLine("for _, __mpvz_name in ipairs(__mpvz_callback_methods) do")
+          appendLine("    local __mpvz_original = mp[__mpvz_name]")
+          appendLine("    if type(__mpvz_original) == 'function' then")
+          appendLine("        mp[__mpvz_name] = function(...)")
+          appendLine("            local __mpvz_args = {...}")
+          appendLine("            local __mpvz_n = select('#', ...)")
+          appendLine("            for __mpvz_i = 1, __mpvz_n do")
+          appendLine("                local __mpvz_callback = __mpvz_args[__mpvz_i]")
+          appendLine("                if type(__mpvz_callback) == 'function' then")
+          appendLine("                    __mpvz_args[__mpvz_i] = __mpvz_wrap_callback(__mpvz_callback)")
+          appendLine("                end")
+          appendLine("            end")
+          appendLine("            return __mpvz_original(__mpvz_unpack(__mpvz_args, 1, __mpvz_n))")
+          appendLine("        end")
+          appendLine("    end")
+          appendLine("end")
+          appendLine("local __mpvz_original_unobserve_property = mp.unobserve_property")
+          appendLine("if type(__mpvz_original_unobserve_property) == 'function' then")
+          appendLine("    mp.unobserve_property = function(__mpvz_callback)")
+          appendLine("        return __mpvz_original_unobserve_property(__mpvz_wrapped_callbacks[__mpvz_callback] or __mpvz_callback)")
+          appendLine("    end")
           appendLine("end")
           appendLine()
           append(body)
@@ -2940,49 +3030,26 @@ class PlayerViewModel(
           appendLine("var loadedFlagProperty = '${target.loadedFlagProperty.toScriptLiteral()}';")
           appendLine("var versionProperty = '${target.versionProperty.toScriptLiteral()}';")
           appendLine("var instanceVersion = '${version.toScriptLiteral()}';")
-          appendLine("if (mp.get_property_native(versionProperty) === instanceVersion) {")
-          appendLine("    mp.set_property_native(loadedFlagProperty, '1');")
-          appendLine("} else {")
-          appendLine("    mp.set_property_native(versionProperty, instanceVersion);")
-          appendLine("    mp.set_property_native(loadedFlagProperty, '1');")
-          appendLine("    var isActiveInstance = function() {")
-          appendLine("        return mp.get_property_native(versionProperty) === instanceVersion;")
-          appendLine("    };")
+          appendLine("var instanceToken = instanceVersion + ':' + Math.random().toString(36).slice(2) + Date.now().toString(36);")
+          appendLine("mp.set_property_native(versionProperty, instanceToken);")
+          appendLine("mp.set_property_native(loadedFlagProperty, '1');")
+          appendLine("var isActiveInstance = function() {")
+          appendLine("    return mp.get_property_native(versionProperty) === instanceToken;")
+          appendLine("};")
           appendLine()
-          append(body.prependIndent("    "))
-          appendLine()
-          appendLine("}")
+          append(body)
         }
     }
 
-  private fun isCustomButtonHandlerReady(id: String): Boolean {
-    val scriptsSnapshot = customButtonScriptsSnapshot
-    val jsonString = playerPreferences.customButtons.get()
-    val slots =
-      runCatching {
-        json.decodeFromString<app.infinity.mpvz.ui.preferences.CustomButtonSlots>(jsonString)
-      }.getOrNull()
-    val language =
-      slots?.slots?.firstOrNull { it?.id == id }?.scriptLanguage
-        ?: runCatching {
-          json.decodeFromString<List<app.infinity.mpvz.ui.preferences.CustomButton>>(jsonString)
-            .firstOrNull { it.id == id }?.scriptLanguage
-        }.getOrNull()
-        ?: return false
-    val target = customButtonScriptTargetsByLanguage[language] ?: return false
-    val expectedVersion = scriptsSnapshot.versions[language] ?: return false
-    if (scriptsSnapshot.paths[language].isNullOrBlank()) return false
-    return isCustomButtonsScriptLoaded(target, expectedVersion)
-  }
-
   fun callCustomButton(id: String) {
-    if (!isCustomButtonHandlerReady(id)) return
+    // Send unconditionally like mpvRx: a script that is still initializing swallows and
+    // re-issues nothing, but dropping the click here made fresh buttons feel dead.
     val safeId = id.replace("-", "_")
     PlaybackSession.command("script-message", "call_button_$safeId")
   }
 
   fun callCustomButtonLongPress(id: String) {
-    if (!isCustomButtonHandlerReady(id)) return
+    // Sent unconditionally, same as the tap path (see callCustomButton).
     val safeId = id.replace("-", "_")
     PlaybackSession.command("script-message", "call_button_long_$safeId")
   }
@@ -3138,6 +3205,7 @@ class PlayerViewModel(
       setOf(
         // Common & modern
         "srt",
+        "subrip",
         "vtt",
         "ass",
         "ssa",
@@ -5400,16 +5468,10 @@ class PlayerViewModel(
   fun rightSeek() {
     val currentPosition = if (host.isNativeEngineActive()) nativePlaybackPositionSeconds().toInt() else (pos ?: 0)
     val currentDuration = if (host.isNativeEngineActive()) nativePlaybackDurationSeconds().toInt() else (duration ?: 0)
+    val canSeekForward = currentDuration <= 0 || currentPosition < currentDuration
     _seekState.update { s ->
       s.copy(
-        amount =
-          if (currentPosition <
-            currentDuration
-          ) {
-            s.amount + doubleTapToSeekDuration
-          } else {
-            s.amount
-          },
+        amount = if (canSeekForward) s.amount + doubleTapToSeekDuration else s.amount,
         isForwards = true,
       )
     }
@@ -5616,8 +5678,15 @@ class PlayerViewModel(
 
   fun setPlaybackSpeed(speed: Float) {
     val clamped = speed.coerceIn(0.25f, 8f)
-    if (host.isNativeEngineActive()) host.nativeSetSpeed(clamped)
-    else PlaybackSession.setPropertyFloat("speed", clamped)
+    val attachedHost = hostReference.get()
+    if (attachedHost?.isNativeEngineActive() == true) {
+      if (kotlin.math.abs(attachedHost.nativePlaybackSpeed() - clamped) < 0.001f) return
+      attachedHost.nativeSetSpeed(clamped)
+    } else {
+      val currentSpeed = PlaybackSession.getPropertyFloat("speed")
+      if (currentSpeed != null && kotlin.math.abs(currentSpeed - clamped) < 0.001f) return
+      PlaybackSession.setPropertyFloat("speed", clamped)
+    }
   }
 
   fun isNativePlaying(): Boolean = host.isNativePlaying()
@@ -7862,4 +7931,54 @@ fun <T> Flow<T>.collectAsState(
 private fun String.md5(): String {
   val digest = MessageDigest.getInstance("MD5").digest(toByteArray())
   return digest.joinToString("") { byte -> "%02x".format(byte) }
+}
+
+internal object AudioFilterMergePolicy {
+  fun splitFilters(af: String): List<String> {
+    val result = mutableListOf<String>()
+    val current = StringBuilder()
+    var depth = 0
+    var escaped = false
+    for (character in af) {
+      when {
+        escaped -> {
+          current.append(character)
+          escaped = false
+        }
+        character == '\\' -> {
+          current.append(character)
+          escaped = true
+        }
+        character == '[' -> {
+          depth++
+          current.append(character)
+        }
+        character == ']' -> {
+          if (depth > 0) depth--
+          current.append(character)
+        }
+        character == ',' && depth == 0 -> {
+          val item = current.toString().trim()
+          if (item.isNotEmpty()) result.add(item)
+          current.clear()
+        }
+        else -> current.append(character)
+      }
+    }
+    val last = current.toString().trim()
+    if (last.isNotEmpty()) result.add(last)
+    return result
+  }
+
+  fun merge(
+    appFilters: List<String>,
+    currentAf: String?,
+    lastAppliedAppFilters: List<String>,
+  ): String {
+    val owned = lastAppliedAppFilters.toSet()
+    val foreign = splitFilters(currentAf.orEmpty())
+      .filter { it !in owned && it !in appFilters }
+      .distinct()
+    return (appFilters + foreign).joinToString(",")
+  }
 }

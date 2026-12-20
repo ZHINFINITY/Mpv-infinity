@@ -54,7 +54,8 @@ def main() -> None:
     # Release startup restoration lives in MPVView.postInitOptions, not in later Activity hooks.
     post_init = mpv_view.split("override fun postInitOptions()", 1)[1].split("\n  }\n", 1)[0]
     require(post_init, "StatsLuaOverlay.onCoreStarted()", "post-init state reset")
-    require(post_init, "isDefinitelyAudioOnly() != true", "post-init is video-only")
+    require(post_init, "declaredMediaKind() == DeclaredPlaybackMediaKind.VIDEO", "post-init is video-only")
+    forbid(post_init, "isDefinitelyAudioOnly() != true", "post-init stats flash for unknown media kinds")
     require(post_init, "StatsLuaOverlay.show(advancedPreferences.enabledStatisticsPage.get())", "post-init saved page")
     require(post_init, "StatsLuaOverlay.onCoreStarted()\n    if", "release reset-before-show order")
     forbid(mpv_view, "applyStartupStatistics", "no parallel startup restore helper")
@@ -100,7 +101,7 @@ def main() -> None:
             forbid(path.read_text(encoding="utf-8"), "stats/display-stats-toggle", path.name + " raw stats toggle")
 
     # Keep the unrelated background recovery, native cue, and music-hide paths intact.
-    require(lifecycle, "LONG_BACKGROUND_REBUILD_THRESHOLD_MS = 900_000L", "15-minute ColorOS rebuild")
+    require(lifecycle, "LONG_BACKGROUND_REBUILD_THRESHOLD_MS = 300_000L", "5-minute ColorOS rebuild")
     require(lifecycle, "fun shouldCaptureForegroundResumePosition", "video captures last position")
     require(activity, "captureForegroundResumePosition()", "background captures playback time")
     require(activity, "restoreForegroundResumePositionIfNeeded()", "background restores current position")
