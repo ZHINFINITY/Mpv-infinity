@@ -8,6 +8,7 @@
 package app.infinity.mpvz.database.repository
 
 import android.app.Application
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -46,6 +47,21 @@ class FavoritePathMatchingTest {
       isFavoritePathMatching(
         "content://media/external/audio/media/42",
         localPath,
+      ),
+    )
+  }
+
+  @Test
+  fun treatsDecodedAbsolutePathsWithColonsAsFilesystemPaths() {
+    val encoded = "file:///data/user/0/app.infinity.mpvz/files/A%3AB.mp3"
+    val decoded = normalizeFavoritePath(encoded)
+    assertEquals("/data/user/0/app.infinity.mpvz/files/A:B.mp3", decoded)
+    assertTrue(isFavoritePathMatching(decoded, encoded))
+    assertTrue(isFavoritePathMatching(encoded, decoded))
+    assertFalse(
+      isFavoritePathMatching(
+        decoded,
+        "content://com.example.audio.provider/data/user/0/app.infinity.mpvz/files/A:B.mp3",
       ),
     )
   }

@@ -663,13 +663,17 @@ internal fun normalizeFavoritePath(filePath: String): String =
 internal fun isFavoritePathMatching(pathA: String, pathB: String): Boolean {
   if (pathA == pathB) return true
   if (pathA.isBlank() || pathB.isBlank()) return false
-  val uriA = runCatching { Uri.parse(pathA) }.getOrNull()
-  val uriB = runCatching { Uri.parse(pathB) }.getOrNull()
-  val fileLikeA = uriA == null || isFileLikeFavoriteUri(uriA)
-  val fileLikeB = uriB == null || isFileLikeFavoriteUri(uriB)
+  val absolutePathA = pathA.startsWith("/")
+  val absolutePathB = pathB.startsWith("/")
+  val uriA = if (absolutePathA) null else runCatching { Uri.parse(pathA) }.getOrNull()
+  val uriB = if (absolutePathB) null else runCatching { Uri.parse(pathB) }.getOrNull()
+  val fileLikeA = absolutePathA || uriA == null || isFileLikeFavoriteUri(uriA)
+  val fileLikeB = absolutePathB || uriB == null || isFileLikeFavoriteUri(uriB)
   if (fileLikeA && fileLikeB) {
-    val cleanA = if (uriA != null && isFileFavoriteUri(uriA)) uriA.path ?: pathA else pathA
-    val cleanB = if (uriB != null && isFileFavoriteUri(uriB)) uriB.path ?: pathB else pathB
+    val cleanA =
+      if (!absolutePathA && uriA != null && isFileFavoriteUri(uriA)) uriA.path ?: pathA else pathA
+    val cleanB =
+      if (!absolutePathB && uriB != null && isFileFavoriteUri(uriB)) uriB.path ?: pathB else pathB
     return cleanA == cleanB
   }
   if (!fileLikeA && !fileLikeB) return uriA == uriB
