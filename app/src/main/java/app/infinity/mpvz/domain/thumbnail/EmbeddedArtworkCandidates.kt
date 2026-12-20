@@ -68,6 +68,7 @@ object EmbeddedArtworkCandidates {
 
 internal object EmbeddedArtworkResolver {
   private const val ArtworkMaxEdge = 1024
+  private const val SidecarDecodeAttempts = 2
 
   internal data class ResolvedArtwork(
     val bitmap: Bitmap?,
@@ -444,19 +445,29 @@ internal object EmbeddedArtworkResolver {
       ?.firstNotNullOfOrNull { candidate ->
         candidate
           .takeIf { it.isFile && it.canRead() }
-          ?.let { file ->
-            val lastModified = file.lastModified()
-            val length = file.length()
-            decodeFileBounded(file.path, maxEdge)?.let { bitmap ->
-              ResolvedArtwork(
-                bitmap = bitmap,
-                sidecarPath = file.path,
-                sidecarLastModified = lastModified,
-                sidecarLength = length,
-              )
-            }
-          }
+          ?.let { file -> decodeStableSidecar(file, maxEdge) }
       }
+
+  private fun decodeStableSidecar(
+    file: File,
+    maxEdge: Int,
+  ): ResolvedArtwork? {
+    repeat(SidecarDecodeAttempts) {
+      val lastModified = file.lastModified()
+      val length = file.length()
+      val bitmap = decodeFileBounded(file.path, maxEdge) ?: return null
+      if (file.lastModified() == lastModified && file.length() == length) {
+        return ResolvedArtwork(
+          bitmap = bitmap,
+          sidecarPath = file.path,
+          sidecarLastModified = lastModified,
+          sidecarLength = length,
+        )
+      }
+      bitmap.recycle()
+    }
+    return null
+  }
 
   fun decodeRetrieverArtwork(
     retriever: MediaMetadataRetriever,
