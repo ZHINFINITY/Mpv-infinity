@@ -109,4 +109,44 @@ object MusicArtworkPolicy {
     }
     return true
   }
+
+  internal fun localEmbeddedArtworkKey(
+    originalUri: String?,
+    playableUri: String?,
+    favoritePath: String?,
+  ): String? =
+    LocalEmbeddedArtwork.keyForItem(
+      artworkUri = null,
+      originalUri = originalUri,
+      playableUri = playableUri,
+    ) ?: LocalEmbeddedArtwork.keyForItem(
+      artworkUri = null,
+      originalUri = favoritePath,
+      playableUri = null,
+    )
+
+  internal fun sessionArtworkKey(
+    artworkUri: String?,
+    originalUri: String?,
+    playableUri: String?,
+    favoritePath: String?,
+  ): String? {
+    val explicitArtwork =
+      artworkUri?.takeIf {
+        it.isNotBlank() && !isSharedMediaStoreAlbumArtUri(it)
+      }
+    if (explicitArtwork != null) return explicitArtwork
+    val localSourceKey =
+      localEmbeddedArtworkKey(
+        originalUri = originalUri,
+        playableUri = playableUri,
+        favoritePath = favoritePath,
+      )
+    val sharedArtwork = artworkUri?.takeIf { it.isNotBlank() }
+    return when {
+      localSourceKey != null && sharedArtwork != null -> "$localSourceKey|$sharedArtwork"
+      localSourceKey != null -> localSourceKey
+      else -> sharedArtwork
+    }
+  }
 }

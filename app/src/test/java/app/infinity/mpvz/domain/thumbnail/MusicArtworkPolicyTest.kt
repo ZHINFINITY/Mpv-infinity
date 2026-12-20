@@ -167,20 +167,74 @@ class MusicArtworkPolicyTest {
   }
 
   @Test
-  fun sessionArtworkIdentityKeepsSharedArtworkChangesDistinct() {
-    val service = read("app/src/main/java/app/infinity/mpvz/ui/player/MediaPlaybackService.kt")
-    val sessionKey =
-      service
-        .substringAfter("private fun sessionArtworkKey(")
-        .substringBefore("private fun loadSessionArtwork(")
-    assertTrue(sessionKey.contains("val sharedArtwork = item.artworkUri?.takeIf { it.isNotBlank() }"))
-    assertTrue(sessionKey.contains("\"\$localSourceKey|\$sharedArtwork\""))
+  fun sessionArtworkKeyTracksSharedArtworkChangesForLocalSources() {
+    val sharedA = "content://media/external/audio/albumart/1"
+    val sharedB = "content://media/external/audio/albumart/2"
+    val localSong = "content://media/external/audio/media/42"
+    val keyA =
+      MusicArtworkPolicy.sessionArtworkKey(
+        artworkUri = sharedA,
+        originalUri = localSong,
+        playableUri = null,
+        favoritePath = null,
+      )
+    val keyB =
+      MusicArtworkPolicy.sessionArtworkKey(
+        artworkUri = sharedB,
+        originalUri = localSong,
+        playableUri = null,
+        favoritePath = null,
+      )
+    assertEquals("local-embedded:$localSong|$sharedA", keyA)
+    assertEquals("local-embedded:$localSong|$sharedB", keyB)
+    assertTrue(keyA != keyB)
+    assertEquals(
+      "local-embedded:$localSong",
+      MusicArtworkPolicy.sessionArtworkKey(
+        artworkUri = null,
+        originalUri = localSong,
+        playableUri = null,
+        favoritePath = null,
+      ),
+    )
+    assertEquals(
+      sharedA,
+      MusicArtworkPolicy.sessionArtworkKey(
+        artworkUri = sharedA,
+        originalUri = null,
+        playableUri = null,
+        favoritePath = null,
+      ),
+    )
+    assertEquals(
+      "https://example.org/cover.jpg",
+      MusicArtworkPolicy.sessionArtworkKey(
+        artworkUri = "https://example.org/cover.jpg",
+        originalUri = localSong,
+        playableUri = null,
+        favoritePath = null,
+      ),
+    )
+    assertEquals(
+      "local-embedded:/storage/emulated/0/Music/Song.mp3",
+      MusicArtworkPolicy.localEmbeddedArtworkKey(
+        originalUri = "fdclose://147",
+        playableUri = "fdclose://147",
+        favoritePath = "/storage/emulated/0/Music/Song.mp3",
+      ),
+    )
+  }
+
+  @Test
+  fun loadSessionArtworkResolvesEmbeddedArtWithLocalSourceKey() {
     val loadArtwork =
-      service
+      read("app/src/main/java/app/infinity/mpvz/ui/player/MediaPlaybackService.kt")
         .substringAfter("private fun loadSessionArtwork(")
         .substringBefore("private fun isCurrentRadioItem(")
     assertTrue(loadArtwork.contains("val localArtworkKey = sessionArtworkLocalKey(item)"))
+    assertTrue(loadArtwork.contains(") ?: localArtworkKey?.let {"))
     assertTrue(loadArtwork.contains("LocalEmbeddedArtwork.resolveKey(this@MediaPlaybackService, it)"))
+    assertFalse(loadArtwork.contains("LocalEmbeddedArtwork.resolveKey(this@MediaPlaybackService, artworkKey)"))
   }
 
   @Test

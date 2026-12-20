@@ -1666,30 +1666,19 @@ class MediaPlaybackService :
   }
 
   private fun sessionArtworkLocalKey(item: PlaybackItem): String? =
-    LocalEmbeddedArtwork.keyForItem(
-      artworkUri = null,
+    MusicArtworkPolicy.localEmbeddedArtworkKey(
       originalUri = item.originalUri,
       playableUri = item.playableUri,
-    ) ?: LocalEmbeddedArtwork.keyForItem(
-      artworkUri = null,
-      originalUri = item.favoritePath,
-      playableUri = null,
+      favoritePath = item.favoritePath,
     )
 
-  private fun sessionArtworkKey(item: PlaybackItem): String? {
-    val explicitArtwork =
-      item.artworkUri?.takeIf {
-        it.isNotBlank() && !MusicArtworkPolicy.isSharedMediaStoreAlbumArtUri(it)
-      }
-    if (explicitArtwork != null) return explicitArtwork
-    val localSourceKey = sessionArtworkLocalKey(item)
-    val sharedArtwork = item.artworkUri?.takeIf { it.isNotBlank() }
-    return when {
-      localSourceKey != null && sharedArtwork != null -> "$localSourceKey|$sharedArtwork"
-      localSourceKey != null -> localSourceKey
-      else -> sharedArtwork
-    }
-  }
+  private fun sessionArtworkKey(item: PlaybackItem): String? =
+    MusicArtworkPolicy.sessionArtworkKey(
+      artworkUri = item.artworkUri,
+      originalUri = item.originalUri,
+      playableUri = item.playableUri,
+      favoritePath = item.favoritePath,
+    )
 
   private fun loadSessionArtwork(
     item: PlaybackItem,
