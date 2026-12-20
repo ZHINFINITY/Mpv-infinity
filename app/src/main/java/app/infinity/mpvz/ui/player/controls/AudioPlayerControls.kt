@@ -1023,9 +1023,16 @@ fun AudioPlayerControls(
   )
 
   val currentArtworkUri = if (isRadio) radioPresentation.artworkUri else sourceArtworkUri
+  // mpv reports descriptor-loaded local files as fd:// or fdclose://, which no retriever can
+  // reopen; prefer the queue item's content:// or file:// source for embedded artwork instead.
+  val mediaPathIsDescriptor =
+    mediaPath?.let { path -> path.startsWith("fd://") || path.startsWith("fdclose://") } == true
   val currentAudioPresentation =
     rememberAudioPresentationMetadata(
-      pathOrUri = currentMediaSource?.takeIf { isAudiobook } ?: mediaPath?.takeIf { it.isNotBlank() } ?: currentMediaSource,
+      pathOrUri =
+        currentMediaSource?.takeIf { (isAudiobook || mediaPathIsDescriptor) && it.isNotBlank() }
+          ?: mediaPath?.takeIf { it.isNotBlank() }
+          ?: currentMediaSource,
       artworkUri = currentArtworkUri,
     )
   val albumArtBitmap = streamCover.takeIf { isRadio } ?: currentAudioPresentation?.artwork

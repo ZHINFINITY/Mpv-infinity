@@ -12,6 +12,7 @@ import android.net.Uri
 import android.system.Os
 import android.util.Log
 import app.infinity.mpvz.network.AndroidCookieJar
+import app.infinity.mpvz.network.UserAgentSanitizer
 import app.infinity.mpvz.preferences.SubtitlesPreferences
 import app.infinity.mpvz.preferences.YtdlPreferences
 import app.infinity.mpvz.ui.player.PlaybackSession
@@ -287,8 +288,8 @@ object YtdlpManager {
               add("--playlist-end")
               add(MAX_IMPORTED_PLAYLIST_ENTRIES.toString())
 
-              val userAgent = userAgentOverride?.trim().takeIf { !it.isNullOrBlank() }
-                ?: preferences.customUserAgent.get().trim().takeIf(String::isNotBlank)
+              val userAgent = UserAgentSanitizer.sanitize(userAgentOverride).takeIf { !it.isNullOrBlank() }
+                ?: UserAgentSanitizer.sanitize(preferences.customUserAgent.get()).takeIf(String::isNotBlank)
                 ?: YtdlpOptionsBuilder.DEFAULT_USER_AGENT
               add("--user-agent")
               add(userAgent)
@@ -799,7 +800,9 @@ object YtdlpManager {
         javascriptRuntime = "quickjs:$quickJsPath",
       )
     val resolvedOptions = YtdlpOptionsBuilder.build(settings)
-    val ua = ytdlPreferences.customUserAgent.get().ifBlank { YtdlpOptionsBuilder.DEFAULT_USER_AGENT }
+    val ua =
+      UserAgentSanitizer.sanitize(ytdlPreferences.customUserAgent.get())
+        .ifBlank { YtdlpOptionsBuilder.DEFAULT_USER_AGENT }
     // Keep mpv's delay-loaded all-format path enabled for every audio preference. Disabling it for
     // the default Auto mode was a post-v1.4.1 regression: split video/audio URLs then depended on a
     // single eagerly selected result and some supported sites failed before mpv could choose tracks.

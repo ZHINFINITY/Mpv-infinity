@@ -660,6 +660,8 @@ object FolderListScreen : Screen {
                 Text(
                   if (audiobookMode) stringResource(app.infinity.mpvz.R.string.home_search_audiobook_placeholder)
                   else stringResource(app.infinity.mpvz.R.string.ui_search_folders_and_videos),
+                  maxLines = 1,
+                  overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                 )
               },
               leadingIcon = {

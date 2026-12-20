@@ -922,7 +922,40 @@ class Media3FlowVideoSink(
   }
 
   override fun setPlaybackSpeed(speed: Float) {
-    if (speed.isFinite() && speed > 0f) playbackSpeed = speed
+    if (!speed.isFinite() || speed <= 0f) return
+    val previousSpeed = playbackSpeed
+    if (!Media3FlowCadence.shouldReanchorCadenceForSpeedChange(previousSpeed, speed)) return
+    val nowElapsedUs = SystemClock.elapsedRealtimeNanos() / 1_000L
+    val prevClock = playbackClock
+    val anchoredPositionUs =
+      Media3FlowCadence.projectClockPositionUs(
+        clockPositionUs = prevClock.positionUs,
+        clockElapsedUs = prevClock.elapsedRealtimeUs,
+        nowElapsedUs = nowElapsedUs,
+        speed = previousSpeed,
+        running = running,
+      )
+    if (anchoredPositionUs != null) {
+      playbackClock = PlaybackClock(anchoredPositionUs, nowElapsedUs)
+    }
+    playbackSpeed = speed
+    if (!initialized || disposed) return
+    glHandler.post {
+      if (disposed) return@post
+      // Output ticks are indexed as (positionUs - originPtsUs) * targetFps / speed.
+      // Without re-anchoring on speed increase (e.g. 1x -> 2x), tick halves below
+      // lastOutputTick and renderAtPosition drops every frame until media time doubles.
+      if (originPtsUs != C.TIME_UNSET) {
+        val anchorPtsUs =
+          lastRenderedPtsUs.takeIf { it != C.TIME_UNSET }
+            ?: anchoredPositionUs
+            ?: latestPositionUs.takeIf { it != C.TIME_UNSET }
+            ?: sourceFrames.lastOrNull()?.ptsUs
+            ?: originPtsUs
+        originPtsUs = anchorPtsUs
+      }
+      lastOutputTick = -1L
+    }
   }
 
   fun setVideoAspect(aspect: VideoAspect) {

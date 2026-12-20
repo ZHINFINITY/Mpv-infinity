@@ -17,7 +17,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import android.widget.Toast
 import app.infinity.mpvz.BuildConfig
 import app.infinity.mpvz.R
 import app.infinity.mpvz.presentation.components.PlayerSheet
@@ -43,6 +45,7 @@ fun DecodersSheet(
   )
   val tabs = DecoderUiPolicy.playerEngineTabs()
   val selectedTab = tabs.indexOf(selectedEngine).coerceAtLeast(0)
+  val context = LocalContext.current
 
 
   PlayerSheet(onDismissRequest) {
@@ -64,15 +67,6 @@ fun DecodersSheet(
         }
       }
       LazyColumn {
-        if (!directMediaCodecAllowed) {
-          item(key = "hwplus-unavailable-info") {
-            Text(
-              "HW+ needs a renderer that can take decoder frames without a copy, and this " +
-                "output/build cannot (mpv logs \"cannot copy surface of this format\"). HW still " +
-                "uses the hardware decoder through its copy path.",
-            )
-          }
-        }
         if (selectedEngine == PlaybackEngineMode.NATIVE) {
           item(key = "native-active") {
             AudioTrackRow(
@@ -86,8 +80,24 @@ fun DecodersSheet(
             AudioTrackRow(
               title = stringResource(R.string.player_sheets_decoder_formatted, decoder.title, decoder.value),
               isSelected = selectedDecoder == decoder,
-              enabled = decoder != Decoder.HWPlus || directMediaCodecAllowed,
-              onClick = { onSelect(decoder) },
+              enabled = true,
+              onClick = {
+                if (decoder == Decoder.HWPlus && !directMediaCodecAllowed) {
+                  val messageRes =
+                    if (isVulkanActive && !BuildConfig.MPV_SUPPORTS_MEDIACODEC_VULKAN) {
+                      R.string.toast_hwplus_unsupported_build
+                    } else {
+                      R.string.toast_hwplus_requires_vulkan
+                    }
+                  Toast.makeText(
+                    context,
+                    context.getString(messageRes),
+                    Toast.LENGTH_SHORT,
+                  ).show()
+                } else {
+                  onSelect(decoder)
+                }
+              },
             )
           }
         }

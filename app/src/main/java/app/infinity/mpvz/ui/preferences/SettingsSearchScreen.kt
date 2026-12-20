@@ -149,6 +149,8 @@ object SettingsSearchScreen : Screen {
             Text(
               text = stringResource(R.string.settings_search_hint),
               color = MaterialTheme.colorScheme.outline,
+              maxLines = 1,
+              overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
             )
           },
           leadingIcon = {

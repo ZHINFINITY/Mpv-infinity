@@ -19,6 +19,7 @@ from patch_paired_color_mask import (
     strip_patch as strip_motion_paired_color_mask_patch,
 )
 from patch_subtitle_soft_reinit import apply_patch as apply_subtitle_soft_reinit_patch
+from patch_audio_speed_history import apply_patch as apply_audio_speed_history_patch
 
 ROOT = SCRIPT_DIR.parent
 VENDOR = ROOT / "app/src/main/cpp/mpvflow"
@@ -494,6 +495,16 @@ def main() -> None:
         "Applied ASS style-override soft re-init"
         if subtitle_soft_reinit_applied
         else "ASS style-override soft re-init already present"
+    )
+
+    try:
+        audio_speed_history_applied = apply_audio_speed_history_patch(mpv_dir)
+    except (OSError, ValueError) as exc:
+        raise SystemExit(f"Mpv-infinity audio speed history patch failed: {exc}") from exc
+    print(
+        "Applied buffered-audio speed history fix"
+        if audio_speed_history_applied
+        else "Buffered-audio speed history fix already present"
     )
 
     native_pinned_markers = (

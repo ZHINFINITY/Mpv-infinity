@@ -102,7 +102,7 @@ object VideoLensPolicy {
 
 /** Clear, video-tinted lens chip for player buttons and pills. */
 @Composable
-fun Modifier.videoLensChip(frame: State<LiquidGlassFrame?>, cornerRadiusDp: Float, opacity: Float, highlight: Float): Modifier {
+fun Modifier.videoLensChip(frame: State<LiquidGlassFrame?>, cornerRadiusDp: Float, opacity: Float, highlight: Float, drawRim: Boolean = true): Modifier {
   val view = LocalView.current
   val tuning = LocalGlassCustomization.current
   val backdrop = remember(frame, view) { VideoFrameBackdrop(frame, view) }
@@ -121,7 +121,9 @@ fun Modifier.videoLensChip(frame: State<LiquidGlassFrame?>, cornerRadiusDp: Floa
         chromaticAberration = tuning.colourEdge,
       )
     },
-    highlight = { Highlight.Default.copy(alpha = (0.45f + rim).coerceAtMost(1f)) },
+    highlight = {
+      Highlight.Default.copy(alpha = if (drawRim) (0.45f + rim).coerceAtMost(1f) else 0f)
+    },
     shadow = { Shadow(radius = 6.dp, color = Color.Black.copy(alpha = .14f)) },
     onDrawSurface = {
       drawRect(Color.Black.copy(alpha = VideoLensPolicy.filmAlpha(frame.value?.underlayLuma ?: 1f, opacity)))
