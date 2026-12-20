@@ -461,6 +461,29 @@ class EmbeddedLyricsExtractorTest {
     assertTrue(onlineSnapshotBlock.contains("PendingOnlineLyricsRequest("))
   }
 
+  @Test
+  fun videoLoadCompletionKeepsPendingOnlineLyricsOwnership() {
+    val root =
+      generateSequence(File(requireNotNull(System.getProperty("user.dir")))) { it.parentFile }
+        .first { File(it, "app/src/main/java/app/infinity/mpvz").isDirectory }
+    val viewModel =
+      File(root, "app/src/main/java/app/infinity/mpvz/ui/player/PlayerViewModel.kt").readText()
+    val loadFn =
+      viewModel.substringAfter("fun loadLyricsForCurrentTrack(")
+        .substringBefore("fun switchLyricsSource(")
+    val completionGuard =
+      loadFn.substringAfter("if (!forceRefresh && !isAudioTrack)")
+        .substringBefore("val durablePath = resolveDurableLyricsMediaPath(rawPath)")
+    assertTrue(completionGuard.contains("pendingOnlineLyricsRequest?.let {"))
+    assertTrue(completionGuard.contains("it.operationId == lyricsOperationId"))
+    assertTrue(completionGuard.contains("it.generation == expectedGeneration"))
+    assertTrue(completionGuard.contains("it.rawPath == rawPath"))
+    assertTrue(completionGuard.contains("pendingOnlineForCurrentTrack ||"))
+    val clearIndex = completionGuard.indexOf("clearLyricsForTrackChange()")
+    val ownershipIndex = completionGuard.indexOf("val belongsToCurrentTrack =")
+    assertTrue(ownershipIndex >= 0 && clearIndex > ownershipIndex)
+  }
+
   private fun buildId3v23Header(flags: Int, tagSize: Int): ByteArray =
     byteArrayOf(
       'I'.code.toByte(),

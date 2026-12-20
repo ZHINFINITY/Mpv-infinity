@@ -1318,8 +1318,17 @@ class PlayerViewModel(
     val isAudioTrack = isAudioOnly.value || matchingQueueItem?.isDefinitelyAudioOnly() == true
     if (!forceRefresh && !isAudioTrack) {
       synchronized(lyricsOperationLock) {
+        // A manual ONLINE lookup for this track has no track-load request and clears the
+        // displayed owner, so keep it owned while it is still pending instead of cancelling it.
+        val pendingOnlineForCurrentTrack =
+          pendingOnlineLyricsRequest?.let {
+            it.operationId == lyricsOperationId &&
+              it.generation == expectedGeneration &&
+              it.rawPath == rawPath
+          } == true
         val belongsToCurrentTrack =
-          (lastLyricsLoadRequest?.rawPath == rawPath && lastLyricsLoadRequest?.generation == expectedGeneration) ||
+          pendingOnlineForCurrentTrack ||
+            (lastLyricsLoadRequest?.rawPath == rawPath && lastLyricsLoadRequest?.generation == expectedGeneration) ||
             displayedLyricsTrack == (expectedGeneration to rawPath)
         if (!belongsToCurrentTrack) {
           clearLyricsForTrackChange()
