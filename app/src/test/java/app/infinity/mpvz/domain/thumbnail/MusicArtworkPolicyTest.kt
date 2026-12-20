@@ -359,6 +359,30 @@ class MusicArtworkPolicyTest {
   }
 
   @Test
+  fun scannerAlbumTitleTravelsWithTheQueueItemToTheService() {
+    val models = read("app/src/main/java/app/infinity/mpvz/ui/player/PlaybackModels.kt")
+    val launcher = read("app/src/main/java/app/infinity/mpvz/ui/browser/music/MusicPlaybackLauncher.kt")
+    val service = read("app/src/main/java/app/infinity/mpvz/ui/player/MediaPlaybackService.kt")
+    val resume = read("app/src/main/java/app/infinity/mpvz/ui/player/AudioPlaybackResumeStore.kt")
+    val loadArtwork =
+      service
+        .substringAfter("private fun loadSessionArtwork(")
+        .substringBefore("private fun isCurrentRadioItem(")
+    assertTrue(models.contains("val albumTitle: String? = null"))
+    assertTrue(models.contains("albumTitle = albumTitle"))
+    assertTrue(launcher.contains("albumTitle = song.album"))
+    assertTrue(resume.contains("put(\"albumTitle\", item.albumTitle)"))
+    assertTrue(resume.contains("albumTitle = json.optString(\"albumTitle\")"))
+    assertTrue(loadArtwork.contains("albumTitle = item.albumTitle"))
+    assertTrue(
+      MusicArtworkPolicy.shouldAllowSharedAlbumArtFallback(
+        albumTitle = "Discovery",
+        parentFolderName = "Music",
+      ),
+    )
+  }
+
+  @Test
   fun musicArtworkConsumersPrioritizePerTrackEmbeddedArtOverSharedAlbumArt() {
     val audioControls = read("app/src/main/java/app/infinity/mpvz/ui/player/controls/AudioPlayerControls.kt")
     val miniPlayer = read("app/src/main/java/app/infinity/mpvz/ui/browser/components/MiniPlayer.kt")

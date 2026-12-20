@@ -1721,6 +1721,7 @@ class MediaPlaybackService :
               trackUri = parsedSource,
               trackPath = cleanPath,
               fallbackAlbumArtUri = artworkUri?.let(Uri::parse),
+              albumTitle = item.albumTitle,
             ) ?: localArtworkKey?.let {
               LocalEmbeddedArtwork.resolveKey(this@MediaPlaybackService, it)
             }?.let {

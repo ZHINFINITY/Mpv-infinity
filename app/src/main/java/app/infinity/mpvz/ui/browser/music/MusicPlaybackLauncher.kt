@@ -117,6 +117,7 @@ internal object MusicPlaybackLauncher {
             // Key favourites on the library path, not the content:// playback URI, so the
             // notification heart and the player heart write the same liked-songs entry.
             favoritePath = song.path,
+            albumTitle = song.album,
           )
         },
         currentIndex = selectedIndex,
