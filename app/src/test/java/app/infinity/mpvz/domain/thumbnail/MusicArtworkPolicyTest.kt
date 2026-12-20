@@ -167,6 +167,23 @@ class MusicArtworkPolicyTest {
   }
 
   @Test
+  fun sessionArtworkIdentityKeepsSharedArtworkChangesDistinct() {
+    val service = read("app/src/main/java/app/infinity/mpvz/ui/player/MediaPlaybackService.kt")
+    val sessionKey =
+      service
+        .substringAfter("private fun sessionArtworkKey(")
+        .substringBefore("private fun loadSessionArtwork(")
+    assertTrue(sessionKey.contains("val sharedArtwork = item.artworkUri?.takeIf { it.isNotBlank() }"))
+    assertTrue(sessionKey.contains("\"\$localSourceKey|\$sharedArtwork\""))
+    val loadArtwork =
+      service
+        .substringAfter("private fun loadSessionArtwork(")
+        .substringBefore("private fun isCurrentRadioItem(")
+    assertTrue(loadArtwork.contains("val localArtworkKey = sessionArtworkLocalKey(item)"))
+    assertTrue(loadArtwork.contains("LocalEmbeddedArtwork.resolveKey(this@MediaPlaybackService, it)"))
+  }
+
+  @Test
   fun musicArtworkConsumersPrioritizePerTrackEmbeddedArtOverSharedAlbumArt() {
     val audioControls = read("app/src/main/java/app/infinity/mpvz/ui/player/controls/AudioPlayerControls.kt")
     val miniPlayer = read("app/src/main/java/app/infinity/mpvz/ui/browser/components/MiniPlayer.kt")

@@ -1665,23 +1665,30 @@ class MediaPlaybackService :
     }
   }
 
+  private fun sessionArtworkLocalKey(item: PlaybackItem): String? =
+    LocalEmbeddedArtwork.keyForItem(
+      artworkUri = null,
+      originalUri = item.originalUri,
+      playableUri = item.playableUri,
+    ) ?: LocalEmbeddedArtwork.keyForItem(
+      artworkUri = null,
+      originalUri = item.favoritePath,
+      playableUri = null,
+    )
+
   private fun sessionArtworkKey(item: PlaybackItem): String? {
     val explicitArtwork =
       item.artworkUri?.takeIf {
         it.isNotBlank() && !MusicArtworkPolicy.isSharedMediaStoreAlbumArtUri(it)
       }
     if (explicitArtwork != null) return explicitArtwork
-    val localSourceKey =
-      LocalEmbeddedArtwork.keyForItem(
-        artworkUri = null,
-        originalUri = item.originalUri,
-        playableUri = item.playableUri,
-      ) ?: LocalEmbeddedArtwork.keyForItem(
-        artworkUri = null,
-        originalUri = item.favoritePath,
-        playableUri = null,
-      )
-    return localSourceKey ?: item.artworkUri?.takeIf { it.isNotBlank() }
+    val localSourceKey = sessionArtworkLocalKey(item)
+    val sharedArtwork = item.artworkUri?.takeIf { it.isNotBlank() }
+    return when {
+      localSourceKey != null && sharedArtwork != null -> "$localSourceKey|$sharedArtwork"
+      localSourceKey != null -> localSourceKey
+      else -> sharedArtwork
+    }
   }
 
   private fun loadSessionArtwork(
@@ -1689,6 +1696,7 @@ class MediaPlaybackService :
     expectedGeneration: Long = mediaIdentityTracker.generation(),
   ) {
     val artworkKey = sessionArtworkKey(item) ?: return
+    val localArtworkKey = sessionArtworkLocalKey(item)
     val artworkUri = item.artworkUri?.takeIf { it.isNotBlank() }
     val sharedAlbumArt = MusicArtworkPolicy.isSharedMediaStoreAlbumArtUri(artworkUri)
     val sourceStr =
@@ -1724,7 +1732,9 @@ class MediaPlaybackService :
               trackUri = parsedSource,
               trackPath = cleanPath,
               fallbackAlbumArtUri = artworkUri?.let(Uri::parse),
-            ) ?: LocalEmbeddedArtwork.resolveKey(this@MediaPlaybackService, artworkKey)?.let {
+            ) ?: localArtworkKey?.let {
+              LocalEmbeddedArtwork.resolveKey(this@MediaPlaybackService, it)
+            }?.let {
               EmbeddedArtworkResolver.decodeArtworkUri(this@MediaPlaybackService, it)
             }
           }
