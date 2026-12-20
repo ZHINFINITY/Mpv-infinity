@@ -169,7 +169,8 @@ class MusicArtworkPolicyTest {
   @Test
   fun trustsFilesystemTrackPathsOnlyFromMediaStoreQueries() {
     assertTrue(MusicArtworkPolicy.isTrustedMediaStoreUri("content://media/external/audio/media/42"))
-    assertTrue(MusicArtworkPolicy.isTrustedMediaStoreUri("CONTENT://MEDIA/external_primary/audio/media/42?foo=1"))
+    assertFalse(MusicArtworkPolicy.isTrustedMediaStoreUri("CONTENT://MEDIA/external_primary/audio/media/42?foo=1"))
+    assertFalse(MusicArtworkPolicy.isTrustedMediaStoreUri("content://MEDIA/external/audio/media/42"))
     assertFalse(MusicArtworkPolicy.isTrustedMediaStoreUri("content://media.evil/external/audio/media/42"))
     assertFalse(MusicArtworkPolicy.isTrustedMediaStoreUri("content://com.example.provider/audio/42"))
     assertFalse(MusicArtworkPolicy.isTrustedMediaStoreUri("file:///storage/emulated/0/Music/Song.mp3"))

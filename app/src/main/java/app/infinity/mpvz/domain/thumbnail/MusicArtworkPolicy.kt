@@ -120,9 +120,8 @@ object MusicArtworkPolicy {
   fun isTrustedMediaStoreUri(uri: String?): Boolean {
     val raw = uri?.trim()?.takeIf { it.isNotEmpty() } ?: return false
     val withoutQueryOrFragment = raw.substringBefore('#').substringBefore('?')
-    val lower = withoutQueryOrFragment.lowercase(Locale.ROOT)
-    if (!lower.startsWith("content://")) return false
-    return lower.removePrefix("content://").substringBefore('/') == MEDIASTORE_AUTHORITY
+    if (!withoutQueryOrFragment.startsWith("content://")) return false
+    return withoutQueryOrFragment.removePrefix("content://").substringBefore('/') == MEDIASTORE_AUTHORITY
   }
 
   internal data class TrackSource(
