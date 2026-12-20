@@ -73,6 +73,8 @@ internal object EmbeddedArtworkResolver {
     val bitmap: Bitmap?,
     val embeddedPictureBytes: ByteArray? = null,
     val sidecarPath: String? = null,
+    val sidecarLastModified: Long = 0L,
+    val sidecarLength: Long = 0L,
   )
 
   private fun decodeBytesSampled(
@@ -342,7 +344,7 @@ internal object EmbeddedArtworkResolver {
         videoPath = normalizedTrackPath,
         allowFolderSidecar = true,
         maxEdge = maxEdge,
-      )?.first?.let { return it }
+      )?.bitmap?.let { return it }
     }
 
     val hasTrackSource = !isRemoteTrack && (normalizedTrackPath != null || usableTrackUri != null)
@@ -414,29 +416,27 @@ internal object EmbeddedArtworkResolver {
     }
 
     MatroskaEmbeddedArtworkExtractor.decode(videoPath)?.let { return ResolvedArtwork(bitmap = it) }
-    val sidecar = decodeSidecarWithPath(videoPath, allowFolderSidecar = allowFolderSidecar)
-    return ResolvedArtwork(bitmap = sidecar?.first, sidecarPath = sidecar?.second)
+    return decodeSidecarWithPath(videoPath, allowFolderSidecar = allowFolderSidecar)
+      ?: ResolvedArtwork(bitmap = null)
   }
 
   fun decodeSidecar(
     videoPath: String?,
     allowFolderSidecar: Boolean = true,
   ): Bitmap? =
-    decodeSidecarWithPath(videoPath, allowFolderSidecar = allowFolderSidecar)?.first
+    decodeSidecarWithPath(videoPath, allowFolderSidecar = allowFolderSidecar)?.bitmap
 
   fun resolveSidecar(
     videoPath: String?,
     allowFolderSidecar: Boolean = true,
   ): ResolvedArtwork? =
-    decodeSidecarWithPath(videoPath, allowFolderSidecar = allowFolderSidecar)?.let { (bitmap, sidecarPath) ->
-      ResolvedArtwork(bitmap = bitmap, sidecarPath = sidecarPath)
-    }
+    decodeSidecarWithPath(videoPath, allowFolderSidecar = allowFolderSidecar)
 
   private fun decodeSidecarWithPath(
     videoPath: String?,
     allowFolderSidecar: Boolean = true,
     maxEdge: Int = ArtworkMaxEdge,
-  ): Pair<Bitmap, String>? =
+  ): ResolvedArtwork? =
     videoPath
       ?.let { EmbeddedArtworkCandidates.forTrackPath(it, allowFolderSidecar = allowFolderSidecar) }
       ?.asSequence()
@@ -444,7 +444,18 @@ internal object EmbeddedArtworkResolver {
       ?.firstNotNullOfOrNull { candidate ->
         candidate
           .takeIf { it.isFile && it.canRead() }
-          ?.let { file -> decodeFileBounded(file.path, maxEdge)?.let { bitmap -> bitmap to file.path } }
+          ?.let { file ->
+            val lastModified = file.lastModified()
+            val length = file.length()
+            decodeFileBounded(file.path, maxEdge)?.let { bitmap ->
+              ResolvedArtwork(
+                bitmap = bitmap,
+                sidecarPath = file.path,
+                sidecarLastModified = lastModified,
+                sidecarLength = length,
+              )
+            }
+          }
       }
 
   fun decodeRetrieverArtwork(

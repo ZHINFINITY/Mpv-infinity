@@ -266,6 +266,28 @@ class MusicArtworkPolicyTest {
   }
 
   @Test
+  fun sidecarArtworkMetadataIsSnapshottedBeforeDecoding() {
+    val resolver = read("app/src/main/java/app/infinity/mpvz/domain/thumbnail/EmbeddedArtworkCandidates.kt")
+    val decodeSidecar =
+      resolver
+        .substringAfter("private fun decodeSidecarWithPath(")
+        .substringBefore("fun decodeRetrieverArtwork(")
+    val metadataIndex = decodeSidecar.indexOf("val lastModified = file.lastModified()")
+    val decodeIndex = decodeSidecar.indexOf("decodeFileBounded(file.path, maxEdge)")
+    assertTrue(metadataIndex >= 0)
+    assertTrue(decodeIndex > metadataIndex)
+    assertTrue(decodeSidecar.contains("val length = file.length()"))
+    assertTrue(decodeSidecar.contains("sidecarLastModified = lastModified"))
+    assertTrue(decodeSidecar.contains("sidecarLength = length"))
+
+    val scanner = read("app/src/main/java/app/infinity/mpvz/ui/browser/music/MusicLibraryScanner.kt")
+    assertTrue(scanner.contains("val trackLastModified = File(localTrackPath).lastModified()"))
+    assertTrue(scanner.contains("sidecarLastModified = sidecar.sidecarLastModified"))
+    assertTrue(scanner.contains("sidecarLength = sidecar.sidecarLength"))
+    assertFalse(scanner.contains("File(sidecarPath)"))
+  }
+
+  @Test
   fun sessionArtworkKeyTracksSharedArtworkChangesForLocalSources() {
     val sharedA = "content://media/external/audio/albumart/1"
     val sharedB = "content://media/external/audio/albumart/2"
