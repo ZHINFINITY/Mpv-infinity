@@ -130,7 +130,7 @@ class PlaylistRepository(
       val favPlaylist = playlists.find { it.name.equals(FAVORITES_PLAYLIST_NAME, ignoreCase = true) && it.isAudio == isAudio }
         ?: return@map false
       val items = playlistDao.getPlaylistItems(favPlaylist.id)
-      items.any { isPathMatching(it.filePath, filePath) }
+      items.any { isFavoritePathMatching(it.filePath, filePath) }
     }
 
   suspend fun isFavorite(filePath: String, isAudio: Boolean = true): Boolean {
@@ -139,7 +139,7 @@ class PlaylistRepository(
       it.name.equals(FAVORITES_PLAYLIST_NAME, ignoreCase = true) && it.isAudio == isAudio
     } ?: return false
     val items = playlistDao.getPlaylistItems(favPlaylist.id)
-    return items.any { isPathMatching(it.filePath, filePath) }
+    return items.any { isFavoritePathMatching(it.filePath, filePath) }
   }
 
   suspend fun addToFavorites(
@@ -150,7 +150,7 @@ class PlaylistRepository(
     if (filePath.isBlank()) return false
     val cleanPath = normalizeFavoritePath(filePath)
     val favorites = getOrCreateFavoritesPlaylist(isAudio)
-    val exists = playlistDao.getPlaylistItems(favorites.id).any { isPathMatching(it.filePath, cleanPath) }
+    val exists = playlistDao.getPlaylistItems(favorites.id).any { isFavoritePathMatching(it.filePath, cleanPath) }
     if (exists) return false
     addItemToPlaylist(favorites.id, cleanPath, fileName)
     return true
@@ -161,7 +161,7 @@ class PlaylistRepository(
     val cleanPath = normalizeFavoritePath(filePath)
     val favPlaylist = getOrCreateFavoritesPlaylist(isAudio)
     val items = playlistDao.getPlaylistItems(favPlaylist.id)
-    val existing = items.find { isPathMatching(it.filePath, cleanPath) }
+    val existing = items.find { isFavoritePathMatching(it.filePath, cleanPath) }
     return if (existing != null) {
       removeItemFromPlaylist(existing)
       false
@@ -169,24 +169,6 @@ class PlaylistRepository(
       addItemToPlaylist(favPlaylist.id, cleanPath, fileName)
       true
     }
-  }
-
-  private fun normalizeFavoritePath(filePath: String): String =
-    if (filePath.startsWith("file://")) Uri.parse(filePath).path ?: filePath else filePath
-
-  private fun isPathMatching(pathA: String, pathB: String): Boolean {
-    if (pathA == pathB) return true
-    if (pathA.isBlank() || pathB.isBlank()) return false
-    val cleanA = if (pathA.startsWith("file://")) Uri.parse(pathA).path ?: pathA else pathA
-    val cleanB = if (pathB.startsWith("file://")) Uri.parse(pathB).path ?: pathB else pathB
-    if (cleanA == cleanB) return true
-    val uriA = runCatching { Uri.parse(pathA) }.getOrNull()
-    val uriB = runCatching { Uri.parse(pathB) }.getOrNull()
-    if (uriA != null && uriB != null && uriA == uriB) return true
-    if (uriA?.path != null && uriB?.path != null && uriA.path == uriB.path) return true
-    if (uriA?.path != null && uriA.path == cleanB) return true
-    if (uriB?.path != null && uriB.path == cleanA) return true
-    return false
   }
 
   suspend fun updatePlaylist(playlist: PlaylistEntity) {
@@ -674,6 +656,31 @@ private data class RemotePlaylist(
   val parseResult: M3UParseResult.Success,
   val sourceUrl: String,
 )
+
+internal fun normalizeFavoritePath(filePath: String): String =
+  if (filePath.startsWith("file://", ignoreCase = true)) Uri.parse(filePath).path ?: filePath else filePath
+
+internal fun isFavoritePathMatching(pathA: String, pathB: String): Boolean {
+  if (pathA == pathB) return true
+  if (pathA.isBlank() || pathB.isBlank()) return false
+  val uriA = runCatching { Uri.parse(pathA) }.getOrNull()
+  val uriB = runCatching { Uri.parse(pathB) }.getOrNull()
+  val fileLikeA = uriA == null || isFileLikeFavoriteUri(uriA)
+  val fileLikeB = uriB == null || isFileLikeFavoriteUri(uriB)
+  if (fileLikeA && fileLikeB) {
+    val cleanA = if (uriA != null && isFileFavoriteUri(uriA)) uriA.path ?: pathA else pathA
+    val cleanB = if (uriB != null && isFileFavoriteUri(uriB)) uriB.path ?: pathB else pathB
+    return cleanA == cleanB
+  }
+  if (!fileLikeA && !fileLikeB) return uriA == uriB
+  return false
+}
+
+private fun isFileFavoriteUri(uri: Uri): Boolean =
+  uri.scheme?.equals("file", ignoreCase = true) == true
+
+private fun isFileLikeFavoriteUri(uri: Uri): Boolean =
+  uri.scheme.isNullOrEmpty() || isFileFavoriteUri(uri)
 
 private fun YtdlpPlaylistMetadata.toM3UParseResult(): M3UParseResult.Success =
   M3UParseResult.Success(
