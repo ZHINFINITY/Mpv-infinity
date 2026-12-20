@@ -1104,7 +1104,7 @@ private fun rememberMiniPlayerCoverArt(
                     videoPath = cleanPath,
                     retriever = retriever,
                     embeddedPicture = pictureBytes,
-                    allowFolderSidecar = allowSharedFallback && dataSourceReady,
+                    allowFolderSidecar = true,
                   )
                 MiniPlayerArtwork(
                   bitmap = resolvedArtwork.bitmap,

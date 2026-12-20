@@ -353,7 +353,7 @@ object MusicLibraryScanner {
       )
     app.infinity.mpvz.domain.thumbnail.EmbeddedArtworkResolver.decodeSidecar(
       videoPath = path,
-      allowFolderSidecar = allowSharedFallback,
+      allowFolderSidecar = true,
     )?.let { bitmap ->
       return try {
         saveArtwork(context, bitmap, "sidecar:$path:${File(path).lastModified()}")

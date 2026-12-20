@@ -338,14 +338,9 @@ internal object EmbeddedArtworkResolver {
       }
 
       MatroskaEmbeddedArtworkExtractor.decode(normalizedTrackPath)?.let { return it }
-      val allowFolderSidecar =
-        MusicArtworkPolicy.shouldAllowSharedAlbumArtFallback(
-          albumTitle = resolvedAlbumTitle,
-          parentFolderName = MusicArtworkPolicy.parentFolderName(normalizedTrackPath),
-        )
       decodeSidecarWithPath(
         videoPath = normalizedTrackPath,
-        allowFolderSidecar = allowFolderSidecar,
+        allowFolderSidecar = true,
         maxEdge = maxEdge,
       )?.first?.let { return it }
     }

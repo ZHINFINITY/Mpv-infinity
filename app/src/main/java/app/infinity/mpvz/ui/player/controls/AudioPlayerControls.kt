@@ -393,7 +393,7 @@ private object AudioPresentationMetadataCache {
                   videoPath = cleanPath ?: durableSource,
                   retriever = retriever,
                   embeddedPicture = pictureBytes,
-                  allowFolderSidecar = allowSharedFallback && dataSourceReady,
+                  allowFolderSidecar = true,
                 )
               } else {
                 null
@@ -447,7 +447,7 @@ private object AudioPresentationMetadataCache {
               explicitArtwork
                 ?: directBytes?.let(EmbeddedArtworkResolver::decodeArtworkBytes)
                 ?: if (cleanPath != null && !isNetworkStream) {
-                  EmbeddedArtworkResolver.decodeSidecar(cleanPath, allowFolderSidecar = allowSharedFallback)
+                  EmbeddedArtworkResolver.decodeSidecar(cleanPath, allowFolderSidecar = true)
                 } else {
                   null
                 }

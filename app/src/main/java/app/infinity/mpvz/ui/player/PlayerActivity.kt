@@ -11002,7 +11002,7 @@ class PlayerActivity :
                         videoPath = cleanPath,
                         retriever = retriever,
                         embeddedPicture = embeddedPicture,
-                        allowFolderSidecar = allowSharedFallback && dataSourceReady,
+                        allowFolderSidecar = true,
                       )
                     art ?: if (sharedAlbumArt && allowSharedFallback) {
                       app.infinity.mpvz.domain.thumbnail.EmbeddedArtworkResolver.decodeArtworkUri(

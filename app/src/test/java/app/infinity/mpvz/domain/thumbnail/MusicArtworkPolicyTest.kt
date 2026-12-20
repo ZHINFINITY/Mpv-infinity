@@ -106,6 +106,29 @@ class MusicArtworkPolicyTest {
   }
 
   @Test
+  fun folderCoversStayEligibleWhenSharedAlbumArtFallbackIsBlocked() {
+    assertFalse(MusicArtworkPolicy.shouldAllowSharedAlbumArtFallback(null, "Music"))
+    val candidates =
+      EmbeddedArtworkCandidates.forTrackPath(
+        path = "/storage/emulated/0/Music/song.mp3",
+        allowFolderSidecar = true,
+      )
+    assertTrue(candidates.contains("/storage/emulated/0/Music/cover.jpg"))
+
+    val audioControls = read("app/src/main/java/app/infinity/mpvz/ui/player/controls/AudioPlayerControls.kt")
+    val miniPlayer = read("app/src/main/java/app/infinity/mpvz/ui/browser/components/MiniPlayer.kt")
+    val scanner = read("app/src/main/java/app/infinity/mpvz/ui/browser/music/MusicLibraryScanner.kt")
+    val activity = read("app/src/main/java/app/infinity/mpvz/ui/player/PlayerActivity.kt")
+    val candidatesSource = read("app/src/main/java/app/infinity/mpvz/domain/thumbnail/EmbeddedArtworkCandidates.kt")
+    val decodeTrackArtwork = candidatesSource.substringAfter("fun decodeTrackArtwork(")
+    assertTrue(decodeTrackArtwork.contains("allowFolderSidecar = true"))
+    listOf(audioControls, miniPlayer, scanner, activity).forEach { source ->
+      assertFalse(source.contains("allowFolderSidecar = allowSharedFallback"))
+      assertTrue(source.contains("allowFolderSidecar = true"))
+    }
+  }
+
+  @Test
   fun filtersEphemeralFdUrisWhenSelectingDurableTrackSource() {
     assertTrue(MusicArtworkPolicy.isEphemeralFdUri("fd://42"))
     assertTrue(MusicArtworkPolicy.isEphemeralFdUri("fdclose://147"))
