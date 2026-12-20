@@ -1476,15 +1476,29 @@ class PlayerViewModel(
       synchronized(lyricsOperationLock) {
         if (PlaybackSession.state.value.generation != expectedGeneration) return
         val current = lyricsUiState.value
+        val fallbackOwnedByCurrentTrack =
+          displayedLyricsTrack == (expectedGeneration to rawPath)
+        val fallbackState =
+          if (fallbackOwnedByCurrentTrack) {
+            current
+          } else {
+            LyricsUiState(
+              targetLanguage = current.targetLanguage,
+              preferredProvider = current.preferredProvider,
+            )
+          }
         val cacheKey =
           activeLyricsCacheKey?.takeIf { it.first == rawPath }?.second
             ?: fallbackCacheKey
-        if (sourceType == app.infinity.mpvz.domain.lyrics.LyricsSourceType.ONLINE && current.onlineLyrics == null) {
+        if (
+          sourceType == app.infinity.mpvz.domain.lyrics.LyricsSourceType.ONLINE &&
+            fallbackState.onlineLyrics == null
+        ) {
           val nextOpId = ++lyricsOperationId
           displayedLyricsEpoch++
           displayedLyricsTrack = null
           lyricsTranslateOperationId++
-          lyricsUiState.value = current.copy(
+          lyricsUiState.value = fallbackState.copy(
             isLoading = true,
             isTranslating = false,
             isTranslationActive = false,
@@ -1497,7 +1511,7 @@ class PlayerViewModel(
           lyricsLoadJob = null
           lyricsTranslateJob?.cancel()
           lyricsTranslateJob = null
-          Triple(nextOpId, cacheKey, current)
+          Triple(nextOpId, cacheKey, fallbackState)
         } else {
           null
         }

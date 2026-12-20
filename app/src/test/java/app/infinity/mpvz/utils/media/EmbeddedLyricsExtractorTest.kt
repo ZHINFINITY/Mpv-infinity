@@ -127,6 +127,18 @@ class EmbeddedLyricsExtractorTest {
   }
 
   @Test
+  fun extractLocalFilesystemPathPreservesWhitespaceInAbsolutePaths() {
+    assertEquals("/music/Song.mp3 ", extractLocalFilesystemPath("/music/Song.mp3 "))
+    assertEquals("/music/Song.mp3", extractLocalFilesystemPath("/music/Song.mp3"))
+    assertEquals(
+      "/music/My Song #1.mp3",
+      extractLocalFilesystemPath("file:///music/My%20Song%20%231.mp3"),
+    )
+    assertEquals("/music/Song.mp3 ", extractLocalFilesystemPath("file:///music/Song.mp3%20"))
+    assertNull(extractLocalFilesystemPath("content://media/external/audio/media/42"))
+  }
+
+  @Test
   fun findLocalLrcFileReadsAdjacentSidecarForSafResolvedPathAndEncodedFileUri() {
     val tempDir = Files.createTempDirectory("lyrics-sidecar-test").toFile()
     try {
@@ -350,6 +362,24 @@ class EmbeddedLyricsExtractorTest {
         .substringBefore("fun adjustLyricsSyncOffset(")
     assertTrue(switchFn.contains("++lyricsTranslateOperationId"))
     assertTrue(switchFn.contains("displayedLyricsTrack = expectedGeneration to rawPath"))
+    val onlineSnapshotBlock =
+      switchFn.substringAfter("val onlineSnapshot =")
+        .substringBefore("if (onlineSnapshot != null)")
+    assertMarkerBefore(
+      onlineSnapshotBlock,
+      "val fallbackOwnedByCurrentTrack =",
+      "val fallbackState =",
+    )
+    assertTrue(
+      onlineSnapshotBlock.contains("displayedLyricsTrack == (expectedGeneration to rawPath)"),
+    )
+    assertMarkerBefore(
+      onlineSnapshotBlock,
+      "val fallbackState =",
+      "Triple(nextOpId, cacheKey, fallbackState)",
+    )
+    assertTrue(onlineSnapshotBlock.contains("LyricsUiState("))
+    assertFalse(onlineSnapshotBlock.contains("Triple(nextOpId, cacheKey, current)"))
     val onlineBranch =
       switchFn.substringAfter("if (onlineSnapshot != null)")
         .substringBefore("val cacheKey =")

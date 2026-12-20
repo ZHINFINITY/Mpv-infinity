@@ -80,6 +80,7 @@ private fun isLocalFileMediaPath(path: String): Boolean {
 }
 
 internal fun extractLocalFilesystemPath(mediaPath: String): String? {
+  if (mediaPath.startsWith("/")) return mediaPath
   val trimmed = mediaPath.trim()
   if (trimmed.startsWith("/")) return trimmed
   if (trimmed.startsWith("file://", ignoreCase = true)) {
