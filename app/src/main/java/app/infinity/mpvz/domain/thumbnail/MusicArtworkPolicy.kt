@@ -168,6 +168,19 @@ object MusicArtworkPolicy {
       playableUri = null,
     )
 
+  /**
+   * Private sidecar JPEGs are keyed by both the track and the selected sidecar's identity, so
+   * replacing a sidecar image without touching the audio file produces a fresh cached cover.
+   */
+  fun sidecarArtworkCacheKey(
+    trackPath: String,
+    trackLastModified: Long,
+    sidecarPath: String,
+    sidecarLastModified: Long,
+    sidecarLength: Long,
+  ): String =
+    "sidecar:$trackPath:$trackLastModified:$sidecarPath:$sidecarLastModified:$sidecarLength"
+
   internal fun sessionArtworkKey(
     artworkUri: String?,
     originalUri: String?,

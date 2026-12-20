@@ -385,12 +385,23 @@ object MusicLibraryScanner {
         parentFolderName = MusicArtworkPolicy.parentFolderName(localTrackPath),
       )
     if (localTrackPath != null) {
-      app.infinity.mpvz.domain.thumbnail.EmbeddedArtworkResolver.decodeSidecar(
+      app.infinity.mpvz.domain.thumbnail.EmbeddedArtworkResolver.resolveSidecar(
         videoPath = localTrackPath,
         allowFolderSidecar = true,
-      )?.let { bitmap ->
+      )?.let { sidecar ->
+        val bitmap = sidecar.bitmap ?: return@let
+        val sidecarPath = sidecar.sidecarPath ?: localTrackPath
+        val sidecarFile = File(sidecarPath)
+        val key =
+          MusicArtworkPolicy.sidecarArtworkCacheKey(
+            trackPath = localTrackPath,
+            trackLastModified = File(localTrackPath).lastModified(),
+            sidecarPath = sidecarPath,
+            sidecarLastModified = sidecarFile.lastModified(),
+            sidecarLength = sidecarFile.length(),
+          )
         return try {
-          saveArtwork(context, bitmap, "sidecar:$localTrackPath:${File(localTrackPath).lastModified()}")
+          saveArtwork(context, bitmap, key)
         } finally {
           bitmap.recycle()
         }

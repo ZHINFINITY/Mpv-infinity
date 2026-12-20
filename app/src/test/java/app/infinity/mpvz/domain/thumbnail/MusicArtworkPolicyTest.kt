@@ -218,6 +218,54 @@ class MusicArtworkPolicyTest {
   }
 
   @Test
+  fun sidecarArtworkCacheKeyChangesWhenTheSelectedImageChanges() {
+    val original =
+      MusicArtworkPolicy.sidecarArtworkCacheKey(
+        trackPath = "/storage/emulated/0/Music/song.mp3",
+        trackLastModified = 1_700_000_000_000L,
+        sidecarPath = "/storage/emulated/0/Music/cover.jpg",
+        sidecarLastModified = 1_700_000_000_000L,
+        sidecarLength = 4_096L,
+      )
+    val replacedContents =
+      MusicArtworkPolicy.sidecarArtworkCacheKey(
+        trackPath = "/storage/emulated/0/Music/song.mp3",
+        trackLastModified = 1_700_000_000_000L,
+        sidecarPath = "/storage/emulated/0/Music/cover.jpg",
+        sidecarLastModified = 1_700_000_100_000L,
+        sidecarLength = 4_096L,
+      )
+    val replacedLength =
+      MusicArtworkPolicy.sidecarArtworkCacheKey(
+        trackPath = "/storage/emulated/0/Music/song.mp3",
+        trackLastModified = 1_700_000_000_000L,
+        sidecarPath = "/storage/emulated/0/Music/cover.jpg",
+        sidecarLastModified = 1_700_000_000_000L,
+        sidecarLength = 5_120L,
+      )
+    val selectedOtherFile =
+      MusicArtworkPolicy.sidecarArtworkCacheKey(
+        trackPath = "/storage/emulated/0/Music/song.mp3",
+        trackLastModified = 1_700_000_000_000L,
+        sidecarPath = "/storage/emulated/0/Music/song.jpg",
+        sidecarLastModified = 1_700_000_000_000L,
+        sidecarLength = 4_096L,
+      )
+    val sameInputs =
+      MusicArtworkPolicy.sidecarArtworkCacheKey(
+        trackPath = "/storage/emulated/0/Music/song.mp3",
+        trackLastModified = 1_700_000_000_000L,
+        sidecarPath = "/storage/emulated/0/Music/cover.jpg",
+        sidecarLastModified = 1_700_000_000_000L,
+        sidecarLength = 4_096L,
+      )
+    assertEquals(original, sameInputs)
+    assertTrue(original != replacedContents)
+    assertTrue(original != replacedLength)
+    assertTrue(original != selectedOtherFile)
+  }
+
+  @Test
   fun sessionArtworkKeyTracksSharedArtworkChangesForLocalSources() {
     val sharedA = "content://media/external/audio/albumart/1"
     val sharedB = "content://media/external/audio/albumart/2"

@@ -424,6 +424,14 @@ internal object EmbeddedArtworkResolver {
   ): Bitmap? =
     decodeSidecarWithPath(videoPath, allowFolderSidecar = allowFolderSidecar)?.first
 
+  fun resolveSidecar(
+    videoPath: String?,
+    allowFolderSidecar: Boolean = true,
+  ): ResolvedArtwork? =
+    decodeSidecarWithPath(videoPath, allowFolderSidecar = allowFolderSidecar)?.let { (bitmap, sidecarPath) ->
+      ResolvedArtwork(bitmap = bitmap, sidecarPath = sidecarPath)
+    }
+
   private fun decodeSidecarWithPath(
     videoPath: String?,
     allowFolderSidecar: Boolean = true,
