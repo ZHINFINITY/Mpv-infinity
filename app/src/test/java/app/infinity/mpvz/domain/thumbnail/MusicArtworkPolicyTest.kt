@@ -167,6 +167,56 @@ class MusicArtworkPolicyTest {
   }
 
   @Test
+  fun trustsFilesystemTrackPathsOnlyFromMediaStoreQueries() {
+    assertTrue(MusicArtworkPolicy.isTrustedMediaStoreUri("content://media/external/audio/media/42"))
+    assertTrue(MusicArtworkPolicy.isTrustedMediaStoreUri("CONTENT://MEDIA/external_primary/audio/media/42?foo=1"))
+    assertFalse(MusicArtworkPolicy.isTrustedMediaStoreUri("content://media.evil/external/audio/media/42"))
+    assertFalse(MusicArtworkPolicy.isTrustedMediaStoreUri("content://com.example.provider/audio/42"))
+    assertFalse(MusicArtworkPolicy.isTrustedMediaStoreUri("file:///storage/emulated/0/Music/Song.mp3"))
+    assertFalse(MusicArtworkPolicy.isTrustedMediaStoreUri("/storage/emulated/0/Music/Song.mp3"))
+    assertFalse(MusicArtworkPolicy.isTrustedMediaStoreUri(null))
+
+    val mediaStore =
+      MusicArtworkPolicy.resolveTrackSource(
+        queryUri = "content://media/external/audio/media/42",
+        storedPath = "/storage/emulated/0/Music/Song.mp3",
+        fallbackPath = "content://media/external/audio/media/42",
+      )
+    assertEquals("/storage/emulated/0/Music/Song.mp3", mediaStore.path)
+    assertTrue(mediaStore.mediaStoreBacked)
+    assertEquals(
+      "/storage/emulated/0/Music/Song.mp3",
+      MusicArtworkPolicy.trustedLocalArtworkPath(
+        "content://media/external/audio/media/42",
+        mediaStore.path,
+      ),
+    )
+    assertEquals(
+      "content://media/external/audio/media/42",
+      MusicArtworkPolicy.resolveTrackSource(
+        queryUri = "content://media/external/audio/media/42",
+        storedPath = "",
+        fallbackPath = "content://media/external/audio/media/42",
+      ).path,
+    )
+
+    val provider =
+      MusicArtworkPolicy.resolveTrackSource(
+        queryUri = "content://com.example.provider/audio/42",
+        storedPath = "/data/user/0/app/files/secret.bin",
+        fallbackPath = "content://com.example.provider/audio/42",
+      )
+    assertEquals("content://com.example.provider/audio/42", provider.path)
+    assertFalse(provider.mediaStoreBacked)
+    assertNull(
+      MusicArtworkPolicy.trustedLocalArtworkPath(
+        "content://com.example.provider/audio/42",
+        "/data/user/0/app/files/secret.bin",
+      ),
+    )
+  }
+
+  @Test
   fun sessionArtworkKeyTracksSharedArtworkChangesForLocalSources() {
     val sharedA = "content://media/external/audio/albumart/1"
     val sharedB = "content://media/external/audio/albumart/2"
