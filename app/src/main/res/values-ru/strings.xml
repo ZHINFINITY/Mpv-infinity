@@ -15,6 +15,8 @@
   <string name="player_interpolation_target_fps">Целевая частота кадров</string>
   <string name="toast_interpolation_pending_next_playback">Изменения интерполяции вступят в силу при следующем воспроизведении: у этого движка нет безопасного API для изменения параметров на лету; текущее воспроизведение не перезапущено.</string>
   <string name="toast_interpolation_pending_next_playback_reason">Вступит в силу при следующем воспроизведении: у этого движка нет безопасного API для изменения параметров на лету; текущее воспроизведение не перезапущено.</string>
+  <string name="toast_hwplus_requires_vulkan">Включите Vulkan для HW+</string>
+  <string name="toast_hwplus_unsupported_build">HW+ недоступен в этой сборке</string>
   <string name="toast_interpolation_pending_native_sink">Вступит в силу при следующем воспроизведении: для этого сеанса недоступен встроенный приёмник Vulkan; текущее воспроизведение не перезапущено.</string>
   <string name="toast_interpolation_applied_live">Интерполяция обновлена для текущего воспроизведения.</string>
   <string name="player_interpolation_next_playback_note">Встроенный Vulkan изменяет параметры этого воспроизведения на лету, если его приёмник потока уже активен. MPV или недоступный встроенный приёмник сохраняет изменения до следующего воспроизведения без перезапуска.</string>
@@ -919,6 +921,7 @@
   <string name="torrent_picker_episode_label">Сезон %1$d • Серия %2$d</string>
   <string name="torrent_picker_single_episode_label">Серия %1$d</string>
   <string name="pref_manage_scripts_summary_disabled">Сначала задайте место хранения и включите скрипты</string>
+  <string name="pref_manage_scripts_summary_all">Все скрипты включены</string>
   <string name="pref_manage_scripts_summary_none">Нет включённых скриптов</string>
   <string name="pref_manage_scripts_summary_singular">Включён 1 скрипт</string>
   <string name="pref_manage_scripts_summary_plural">Включено скриптов: %1$d</string>

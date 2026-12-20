@@ -1026,7 +1026,7 @@ bool mpvflow_vulkan_optical_dispatch(MPVFlowVulkanOptical *optical)
     }
     optical->dispatch_count++;
     if (optical->dispatch_count == 1 || optical->dispatch_count % 120 == 0)
-        optical_log(optical->gpu, PL_LOG_INFO,
+        optical_log(optical->gpu, optical->dispatch_count == 1 ? PL_LOG_INFO : PL_LOG_DEBUG,
                     "MPVFLOW_DIAGNOSTIC event=optical_flow_dispatch state=submitted "
                     "api=VK_NV_optical_flow count=%llu directions=2 width=%u height=%u "
                     "grid=8x8 queue_family=%u cpu_readback=no shader_quality_checks=enabled",

@@ -183,7 +183,7 @@ static void qcom_collect_timestamp(MPVFlowVulkanQcom *qcom,
 }
 static void qcom_report_dispatch_timing(MPVFlowVulkanQcom *qcom)
 {
-    qcom_log(qcom->gpu, PL_LOG_INFO,
+    qcom_log(qcom->gpu, PL_LOG_DEBUG,
              "MPVFLOW_DIAGNOSTIC event=qcom_dispatch_timing window_success_dispatches=120 "
              "fence_poll_scope=all_nonblocking_slot_polls_since_previous_report "
              "fence_status_avg_us=%.2f fence_status_max_us=%.2f fence_status_samples=%llu "
@@ -1299,7 +1299,7 @@ bool mpvflow_vulkan_qcom_dispatch(MPVFlowVulkanQcom *qcom)
     qcom->block_luma_layout[1] = VK_IMAGE_LAYOUT_GENERAL;
     qcom->dispatches++;
     if (qcom->dispatches == 1 || qcom->dispatches % 120 == 0) {
-        qcom_log(qcom->gpu, PL_LOG_INFO,
+        qcom_log(qcom->gpu, qcom->dispatches == 1 ? PL_LOG_INFO : PL_LOG_DEBUG,
                  "MPVFLOW_DIAGNOSTIC event=qcom_block_match_dispatch state=active dispatches=%llu input=%dx%d grid=%dx%d block=%d window=%ux%u refinement=full_baseline_sad_search",
                  (unsigned long long) qcom->dispatches, qcom->width, qcom->height,
                  qcom->grid_width, qcom->grid_height, qcom->block_size,

@@ -156,6 +156,7 @@ class LyricsRepository(
     rawTitle: String?,
     rawArtist: String?,
     durationSeconds: Int = 0,
+    mediaPath: String? = null,
   ): Lyrics? = withContext(Dispatchers.IO) {
     if (rawTitle.isNullOrBlank()) return@withContext null
 

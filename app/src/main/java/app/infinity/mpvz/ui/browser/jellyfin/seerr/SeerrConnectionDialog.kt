@@ -337,7 +337,13 @@ fun SeerrConnectionDialog(
         value = serverUrl,
         onValueChange = { serverUrl = it },
         label = { Text(stringResource(R.string.seerr_server_url)) },
-        placeholder = { Text(stringResource(R.string.seerr_server_url_hint)) },
+        placeholder = {
+          Text(
+            stringResource(R.string.seerr_server_url_hint),
+            maxLines = 1,
+            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+          )
+        },
         leadingIcon = {
           Icon(Icons.RoundedFilled.Language, contentDescription = null)
         },
@@ -393,7 +399,13 @@ fun SeerrConnectionDialog(
           value = apiKey,
           onValueChange = { apiKey = it },
           label = { Text(stringResource(R.string.seerr_api_key)) },
-          placeholder = { Text(stringResource(R.string.seerr_api_key_hint)) },
+          placeholder = {
+            Text(
+              stringResource(R.string.seerr_api_key_hint),
+              maxLines = 1,
+              overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+            )
+          },
           leadingIcon = {
             Icon(Icons.RoundedFilled.Key, contentDescription = null)
           },

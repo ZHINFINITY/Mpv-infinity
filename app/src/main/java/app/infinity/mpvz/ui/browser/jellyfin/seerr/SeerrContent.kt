@@ -134,7 +134,13 @@ fun SeerrContent(
             onSearch = viewModel::performSearch,
             modifier = Modifier.fillMaxWidth(),
             inputFieldModifier = Modifier.focusRequester(searchFocusRequester),
-            placeholder = { Text(stringResource(R.string.seerr_search_placeholder)) },
+            placeholder = {
+              Text(
+                stringResource(R.string.seerr_search_placeholder),
+                maxLines = 1,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+              )
+            },
             leadingIcon = {
               Icon(
                 imageVector = Icons.RoundedFilled.Search,

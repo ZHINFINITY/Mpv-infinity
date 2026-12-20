@@ -341,7 +341,13 @@ fun JellyfinContent(
             onSearch = { query -> viewModel.performSearch(query, debounceMs = 0L) },
             modifier = Modifier.fillMaxWidth(),
             inputFieldModifier = Modifier.focusRequester(searchFocusRequester),
-            placeholder = { Text("Search movies, shows, episodes...") },
+            placeholder = {
+              Text(
+                "Search movies, shows...",
+                maxLines = 1,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+              )
+            },
             leadingIcon = {
               Icon(
                 imageVector = Icons.RoundedFilled.Search,

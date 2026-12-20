@@ -43,6 +43,7 @@ import androidx.core.net.toUri
 import androidx.documentfile.provider.DocumentFile
 import app.infinity.mpvz.R
 import app.infinity.mpvz.preferences.AdvancedPreferences
+import app.infinity.mpvz.preferences.LuaScriptSelection
 import app.infinity.mpvz.preferences.preference.collectAsState
 import app.infinity.mpvz.presentation.Screen
 import app.infinity.mpvz.presentation.components.ConfirmDialog
@@ -206,7 +207,11 @@ data class LuaScriptEditorScreen(
             return@launch
           }
 
-          if (preferences.enableLuaScripts.get() && finalFileName in preferences.selectedLuaScripts.get()) {
+          val storedSelection = preferences.selectedLuaScripts.get()
+          val scriptEnabled =
+            !LuaScriptSelection.isExplicitNone(storedSelection) &&
+              (storedSelection.isEmpty() || finalFileName in storedSelection)
+          if (preferences.enableLuaScripts.get() && scriptEnabled) {
             val internalScriptsDir = File(context.filesDir, "scripts").apply { mkdirs() }
             File(internalScriptsDir, finalFileName).writeText(scriptContent)
             PlaybackSession.invalidateCoreConfiguration()
@@ -326,7 +331,9 @@ data class LuaScriptEditorScreen(
                 // Remove from selected scripts if it was selected
                 val selectedScripts = preferences.selectedLuaScripts.get()
                 if (selectedScripts.contains(scriptName)) {
-                  preferences.selectedLuaScripts.set(selectedScripts - scriptName)
+                  preferences.selectedLuaScripts.set(
+                    LuaScriptSelection.encode(selectedScripts - scriptName),
+                  )
                 }
 
                 withContext(Dispatchers.Main) {
