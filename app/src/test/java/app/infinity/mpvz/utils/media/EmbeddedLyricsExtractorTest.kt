@@ -436,6 +436,31 @@ class EmbeddedLyricsExtractorTest {
     assertMarkerBefore(translateFn, "lyricsTranslateJob = job", "job.start()")
   }
 
+  @Test
+  fun switchLyricsSourceSuppressesEquivalentPendingOnlineLookup() {
+    val root =
+      generateSequence(File(requireNotNull(System.getProperty("user.dir")))) { it.parentFile }
+        .first { File(it, "app/src/main/java/app/infinity/mpvz").isDirectory }
+    val viewModel =
+      File(root, "app/src/main/java/app/infinity/mpvz/ui/player/PlayerViewModel.kt").readText()
+    val switchFn =
+      viewModel.substringAfter("fun switchLyricsSource(")
+        .substringBefore("fun adjustLyricsSyncOffset(")
+    val onlineSnapshotBlock =
+      switchFn.substringAfter("val onlineSnapshot =")
+        .substringBefore("if (onlineSnapshot != null)")
+    assertTrue(
+      onlineSnapshotBlock.contains(
+        "sourceType == app.infinity.mpvz.domain.lyrics.LyricsSourceType.ONLINE &&",
+      ),
+    )
+    assertTrue(onlineSnapshotBlock.contains("pendingOnlineLyricsRequest?.operationId == lyricsOperationId"))
+    assertTrue(onlineSnapshotBlock.contains("it.generation == expectedGeneration"))
+    assertTrue(onlineSnapshotBlock.contains("it.rawPath == rawPath"))
+    assertTrue(onlineSnapshotBlock.contains("pendingOnlineLyricsRequest ="))
+    assertTrue(onlineSnapshotBlock.contains("PendingOnlineLyricsRequest("))
+  }
+
   private fun buildId3v23Header(flags: Int, tagSize: Int): ByteArray =
     byteArrayOf(
       'I'.code.toByte(),

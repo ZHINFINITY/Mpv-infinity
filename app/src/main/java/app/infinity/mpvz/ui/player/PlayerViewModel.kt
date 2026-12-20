@@ -1121,6 +1121,12 @@ class PlayerViewModel(
     val durationSeconds: Int,
   )
 
+  private data class PendingOnlineLyricsRequest(
+    val operationId: Long,
+    val generation: Long,
+    val rawPath: String,
+  )
+
   private data class PendingLyricsTranslation(
     val displayedEpoch: Long,
     val translateOpId: Long,
@@ -1137,6 +1143,7 @@ class PlayerViewModel(
   private var lyricsLoadJob: Job? = null
   private var lyricsTranslateJob: Job? = null
   private var lastLyricsLoadRequest: LyricsLoadRequest? = null
+  private var pendingOnlineLyricsRequest: PendingOnlineLyricsRequest? = null
   private var activeLyricsCacheKey: Pair<String, String>? = null
   private var displayedLyricsTrack: Pair<Long, String>? = null
 
@@ -1267,6 +1274,9 @@ class PlayerViewModel(
     request: LyricsLoadRequest? = null,
   ) {
     if (lyricsOperationId != opId) return
+    if (pendingOnlineLyricsRequest?.operationId == opId) {
+      pendingOnlineLyricsRequest = null
+    }
     if (request != null) {
       if (lastLyricsLoadRequest == request) {
         lastLyricsLoadRequest = null
@@ -1287,6 +1297,7 @@ class PlayerViewModel(
       lyricsTranslateJob?.cancel()
       lyricsTranslateJob = null
       lastLyricsLoadRequest = null
+      pendingOnlineLyricsRequest = null
       activeLyricsCacheKey = null
       displayedLyricsTrack = null
       val current = lyricsUiState.value
@@ -1337,6 +1348,7 @@ class PlayerViewModel(
         if (PlaybackSession.state.value.generation != expectedGeneration) return
         if (!forceRefresh && request == lastLyricsLoadRequest) return
         val nextOpId = ++lyricsOperationId
+        pendingOnlineLyricsRequest = null
         lyricsTranslateOperationId++
         lastLyricsLoadRequest = request
         val current = lyricsUiState.value
@@ -1469,6 +1481,18 @@ class PlayerViewModel(
     val onlineSnapshot =
       synchronized(lyricsOperationLock) {
         if (PlaybackSession.state.value.generation != expectedGeneration) return
+        if (
+          sourceType == app.infinity.mpvz.domain.lyrics.LyricsSourceType.ONLINE &&
+            pendingOnlineLyricsRequest?.let {
+              it.operationId == lyricsOperationId &&
+                it.generation == expectedGeneration &&
+                it.rawPath == rawPath
+            } == true
+        ) {
+          // The same track's ONLINE lookup is still running; keep its embedded fallback instead
+          // of replacing it with an empty state and cancelling the first request.
+          return
+        }
         val current = lyricsUiState.value
         val fallbackOwnedByCurrentTrack =
           displayedLyricsTrack == (expectedGeneration to rawPath)
@@ -1489,6 +1513,12 @@ class PlayerViewModel(
             fallbackState.onlineLyrics == null
         ) {
           val nextOpId = ++lyricsOperationId
+          pendingOnlineLyricsRequest =
+            PendingOnlineLyricsRequest(
+              operationId = nextOpId,
+              generation = expectedGeneration,
+              rawPath = rawPath,
+            )
           displayedLyricsEpoch++
           displayedLyricsTrack = null
           lyricsTranslateOperationId++
@@ -1547,6 +1577,9 @@ class PlayerViewModel(
         val pendingTranslation =
           synchronized(lyricsOperationLock) {
             if (lyricsOperationId != opId) return@registerAndStartLyricsLoad
+            if (pendingOnlineLyricsRequest?.operationId == opId) {
+              pendingOnlineLyricsRequest = null
+            }
             if (PlaybackSession.state.value.generation != expectedGeneration) {
               abortLyricsLoadIfStillOwnerLocked(opId = opId, rawPath = rawPath)
               return@registerAndStartLyricsLoad
@@ -1612,6 +1645,7 @@ class PlayerViewModel(
         synchronized(lyricsOperationLock) {
           if (PlaybackSession.state.value.generation != expectedGeneration) return
           lyricsOperationId++
+          pendingOnlineLyricsRequest = null
           val nextDisplayedEpoch = ++displayedLyricsEpoch
           val nextTranslateOpId = ++lyricsTranslateOperationId
           lyricsLoadJob?.cancel()
