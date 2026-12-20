@@ -69,6 +69,7 @@ private fun percentDecodeUtf8(input: String): String {
 }
 
 private fun normalizeLyricsComparisonPath(path: String): String {
+  if (path.startsWith("/")) return path
   val trimmed = path.trim()
   if (!trimmed.startsWith("file://", ignoreCase = true)) return trimmed
   val afterScheme = trimmed.substring(7)
@@ -103,13 +104,12 @@ internal fun isLoadedMediaPathMatchingPlaybackItem(
   itemOriginalUri: String?,
   itemFavoritePath: String?,
 ): Boolean {
-  val trimmedRaw = rawPath.trim()
-  if (trimmedRaw.isEmpty()) return false
-  val normalizedRaw = normalizeLyricsComparisonPath(trimmedRaw)
+  val rawCandidate = durableLyricsCandidate(rawPath) ?: return false
+  val normalizedRaw = normalizeLyricsComparisonPath(rawCandidate)
   return sequenceOf(loadedPlayableUri, itemPlayableUri, itemOriginalUri, itemFavoritePath)
-    .mapNotNull { it?.trim()?.takeIf(String::isNotEmpty) }
+    .mapNotNull(::durableLyricsCandidate)
     .any { candidate ->
-      candidate == trimmedRaw || normalizeLyricsComparisonPath(candidate) == normalizedRaw
+      candidate == rawCandidate || normalizeLyricsComparisonPath(candidate) == normalizedRaw
     }
 }
 

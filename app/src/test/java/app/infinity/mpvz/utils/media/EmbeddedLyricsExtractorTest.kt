@@ -145,6 +145,29 @@ class EmbeddedLyricsExtractorTest {
   }
 
   @Test
+  fun absoluteLyricsPathsWithDifferentTrailingWhitespaceDoNotMatch() {
+    assertFalse(
+      isLoadedMediaPathMatchingPlaybackItem(
+        rawPath = "/m/Song.mp3",
+        loadedPlayableUri = "/m/Song.mp3 ",
+        itemPlayableUri = "content://media/external/audio/media/42",
+        itemOriginalUri = "content://media/external/audio/media/42",
+        itemFavoritePath = "/m/Song.mp3 ",
+      ),
+    )
+    assertEquals(
+      "/m/Song.mp3",
+      selectDurableLyricsMediaPathForLoadedTrack(
+        rawPath = "/m/Song.mp3",
+        loadedPlayableUri = "/m/Song.mp3 ",
+        itemPlayableUri = "content://media/external/audio/media/42",
+        itemOriginalUri = "content://media/external/audio/media/42",
+        itemFavoritePath = "/m/Song.mp3 ",
+      ),
+    )
+  }
+
+  @Test
   fun extractLocalFilesystemPathPreservesWhitespaceInAbsolutePaths() {
     assertEquals("/music/Song.mp3 ", extractLocalFilesystemPath("/music/Song.mp3 "))
     assertEquals("/music/Song.mp3", extractLocalFilesystemPath("/music/Song.mp3"))
@@ -454,7 +477,8 @@ class EmbeddedLyricsExtractorTest {
         "sourceType == app.infinity.mpvz.domain.lyrics.LyricsSourceType.ONLINE &&",
       ),
     )
-    assertTrue(onlineSnapshotBlock.contains("pendingOnlineLyricsRequest?.operationId == lyricsOperationId"))
+    assertTrue(onlineSnapshotBlock.contains("pendingOnlineLyricsRequest?.let {"))
+    assertTrue(onlineSnapshotBlock.contains("it.operationId == lyricsOperationId"))
     assertTrue(onlineSnapshotBlock.contains("it.generation == expectedGeneration"))
     assertTrue(onlineSnapshotBlock.contains("it.rawPath == rawPath"))
     assertTrue(onlineSnapshotBlock.contains("pendingOnlineLyricsRequest ="))
