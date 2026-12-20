@@ -34,10 +34,17 @@ internal fun isEphemeralFdMediaPath(mediaPath: String): Boolean {
   return scheme.equals("fd", ignoreCase = true) || scheme.equals("fdclose", ignoreCase = true)
 }
 
+private fun durableLyricsCandidate(candidate: String?): String? {
+  val value = candidate ?: return null
+  // Absolute filesystem paths are valid filenames even when they end in whitespace.
+  if (value.startsWith("/")) return value
+  return value.trim().takeIf(String::isNotEmpty)
+}
+
 internal fun selectDurableLyricsMediaPath(vararg candidates: String?): String? =
   candidates
     .asSequence()
-    .mapNotNull { it?.trim()?.takeIf(String::isNotEmpty) }
+    .mapNotNull(::durableLyricsCandidate)
     .firstOrNull { !isEphemeralFdMediaPath(it) }
 
 private fun percentDecodeUtf8(input: String): String {
@@ -125,11 +132,9 @@ internal fun selectDurableLyricsMediaPathForLoadedTrack(
 
   val trimmedRaw = rawPath.trim()
   val preferredFavorite =
-    itemFavoritePath
-      ?.trim()
+    durableLyricsCandidate(itemFavoritePath)
       ?.takeIf { candidate ->
-        candidate.isNotEmpty() &&
-          !isEphemeralFdMediaPath(candidate) &&
+        !isEphemeralFdMediaPath(candidate) &&
           (!isLocalFileMediaPath(trimmedRaw) || isLocalFileMediaPath(candidate))
       }
   if (preferredFavorite != null) return preferredFavorite

@@ -127,6 +127,24 @@ class EmbeddedLyricsExtractorTest {
   }
 
   @Test
+  fun durableLyricsPathsPreserveWhitespaceInAbsoluteCandidates() {
+    assertEquals(
+      "/music/Song.mp3 ",
+      selectDurableLyricsMediaPathForLoadedTrack(
+        rawPath = "/music/Song.mp3 ",
+        loadedPlayableUri = "/music/Song.mp3 ",
+        itemPlayableUri = "/music/Song.mp3 ",
+        itemOriginalUri = "/music/Song.mp3 ",
+        itemFavoritePath = "/music/Song.mp3 ",
+      ),
+    )
+    assertEquals(
+      "/music/Song.mp3 ",
+      selectDurableLyricsMediaPath("fdclose://147", "/music/Song.mp3 ", "content://media/external/audio/media/42"),
+    )
+  }
+
+  @Test
   fun extractLocalFilesystemPathPreservesWhitespaceInAbsolutePaths() {
     assertEquals("/music/Song.mp3 ", extractLocalFilesystemPath("/music/Song.mp3 "))
     assertEquals("/music/Song.mp3", extractLocalFilesystemPath("/music/Song.mp3"))
