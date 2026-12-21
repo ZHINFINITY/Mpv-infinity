@@ -114,7 +114,9 @@ internal object BetterGlassProfile {
     preferences.betterLiquidGlass.set(true)
     preferences.glassSurfaceOpacity.set(TINT_ALPHA)
     preferences.glassSurfaceHighlight.set(HIGHLIGHT_STRENGTH)
-    preferences.glassRefractionStrength.set(REFRACTION_INTENSITY)
+    // The Better Glass shaders already apply REFRACTION_INTENSITY as their baseline, so the
+    // user multiplier starts at 1 to keep the preset at 0.75 instead of squaring it.
+    preferences.glassRefractionStrength.set(1f)
     preferences.lensRefraction.set(REFRACTION_INTENSITY)
     preferences.glassDepthStrength.set(DEPTH_STRENGTH)
     preferences.lensDepth.set(LENS_DEPTH_SCALE)
