@@ -2417,6 +2417,7 @@
 <string name="delete_size_loading">Calculating…</string>
 <string name="delete_size_unknown">Size unknown</string>
 <string name="jellyfin_open_trailer_error">No app is available to open trailers.</string>
+<string name="jellyfin_episode_lookup_failed">Could not load episodes from this Jellyfin server</string>
 <string name="playlist_add_failed">Could not add items to the playlist</string>
 <string name="playlist_columns_landscape">Landscape columns</string>
 <string name="playlist_columns_portrait">Portrait columns</string>
