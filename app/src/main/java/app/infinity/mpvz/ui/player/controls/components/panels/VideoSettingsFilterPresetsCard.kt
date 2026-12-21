@@ -36,6 +36,8 @@ import app.infinity.mpvz.presentation.components.ExpandableCard
 import app.infinity.mpvz.ui.icons.Icon
 import app.infinity.mpvz.ui.icons.Icons
 import app.infinity.mpvz.ui.player.FilterPreset
+import app.infinity.mpvz.ui.player.NativeVideoFilterConfig
+import app.infinity.mpvz.ui.player.PlayerViewModel
 import app.infinity.mpvz.ui.player.controls.CARDS_MAX_WIDTH
 import app.infinity.mpvz.ui.player.controls.panelCardsColors
 import app.infinity.mpvz.ui.theme.spacing
@@ -44,11 +46,14 @@ import org.koin.compose.koinInject
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun VideoSettingsFilterPresetsCard(modifier: Modifier = Modifier) {
+fun VideoSettingsFilterPresetsCard(
+  viewModel: PlayerViewModel,
+  modifier: Modifier = Modifier,
+) {
   val decoderPreferences = koinInject<DecoderPreferences>()
   val configOwnedOptions = currentMpvConfigOverrideOptions()
   val presetOptions = setOf("brightness", "saturation", "contrast", "gamma", "hue", "sharpen")
-  val presetsEnabled = presetOptions.none(configOwnedOptions::contains)
+  val presetsEnabled = viewModel.isNativeEngineActive() || presetOptions.none(configOwnedOptions::contains)
   var isExpanded by remember { mutableStateOf(true) }
 
   // Collect current filter values
@@ -111,13 +116,8 @@ fun VideoSettingsFilterPresetsCard(modifier: Modifier = Modifier) {
               decoderPreferences.hueFilter.set(preset.hue)
               decoderPreferences.sharpnessFilter.set(preset.sharpness)
 
-              // Apply to MPV
-              PlaybackSession.setPropertyInt("brightness", preset.brightness)
-              PlaybackSession.setPropertyInt("saturation", preset.saturation)
-              PlaybackSession.setPropertyInt("contrast", preset.contrast)
-              PlaybackSession.setPropertyInt("gamma", preset.gamma)
-              PlaybackSession.setPropertyInt("hue", preset.hue)
-              PlaybackSession.setPropertyInt("sharpen", preset.sharpness)
+              // Apply to active engine (Native Media3 or MPV)
+              viewModel.applyVideoFilterConfig(NativeVideoFilterConfig.fromPreset(preset))
             },
             label = { Text(stringResource(preset.displayNameRes)) },
             leadingIcon = null,

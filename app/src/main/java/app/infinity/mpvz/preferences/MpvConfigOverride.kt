@@ -42,6 +42,7 @@ enum class MpvConfigOverride(
         "vd-lavc-dr",
         "vd-lavc-queue",
         "vd-lavc-o",
+        "deinterlace",
         "vd-lavc-film-grain",
       ),
   ),

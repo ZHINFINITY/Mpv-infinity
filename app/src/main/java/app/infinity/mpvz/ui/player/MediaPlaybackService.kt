@@ -479,12 +479,30 @@ class MediaPlaybackService :
     @Volatile
     private var nativeRendererOwnsPlayback = false
 
+    @Volatile
+    private var nativeControllerRef: WeakReference<NativeMediaControlController>? = null
+
     /** Sets the renderer owner used to gate service-side MPV persistence. */
     internal fun setNativeRendererOwnership(ownsPlayback: Boolean) {
       nativeRendererOwnsPlayback = ownsPlayback
+      if (!ownsPlayback) nativeControllerRef = null
     }
 
     internal fun isNativeRendererOwner(): Boolean = nativeRendererOwnsPlayback
+
+    internal fun registerNativeController(controller: NativeMediaControlController?) {
+      nativeControllerRef = controller?.let(::WeakReference)
+    }
+
+    internal fun activeNativeController(): NativeMediaControlController? =
+      if (nativeRendererOwnsPlayback) nativeControllerRef?.get() else null
+
+    internal fun publishNativePlaybackUpdate(state: NativeMediaControlState) {
+      val service = activeInstance ?: return
+      service.serviceScope.launch {
+        service.applyNativePlaybackUpdate(state)
+      }
+    }
 
     /**
      * True only while playback is detached from the foreground Activity.
@@ -831,21 +849,24 @@ class MediaPlaybackService :
   // Captures the service; AudioManager only sees the weak wrapper below (see WeakAudioFocusListener).
   private val audioFocusChangeHandler =
     AudioFocusChangeHandler { change ->
-      if (mpvAccessReleased || handingBackToActivity) return@AudioFocusChangeHandler
+      val nativeController = activeNativeController()
+      if ((mpvAccessReleased && nativeController == null) || handingBackToActivity) return@AudioFocusChangeHandler
       when (change) {
         AudioManager.AUDIOFOCUS_LOSS -> {
           resumeAfterFocusGain = false
-          PlaybackSession.setPropertyBoolean("pause", true)
+          if (nativeController != null) nativeController.pause() else PlaybackSession.setPropertyBoolean("pause", true)
           abandonAudioOwnership()
         }
         AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> {
           hasAudioFocus = false
-          resumeAfterFocusGain =
-            resumeAfterFocusGain || PlaybackSession.getPropertyBoolean("pause") == false
-          PlaybackSession.setPropertyBoolean("pause", true)
+          val wasPlaying = nativeController?.currentState()?.playWhenReady ?: (PlaybackSession.getPropertyBoolean("pause") == false)
+          resumeAfterFocusGain = resumeAfterFocusGain || wasPlaying
+          if (nativeController != null) nativeController.pause() else PlaybackSession.setPropertyBoolean("pause", true)
         }
         AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> {
-          if (volumeBeforeDuck == null) {
+          if (nativeController != null) {
+            nativeController.setVolumeScale(0.35f)
+          } else if (volumeBeforeDuck == null) {
             PlaybackSession.getPropertyDouble("volume")?.let { volume ->
               volumeBeforeDuck = volume
               PlaybackSession.setPropertyDouble("volume", volume * 0.5)
@@ -855,8 +876,13 @@ class MediaPlaybackService :
         AudioManager.AUDIOFOCUS_GAIN -> {
           if (!ownsAudioFocus) return@AudioFocusChangeHandler
           hasAudioFocus = true
-          restoreDuckedVolume()
-          if (resumeAfterFocusGain) PlaybackSession.setPropertyBoolean("pause", false)
+          if (nativeController != null) {
+            nativeController.setVolumeScale(1.0f)
+            if (resumeAfterFocusGain) nativeController.play()
+          } else {
+            restoreDuckedVolume()
+            if (resumeAfterFocusGain) PlaybackSession.setPropertyBoolean("pause", false)
+          }
           resumeAfterFocusGain = false
         }
       }
@@ -868,10 +894,12 @@ class MediaPlaybackService :
         context: Context?,
         intent: Intent?,
       ) {
-        if (!mpvAccessReleased && !handingBackToActivity &&
-          intent?.action == AudioManager.ACTION_AUDIO_BECOMING_NOISY && ownsAudioFocus
+        val nativeController = activeNativeController()
+        if ((!mpvAccessReleased || nativeController != null) && !handingBackToActivity &&
+          intent?.action == AudioManager.ACTION_AUDIO_BECOMING_NOISY &&
+          (ownsAudioFocus || nativeController != null)
         ) {
-          PlaybackSession.setPropertyBoolean("pause", true)
+          if (nativeController != null) nativeController.pause() else PlaybackSession.setPropertyBoolean("pause", true)
         }
       }
     }
@@ -924,6 +952,7 @@ class MediaPlaybackService :
         // transition. Mini-player handoff via startBackgroundPlayback must keep playing.
         if (!enabled && !inAppPlayerVisible.value) {
           Log.d(TAG, "Background playback disabled; stopping service")
+          activeNativeController()?.pause()
           stopDetachedPlaybackIfNeeded()
           stopForegroundNotification()
           stopSelf()
@@ -948,6 +977,7 @@ class MediaPlaybackService :
     serviceScope.launch {
       advancedPreferences.notificationStyle.changes().drop(1).collect {
         if (!notificationsEnabled()) {
+          activeNativeController()?.pause()
           stopDetachedPlaybackIfNeeded()
           stopForegroundNotification()
           stopSelf()
@@ -1012,7 +1042,11 @@ class MediaPlaybackService :
       return START_NOT_STICKY
     }
 
-    if (!PlaybackSession.isInitialized) {
+    if (!NativeMediaControlPolicy.shouldAllowServiceStart(
+        mpvInitialized = PlaybackSession.isInitialized,
+        nativeControllerAttached = activeNativeController() != null,
+      )
+    ) {
       Log.w(TAG, "Ignoring playback service start without a live playback session")
       stopForegroundNotification()
       stopSelf(startId)
@@ -1079,22 +1113,39 @@ class MediaPlaybackService :
       }
     }
 
-    // Fallback: Read current state from MPV if not provided via intent
-    if (mediaTitle.isBlank()) {
-      mediaTitle = FileTypeUtils.stripExtension(PlaybackSession.getPropertyString("media-title") ?: "")
-      mediaArtist = PlaybackSession.getPropertyString("metadata/artist") ?: ""
-    }
+    val nativeState = activeNativeController()?.currentState()
+    if (nativeState != null) {
+      if (mediaTitle.isBlank() && nativeState.title.isNotBlank()) {
+        mediaTitle = FileTypeUtils.stripExtension(nativeState.title)
+        mediaArtist = nativeState.artist
+      }
+      if (mediaUri.isNullOrBlank()) mediaUri = nativeState.uri
+      if (mediaIdentifier.isBlank() && !nativeState.identifier.isNullOrBlank()) {
+        mediaIdentifier = nativeState.identifier
+      }
+      paused = !nativeState.playWhenReady
+      playbackSpeed = nativeState.speed.takeIf { it.isFinite() && it > 0f } ?: 1.0f
+      if (nativeState.durationMs > 0L) mediaDurationSeconds = nativeState.durationMs / 1000.0
+      currentPositionSeconds = (nativeState.positionMs.coerceAtLeast(0L)) / 1000.0
+      currentChapterIndex = -1
+    } else {
+      // Fallback: Read current state from MPV if not provided via intent
+      if (mediaTitle.isBlank()) {
+        mediaTitle = FileTypeUtils.stripExtension(PlaybackSession.getPropertyString("media-title") ?: "")
+        mediaArtist = PlaybackSession.getPropertyString("metadata/artist") ?: ""
+      }
 
-    paused = PlaybackSession.getPropertyBoolean("pause") == true
-    playbackSpeed =
-      PlaybackSession
-        .getPropertyDouble("speed")
-        ?.toFloat()
-        ?.takeIf { it.isFinite() && it > 0f }
-        ?: 1.0f
-    syncMediaDurationForCurrentItem()
-    currentPositionSeconds = runCatching { PlaybackSession.getPropertyDouble("time-pos") }.getOrNull() ?: 0.0
-    currentChapterIndex = runCatching { PlaybackSession.getPropertyInt("chapter") }.getOrNull() ?: -1
+      paused = PlaybackSession.getPropertyBoolean("pause") == true
+      playbackSpeed =
+        PlaybackSession
+          .getPropertyDouble("speed")
+          ?.toFloat()
+          ?.takeIf { it.isFinite() && it > 0f }
+          ?: 1.0f
+      syncMediaDurationForCurrentItem()
+      currentPositionSeconds = runCatching { PlaybackSession.getPropertyDouble("time-pos") }.getOrNull() ?: 0.0
+      currentChapterIndex = runCatching { PlaybackSession.getPropertyInt("chapter") }.getOrNull() ?: -1
+    }
 
     // Only take audio ownership for a truly detached session. Notification re-entry first moves
     // the process-wide session back to READY and/or marks a handoff. Re-requesting focus from the
@@ -1367,6 +1418,11 @@ class MediaPlaybackService :
 
   private fun playNextFromSession(): Boolean {
     if (!canHandleTransportAction()) return false
+    activeNativeController()?.let { controller ->
+      val advanced = controller.skipToNext()
+      refreshTransportControls()
+      return advanced
+    }
     schedulePlaybackStateSave(force = true)
     val item = PlaybackSession.playNext()
     if (item == null) {
@@ -1379,6 +1435,11 @@ class MediaPlaybackService :
 
   private fun playPreviousFromSession() {
     if (!canHandleTransportAction()) return
+    activeNativeController()?.let { controller ->
+      controller.skipToPrevious()
+      refreshTransportControls()
+      return
+    }
     schedulePlaybackStateSave(force = true)
     PlaybackSession.playPrevious()?.let(::applySessionItem) ?: refreshTransportControls()
   }
@@ -1416,6 +1477,17 @@ class MediaPlaybackService :
   private fun handleMediaPlayAction(shouldPlay: Boolean) {
     when (gesturePreferences.mediaPlayGesture.get()) {
       SingleActionGesture.PlayPause -> {
+        activeNativeController()?.let { controller ->
+          if (shouldPlay && !canResumeNativePlayback()) {
+            paused = true
+            refreshTransportControls()
+            return
+          }
+          paused = !shouldPlay
+          if (shouldPlay) controller.play() else controller.pause()
+          refreshTransportControls()
+          return
+        }
         if (shouldPlay && !PlaybackSession.state.value.surfaceAttached && !takeAudioOwnership()) return
         PlaybackSession.setPropertyBoolean("pause", !shouldPlay)
         refreshTransportControls()
@@ -1925,8 +1997,25 @@ class MediaPlaybackService :
     updateNotification()
   }
 
+  private fun canResumeNativePlayback(): Boolean =
+    activityForeground ||
+      usesAudioBackgroundPlayback ||
+      audioPreferences.backgroundPlayback.get()
+
   private fun togglePlaybackFromNotification() {
     if (!canHandleTransportAction()) return
+    activeNativeController()?.let { controller ->
+      val shouldPlay = !controller.currentState().playWhenReady
+      if (shouldPlay && !canResumeNativePlayback()) {
+        paused = true
+        refreshTransportControls()
+        return
+      }
+      paused = !shouldPlay
+      controller.togglePlayPause()
+      refreshTransportControls()
+      return
+    }
     val shouldPlay = PlaybackSession.getPropertyBoolean("pause") != false
     if (shouldPlay && !PlaybackSession.state.value.surfaceAttached && !takeAudioOwnership()) return
     paused = !shouldPlay
@@ -1935,6 +2024,23 @@ class MediaPlaybackService :
   }
 
   private fun pauseDetachedPlaybackIfBackgroundDisabled(): Boolean {
+    activeNativeController()?.let { controller ->
+      val nativeState = controller.currentState()
+      val shouldPauseNative =
+        !usesAudioBackgroundPlayback &&
+          !audioPreferences.backgroundPlayback.get() &&
+          (nativeState.playWhenReady || nativeState.isPlaying)
+      if (shouldPauseNative) {
+        paused = true
+        runCatching { controller.pause() }
+        abandonAudioOwnership()
+        updateMediaSessionPlaybackState()
+        updateNotification()
+        Log.d(TAG, "Paused Native playback: video background playback is off and the app left the foreground")
+        return true
+      }
+      return false
+    }
     val state = PlaybackSession.state.value
     val shouldPause =
       PlayerLifecyclePolicy.shouldPauseDetachedPlaybackOnAppBackground(
@@ -1964,6 +2070,9 @@ class MediaPlaybackService :
     if (isAudioSessionClosedByUser()) {
       stopClosedSessionAndService()
       return
+    }
+    activeNativeController()?.let { controller ->
+      runCatching { controller.stopAndClose() }
     }
     schedulePlaybackStateSave(force = true)
     torrentStreamingEngine.stopStream()
@@ -2228,6 +2337,11 @@ class MediaPlaybackService :
             override fun onSkipToQueueItem(id: Long) {
               if (!canHandleTransportAction()) return
               val index = publishedQueueIndexes[id] ?: return
+              activeNativeController()?.let { controller ->
+                controller.skipToQueueItem(index)
+                refreshTransportControls()
+                return
+              }
               schedulePlaybackStateSave(force = true)
               PlaybackSession.playQueueItem(index)?.let(::applySessionItem)
             }
@@ -2238,7 +2352,12 @@ class MediaPlaybackService :
               val duration = sanitizedDurationMs()
               val resolvedPosition = pos.coerceIn(0L, duration.takeIf { it > 0L } ?: Long.MAX_VALUE)
               currentPositionSeconds = resolvedPosition / 1000.0
-              PlaybackSession.setPropertyDouble("time-pos", currentPositionSeconds)
+              val nativeController = activeNativeController()
+              if (nativeController != null) {
+                nativeController.seekTo(resolvedPosition)
+              } else {
+                PlaybackSession.setPropertyDouble("time-pos", currentPositionSeconds)
+              }
               refreshTransportControls()
             }
 
@@ -2276,7 +2395,86 @@ class MediaPlaybackService :
     !mpvAccessReleased && !activityForeground && !handingBackToActivity
 
   private fun canHandleTransportAction(): Boolean =
-    !mpvAccessReleased && !isAudioClosePersistencePending() && (activityForeground || !handingBackToActivity)
+    (!mpvAccessReleased || activeNativeController() != null) &&
+      !isAudioClosePersistencePending() &&
+      (activityForeground || !handingBackToActivity)
+
+  private fun applyNativePlaybackUpdate(state: NativeMediaControlState) {
+    val resolvedTitle = state.title.takeIf { it.isNotBlank() }?.let(FileTypeUtils::stripExtension)
+    val metadataChanged =
+      (resolvedTitle != null && resolvedTitle != mediaTitle) ||
+        state.artist != mediaArtist ||
+        (state.durationMs > 0L && abs(mediaDurationSeconds - state.durationMs / 1000.0) > 0.5)
+    if (resolvedTitle != null) mediaTitle = resolvedTitle
+    mediaArtist = state.artist
+    state.uri?.takeIf { it.isNotBlank() }?.let { mediaUri = it }
+    state.identifier?.takeIf { it.isNotBlank() }?.let { mediaIdentifier = it }
+    val nextPaused = !state.playWhenReady
+    val playStateChanged = paused != nextPaused
+    paused = nextPaused
+    playbackSpeed = state.speed.takeIf { it.isFinite() && it > 0f } ?: 1.0f
+    currentPositionSeconds = state.positionMs.coerceAtLeast(0L) / 1000.0
+    if (state.durationMs > 0L) {
+      mediaDurationSeconds = state.durationMs / 1000.0
+    }
+    if (metadataChanged) {
+      updateMediaSessionMetadata()
+    }
+    updateMediaSessionPlaybackState()
+    val now = SystemClock.elapsedRealtime()
+    if (metadataChanged || playStateChanged || now - lastNotificationUpdateTime >= MEDIA_NOTIFICATION_UPDATE_INTERVAL_MS) {
+      lastNotificationUpdateTime = now
+      updateNotification()
+    }
+    if (!activityForeground) {
+      scheduleNativePlaybackStateSave(state, force = playStateChanged || state.isEnded)
+    }
+  }
+
+  private fun scheduleNativePlaybackStateSave(
+    state: NativeMediaControlState,
+    force: Boolean = false,
+  ) {
+    if ((!state.isReady && !state.isEnded) || state.durationMs <= 0L || isAudioClosePersistencePending()) return
+    val identifier = state.identifier?.takeIf { it.isNotBlank() } ?: mediaIdentifier
+    if (identifier.isBlank()) return
+    val now = SystemClock.elapsedRealtime()
+    if (!force && now - lastPlaybackStateSaveTime < PLAYBACK_STATE_SAVE_INTERVAL_MS) return
+    lastPlaybackStateSaveTime = now
+    val snapshot =
+      PlaybackStateSnapshot(
+        mediaIdentifier = identifier,
+        mediaTitle = mediaTitle.ifBlank { identifier },
+        recentlyPlayedUri = state.uri?.takeIf { it.isNotBlank() } ?: mediaUri?.takeIf { it.isNotBlank() },
+        currentPosition = (state.positionMs.coerceAtLeast(0L) / 1000L).toInt(),
+        duration = (state.durationMs.coerceAtLeast(0L) / 1000L).toInt(),
+        isPositionRestorePending = false,
+        positionIsKnown = true,
+        mpvSettingsAreKnown = false,
+        playbackSettingsAreKnown = false,
+        videoPresentationIsKnown = false,
+        playbackSpeed = state.speed.takeIf { it.isFinite() && it > 0f }?.toDouble() ?: DEFAULT_PLAYBACK_STATE_SPEED,
+        videoZoom = 0f,
+        videoAspect = "Fit",
+        customAspectRatio = -1f,
+        sid = -1,
+        secondarySid = -1,
+        subDelayMs = 0,
+        subSpeed = DEFAULT_PLAYBACK_STATE_SUB_SPEED,
+        aid = -1,
+        audioDelayMs = 0,
+        externalSubtitles = "",
+        externalSubtitlesAreKnown = false,
+        isAudioPlayback = usesAudioBackgroundPlayback,
+      )
+    val previousSave = playbackStateSaveJob
+    previousSave?.cancel()
+    playbackStateSaveJob =
+      serviceScope.launch(Dispatchers.IO) {
+        previousSave?.cancelAndJoin()
+        persistPlaybackState(identifier, snapshot)
+      }
+  }
 
   private fun currentNotificationStyle(): NotificationStyle =
     advancedPreferences.notificationStyle
@@ -2325,23 +2523,45 @@ class MediaPlaybackService :
   private fun updateMediaSessionPlaybackState() {
     if (isAudioClosePersistencePending()) return
     try {
-      val duration = sanitizedDurationMs()
+      val nativeState = activeNativeController()?.currentState()
+      val duration =
+        nativeState?.durationMs?.takeIf { it > 0L } ?: sanitizedDurationMs()
       var actions =
-        PlaybackStateCompat.ACTION_PLAY_PAUSE or
-          PlaybackStateCompat.ACTION_STOP
-      actions = actions or if (paused) PlaybackStateCompat.ACTION_PLAY else PlaybackStateCompat.ACTION_PAUSE
-      if (duration > 0L) actions = actions or PlaybackStateCompat.ACTION_SEEK_TO
-      if (PlaybackSession.hasPrevious()) actions = actions or PlaybackStateCompat.ACTION_SKIP_TO_PREVIOUS
-      if (PlaybackSession.hasNext()) actions = actions or PlaybackStateCompat.ACTION_SKIP_TO_NEXT
+        if (nativeState != null) {
+          NativeMediaControlPolicy.computeTransportActions(
+            isPlaying = nativeState.isPlaying,
+            durationMs = duration,
+            hasPrevious = nativeState.hasPrevious || PlaybackSession.hasPrevious(),
+            hasNext = nativeState.hasNext || PlaybackSession.hasNext(),
+          )
+        } else {
+          var mpvActions =
+            PlaybackStateCompat.ACTION_PLAY_PAUSE or
+              PlaybackStateCompat.ACTION_STOP
+          mpvActions = mpvActions or if (paused) PlaybackStateCompat.ACTION_PLAY else PlaybackStateCompat.ACTION_PAUSE
+          if (duration > 0L) mpvActions = mpvActions or PlaybackStateCompat.ACTION_SEEK_TO
+          if (PlaybackSession.hasPrevious()) mpvActions = mpvActions or PlaybackStateCompat.ACTION_SKIP_TO_PREVIOUS
+          if (PlaybackSession.hasNext()) mpvActions = mpvActions or PlaybackStateCompat.ACTION_SKIP_TO_NEXT
+          mpvActions
+        }
 
       val state =
-        when (PlaybackSession.state.value.phase) {
-          PlaybackPhase.LOADING, PlaybackPhase.INITIALIZING -> PlaybackStateCompat.STATE_BUFFERING
-          PlaybackPhase.UNINITIALIZED -> PlaybackStateCompat.STATE_NONE
-          PlaybackPhase.IDLE, PlaybackPhase.STOPPING -> PlaybackStateCompat.STATE_STOPPED
-          PlaybackPhase.ERROR -> PlaybackStateCompat.STATE_ERROR
-          PlaybackPhase.READY, PlaybackPhase.BACKGROUND ->
-            if (paused) PlaybackStateCompat.STATE_PAUSED else PlaybackStateCompat.STATE_PLAYING
+        if (nativeState != null) {
+          NativeMediaControlPolicy.resolvePlaybackStateCode(
+            isPlaying = nativeState.isPlaying,
+            isBuffering = nativeState.isBuffering,
+            isReady = nativeState.isReady,
+            isEnded = nativeState.isEnded,
+          )
+        } else {
+          when (PlaybackSession.state.value.phase) {
+            PlaybackPhase.LOADING, PlaybackPhase.INITIALIZING -> PlaybackStateCompat.STATE_BUFFERING
+            PlaybackPhase.UNINITIALIZED -> PlaybackStateCompat.STATE_NONE
+            PlaybackPhase.IDLE, PlaybackPhase.STOPPING -> PlaybackStateCompat.STATE_STOPPED
+            PlaybackPhase.ERROR -> PlaybackStateCompat.STATE_ERROR
+            PlaybackPhase.READY, PlaybackPhase.BACKGROUND ->
+              if (paused) PlaybackStateCompat.STATE_PAUSED else PlaybackStateCompat.STATE_PLAYING
+          }
         }
       if (
         state == PlaybackStateCompat.STATE_STOPPED ||
@@ -2414,9 +2634,11 @@ class MediaPlaybackService :
     // ICY/live streams have no meaningful elapsed position. libmpv can expose
     // a demuxer clock or epoch-like time-pos; never publish it to MediaSession.
     if (isCurrentRadioItem()) return 0L
-    val livePosition = runCatching { PlaybackSession.getPropertyDouble("time-pos") }.getOrNull()
-    if (livePosition != null && livePosition.isFinite() && livePosition >= 0.0) {
-      currentPositionSeconds = livePosition
+    if (!isNativeRendererOwner() && activeNativeController() == null) {
+      val livePosition = runCatching { PlaybackSession.getPropertyDouble("time-pos") }.getOrNull()
+      if (livePosition != null && livePosition.isFinite() && livePosition >= 0.0) {
+        currentPositionSeconds = livePosition
+      }
     }
     val seconds = currentPositionSeconds.takeIf { it.isFinite() && it > 0.0 } ?: return 0L
     return (seconds * 1000.0)

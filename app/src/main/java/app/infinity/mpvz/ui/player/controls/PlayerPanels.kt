@@ -97,7 +97,10 @@ fun PlayerPanels(
         AudioDelayPanel(onDismissRequest)
       }
       Panels.VideoFilters -> {
-        VideoSettingsPanel(onDismissRequest)
+        VideoSettingsPanel(
+          viewModel = viewModel,
+          onDismissRequest = onDismissRequest,
+        )
       }
       Panels.LuaScripts -> {
         LuaScriptsPanel(onDismissRequest)

@@ -316,6 +316,7 @@ class PlayerActivity :
       glassEngineMode = value
       if (ownsPlaybackSession() && value == PlaybackEngineMode.NATIVE) {
         MediaPlaybackService.setNativeRendererOwnership(true)
+        MediaPlaybackService.registerNativeController(nativeMediaControlController)
       }
       // Keep Native's saved state authoritative during an MPV reload. FILE_LOADED releases
       // this guard only after MPV has restored the shared settings and seek position.
@@ -630,6 +631,8 @@ class PlayerActivity :
       nativeEngine.setHorizontalFlip(viewModel.transformState.value.isMirrored)
       nativeEngine.setVerticalFlip(viewModel.transformState.value.isVerticalFlipped)
     }
+    // Always re-apply current filter preferences on activation (e.g. after switching Native -> MPV -> Native).
+    nativeEngine.setVideoFilterConfig(NativeVideoFilterConfig.fromPreferences(decoderPreferences))
   }
 
 
@@ -643,7 +646,14 @@ class PlayerActivity :
     nativeEngineOrNull()?.currentPlayer?.playbackParameters?.speed ?: 1f
 
   override fun nativePauseUnpause() {
-    nativeEngineOrNull()?.let { engine -> engine.setPlaying(!engine.currentPlayer.isPlaying) }
+    nativeEngineOrNull()?.let { engine ->
+      val isEnded = engine.currentPlayer.playbackState == androidx.media3.common.Player.STATE_ENDED
+      val shouldPlay = !engine.currentPlayer.playWhenReady || isEnded
+      if (shouldPlay && isEnded) {
+        engine.seekTo(0L)
+      }
+      engine.setPlaying(shouldPlay)
+    }
   }
 
   override fun nativePause() {
@@ -651,7 +661,12 @@ class PlayerActivity :
   }
 
   override fun nativeUnpause() {
-    nativeEngineOrNull()?.setPlaying(true)
+    nativeEngineOrNull()?.let { engine ->
+      if (engine.currentPlayer.playbackState == androidx.media3.common.Player.STATE_ENDED) {
+        engine.seekTo(0L)
+      }
+      engine.setPlaying(true)
+    }
   }
 
   override fun nativeSeekBy(offsetMs: Long) {
@@ -698,6 +713,9 @@ class PlayerActivity :
 
   override fun onVideoAspectChanged() {
     noteUserAspectChange()
+    if (isVideoAmbientPresentationActive) {
+      binding.root.post(::updateVideoAmbientPlayerBounds)
+    }
   }
 
   private var interpolationControlRequestGeneration = 0L
@@ -1181,6 +1199,124 @@ class PlayerActivity :
   override fun nativeSetPan(x: Float, y: Float) {
     nativeEngineOrNull()?.setPan(x, y)
   }
+
+  override fun nativeSetZoomAndPan(zoom: Float, x: Float, y: Float) {
+    nativeEngineOrNull()?.setZoomAndPan(zoom, x, y)
+  }
+
+  override fun nativeApplyVideoFilters(config: NativeVideoFilterConfig) {
+    nativeEngineOrNull()?.setVideoFilterConfig(config)
+  }
+
+  private fun buildNativeMediaControlState(): NativeMediaControlState {
+    val snapshot = nativeEngineOrNull()?.snapshot?.value
+    val player = nativeEngineOrNull()?.currentPlayer
+    val title = currentBackgroundPlaybackTitle()
+    val durationMs = (snapshot?.durationMs ?: player?.duration ?: 0L).coerceAtLeast(0L)
+    val positionMs = (snapshot?.positionMs ?: player?.currentPosition ?: 0L).coerceAtLeast(0L)
+    val isPlaying = snapshot?.isPlaying ?: (player?.isPlaying == true)
+    val playWhenReady = player?.playWhenReady == true && player.playbackState != androidx.media3.common.Player.STATE_ENDED
+    val isBuffering = player?.playbackState == androidx.media3.common.Player.STATE_BUFFERING
+    val isEnded = snapshot?.isEnded == true || player?.playbackState == androidx.media3.common.Player.STATE_ENDED
+    val isReady = snapshot?.isReady == true || player?.playbackState == androidx.media3.common.Player.STATE_READY
+    val speed = snapshot?.speed ?: player?.playbackParameters?.speed ?: 1.0f
+    return NativeMediaControlState(
+      title = title,
+      artist = "",
+      uri = currentDurableMediaUri(),
+      identifier = currentNotificationMediaIdentifier(),
+      isPlaying = isPlaying,
+      playWhenReady = playWhenReady,
+      isBuffering = isBuffering,
+      isReady = isReady,
+      isEnded = isEnded,
+      positionMs = positionMs,
+      durationMs = durationMs,
+      speed = speed,
+      hasNext = hasNextQueueItem(),
+      hasPrevious = hasPreviousQueueItem(),
+    )
+  }
+
+  private val nativeMediaControlController =
+    object : NativeMediaControlController {
+      override fun currentState(): NativeMediaControlState = buildNativeMediaControlState()
+
+      override fun play() {
+        runOnUiThread {
+          nativeUnpause()
+          MediaPlaybackService.publishNativePlaybackUpdate(buildNativeMediaControlState())
+        }
+      }
+
+      override fun pause() {
+        runOnUiThread {
+          nativePause()
+          MediaPlaybackService.publishNativePlaybackUpdate(buildNativeMediaControlState())
+        }
+      }
+
+      override fun togglePlayPause() {
+        runOnUiThread {
+          nativePauseUnpause()
+          MediaPlaybackService.publishNativePlaybackUpdate(buildNativeMediaControlState())
+        }
+      }
+
+      override fun seekTo(positionMs: Long) {
+        runOnUiThread {
+          nativeSeekTo(positionMs)
+          MediaPlaybackService.publishNativePlaybackUpdate(buildNativeMediaControlState())
+        }
+      }
+
+      override fun seekBy(offsetMs: Long) {
+        runOnUiThread {
+          nativeSeekBy(offsetMs)
+          MediaPlaybackService.publishNativePlaybackUpdate(buildNativeMediaControlState())
+        }
+      }
+
+      override fun skipToNext(): Boolean {
+        if (!hasNextQueueItem()) return false
+        runOnUiThread {
+          syncPlaylistFromSession()
+          playNextQueueItem()
+        }
+        return true
+      }
+
+      override fun skipToPrevious(): Boolean {
+        if (!hasPreviousQueueItem()) return false
+        runOnUiThread {
+          syncPlaylistFromSession()
+          playPreviousQueueItem()
+        }
+        return true
+      }
+
+      override fun skipToQueueItem(index: Int): Boolean {
+        runOnUiThread {
+          syncPlaylistFromSession()
+          playQueueItem(index)
+        }
+        return true
+      }
+
+      override fun stopAndClose() {
+        runOnUiThread {
+          if (fileName.isNotBlank()) saveVideoPlaybackState(fileName, immediate = true)
+          nativeEngineOrNull()?.stop()
+          if (!isFinishing && !isDestroyed) finish()
+        }
+      }
+
+      override fun setVolumeScale(scale: Float) {
+        runOnUiThread {
+          nativeEngineOrNull()?.setVolumeScale(scale)
+        }
+      }
+    }
 
   override fun nativeSetHorizontalFlip(enabled: Boolean) {
     nativeEngineOrNull()?.setHorizontalFlip(enabled)
@@ -2272,6 +2408,37 @@ class PlayerActivity :
         }
       }
     }
+    // Keep notification-shade MediaSession controls synchronized for Native playback both
+    // while in-app and while minimized (cannot be gated by Lifecycle.State.STARTED).
+    lifecycleScope.launch {
+      nativeEngineBuilt.collectLatest { built ->
+        if (!built) return@collectLatest
+        val engine = nativeEngineOrNull() ?: return@collectLatest
+        engine.snapshot.collect { snapshot ->
+          if (!isNativeEngineActive()) return@collect
+          val controlState = buildNativeMediaControlState()
+          MediaPlaybackService.registerNativeController(nativeMediaControlController)
+          MediaPlaybackService.publishNativePlaybackUpdate(controlState)
+          if (mediaSessionInitialized && mediaSession.isActive) {
+            updateMediaSessionMetadata(
+              title = FileTypeUtils.stripExtension(controlState.title),
+              durationMs = controlState.durationMs,
+            )
+            updateMediaSessionPlaybackState(isPlaying = controlState.isPlaying)
+          }
+          if (snapshot.isReady &&
+            isBackgroundPlaybackEnabled() &&
+            !isBackgroundPlaybackSessionActive &&
+            !MediaPlaybackService.isNotificationOwnerReady() &&
+            shouldShowPlaybackNotification() &&
+            ensureNotificationAccessForPlayback(allowUserPrompt = false) == BackgroundPlaybackStartResult.Started
+          ) {
+            startBackgroundPlayback(allowUserPrompt = false)
+          }
+        }
+      }
+    }
+
     lifecycleScope.launch {
       repeatOnLifecycle(Lifecycle.State.STARTED) {
         // This getter selects the idle flow until lazy Native construction. Re-evaluate it when
@@ -2877,6 +3044,8 @@ class PlayerActivity :
       // shader: a shader only paints inside the video rect, so the revealed margin would
       // otherwise stay black.
       val videoZoom by viewModel.videoZoom.collectAsState()
+      val videoAspect by viewModel.videoAspect.collectAsState()
+      val customAspectRatio by viewModel.currentAspectRatio.collectAsState()
       val active =
         enabled &&
           lifecycleActive &&
@@ -2934,7 +3103,14 @@ class PlayerActivity :
       // YouTube Ambient's SurfaceView aligned with the newly cropped content rectangle.
       val showAmbientBackdrop = presentationActive ||
         (revealsAmbientBackdrop && ambientFrame.supported && ambientFrame.frame != null)
-      LaunchedEffect(active, presentationActive, showAmbientBackdrop, videoCrop) {
+      LaunchedEffect(
+        active,
+        presentationActive,
+        showAmbientBackdrop,
+        videoCrop,
+        videoAspect,
+        customAspectRatio,
+      ) {
         // Do not resize the video until a real ambient frame exists. Otherwise MPV briefly
         // renders fullscreen and is then compressed into the ambient aspect window.
         composedVideoAmbientPresentationActive = presentationActive
@@ -3009,23 +3185,36 @@ class PlayerActivity :
   }
 
   private fun updateVideoAmbientPlayerBounds() {
-    val videoView = if (isNativeEngineActive()) binding.media3Player else binding.player
+    val nativeActive = isNativeEngineActive()
+    val videoView = if (nativeActive) binding.media3Player else binding.player
     if (!isVideoAmbientPresentationActive || videoView.visibility != View.VISIBLE) return
     val containerWidth = binding.root.width
     val containerHeight = binding.root.height
-    val videoAspect = VideoAspectGeometry.currentEffectiveDisplayAspect()
-    if (containerWidth <= 0 || containerHeight <= 0 || videoAspect == null || videoAspect <= 0.0) return
-
-    val containerAspect = containerWidth.toDouble() / containerHeight.toDouble()
-    val videoWidth: Int
-    val videoHeight: Int
-    if (containerAspect > videoAspect) {
-      videoHeight = containerHeight
-      videoWidth = (videoHeight * videoAspect).roundToInt().coerceAtLeast(1)
-    } else {
-      videoWidth = containerWidth
-      videoHeight = (videoWidth / videoAspect).roundToInt().coerceAtLeast(1)
-    }
+    val sourceAspect =
+      if (nativeActive) {
+        val snap = nativePlaybackSnapshot.value
+        if (snap.videoWidth > 0 && snap.videoHeight > 0) {
+          val par = nativeEngineOrNull()?.currentPlayer?.videoSize?.pixelWidthHeightRatio
+            ?.toDouble()
+            ?.takeIf { it.isFinite() && it > 0.0 }
+            ?: 1.0
+          (snap.videoWidth.toDouble() * par) / snap.videoHeight.toDouble()
+        } else {
+          null
+        }
+      } else {
+        VideoAspectGeometry.currentEffectiveDisplayAspect()
+      }
+    val bounds =
+      AmbientAspectPolicy.computeAmbientBounds(
+        containerWidth = containerWidth,
+        containerHeight = containerHeight,
+        sourceAspect = sourceAspect,
+        videoAspect = viewModel.videoAspect.value,
+        customAspectRatio = viewModel.currentAspectRatio.value,
+      ) ?: return
+    val videoWidth = bounds.width
+    val videoHeight = bounds.height
 
     val params = videoView.layoutParams as ConstraintLayout.LayoutParams
     if (params.width == videoWidth && params.height == videoHeight) return
@@ -3508,25 +3697,28 @@ class PlayerActivity :
       if ((playbackWasInitialized || nativeWasActive) && ownsPlaybackSession) {
         saveVideoPlaybackState(fileName, immediate = true)
       }
-      if (!keepBackgroundPlaybackAlive && nativeWasActive) {
+      val keepDetachedServiceAlive = keepBackgroundPlaybackAlive && !nativeWasActive
+      if (nativeWasActive) {
         nativeEngineOrNull()?.setPlaying(false)
         nativeEngineOrNull()?.stop()
+        MediaPlaybackService.registerNativeController(null)
+        MediaPlaybackService.setNativeRendererOwnership(false)
       }
       nativeEngineOrNull()?.onEnded = null
       nativeEngineOrNull()?.onPlaybackError = null
       nativeEngineOrNull()?.release()
-      if (playbackWasInitialized && ownsPlaybackSession && !keepBackgroundPlaybackAlive) {
+      if (playbackWasInitialized && ownsPlaybackSession && !keepDetachedServiceAlive) {
         reportJellyfinStop()
       }
 
-      if ((isUserFinishing || isFinishing) && !keepBackgroundPlaybackAlive) {
+      if (((isUserFinishing || isFinishing) || nativeWasActive) && !keepDetachedServiceAlive) {
         if (serviceBound) {
           runCatching { unbindService(serviceConnection) }
           serviceBound = false
         }
-        if (ownsPlaybackSession) stopService(Intent(this, MediaPlaybackService::class.java))
+        if (ownsPlaybackSession || nativeWasActive) stopService(Intent(this, MediaPlaybackService::class.java))
         mediaPlaybackService = null
-      } else if (keepBackgroundPlaybackAlive && serviceBound) {
+      } else if (keepDetachedServiceAlive && serviceBound) {
         // Unbind but keep the service running for background audio
         runCatching { unbindService(serviceConnection) }
         serviceBound = false
@@ -3537,7 +3729,7 @@ class PlayerActivity :
       // Otherwise the Activity's focus listener would receive LOSS and pause playback just as
       // the user minimizes into the Mini Player.
       cleanupAudio()
-      if (ownsPlaybackSession && keepBackgroundPlaybackAlive) {
+      if (ownsPlaybackSession && keepDetachedServiceAlive) {
         MediaPlaybackService.takeAudioOwnershipForDetachedPlayback()
       }
       cleanupReceivers()
@@ -3993,7 +4185,7 @@ class PlayerActivity :
       if (isNativeEngineActive() && fileName.isNotBlank()) {
         saveVideoPlaybackState(fileName, immediate = true)
       }
-      if (!mpvInitialized) return@runCatching
+      if (!mpvInitialized && !isNativeEngineActive()) return@runCatching
 
       if (noisyReceiverRegistered) {
         unregisterReceiver(noisyReceiver)
@@ -8618,6 +8810,19 @@ class PlayerActivity :
         // into a normal media launch instead of returning to the stale video that this Activity
         // displayed previously.
         val fallbackUri = intent.getStringExtra("uri")?.takeIf { it.isNotBlank() }
+        if (isNativeEngineActive()) {
+          val activeNativeUri = buildNativeMediaControlState().uri
+          if (fallbackUri == null || fallbackUri == activeNativeUri || fallbackUri == mediaIdentifier) {
+            isBackgroundPlaybackSessionActive = false
+            pendingBackgroundTransition = false
+            if (isBackgroundPlaybackEnabled()) {
+              syncBackgroundPlaybackService(updateThumbnail = true)
+            } else {
+              endBackgroundPlayback()
+            }
+            return
+          }
+        }
         if (fallbackUri == null) {
           Log.w(TAG, "Notification re-entry had neither an attachable session nor a fallback URI")
           return
@@ -10186,6 +10391,9 @@ class PlayerActivity :
                   cancelPlaybackLoadRecovery()
                   invalidateDeferredInitialMediaLoad()
                   if (fileName.isNotBlank()) saveVideoPlaybackState(fileName, immediate = true)
+                  if (isNativeEngineActive()) {
+                    nativeEngineOrNull()?.stop()
+                  }
                   torrentStreamingEngine.stopStream()
                   PlaybackSession.stop(clearQueue = false)
                   mediaSession.setPlaybackState(
@@ -10223,17 +10431,28 @@ class PlayerActivity :
       return
     }
     runCatching {
+      val nativeControlState = if (isNativeEngineActive()) buildNativeMediaControlState() else null
+      val resolvedPlaying = nativeControlState?.isPlaying ?: isPlaying
       val phase = PlaybackSession.state.value.phase
       val state =
-        when (phase) {
-          PlaybackPhase.LOADING, PlaybackPhase.INITIALIZING -> PlaybackState.STATE_BUFFERING
-          PlaybackPhase.IDLE, PlaybackPhase.STOPPING -> PlaybackState.STATE_STOPPED
-          PlaybackPhase.ERROR -> PlaybackState.STATE_ERROR
-          PlaybackPhase.UNINITIALIZED -> PlaybackState.STATE_NONE
-          PlaybackPhase.READY, PlaybackPhase.BACKGROUND ->
-            if (isPlaying) PlaybackState.STATE_PLAYING else PlaybackState.STATE_PAUSED
+        if (nativeControlState != null) {
+          when {
+            nativeControlState.isBuffering && !nativeControlState.isPlaying -> PlaybackState.STATE_BUFFERING
+            nativeControlState.isPlaying -> PlaybackState.STATE_PLAYING
+            nativeControlState.isEnded || nativeControlState.isReady -> PlaybackState.STATE_PAUSED
+            else -> PlaybackState.STATE_BUFFERING
+          }
+        } else {
+          when (phase) {
+            PlaybackPhase.LOADING, PlaybackPhase.INITIALIZING -> PlaybackState.STATE_BUFFERING
+            PlaybackPhase.IDLE, PlaybackPhase.STOPPING -> PlaybackState.STATE_STOPPED
+            PlaybackPhase.ERROR -> PlaybackState.STATE_ERROR
+            PlaybackPhase.UNINITIALIZED -> PlaybackState.STATE_NONE
+            PlaybackPhase.READY, PlaybackPhase.BACKGROUND ->
+              if (resolvedPlaying) PlaybackState.STATE_PLAYING else PlaybackState.STATE_PAUSED
+          }
         }
-      val positionMs = (viewModel.pos ?: 0) * 1000L
+      val positionMs = nativeControlState?.positionMs ?: ((viewModel.pos ?: 0) * 1000L)
       var actions = 0L
       if (state != PlaybackState.STATE_STOPPED && state != PlaybackState.STATE_NONE && state != PlaybackState.STATE_ERROR) {
         actions = PlaybackState.ACTION_PLAY_PAUSE or PlaybackState.ACTION_STOP or PlaybackState.ACTION_SEEK_TO
@@ -10438,39 +10657,12 @@ class PlayerActivity :
     if (fileName.isBlank()) fileName = mediaTitle
 
     if (isNativeEngineActive()) {
-      // MediaPlaybackService is MPV-backed. Hand native playback to MPV before the service is
-      // started; otherwise the service and Media3 decode the same item independently and the
-      // Activity resumes with a stale native surface or no playable session.
-      val nativePositionMs = (nativeEngineOrNull()?.positionForPersistenceMs() ?: 0L)
-      val nativeWasPlaying = nativeEngineOrNull()?.currentPlayer?.let { player ->
-        player.playWhenReady && player.playbackState != androidx.media3.common.Player.STATE_ENDED
-      } == true
-      // Capture before stopping Native; the MPV-backed service must inherit this state.
+      // Keep Native Media3 decoding active in the background and bridge full Android MediaSession
+      // & notification-shade controls directly to NativeMedia3Engine via MediaPlaybackService.
       saveVideoPlaybackState(fileName, immediate = true)
-      nativeEngineOrNull()?.setPlaying(false)
-      activeEngineMode = PlaybackEngineMode.MPV
-      viewModel.setNativeEngineActive(false)
-      forceMpvAudioTrackAutoOnNextLoad = true
-      nativeEngineOrNull()?.stop()
-      setNativeVideoSurfaceVisible(false)
-      showMpvSurfaceUnlessMusic()
-      if (!mpvInitialized) {
-        val setupError = setupMPV()
-        if (setupError != null) {
-          Log.e(TAG, "Unable to initialize MPV for Native background handoff: $setupError")
-          return false
-        }
-      }
-      if (mpvInitialized) {
-        loadPlaylistItemInternal(
-          index = playlistIndex.coerceAtLeast(0),
-          saveCurrentPlaybackState = false,
-          positionRestoreOverride = PlaybackPositionRestoreOverride(
-            positionSeconds = nativePositionMs / 1000.0,
-            paused = !nativeWasPlaying,
-          ),
-        )
-      }
+      MediaPlaybackService.setNativeRendererOwnership(true)
+      MediaPlaybackService.registerNativeController(nativeMediaControlController)
+      MediaPlaybackService.publishNativePlaybackUpdate(buildNativeMediaControlState())
     }
 
     // Prevent starting service multiple times
@@ -10712,6 +10904,21 @@ class PlayerActivity :
     isBackgroundPlaybackSessionActive = true
     pendingBackNavigationBackgroundTransition = false
     disableVideoForBackground()
+    if (isNativeEngineActive()) {
+      // Native Media3 engine is owned by PlayerActivity; bring MainActivity to the front instead
+      // of destroying PlayerActivity so browser navigation & mini-player stay accessible while
+      // Native playback and MediaSession controls remain live.
+      if (isTaskRoot) {
+        moveTaskToBack(true)
+      } else {
+        startActivity(
+          Intent(this, app.infinity.mpvz.MainActivity::class.java).apply {
+            addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
+          },
+        )
+      }
+      return
+    }
     isUserFinishing = true
     finish()
   }

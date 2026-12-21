@@ -30,12 +30,12 @@ import androidx.compose.ui.unit.dp
  * own outline: no blur, no offscreen layer, no sampling, and cached per size/shape/tuning.
  */
 object GlassRimLightPolicy {
-  const val DefaultStrength = 1f
+  const val DefaultStrength = 0.85f
   const val MaxStrength = 2f
-  const val DefaultWidthDp = 1.2f
+  const val DefaultWidthDp = 0.9f
   const val MinWidthDp = 0.5f
   const val MaxWidthDp = 3f
-  const val DefaultSoftness = 0.5f
+  const val DefaultSoftness = 0.42f
 
   fun strength(value: Float): Float =
     if (value.isFinite()) value.coerceIn(0f, MaxStrength) else DefaultStrength
@@ -133,12 +133,14 @@ fun Modifier.glassRimLight(
       }
     }
     val width = widthDp.dp.toPx()
+    // Apple Liquid Glass dual-opposing Fresnel rim: crisp top-left specular catchlight,
+    // clear optical waist in the middle, and a soft bounced caustic rim on the opposing edge.
     fun brushFor(rim: GlassRimLightPolicy.Rim, light: Color): Brush = Brush.linearGradient(
-      0f to light.copy(alpha = rim.highlightAlpha),
-      rim.highlightStop to light.copy(alpha = rim.highlightAlpha * 0.42f),
-      0.5f to light.copy(alpha = rim.highlightAlpha * 0.08f),
-      0.78f to Color.Transparent,
-      1f to Color.Black.copy(alpha = rim.shadeAlpha),
+      0f to light.copy(alpha = (rim.highlightAlpha * 1.12f).coerceIn(0f, 0.95f)),
+      (rim.highlightStop * 0.65f).coerceIn(0.08f, 0.35f) to light.copy(alpha = rim.highlightAlpha * 0.32f),
+      0.48f to light.copy(alpha = rim.highlightAlpha * 0.05f),
+      0.76f to if (highContrast) Color.Transparent else light.copy(alpha = rim.highlightAlpha * 0.14f),
+      1f to if (highContrast) Color.Black.copy(alpha = rim.shadeAlpha) else light.copy(alpha = (rim.highlightAlpha * 0.52f).coerceIn(0f, 0.55f)),
       start = Offset.Zero,
       end = Offset(size.width, size.height),
     )
@@ -154,21 +156,30 @@ fun Modifier.glassRimLight(
     var cachedLight = Color.White
     var restBrush = brushFor(restRim, cachedLight)
     var restGlow = glowFor(restRim, cachedLight)
+    var cachedBoost = -1f
+    var boostRim = restRim
+    var boostBrush = restBrush
+    var boostGlow = restGlow
     onDrawBehind {
       val light = GlassRimLightPolicy.lightColor(ambient?.invoke())
       if (light != cachedLight) {
         cachedLight = light
         restBrush = brushFor(restRim, light)
         restGlow = glowFor(restRim, light)
+        cachedBoost = -1f
       }
       val b = boost()
       val rim: GlassRimLightPolicy.Rim
       val edge: Brush
       val halo: Brush
       if (b > 0.001f) {
-        rim = GlassRimLightPolicy.rim(tuning.rimStrength, tuning.rimSoftness, darkTheme, b, highContrast)
-        edge = brushFor(rim, light)
-        halo = glowFor(rim, light)
+        if (kotlin.math.abs(b - cachedBoost) > 0.005f) {
+          cachedBoost = b
+          boostRim = GlassRimLightPolicy.rim(tuning.rimStrength, tuning.rimSoftness, darkTheme, b, highContrast)
+          boostBrush = brushFor(boostRim, light)
+          boostGlow = glowFor(boostRim, light)
+        }
+        rim = boostRim; edge = boostBrush; halo = boostGlow
       } else {
         rim = restRim; edge = restBrush; halo = restGlow
       }

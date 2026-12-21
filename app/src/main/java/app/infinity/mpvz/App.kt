@@ -172,6 +172,13 @@ class App :
     val videoBackgroundPlaybackEnabled = getKoin().get<AudioPreferences>().backgroundPlayback.get()
     if (videoBackgroundPlaybackEnabled) return
 
+    if (MediaPlaybackService.isNativeRendererOwner()) {
+      playerActivity.nativePause()
+      playerActivity.abandonAudioFocus()
+      Log.d(TAG, "Paused Native video because video background playback is disabled")
+      return
+    }
+
     val state = PlaybackSession.state.value
     if (state.currentItem == null || state.phase == PlaybackPhase.IDLE || state.phase == PlaybackPhase.UNINITIALIZED) return
 

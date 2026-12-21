@@ -15,6 +15,9 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -32,6 +35,7 @@ class JellyfinSessionReporter(
   private val mediaSourceId: String?,
   private val coroutineScope: CoroutineScope,
   private val httpClient: OkHttpClient = defaultHttpClient,
+  private val playMethod: String = "DirectPlay",
 ) {
   companion object {
     private const val TAG = "JellyfinSessionReporter"
@@ -39,6 +43,12 @@ class JellyfinSessionReporter(
     // Ticks per millisecond in Jellyfin (1 tick = 100 nanoseconds = 10,000 ticks per millisecond)
     private const val TICKS_PER_MILLISECOND = 10000L
     private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
+
+    @OptIn(ExperimentalSerializationApi::class)
+    private val json = Json {
+      encodeDefaults = true
+      explicitNulls = false
+    }
 
     private val defaultHttpClient by lazy {
       SharedHttpClient.derive {
@@ -78,9 +88,17 @@ class JellyfinSessionReporter(
             "$scheme://$authority/" + subPathSegments.joinToString("/")
           }
 
+        val isStatic = uri.getQueryParameter("static")?.equals("true", ignoreCase = true) == true
+        val lowerPath = uri.path.orEmpty().lowercase()
+        val resolvedPlayMethod =
+          when {
+            isStatic -> "DirectPlay"
+            lowerPath.endsWith(".m3u8") || uri.getQueryParameter("TranscodingProtocol") != null -> "Transcode"
+            else -> "DirectStream"
+          }
         Log.d(
           TAG,
-          "Created JellyfinSessionReporter: baseUrl=$baseUrl, itemId=$itemId, playSessionId=$playSessionId, mediaSourceId=$mediaSourceId",
+          "Created JellyfinSessionReporter: baseUrl=$baseUrl, itemId=$itemId, playSessionId=$playSessionId, mediaSourceId=$mediaSourceId, playMethod=$resolvedPlayMethod",
         )
         return JellyfinSessionReporter(
           baseUrl = baseUrl,
@@ -90,6 +108,7 @@ class JellyfinSessionReporter(
           mediaSourceId = mediaSourceId,
           coroutineScope = coroutineScope,
           httpClient = httpClient ?: defaultHttpClient,
+          playMethod = resolvedPlayMethod,
         )
       } catch (e: Exception) {
         Log.e(TAG, "Failed to parse Jellyfin URL: ${e.message}")
@@ -98,12 +117,24 @@ class JellyfinSessionReporter(
     }
   }
 
+  private data class PendingProgress(
+    val positionMs: Long,
+    val isPaused: Boolean,
+  )
+
+  private val reportMutex = Mutex()
+  private val progressLock = Any()
+  private var pendingProgress: PendingProgress? = null
+  private var progressDrainRunning = false
+  @Volatile private var stopped = false
+
   @Serializable
   private data class PlaybackStartInfo(
     val ItemId: String,
     val PlaySessionId: String? = null,
     val MediaSourceId: String? = null,
     val PositionTicks: Long? = null,
+    val PlayMethod: String = "DirectPlay",
     val CanSeek: Boolean = true,
     val IsPaused: Boolean = false,
     val IsMuted: Boolean = false,
@@ -115,6 +146,7 @@ class JellyfinSessionReporter(
     val PlaySessionId: String? = null,
     val MediaSourceId: String? = null,
     val PositionTicks: Long? = null,
+    val PlayMethod: String = "DirectPlay",
     val CanSeek: Boolean = true,
     val IsPaused: Boolean = false,
     val IsMuted: Boolean = false,
@@ -129,17 +161,21 @@ class JellyfinSessionReporter(
   )
 
   fun reportPlaybackStart(positionMs: Long) {
+    stopped = false
     coroutineScope.launch(Dispatchers.IO) {
-      val urlString = "$baseUrl/Sessions/Playing?api_key=$apiKey"
+      val urlString = "$baseUrl/Sessions/Playing"
       val info =
         PlaybackStartInfo(
           ItemId = itemId,
           PlaySessionId = playSessionId,
           MediaSourceId = mediaSourceId,
-          PositionTicks = positionMs * TICKS_PER_MILLISECOND,
+          PositionTicks = positionMs.coerceAtLeast(0L) * TICKS_PER_MILLISECOND,
+          PlayMethod = playMethod,
         )
-      val jsonBody = Json.encodeToString(info)
-      sendPostRequest(urlString, jsonBody)
+      val jsonBody = json.encodeToString(info)
+      reportMutex.withLock {
+        if (!stopped) sendPostRequest(urlString, jsonBody)
+      }
     }
   }
 
@@ -147,33 +183,72 @@ class JellyfinSessionReporter(
     positionMs: Long,
     isPaused: Boolean,
   ) {
+    val shouldStartDrain =
+      synchronized(progressLock) {
+        if (stopped) return
+        pendingProgress = PendingProgress(positionMs.coerceAtLeast(0L), isPaused)
+        if (progressDrainRunning) {
+          false
+        } else {
+          progressDrainRunning = true
+          true
+        }
+      }
+    if (!shouldStartDrain) return
+
     coroutineScope.launch(Dispatchers.IO) {
-      val urlString = "$baseUrl/Sessions/Playing/Progress?api_key=$apiKey"
-      val info =
-        PlaybackProgressInfo(
-          ItemId = itemId,
-          PlaySessionId = playSessionId,
-          MediaSourceId = mediaSourceId,
-          PositionTicks = positionMs * TICKS_PER_MILLISECOND,
-          IsPaused = isPaused,
-        )
-      val jsonBody = Json.encodeToString(info)
-      sendPostRequest(urlString, jsonBody)
+      val urlString = "$baseUrl/Sessions/Playing/Progress"
+      while (true) {
+        val next =
+          synchronized(progressLock) {
+            if (stopped) {
+              pendingProgress = null
+              progressDrainRunning = false
+              return@launch
+            }
+            val current = pendingProgress
+            if (current == null) {
+              progressDrainRunning = false
+              return@launch
+            }
+            pendingProgress = null
+            current
+          }
+        val info =
+          PlaybackProgressInfo(
+            ItemId = itemId,
+            PlaySessionId = playSessionId,
+            MediaSourceId = mediaSourceId,
+            PositionTicks = next.positionMs * TICKS_PER_MILLISECOND,
+            PlayMethod = playMethod,
+            IsPaused = next.isPaused,
+          )
+        val jsonBody = json.encodeToString(info)
+        reportMutex.withLock {
+          if (!stopped) sendPostRequest(urlString, jsonBody)
+        }
+      }
     }
   }
 
   fun reportPlaybackStop(positionMs: Long) {
+    synchronized(progressLock) {
+      stopped = true
+      pendingProgress = null
+    }
     coroutineScope.launch(Dispatchers.IO) {
-      val urlString = "$baseUrl/Sessions/Playing/Stopped?api_key=$apiKey"
+      val urlString = "$baseUrl/Sessions/Playing/Stopped"
       val info =
         PlaybackStopInfo(
           ItemId = itemId,
           PlaySessionId = playSessionId,
           MediaSourceId = mediaSourceId,
-          PositionTicks = positionMs * TICKS_PER_MILLISECOND,
+          PositionTicks = positionMs.coerceAtLeast(0L) * TICKS_PER_MILLISECOND,
         )
-      val jsonBody = Json.encodeToString(info)
-      sendPostRequest(urlString, jsonBody)
+      val jsonBody = json.encodeToString(info)
+      reportMutex.withLock {
+        sendPostRequest(urlString, jsonBody)
+      }
     }
   }
 

@@ -19,6 +19,9 @@ class AudioPreferences(
 ) {
   val preferredLanguages = preferenceStore.getString("audio_preferred_languages")
   val defaultAudioDelay = preferenceStore.getInt("audio_delay_default")
+  val rememberBluetoothAudioDelay = preferenceStore.getBoolean("audio_remember_bt_delay", true)
+  val bluetoothAudioDelayOffsets = preferenceStore.getString("audio_bt_delay_offsets", "")
+  val headphoneCrossfeed = preferenceStore.getBoolean("audio_headphone_crossfeed", false)
   val pickerPath = preferenceStore.getString("audio_picker_path")
   val audioPitchCorrection = preferenceStore.getBoolean("audio_pitch_correction", true)
   val audioChannels = preferenceStore.getEnum("audio_channels", AudioChannels.AutoSafe)

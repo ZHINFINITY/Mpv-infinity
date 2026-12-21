@@ -5811,6 +5811,10 @@ class PlayerViewModel(
     _videoAspect.value = aspect
     _currentAspectRatio.value = -1.0 // Reset custom ratio when using standard modes
 
+    if (_isAmbientEnabled.value) {
+      restartAmbientIfActive()
+    }
+
     // Notify the UI
     if (showUpdate) {
       playerUpdate.value = PlayerUpdates.AspectRatio
@@ -5839,6 +5843,9 @@ class PlayerViewModel(
     setMpvAspectOverrideIfChanged(ratio)
     if (persistGlobal) playerPreferences.lastCustomAspectRatio.set(ratio.toFloat())
     _currentAspectRatio.value = ratio
+    if (_isAmbientEnabled.value) {
+      restartAmbientIfActive()
+    }
     if (showUpdate) {
       playerUpdate.value = PlayerUpdates.AspectRatio
       host.onVideoAspectChanged()
@@ -6343,17 +6350,21 @@ class PlayerViewModel(
   // ==================== Video Zoom ====================
 
   fun setVideoZoom(zoom: Float) {
+    val clampedZoom = zoom.coerceIn(VideoZoomPanMath.MIN_ZOOM, VideoZoomPanMath.MAX_ZOOM)
     if (host.isNativeEngineActive()) {
-      _videoZoom.value = zoom
-      host.nativeSetZoom(zoom)
+      _videoZoom.value = clampedZoom
+      host.nativeSetZoom(clampedZoom)
       return
     }
     if (MpvConfigOverridePolicy.ownsAny(MpvConfigControlledFeatures.VIDEO_ZOOM)) {
       _videoZoom.value = 0f
       return
     }
-    _videoZoom.value = zoom
-    runCatching { PlaybackSession.setPropertyDouble("video-zoom", zoom.toDouble()) }
+    _videoZoom.value = clampedZoom
+    runCatching { PlaybackSession.setPropertyDouble("video-zoom", clampedZoom.toDouble()) }
+    if (_videoPanX.value != 0f || _videoPanY.value != 0f) {
+      applyMpvNormalizedPan(_videoPanX.value, _videoPanY.value, clampedZoom)
+    }
   }
 
   // Video pan (for pan & zoom feature)
@@ -6373,18 +6384,86 @@ class PlayerViewModel(
       host.nativeSetPan(x, y)
       return
     }
+    applyMpvNormalizedPan(x, y, _videoZoom.value)
+  }
+
+  fun setVideoZoomAndPan(
+    zoom: Float,
+    x: Float,
+    y: Float,
+  ) {
+    val clampedZoom = zoom.coerceIn(VideoZoomPanMath.MIN_ZOOM, VideoZoomPanMath.MAX_ZOOM)
+    if (host.isNativeEngineActive()) {
+      _videoZoom.value = clampedZoom
+      _videoPanX.value = x
+      _videoPanY.value = y
+      host.nativeSetZoomAndPan(clampedZoom, x, y)
+      return
+    }
+    if (!MpvConfigOverridePolicy.ownsAny(MpvConfigControlledFeatures.VIDEO_ZOOM)) {
+      _videoZoom.value = clampedZoom
+      runCatching { PlaybackSession.setPropertyDouble("video-zoom", clampedZoom.toDouble()) }
+    } else {
+      _videoZoom.value = 0f
+    }
+    applyMpvNormalizedPan(x, y, _videoZoom.value)
+  }
+
+  private fun applyMpvNormalizedPan(
+    x: Float,
+    y: Float,
+    zoom: Float,
+  ) {
     val width = PlaybackSession.getPropertyInt("osd-width")?.takeIf { it > 0 }?.toFloat()
       ?: PlaybackSession.getPropertyInt("width")?.takeIf { it > 0 }?.toFloat()
       ?: 1f
     val height = PlaybackSession.getPropertyInt("osd-height")?.takeIf { it > 0 }?.toFloat()
       ?: PlaybackSession.getPropertyInt("height")?.takeIf { it > 0 }?.toFloat()
       ?: 1f
-    val panX = if (MpvConfigOverridePolicy.isOwnedByMpvConf("video-pan-x")) 0f else x / width
-    val panY = if (MpvConfigOverridePolicy.isOwnedByMpvConf("video-pan-y")) 0f else y / height
-    _videoPanX.value = if (MpvConfigOverridePolicy.isOwnedByMpvConf("video-pan-x")) 0f else x
-    _videoPanY.value = if (MpvConfigOverridePolicy.isOwnedByMpvConf("video-pan-y")) 0f else y
-    PlaybackSession.setPropertyDouble("video-pan-x", panX.toDouble())
-    PlaybackSession.setPropertyDouble("video-pan-y", panY.toDouble())
+    val sourceAspect = runCatching { PlaybackSession.getPropertyDouble("video-params/aspect") }.getOrNull()
+    val (renderedWidth, renderedHeight) =
+      VideoZoomPanMath.renderedVideoDimensions(
+        viewportWidth = width,
+        viewportHeight = height,
+        videoAspect = _videoAspect.value,
+        customAspectRatio = _currentAspectRatio.value,
+        sourceAspect = sourceAspect,
+      )
+    val (clampedX, clampedY) =
+      VideoZoomPanMath.clampPan(
+        panX = x,
+        panY = y,
+        zoom = zoom,
+        viewportWidth = width,
+        viewportHeight = height,
+        contentWidth = renderedWidth,
+        contentHeight = renderedHeight,
+      )
+    val panXOwned = MpvConfigOverridePolicy.isOwnedByMpvConf("video-pan-x")
+    val panYOwned = MpvConfigOverridePolicy.isOwnedByMpvConf("video-pan-y")
+    val panX = if (panXOwned) 0.0 else VideoZoomPanMath.screenPanToMpvNormalized(clampedX, zoom, renderedWidth)
+    val panY = if (panYOwned) 0.0 else VideoZoomPanMath.screenPanToMpvNormalized(clampedY, zoom, renderedHeight)
+    _videoPanX.value = if (panXOwned) 0f else clampedX
+    _videoPanY.value = if (panYOwned) 0f else clampedY
+    runCatching {
+      PlaybackSession.setPropertyDouble("video-pan-x", panX)
+      PlaybackSession.setPropertyDouble("video-pan-y", panY)
+    }
+  }
+
+  fun applyVideoFilterConfig(config: NativeVideoFilterConfig) {
+    if (host.isNativeEngineActive()) {
+      host.nativeApplyVideoFilters(config)
+      return
+    }
+    runCatching {
+      PlaybackSession.setPropertyInt("brightness", config.brightness)
+      PlaybackSession.setPropertyInt("saturation", config.saturation)
+      PlaybackSession.setPropertyInt("contrast", config.contrast)
+      PlaybackSession.setPropertyInt("gamma", config.gamma)
+      PlaybackSession.setPropertyInt("hue", config.hue)
+      PlaybackSession.setPropertyInt("sharpen", config.sharpness)
+    }
   }
 
   fun resetVideoPan() {
@@ -7695,16 +7774,22 @@ class PlayerViewModel(
       // Landscape mode: ambient glow goes on left/right (pillarbox)
       // Both are handled by the same scaleX/scaleY math below
 
-      val vidAr = VideoAspectGeometry.currentEffectiveDisplayAspect() ?: return
+      val vidAr = VideoAspectGeometry.currentEffectiveDisplayAspect()
 
       if (osdW <= 0 || osdH <= 0) return
 
       val screenAr = osdW.toDouble() / osdH.toDouble()
 
-      // Scale the video to fill the screen — the shader remaps it back to the
-      // correct aspect ratio, so only the "overflow" area receives ambient glow.
-      val scaleX = if (screenAr > vidAr) screenAr / vidAr else 1.0
-      val scaleY = if (vidAr > screenAr) vidAr / screenAr else 1.0
+      // Keep Ambient Glow active regardless of Fit, Crop, Stretch, or Custom aspect ratio.
+      val shaderScale =
+        AmbientAspectPolicy.computeShaderScale(
+          screenAspect = screenAr,
+          sourceAspect = vidAr,
+          videoAspect = _videoAspect.value,
+          customAspectRatio = _currentAspectRatio.value,
+        ) ?: return
+      val scaleX = shaderScale.scaleX
+      val scaleY = shaderScale.scaleY
 
       // ── Snapshot current parameter values ─────────────────────────────────
       val sx = scaleX
