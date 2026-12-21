@@ -16,6 +16,7 @@ import android.Manifest
 import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -39,6 +40,7 @@ import app.infinity.mpvz.ui.preferences.components.SettingsTopAppBar as TopAppBa
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -50,6 +52,7 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import androidx.documentfile.provider.DocumentFile
 import app.infinity.mpvz.R
 import app.infinity.mpvz.preferences.AdvancedPreferences
 import app.infinity.mpvz.preferences.AudioPreferences
@@ -75,7 +78,9 @@ import me.zhanghai.compose.preference.ProvidePreferenceLocals
 import app.infinity.mpvz.ui.preferences.components.SliderPreference
 import app.infinity.mpvz.ui.preferences.components.TextFieldPreference
 import org.koin.compose.koinInject
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 
 @Serializable
@@ -100,6 +105,18 @@ object PlayerPreferencesScreen : Screen {
     var templateDraft by remember { mutableStateOf("") }
     var showVideoMiniPlayerDependencyDialog by remember { mutableStateOf(false) }
     val screenshotFolderUri by preferences.screenshotFolderUri.collectAsState()
+    val screenshotFolderTreeName by produceState<String?>(initialValue = null, key1 = screenshotFolderUri) {
+      value = null
+      if (screenshotFolderUri.isNotBlank()) {
+        val lookupContext = context.applicationContext ?: context
+        value =
+          withContext(Dispatchers.IO) {
+            runCatching {
+              DocumentFile.fromTreeUri(lookupContext, Uri.parse(screenshotFolderUri))?.name
+            }.getOrNull()
+          }
+      }
+    }
     val screenshotFolderPicker = rememberLauncherForActivityResult(
       ActivityResultContracts.OpenDocumentTree(),
     ) { uri ->
@@ -945,7 +962,15 @@ object PlayerPreferencesScreen : Screen {
                 title = { Text(stringResource(R.string.settings_player_screenshot_folder)) },
                 summary = {
                   Text(
-                    screenshotFolderUri.ifBlank { "Pictures/mpvSnaps (default)" },
+                    if (screenshotFolderUri.isBlank()) {
+                      "Pictures/mpvSnaps (default)"
+                    } else {
+                      app.infinity.mpvz.ui.player.screenshot.ScreenshotSaver
+                        .formatFolderDisplayLabel(
+                          folderUri = screenshotFolderUri,
+                          treeDisplayName = screenshotFolderTreeName,
+                        )
+                    },
                     color = MaterialTheme.colorScheme.outline,
                   )
                 },

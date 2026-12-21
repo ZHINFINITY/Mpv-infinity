@@ -13,6 +13,7 @@ import android.util.Log
 import app.infinity.mpvz.domain.lyrics.Lyrics
 import app.infinity.mpvz.domain.lyrics.LyricsSourceType
 import app.infinity.mpvz.ui.player.PlaybackSession
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -25,14 +26,135 @@ internal fun isRemoteHttpMediaPath(mediaPath: String): Boolean {
   return scheme.equals("http", ignoreCase = true) || scheme.equals("https", ignoreCase = true)
 }
 
+internal fun isEphemeralFdMediaPath(mediaPath: String): Boolean {
+  val schemeSeparator = mediaPath.indexOf(':')
+  if (schemeSeparator <= 0) return false
+
+  val scheme = mediaPath.substring(0, schemeSeparator)
+  return scheme.equals("fd", ignoreCase = true) || scheme.equals("fdclose", ignoreCase = true)
+}
+
+private fun durableLyricsCandidate(candidate: String?): String? {
+  val value = candidate ?: return null
+  // Absolute filesystem paths are valid filenames even when they end in whitespace.
+  if (value.startsWith("/")) return value
+  return value.trim().takeIf(String::isNotEmpty)
+}
+
+internal fun selectDurableLyricsMediaPath(vararg candidates: String?): String? =
+  candidates
+    .asSequence()
+    .mapNotNull(::durableLyricsCandidate)
+    .firstOrNull { !isEphemeralFdMediaPath(it) }
+
+private fun percentDecodeUtf8(input: String): String {
+  if ('%' !in input) return input
+  val bytes = java.io.ByteArrayOutputStream(input.length)
+  var index = 0
+  while (index < input.length) {
+    val ch = input[index]
+    if (ch == '%' && index + 2 < input.length) {
+      val hi = Character.digit(input[index + 1], 16)
+      val lo = Character.digit(input[index + 2], 16)
+      if (hi >= 0 && lo >= 0) {
+        bytes.write((hi shl 4) or lo)
+        index += 3
+        continue
+      }
+    }
+    bytes.write(ch.toString().toByteArray(Charsets.UTF_8))
+    index++
+  }
+  return bytes.toString(Charsets.UTF_8.name())
+}
+
+private fun normalizeLyricsComparisonPath(path: String): String {
+  if (path.startsWith("/")) return path
+  val trimmed = path.trim()
+  if (!trimmed.startsWith("file://", ignoreCase = true)) return trimmed
+  val afterScheme = trimmed.substring(7)
+  val localPath =
+    if (afterScheme.startsWith("localhost/", ignoreCase = true)) {
+      afterScheme.substring(9)
+    } else {
+      afterScheme
+    }
+  return percentDecodeUtf8(localPath)
+}
+
+private fun isLocalFileMediaPath(path: String): Boolean {
+  val trimmed = path.trim()
+  return trimmed.startsWith("/") || trimmed.startsWith("file://", ignoreCase = true)
+}
+
+internal fun extractLocalFilesystemPath(mediaPath: String): String? {
+  if (mediaPath.startsWith("/")) return mediaPath
+  val trimmed = mediaPath.trim()
+  if (trimmed.startsWith("/")) return trimmed
+  if (trimmed.startsWith("file://", ignoreCase = true)) {
+    return normalizeLyricsComparisonPath(trimmed).takeIf { it.startsWith("/") }
+  }
+  return null
+}
+
+internal fun isLoadedMediaPathMatchingPlaybackItem(
+  rawPath: String,
+  loadedPlayableUri: String?,
+  itemPlayableUri: String?,
+  itemOriginalUri: String?,
+  itemFavoritePath: String?,
+): Boolean {
+  val rawCandidate = durableLyricsCandidate(rawPath) ?: return false
+  val normalizedRaw = normalizeLyricsComparisonPath(rawCandidate)
+  return sequenceOf(loadedPlayableUri, itemPlayableUri, itemOriginalUri, itemFavoritePath)
+    .mapNotNull(::durableLyricsCandidate)
+    .any { candidate ->
+      candidate == rawCandidate || normalizeLyricsComparisonPath(candidate) == normalizedRaw
+    }
+}
+
+internal fun selectDurableLyricsMediaPathForLoadedTrack(
+  rawPath: String,
+  loadedPlayableUri: String?,
+  itemPlayableUri: String?,
+  itemOriginalUri: String?,
+  itemFavoritePath: String?,
+): String {
+  val matchesLoadedItem =
+    isLoadedMediaPathMatchingPlaybackItem(
+      rawPath = rawPath,
+      loadedPlayableUri = loadedPlayableUri,
+      itemPlayableUri = itemPlayableUri,
+      itemOriginalUri = itemOriginalUri,
+      itemFavoritePath = itemFavoritePath,
+    )
+  if (!matchesLoadedItem) return rawPath
+
+  val trimmedRaw = rawPath.trim()
+  val preferredFavorite =
+    durableLyricsCandidate(itemFavoritePath)
+      ?.takeIf { candidate ->
+        !isEphemeralFdMediaPath(candidate) &&
+          (!isLocalFileMediaPath(trimmedRaw) || isLocalFileMediaPath(candidate))
+      }
+  if (preferredFavorite != null) return preferredFavorite
+
+  // Preserve readable local filesystem paths (e.g. SAF audiobooks resolved by openContentFd
+  // to a real local path) so findLocalLrcFile can probe adjacent .lrc sidecar files.
+  if (!isEphemeralFdMediaPath(trimmedRaw)) return rawPath
+
+  return selectDurableLyricsMediaPath(itemOriginalUri, itemPlayableUri, rawPath) ?: rawPath
+}
+
 object EmbeddedLyricsExtractor {
   private const val TAG = "EmbeddedLyricsExtractor"
 
   suspend fun extractEmbeddedLyrics(
     context: Context,
     mediaPath: String?,
+    isRequestCurrent: () -> Boolean = { true },
   ): Lyrics? = withContext(Dispatchers.IO) {
-    if (mediaPath.isNullOrBlank()) return@withContext null
+    if (mediaPath.isNullOrBlank() || !isRequestCurrent()) return@withContext null
 
     // 1. Try reading local .lrc file next to audio file first
     val localLrcLyrics = findLocalLrcFile(mediaPath)
@@ -41,19 +163,24 @@ object EmbeddedLyricsExtractor {
       return@withContext localLrcLyrics
     }
 
-    // 2. Try MPV tag properties for embedded lyrics
-    val mpvLyrics = findLyricsInMpvMetadata()
-    if (mpvLyrics != null) {
+    if (!isRequestCurrent()) return@withContext null
+
+    // 2. Try MPV tag properties for embedded lyrics only while MPV still holds this track
+    val mpvLyrics = findLyricsInMpvMetadata(isRequestCurrent)
+    if (mpvLyrics != null && isRequestCurrent()) {
       val parsed = LyricsUtils.parseLyrics(mpvLyrics, sourceType = LyricsSourceType.EMBEDDED)
-      if (parsed.isValid()) {
+      if (parsed.isValid() && isRequestCurrent()) {
         Log.d(TAG, "Extracted embedded lyrics via MPV metadata tags")
         return@withContext parsed
       }
     }
 
-    // MPV metadata has already been checked. Avoid opening remote media again during playback.
-    if (isRemoteHttpMediaPath(mediaPath)) {
-      Log.d(TAG, "Skipping embedded file probing for remote media")
+    if (!isRequestCurrent()) return@withContext null
+
+    // MPV metadata has already been checked. Avoid opening remote media or single-use
+    // libmpv fd/fdclose descriptors with File/MediaMetadataRetriever during playback.
+    if (isRemoteHttpMediaPath(mediaPath) || isEphemeralFdMediaPath(mediaPath)) {
+      Log.d(TAG, "Skipping embedded file probing for non-file media source")
       return@withContext null
     }
 
@@ -67,24 +194,29 @@ object EmbeddedLyricsExtractor {
       }
     }
 
+    if (!isRequestCurrent()) return@withContext null
+
     // 4. Fallback to MediaMetadataRetriever (for supported platforms)
-    runCatching {
-      val retriever = MediaMetadataRetriever()
-      val cleanPath = when {
-        mediaPath.startsWith("file://") -> mediaPath.removePrefix("file://")
-        mediaPath.startsWith("content://") -> null
-        else -> mediaPath
-      }
+    var retriever: MediaMetadataRetriever? = null
+    try {
+      val activeRetriever = MediaMetadataRetriever()
+      retriever = activeRetriever
+      val cleanPath = extractLocalFilesystemPath(mediaPath)
 
       if (cleanPath != null) {
-        retriever.setDataSource(cleanPath)
+        activeRetriever.setDataSource(cleanPath)
       } else {
-        retriever.setDataSource(context, Uri.parse(mediaPath))
+        val uri = Uri.parse(mediaPath)
+        val pfd = runCatching { context.contentResolver.openFileDescriptor(uri, "r") }.getOrNull()
+        if (pfd != null) {
+          pfd.use { activeRetriever.setDataSource(it.fileDescriptor) }
+        } else {
+          activeRetriever.setDataSource(context, uri)
+        }
       }
 
       // Key 1000 represents METADATA_KEY_LYRICS in vendor MediaMetadataRetriever extensions
-      val rawLyrics = retriever.extractMetadata(1000)
-      retriever.release()
+      val rawLyrics = activeRetriever.extractMetadata(1000)
 
       if (!rawLyrics.isNullOrBlank()) {
         val parsed = LyricsUtils.parseLyrics(rawLyrics, sourceType = LyricsSourceType.EMBEDDED)
@@ -93,18 +225,40 @@ object EmbeddedLyricsExtractor {
           return@withContext parsed
         }
       }
-    }.onFailure {
-      Log.d(TAG, "MediaMetadataRetriever lyrics extraction failed: ${it.message}")
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      Log.d(TAG, "MediaMetadataRetriever lyrics extraction failed: ${e.message}")
+    } finally {
+      runCatching { retriever?.release() }
     }
 
     null
   }
 
-  private fun findLyricsInMpvMetadata(): String? {
+  private fun findLyricsInMpvMetadata(isMpvTrackCurrent: () -> Boolean): String? =
+    extractMpvMetadataLyrics(
+      isMpvTrackCurrent = isMpvTrackCurrent,
+      getMetadataCount = { PlaybackSession.getPropertyInt("metadata/list/count") },
+      getMetadataKey = { index -> PlaybackSession.getPropertyString("metadata/list/$index/key") },
+      getMetadataValue = { index -> PlaybackSession.getPropertyString("metadata/list/$index/value") },
+      getMetadataByKey = { key -> PlaybackSession.getPropertyString("metadata/by-key/$key") },
+    )
+
+  internal fun extractMpvMetadataLyrics(
+    isMpvTrackCurrent: () -> Boolean,
+    getMetadataCount: () -> Int?,
+    getMetadataKey: (Int) -> String?,
+    getMetadataValue: (Int) -> String?,
+    getMetadataByKey: (String) -> String?,
+  ): String? {
+    if (!isMpvTrackCurrent()) return null
+
     // 1. Dynamic scan through all MPV metadata entries
-    val count = PlaybackSession.getPropertyInt("metadata/list/count") ?: 0
+    val count = getMetadataCount() ?: 0
     for (i in 0 until count) {
-      val key = PlaybackSession.getPropertyString("metadata/list/$i/key") ?: continue
+      if (!isMpvTrackCurrent()) return null
+      val key = getMetadataKey(i) ?: continue
       val keyLower = key.lowercase()
       if (
         keyLower.startsWith("lyrics") ||
@@ -112,7 +266,8 @@ object EmbeddedLyricsExtractor {
         keyLower.contains("synced") ||
         keyLower in setOf("uslt", "sylt", "ult", "©lyr", "clyr")
       ) {
-        val value = PlaybackSession.getPropertyString("metadata/list/$i/value")?.takeIf { it.isNotBlank() }
+        val value = getMetadataValue(i)?.takeIf { it.isNotBlank() }
+        if (!isMpvTrackCurrent()) return null
         if (value != null) return value
       }
     }
@@ -125,33 +280,40 @@ object EmbeddedLyricsExtractor {
       "SYNCED LYRICS", "SYNCEDLYRICS", "syncedlyrics", "synced_lyrics",
       "USLT", "SYLT", "ULT", "©lyr", "clyr", "TIT3",
     )
-    return candidateKeys.firstNotNullOfOrNull { key ->
-      PlaybackSession.getPropertyString("metadata/by-key/$key")?.takeIf { it.isNotBlank() }
+    for (key in candidateKeys) {
+      if (!isMpvTrackCurrent()) return null
+      val value = getMetadataByKey(key)?.takeIf { it.isNotBlank() }
+      if (!isMpvTrackCurrent()) return null
+      if (value != null) return value
     }
+    return null
   }
 
   private fun findLyricsDirectlyFromMedia(context: Context, mediaPath: String): String? {
     return runCatching {
-      val cleanPath = when {
-        mediaPath.startsWith("file://") -> mediaPath.removePrefix("file://")
-        mediaPath.startsWith("content://") -> null
-        else -> mediaPath
-      }
+      val cleanPath = extractLocalFilesystemPath(mediaPath)
       val inputStream = if (cleanPath != null) {
         val file = File(cleanPath)
         if (!file.exists() || !file.canRead()) return null
         file.inputStream()
+      } else if (mediaPath.trim().startsWith("content://", ignoreCase = true)) {
+        context.contentResolver.openInputStream(Uri.parse(mediaPath.trim()))
       } else {
-        context.contentResolver.openInputStream(Uri.parse(mediaPath))
+        null
       }
       inputStream?.use { extractLyricsFromStream(it) }
     }.getOrNull()
   }
 
-  private fun extractLyricsFromStream(inputStream: java.io.InputStream): String? {
+  internal fun extractLyricsFromStream(inputStream: java.io.InputStream): String? {
     try {
       val header = ByteArray(10)
-      if (inputStream.read(header) < 10) return null
+      var headerRead = 0
+      while (headerRead < header.size) {
+        val count = inputStream.read(header, headerRead, header.size - headerRead)
+        if (count == -1) return null
+        headerRead += count
+      }
       if (header[0] != 'I'.code.toByte() || header[1] != 'D'.code.toByte() || header[2] != '3'.code.toByte()) return null
 
       val majorVersion = header[3].toInt() and 0xFF
@@ -180,12 +342,14 @@ object EmbeddedLyricsExtractor {
             ((tagData[offset + 1].toInt() and 0x7F) shl 14) or
             ((tagData[offset + 2].toInt() and 0x7F) shl 7) or
             (tagData[offset + 3].toInt() and 0x7F)
+          if (extSize < 0 || extSize > tagSize - offset) return null
           offset += extSize
         } else if (majorVersion == 3 && offset + 4 <= tagSize) {
           val extSize = ((tagData[offset].toInt() and 0xFF) shl 24) or
             ((tagData[offset + 1].toInt() and 0xFF) shl 16) or
             ((tagData[offset + 2].toInt() and 0xFF) shl 8) or
             (tagData[offset + 3].toInt() and 0xFF)
+          if (extSize < 0 || extSize > tagSize - offset - 4) return null
           offset += extSize + 4
         }
       }
@@ -215,8 +379,8 @@ object EmbeddedLyricsExtractor {
         }
 
         val frameStart = offset + headerLen
+        if (frameSize <= 0 || frameStart > tagSize || frameSize > tagSize - frameStart) break
         val frameEnd = frameStart + frameSize
-        if (frameEnd > tagSize || frameSize <= 0) break
 
         if (frameId == "USLT" || frameId == "ULT") {
           val encodingByte = tagData[frameStart].toInt() and 0xFF
@@ -260,9 +424,9 @@ object EmbeddedLyricsExtractor {
     return null
   }
 
-  private fun findLocalLrcFile(mediaPath: String): Lyrics? {
+  internal fun findLocalLrcFile(mediaPath: String): Lyrics? {
     return try {
-      val cleanPath = mediaPath.removePrefix("file://")
+      val cleanPath = extractLocalFilesystemPath(mediaPath) ?: return null
       val audioFile = File(cleanPath)
       if (!audioFile.exists()) return null
 

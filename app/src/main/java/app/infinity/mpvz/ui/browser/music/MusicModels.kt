@@ -58,7 +58,9 @@ data class MusicAlbum(
   val artist: String,
   val songCount: Int,
   val year: Int = 0,
-  val albumArtUri: Uri? = null
+  val albumArtUri: Uri? = null,
+  val coverTrackUri: Uri? = null,
+  val coverTrackPath: String? = null,
 )
 
 @Immutable

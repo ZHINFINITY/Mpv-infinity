@@ -487,6 +487,7 @@ internal object AudioPlaybackResumeStore {
       // playableUri can be a short-lived yt-dlp or proxy URL. Re-resolve from originalUri on restore.
       put("title", item.title)
       put("artist", item.artist)
+      put("albumTitle", item.albumTitle)
       put("mimeType", item.mimeType)
       put("artworkUri", item.artworkUri)
       item.playlistItemId?.let { put("playlistItemId", it) }
@@ -558,6 +559,7 @@ internal object AudioPlaybackResumeStore {
       playableUri = originalUri,
       title = json.optString("title").takeIf { it.isNotBlank() && it != "null" },
       artist = json.optString("artist").takeIf { it.isNotBlank() && it != "null" },
+      albumTitle = json.optString("albumTitle").takeIf { it.isNotBlank() && it != "null" },
       mimeType = json.optString("mimeType").takeIf { it.isNotBlank() && it != "null" },
       headers = headers,
       networkSource = networkSource,

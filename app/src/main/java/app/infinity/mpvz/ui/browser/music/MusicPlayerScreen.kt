@@ -64,6 +64,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import coil3.compose.AsyncImage
+import app.infinity.mpvz.domain.thumbnail.MusicArtworkPolicy
 import app.infinity.mpvz.ui.icons.Icon
 import app.infinity.mpvz.ui.icons.Icons
 import app.infinity.mpvz.ui.player.controls.components.MiniAudioVisualizer
@@ -144,8 +145,12 @@ internal fun MusicPlayerScreen(
           modifier = Modifier.fillMaxSize(),
           verticalAlignment = Alignment.CenterVertically,
         ) {
+          val currentTrackPath = snapshot.queue.getOrNull(snapshot.currentIndex)?.path
           MusicArtwork(
             artworkUri = snapshot.artworkUri,
+            trackUri = snapshot.currentUri,
+            trackPath = currentTrackPath,
+            albumTitle = snapshot.album,
             isPlaying = snapshot.isPlaying,
             modifier = Modifier
               .weight(0.36f)
@@ -193,8 +198,12 @@ internal fun MusicPlayerScreen(
             onInfo = { openSheet = MusicPlayerSheet.SOURCE_INFO },
             modifier = Modifier.fillMaxWidth(),
           )
+          val currentTrackPath = snapshot.queue.getOrNull(snapshot.currentIndex)?.path
           MusicArtwork(
             artworkUri = snapshot.artworkUri,
+            trackUri = snapshot.currentUri,
+            trackPath = currentTrackPath,
+            albumTitle = snapshot.album,
             isPlaying = snapshot.isPlaying,
             modifier = Modifier
               .fillMaxWidth(0.88f)
@@ -369,6 +378,9 @@ private fun LosslessBadge(
 @Composable
 private fun MusicArtwork(
   artworkUri: String?,
+  trackUri: String?,
+  trackPath: String?,
+  albumTitle: String?,
   isPlaying: Boolean,
   modifier: Modifier = Modifier,
 ) {
@@ -379,11 +391,30 @@ private fun MusicArtwork(
     contentAlignment = Alignment.Center,
   ) {
     val parsedUri = artworkUri?.let { runCatching { Uri.parse(it) }.getOrNull() }
-    if (parsedUri != null) {
+    val parsedTrackUri = trackUri?.let { runCatching { Uri.parse(it) }.getOrNull() }
+    val hasTrackSource = parsedTrackUri != null || !trackPath.isNullOrBlank()
+    var explicitArtFailed by remember(artworkUri, trackUri, trackPath) { mutableStateOf(false) }
+    val preferPerTrackArt =
+      MusicArtworkPolicy.shouldPrioritizeEmbeddedArtwork(
+        artworkUri = artworkUri,
+        hasTrackSource = hasTrackSource,
+      )
+    if (preferPerTrackArt || (explicitArtFailed && hasTrackSource)) {
+      LocalAlbumArtImage(
+        uri = if (explicitArtFailed) null else parsedUri,
+        contentDescription = "Album artwork",
+        modifier = Modifier.fillMaxSize(),
+        trackUri = parsedTrackUri,
+        trackPath = trackPath,
+        albumTitle = albumTitle,
+        maxEdgePx = 1024,
+      )
+    } else if (parsedUri != null && !explicitArtFailed) {
       AsyncImage(
         model = parsedUri,
         contentDescription = "Album artwork",
         contentScale = ContentScale.Crop,
+        onError = { explicitArtFailed = true },
         modifier = Modifier.fillMaxSize(),
       )
     } else {

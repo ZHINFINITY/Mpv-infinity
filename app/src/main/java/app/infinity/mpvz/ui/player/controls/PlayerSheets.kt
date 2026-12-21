@@ -525,6 +525,8 @@ fun PlayerSheets(
         },
         onCancelFrameSeek = viewModel::cancelFrameSeek,
         onDismissRequest = onDismissRequest,
+        useNativeCapture = viewModel.isNativeEngineActive(),
+        nativePositionSecondsProvider = viewModel::nativePlaybackPositionSeconds,
       )
     }
 
