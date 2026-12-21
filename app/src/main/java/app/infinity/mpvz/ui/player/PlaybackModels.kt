@@ -205,7 +205,7 @@ internal fun shouldSkipRemoteMkvDurationProbe(playableUri: String): Boolean =
 /** Local files should not wait for a network-cache pause before playback starts. */
 internal fun shouldPauseForCache(item: PlaybackItem, playableUri: String = item.playableUri): Boolean {
   if (item.networkSource != null || item.torrentFileIndex != null) return true
-  val localSchemes = setOf("file", "content", "fd")
+  val localSchemes = setOf("file", "content", "fd", "fdclose")
   return sequenceOf(item.originalUri, item.playableUri, playableUri).any { candidate ->
     val scheme = runCatching { URI(candidate.trim()).scheme?.lowercase(Locale.ROOT) }.getOrNull()
     scheme != null && scheme !in localSchemes

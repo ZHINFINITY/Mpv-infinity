@@ -1269,10 +1269,14 @@ object PlaybackSession : MPVLib.EventObserver {
       MPVLib.setPropertyString("http-header-fields", headerFields)
       MPVLib.setPropertyString("force-media-title", "")
       // Cache starvation pausing is for remote streams, not local files: keep the global streaming
-      // safeguard but avoid its brief wait on every local open. Respect an explicit mpv.conf value.
+      // safeguard but avoid stalling local opens or outro seeks. Respect explicit mpv.conf values.
+      val pauseForCache = shouldPauseForCache(resolvedItem, playableUri)
+      val cachePauseValue = if (pauseForCache) "yes" else "no"
       if (!MpvConfigOverridePolicy.isOwnedByMpvConf("cache-pause")) {
-        val cachePause = if (shouldPauseForCache(resolvedItem, playableUri)) "yes" else "no"
-        MPVLib.setPropertyString("cache-pause", cachePause)
+        MPVLib.setPropertyString("cache-pause", cachePauseValue)
+      }
+      if (!MpvConfigOverridePolicy.isOwnedByMpvConf("cache-pause-initial")) {
+        MPVLib.setPropertyString("cache-pause-initial", cachePauseValue)
       }
       val stationHeaders = RadioStreamProbe.cachedMetadata(resolvedItem.playableUri, resolvedItem.headers)
         ?: RadioStreamProbe.cachedMetadata(resolvedItem.originalUri, resolvedItem.headers)
@@ -1866,6 +1870,57 @@ object PlaybackSession : MPVLib.EventObserver {
   fun setThumbnailJavaVM(context: Context) {
     withCore(Unit) { MPVLib.setThumbnailJavaVM(context.applicationContext) }
   }
+
+  /**
+   * Resets a wedged local MPV video decoder/cache state after an outro seek stall without
+   * reloading the file descriptor or changing user decoder preferences.
+   */
+  fun recoverLocalStalledPlayback(
+    expectedGeneration: Long,
+    targetPositionSeconds: Double? = null,
+    seekMode: String = "absolute+keyframes",
+  ): Double? =
+    nativeLock.withLock {
+      val current = _state.value
+      if (!initialized || current.generation != expectedGeneration || current.phase != PlaybackPhase.READY) {
+        return@withLock null
+      }
+      val item = current.currentItem ?: return@withLock null
+      if (shouldPauseForCache(item)) return@withLock null
+
+      if (!MpvConfigOverridePolicy.isOwnedByMpvConf("cache-pause")) {
+        MPVLib.setPropertyString("cache-pause", "no")
+      }
+      if (!MpvConfigOverridePolicy.isOwnedByMpvConf("cache-pause-initial")) {
+        MPVLib.setPropertyString("cache-pause-initial", "no")
+      }
+
+      val duration = MPVLib.getPropertyDouble("duration")?.takeIf { it.isFinite() && it > 0.0 }
+      val rawTarget =
+        targetPositionSeconds
+          ?: MPVLib.getPropertyDouble("time-pos")?.takeIf { it.isFinite() && it >= 0.0 }
+          ?: 0.0
+      val safeTarget = MpvSeekBoundsPolicy.clampSafeResumePosition(rawTarget, duration)
+      val activeVid =
+        if (current.surfaceAttached) {
+          MPVLib.getPropertyInt("vid")?.takeIf { it > 0 }
+            ?: lastSelectedVideoTrackForRecovery?.takeIf { it.generation == expectedGeneration }?.id
+        } else {
+          null
+        }
+
+      if (activeVid != null && activeVid > 0) {
+        MPVLib.setPropertyString("vid", "no")
+        MPVLib.setPropertyInt("vid", activeVid)
+      }
+      beginSeekAudioGuardLocked()
+      MPVLib.command("seek", safeTarget.toString(), seekMode)
+      if (!desiredPaused) {
+        MPVLib.setPropertyBoolean("pause", false)
+      }
+      Log.w(TAG, "Recovered stalled local MPV playback gen=$expectedGeneration targetSec=$safeTarget mode=$seekMode vid=$activeVid")
+      safeTarget
+    }
 
   /**
    * Registers a network sidecar (for example an external subtitle) under this media generation.
@@ -2834,6 +2889,8 @@ object PlaybackSession : MPVLib.EventObserver {
   }
 
   fun getPropertyIntNow(property: String): Int? = tryWithReadyCore(null) { MPVLib.getPropertyInt(property) }
+
+  fun getPropertyBooleanNow(property: String): Boolean? = tryWithReadyCore(null) { MPVLib.getPropertyBoolean(property) }
 
   fun getPropertyFloatNow(property: String): Float? = tryWithReadyCore(null) { MPVLib.getPropertyFloat(property) }
 

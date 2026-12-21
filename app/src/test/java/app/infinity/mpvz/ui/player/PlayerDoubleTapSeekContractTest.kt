@@ -8,7 +8,6 @@
 package app.infinity.mpvz.ui.player
 
 import java.io.File
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -34,10 +33,12 @@ class PlayerDoubleTapSeekContractTest {
   @Test
   fun doubleTapSeekLatchResetsEvenWhenSeekAmountDoesNotChange() {
     val gesture = read("app/src/main/java/app/infinity/mpvz/ui/player/controls/GestureHandler.kt")
-    val resetEffect = gesture.substringAfter("LaunchedEffect(seekAmount, lastSeekTime) {")
-    val resetBody = resetEffect.substringBefore("\n  }")
+    val resetEffect = gesture.substringAfter("LaunchedEffect(seekAmount, seekSessionSequence) {")
+    val resetBody = resetEffect.substringBefore("\n  Box(")
 
+    assertTrue(resetBody.contains("GestureTapPolicy.shouldRunDoubleTapSeekReset(seekAmount, isDoubleTapSeeking)"))
     assertTrue(resetBody.contains("isDoubleTapSeeking = false"))
-    assertFalse(resetBody.contains("lastSeekTime = null"))
+    assertTrue(resetBody.contains("viewModel.updateSeekAmount(0)"))
+    assertTrue(gesture.contains("seekSessionSequence++"))
   }
 }

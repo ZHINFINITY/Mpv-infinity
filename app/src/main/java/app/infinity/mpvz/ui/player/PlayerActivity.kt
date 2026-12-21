@@ -1840,6 +1840,12 @@ class PlayerActivity :
       val surfaceRef = java.lang.ref.WeakReference(snapshotSurfaceView)
       app.infinity.mpvz.ui.player.screenshot.ScreenshotSaver.nativeSurfaceProvider = { surfaceRef.get() }
     }
+    binding.media3Player.subtitleView?.let { subtitleView ->
+      val subtitleRef = java.lang.ref.WeakReference<View>(subtitleView)
+      app.infinity.mpvz.ui.player.screenshot.ScreenshotSaver.nativeSubtitleViewProvider = { subtitleRef.get() }
+    }
+    val libassOverlayRef = java.lang.ref.WeakReference<android.view.TextureView>(binding.media3SubtitleOverlay)
+    app.infinity.mpvz.ui.player.screenshot.ScreenshotSaver.nativeLibassOverlayProvider = { libassOverlayRef.get() }
     startMpvAssetPreparation()
     configureNativeEngineIfNeeded()
     releaseDetachedBackgroundPlaybackBeforeFreshLaunch()
@@ -3453,6 +3459,8 @@ class PlayerActivity :
   override fun onDestroy() {
     Log.d(TAG, "PlayerActivity onDestroy")
     app.infinity.mpvz.ui.player.screenshot.ScreenshotSaver.nativeSurfaceProvider = null
+    app.infinity.mpvz.ui.player.screenshot.ScreenshotSaver.nativeSubtitleViewProvider = null
+    app.infinity.mpvz.ui.player.screenshot.ScreenshotSaver.nativeLibassOverlayProvider = null
     nativeVideoSurfaceCallback?.let { callback ->
       nativeVideoSurfaceCallbackView?.holder?.removeCallback(callback)
     }
@@ -7807,6 +7815,14 @@ class PlayerActivity :
     immediate: Boolean = false,
   ): Job? {
     val snapshot = capturePlaybackStateSnapshot(mediaTitle) ?: return null
+    return persistPlaybackStateSnapshot(snapshot, immediate = immediate)
+  }
+
+  @OptIn(DelicateCoroutinesApi::class)
+  private fun persistPlaybackStateSnapshot(
+    snapshot: PlaybackStateSnapshot,
+    immediate: Boolean,
+  ): Job? {
     if (!shouldPersistVideoPlaybackState(snapshot)) return null
     val appContext = applicationContext
     val directAudiobook = PlaybackSession.queue.value.items
@@ -7873,6 +7889,109 @@ class PlayerActivity :
     }
   }
 
+  private var lastPeriodicCheckpointMediaId: String = ""
+  private var lastPeriodicCheckpointPositionSec: Int = -1
+  private var periodicCheckpointCaptureJob: Job? = null
+
+  private fun checkpointPlaybackStateIfNeeded() {
+    if (!playerInitializationComplete || !ownsPlaybackSession() || isFinishing || isDestroyed) return
+    val currentTitle = fileName
+    if (currentTitle.isBlank()) return
+    val saveId = activeSaveMediaIdentifier.ifBlank { mediaIdentifier }
+    if (saveId.isBlank()) return
+
+    val nativeActive = activeEngineMode == PlaybackEngineMode.NATIVE
+    val currentPosSec =
+      if (nativeActive) {
+        (nativeEngineOrNull()?.positionForPersistenceMs() ?: 0L).toSecondsInt()
+      } else {
+        PlaybackSession.propInt["time-pos"].value ?: (viewModel.pos ?: 0)
+      }
+    val positionChanged =
+      saveId != lastPeriodicCheckpointMediaId ||
+        kotlin.math.abs(currentPosSec - lastPeriodicCheckpointPositionSec) >= PERIODIC_CHECKPOINT_MIN_DELTA_SECONDS
+    if (!positionChanged) return
+
+    if (nativeActive) {
+      if (saveVideoPlaybackState(currentTitle, immediate = false) != null) {
+        lastPeriodicCheckpointMediaId = saveId
+        lastPeriodicCheckpointPositionSec = currentPosSec
+      }
+    } else {
+      if (periodicCheckpointCaptureJob?.isActive == true) return
+      val sessionState = PlaybackSession.state.value
+      val expectedGeneration = sessionState.generation
+      val expectedActiveGeneration = sessionState.activeGeneration
+      if (expectedActiveGeneration == 0L || expectedActiveGeneration != expectedGeneration) return
+      val expectedSaveId = saveId
+      val expectedRecentlyPlayedUri =
+        PlaybackSession.queue.value.currentItem
+          ?.takeIf { it.stableId == expectedSaveId }
+          ?.originalUri
+          ?.takeIf { it.isNotBlank() }
+      val expectedIsAudioPlayback = isAudioPlaybackState(expectedSaveId)
+      val expectedFallbackPosition = viewModel.pos ?: 0
+      val expectedFallbackDuration = viewModel.duration ?: 0
+      val expectedVideoZoom = viewModel.videoZoom.value
+      val expectedVideoAspect = viewModel.videoAspect.value.name
+      val expectedCustomAspectRatio = viewModel.currentAspectRatio.value.toFloat()
+      val expectedSubtitleState = viewModel.snapshotExternalSubtitleState() ?: return
+      val pendingTracksValid =
+        pendingSharedTrackMediaId == expectedSaveId &&
+          PlaybackSession.isCurrentGeneration(pendingSharedTrackGeneration)
+      val expectedPendingAudio = if (pendingTracksValid) pendingSharedAudioSelection else null
+      val expectedPendingSubtitle = if (pendingTracksValid) pendingSharedSubtitleSelection else null
+      val expectedPendingSecondarySubtitle = if (pendingTracksValid) pendingSharedSecondarySubtitleSelection else null
+      // Reserve capture sequence on Main BEFORE IO dispatch so an immediate save (e.g. seek/onPause)
+      // captured while this periodic read is in flight always wins in PlaybackStateSaveCoordinator.
+      val reservedCaptureSequence = PlaybackStateSaveCoordinator.nextSequence()
+      // Capture MPV properties off the main thread so periodic checkpoints never wait on nativeLock,
+      // never touch Native Media3 or Main-only Activity state off-thread, and reject stale snapshots.
+      periodicCheckpointCaptureJob =
+        lifecycleScope.launch(Dispatchers.IO) {
+          val snapshot =
+            captureMpvCheckpointSnapshot(
+              expectedGeneration = expectedGeneration,
+              expectedActiveGeneration = expectedActiveGeneration,
+              captureSequence = reservedCaptureSequence,
+              saveIdentifier = expectedSaveId,
+              mediaTitle = currentTitle,
+              recentlyPlayedUri = expectedRecentlyPlayedUri,
+              isAudioPlayback = expectedIsAudioPlayback,
+              fallbackPosition = expectedFallbackPosition,
+              fallbackDuration = expectedFallbackDuration,
+              fallbackVideoZoom = expectedVideoZoom,
+              videoAspect = expectedVideoAspect,
+              customAspectRatio = expectedCustomAspectRatio,
+              expectedSubtitleState = expectedSubtitleState,
+              usePendingTrackSelections = pendingTracksValid,
+              pendingAudioSelection = expectedPendingAudio,
+              pendingSubtitleSelection = expectedPendingSubtitle,
+              pendingSecondarySubtitleSelection = expectedPendingSecondarySubtitle,
+            ) ?: return@launch
+          withContext(Dispatchers.Main) {
+            val currentSaveId = activeSaveMediaIdentifier.ifBlank { mediaIdentifier }
+            val currentState = PlaybackSession.state.value
+            if (
+              !isFinishing &&
+              !isDestroyed &&
+              ownsPlaybackSession() &&
+              activeEngineMode == PlaybackEngineMode.MPV &&
+              currentState.generation == expectedGeneration &&
+              currentState.activeGeneration == expectedActiveGeneration &&
+              currentSaveId == expectedSaveId &&
+              viewModel.isExternalSubtitleStateStable(expectedSubtitleState.revision)
+            ) {
+              if (persistPlaybackStateSnapshot(snapshot, immediate = false) != null) {
+                lastPeriodicCheckpointMediaId = expectedSaveId
+                lastPeriodicCheckpointPositionSec = snapshot.currentPosition
+              }
+            }
+          }
+        }
+    }
+  }
+
   private fun currentStreamHistoryAliases(itemIdentifier: String = mediaIdentifier): List<String> =
     StreamWatchHistory.aliasesForItem(
       enabled = intent.getBooleanExtra("stream_tab_playback", false),
@@ -7924,14 +8043,17 @@ class PlayerActivity :
 
   private suspend fun recordWatchStatsSegment(seconds: Long) {
     val item = PlaybackSession.queue.value.currentItem ?: return
+    val nativeActive = activeEngineMode == PlaybackEngineMode.NATIVE
+    val nativeSnapshot = if (nativeActive) nativeEngineOrNull()?.snapshot?.value else null
     val playing =
-      if (activeEngineMode == PlaybackEngineMode.NATIVE) {
-        nativeEngineOrNull()?.snapshot?.value?.isPlaying == true
+      if (nativeActive) {
+        nativeSnapshot?.isPlaying == true
       } else {
-        PlaybackSession.getPropertyBoolean("pause") == false
+        // Never block the main thread on PlaybackSession.nativeLock during periodic ticks.
+        (PlaybackSession.propBoolean["pause"].value ?: PlaybackSession.getPropertyBooleanNow("pause")) == false
       }
     if (!playing) return
-    val nativeSnapshot = if (activeEngineMode == PlaybackEngineMode.NATIVE) nativeEngineOrNull()?.snapshot?.value else null
+    checkpointPlaybackStateIfNeeded()
     val title = item.title?.takeIf { it.isNotBlank() }
       ?: item.originalUri.substringAfterLast('/').takeIf { it.isNotBlank() }
       ?: return
@@ -7942,29 +8064,173 @@ class PlayerActivity :
     // Native engine: trust what the decoder actually reports. Streaming audio often has no
     // declared kind and no mpv properties, so it was counted as video before this check.
     val nativeReportsNoVideo = nativeSnapshot != null && nativeSnapshot.videoWidth == 0
-    val mpvVideoCodec = PlaybackSession.getPropertyString("video-codec")
-    // mpv exposes embedded album art as a video track (mjpeg/png/webp), so a music file with
-    // cover art reports a non-blank codec and must not be counted as video for stats.
-    val mpvVideoIsCoverArtOnly =
-      mpvVideoCodec?.lowercase() in setOf("mjpeg", "mjpb", "png", "webp", "bmp", "gif")
-    val mpvReportsNoVideo =
-      mpvVideoCodec.isNullOrBlank() &&
-        PlaybackSession.getPropertyString("video-format").isNullOrBlank()
-    val isAudio =
-      item.declaredMediaKind() == DeclaredPlaybackMediaKind.AUDIO ||
-        item.isDefinitelyAudioOnly() ||
-        (item.declaredMediaKind() == DeclaredPlaybackMediaKind.UNKNOWN &&
-          (nativeReportsNoVideo ||
-            (activeEngineMode != PlaybackEngineMode.NATIVE && (mpvReportsNoVideo || mpvVideoIsCoverArtOnly))))
-    watchStatsRepository.record(
-      title = title,
-      isAudio = isAudio,
-      seconds = seconds,
-      artworkUri = item.artworkUri,
-      sourceUri = item.originalUri,
-      countsAsSession = countsAsSession,
+    val expectedMpvGeneration = PlaybackSession.state.value.generation
+    val expectedItemId = item.stableId
+    val needsMpvClassification =
+      !nativeActive &&
+        item.declaredMediaKind() == DeclaredPlaybackMediaKind.UNKNOWN &&
+        !item.isDefinitelyAudioOnly()
+    val recorded =
+      withContext(Dispatchers.IO) {
+        var mpvVideoCodec: String? = null
+        var mpvReportsNoVideo = false
+        if (needsMpvClassification) {
+          val before = PlaybackSession.state.value
+          if (before.generation != expectedMpvGeneration || before.currentItem?.stableId != expectedItemId) {
+            return@withContext false
+          }
+          mpvVideoCodec = PlaybackSession.getPropertyString("video-codec")
+          val mpvVideoFormat = PlaybackSession.getPropertyString("video-format")
+          val after = PlaybackSession.state.value
+          if (after.generation != expectedMpvGeneration || after.currentItem?.stableId != expectedItemId) {
+            return@withContext false
+          }
+          mpvReportsNoVideo =
+            after.phase in setOf(PlaybackPhase.READY, PlaybackPhase.BACKGROUND) &&
+              mpvVideoCodec.isNullOrBlank() &&
+              mpvVideoFormat.isNullOrBlank()
+        }
+        // mpv exposes embedded album art as a video track (mjpeg/png/webp), so a music file with
+        // cover art reports a non-blank codec and must not be counted as video for stats.
+        val mpvVideoIsCoverArtOnly =
+          mpvVideoCodec?.lowercase() in setOf("mjpeg", "mjpb", "png", "webp", "bmp", "gif")
+        val isAudio =
+          item.declaredMediaKind() == DeclaredPlaybackMediaKind.AUDIO ||
+            item.isDefinitelyAudioOnly() ||
+            (item.declaredMediaKind() == DeclaredPlaybackMediaKind.UNKNOWN &&
+              (nativeReportsNoVideo || (!nativeActive && (mpvReportsNoVideo || mpvVideoIsCoverArtOnly))))
+        watchStatsRepository.record(
+          title = title,
+          isAudio = isAudio,
+          seconds = seconds,
+          artworkUri = item.artworkUri,
+          sourceUri = item.originalUri,
+          countsAsSession = countsAsSession,
+        )
+        true
+      }
+    if (recorded) {
+      watchStatsLastRecordAtMs = nowMs
+    }
+  }
+
+  private fun captureMpvCheckpointSnapshot(
+    expectedGeneration: Long,
+    expectedActiveGeneration: Long,
+    captureSequence: Long,
+    saveIdentifier: String,
+    mediaTitle: String,
+    recentlyPlayedUri: String?,
+    isAudioPlayback: Boolean,
+    fallbackPosition: Int,
+    fallbackDuration: Int,
+    fallbackVideoZoom: Float,
+    videoAspect: String,
+    customAspectRatio: Float,
+    expectedSubtitleState: PlayerViewModel.ExternalSubtitleStateSnapshot,
+    usePendingTrackSelections: Boolean,
+    pendingAudioSelection: String?,
+    pendingSubtitleSelection: String?,
+    pendingSecondarySubtitleSelection: String?,
+  ): PlaybackStateSnapshot? {
+    val beforeState = PlaybackSession.state.value
+    if (
+      beforeState.generation != expectedGeneration ||
+      beforeState.activeGeneration != expectedActiveGeneration ||
+      !viewModel.isExternalSubtitleStateStable(expectedSubtitleState.revision)
+    ) {
+      return null
+    }
+    val mpvPosition = readMpvIntSecondsOrNull("time-pos")
+    fun mpvDouble(property: String): Double? =
+      runCatching { PlaybackSession.getPropertyDouble(property) }.getOrNull()
+    fun mpvTrack(property: String): Int? =
+      runCatching {
+        when (val value = PlaybackSession.getPropertyString(property)) {
+          "no" -> -1
+          else -> value?.toIntOrNull()
+        }
+      }.getOrNull()
+    val speed = mpvDouble("speed")
+    val zoom = mpvDouble("video-zoom")
+    val sid = mpvTrack("sid")
+    val secondarySid = mpvTrack("secondary-sid")
+    val aid = mpvTrack("aid")
+    val subDelay = mpvDouble("sub-delay")
+    val secondarySubDelay = mpvDouble("secondary-sub-delay")
+    val subSpeed = mpvDouble("sub-speed")
+    val secondarySubSpeed = mpvDouble("secondary-sub-speed")
+    val audioDelay = mpvDouble("audio-delay")
+    val duration = readMpvIntSeconds("duration", fallbackDuration)
+    val restorePending = PlaybackSession.isPositionRestorePending(expectedActiveGeneration)
+    val mpvPathLookup: (String) -> String? = { expectedSubtitleState.mpvPathToUri[it] }
+    val audioSelection =
+      captureMpvTrackSelection(
+        type = "audio",
+        property = "aid",
+        pending = pendingAudioSelection,
+        usePendingSelection = usePendingTrackSelections,
+        externalSubtitlesSnapshot = expectedSubtitleState.uris,
+        mpvPathToUriLookup = mpvPathLookup,
+      )
+    val subtitleSelection =
+      captureMpvTrackSelection(
+        type = "sub",
+        property = "sid",
+        pending = pendingSubtitleSelection,
+        usePendingSelection = usePendingTrackSelections,
+        externalSubtitlesSnapshot = expectedSubtitleState.uris,
+        mpvPathToUriLookup = mpvPathLookup,
+      )
+    val secondarySubtitleSelection =
+      captureMpvTrackSelection(
+        type = "sub",
+        property = "secondary-sid",
+        pending = pendingSecondarySubtitleSelection,
+        usePendingSelection = usePendingTrackSelections,
+        externalSubtitlesSnapshot = expectedSubtitleState.uris,
+        mpvPathToUriLookup = mpvPathLookup,
+      )
+    val afterState = PlaybackSession.state.value
+    if (
+      afterState.generation != expectedGeneration ||
+      afterState.activeGeneration != expectedActiveGeneration ||
+      !viewModel.isExternalSubtitleStateStable(expectedSubtitleState.revision)
+    ) {
+      return null
+    }
+    return PlaybackStateSnapshot(
+      mediaIdentifier = saveIdentifier,
+      mediaTitle = mediaTitle,
+      recentlyPlayedUri = recentlyPlayedUri,
+      currentPosition = mpvPosition ?: fallbackPosition,
+      duration = duration,
+      isPositionRestorePending = restorePending,
+      positionIsKnown = mpvPosition != null,
+      externalSubtitlesAreKnown = mpvPosition != null,
+      mpvSettingsAreKnown =
+        listOf(sid, secondarySid, aid, subDelay, subSpeed, audioDelay)
+          .all { it != null },
+      playbackSettingsAreKnown = speed != null && zoom != null,
+      playbackSpeed = speed ?: DEFAULT_PLAYBACK_SPEED,
+      videoZoom = zoom?.toFloat() ?: fallbackVideoZoom,
+      videoAspect = videoAspect,
+      customAspectRatio = customAspectRatio,
+      sid = sid ?: -1,
+      secondarySid = secondarySid ?: -1,
+      subDelayMs = ((subDelay ?: 0.0) * MILLISECONDS_TO_SECONDS).toInt(),
+      secondarySubDelayMs = secondarySubDelay?.let { (it * MILLISECONDS_TO_SECONDS).toInt() },
+      subSpeed = subSpeed ?: DEFAULT_SUB_SPEED,
+      secondarySubSpeed = secondarySubSpeed,
+      aid = aid ?: -1,
+      audioDelayMs = ((audioDelay ?: 0.0) * MILLISECONDS_TO_SECONDS).toInt(),
+      externalSubtitles = expectedSubtitleState.uris.joinToString("|"),
+      audioSelection = audioSelection,
+      subtitleSelection = subtitleSelection,
+      secondarySubtitleSelection = secondarySubtitleSelection,
+      isAudioPlayback = isAudioPlayback,
+      captureSequence = captureSequence,
     )
-    watchStatsLastRecordAtMs = nowMs
   }
 
   private fun capturePlaybackStateSnapshot(mediaTitle: String): PlaybackStateSnapshot? {
@@ -7979,9 +8245,9 @@ class PlayerActivity :
         ?.originalUri
         ?.takeIf { it.isNotBlank() }
 
-    val nativeSnapshot = nativeEngineOrNull()?.snapshot?.value
     val nativeEngineActive = activeEngineMode == PlaybackEngineMode.NATIVE
-    val nativeResumePositionMs = nativeEngineOrNull()?.positionForPersistenceMs()
+    val nativeSnapshot = if (nativeEngineActive) nativeEngineOrNull()?.snapshot?.value else null
+    val nativeResumePositionMs = if (nativeEngineActive) nativeEngineOrNull()?.positionForPersistenceMs() else null
     val nativePositionIsKnown = nativeEngineActive && nativeResumePositionMs != null &&
       NativePositionPersistencePolicy.isPositionKnown(
         hasCurrentMediaItem = nativeEngineOrNull()?.currentPlayer?.currentMediaItem != null,
@@ -7989,7 +8255,12 @@ class PlayerActivity :
         hasEstablishedPlaybackPosition = nativeEngineOrNull()?.hasEstablishedPlaybackPosition == true,
       )
     val liveNativePositionMs = nativeResumePositionMs ?: 0L
-    val liveNativeDurationMs = nativeEngineOrNull()?.currentPlayer?.duration?.takeIf { it != C.TIME_UNSET }?.coerceAtLeast(0L) ?: 0L
+    val liveNativeDurationMs =
+      if (nativeEngineActive) {
+        nativeEngineOrNull()?.currentPlayer?.duration?.takeIf { it != C.TIME_UNSET }?.coerceAtLeast(0L) ?: 0L
+      } else {
+        0L
+      }
     val mpvPosition = if (nativeEngineActive) null else readMpvIntSecondsOrNull("time-pos")
     fun mpvDouble(property: String): Double? =
       if (nativeEngineActive) null else runCatching { PlaybackSession.getPropertyDouble(property) }.getOrNull()
@@ -8064,7 +8335,11 @@ class PlayerActivity :
   )
 
   /** Read the owning renderer, not the last UI/other-engine track snapshot. */
-  private fun readSharedMpvTracks(type: String): List<SharedMpvTrack>? = runCatching {
+  private fun readSharedMpvTracks(
+    type: String,
+    externalSubtitlesSnapshot: List<String> = viewModel.externalSubtitles,
+    mpvPathToUriLookup: (String) -> String? = viewModel::originalSubtitleUriForMpvPath,
+  ): List<SharedMpvTrack>? = runCatching {
     val count = PlaybackSession.getPropertyInt("track-list/count") ?: return@runCatching null
     (0 until count).mapNotNull { index ->
       val prefix = "track-list/$index"
@@ -8080,7 +8355,7 @@ class PlayerActivity :
           externalUri = PlaybackSession.getPropertyString("$prefix/external-filename")?.takeIf { it.isNotBlank() }
             ?.let { raw ->
               // MPV may expose an fd/path for the same external URI stored by Native.
-              viewModel.originalSubtitleUriForMpvPath(raw) ?: viewModel.externalSubtitles.firstOrNull { uri ->
+              mpvPathToUriLookup(raw) ?: externalSubtitlesSnapshot.firstOrNull { uri ->
                 uri == raw || Uri.parse(uri).path == raw
               } ?: raw
             },
@@ -8090,11 +8365,18 @@ class PlayerActivity :
     }
   }.getOrNull()
 
-  private fun captureMpvTrackSelection(type: String, property: String, pending: String?): String? {
-    if (pendingSharedTrackMediaId == activeSaveMediaIdentifier &&
-      PlaybackSession.isCurrentGeneration(pendingSharedTrackGeneration) && pending != null
-    ) return pending
-    val tracks = readSharedMpvTracks(type) ?: return null
+  private fun captureMpvTrackSelection(
+    type: String,
+    property: String,
+    pending: String?,
+    usePendingSelection: Boolean =
+      pendingSharedTrackMediaId == activeSaveMediaIdentifier &&
+        PlaybackSession.isCurrentGeneration(pendingSharedTrackGeneration),
+    externalSubtitlesSnapshot: List<String> = viewModel.externalSubtitles,
+    mpvPathToUriLookup: (String) -> String? = viewModel::originalSubtitleUriForMpvPath,
+  ): String? {
+    if (usePendingSelection && pending != null) return pending
+    val tracks = readSharedMpvTracks(type, externalSubtitlesSnapshot, mpvPathToUriLookup) ?: return null
     if (tracks.isEmpty()) return null // Opening/teardown is unknown, not an explicit Off choice.
     val selected = PlaybackSession.getPropertyString(property) ?: return null
     val selection = if (selected == "no") SharedTrackSelection.Disabled else {
@@ -9973,6 +10255,16 @@ class PlayerActivity :
     keyCode: Int,
     event: KeyEvent?,
   ): Boolean {
+    if (
+      !PlayerKeyInputPolicy.canHandleKeyEvent(
+        hostAttached = viewModelHostAttached,
+        initializationComplete = playerInitializationComplete,
+        isFinishing = isFinishing,
+        isDestroyed = isDestroyed,
+      )
+    ) {
+      return super.onKeyDown(keyCode, event)
+    }
     val isTrackSheetOpen =
       viewModel.sheetShown.value == Sheets.SubtitleTracks ||
         viewModel.sheetShown.value == Sheets.AudioTracks
@@ -9984,6 +10276,15 @@ class PlayerActivity :
         it.isShiftPressed || it.isCtrlPressed || it.isAltPressed || it.isMetaPressed
       }
     val hasModifiers = modifierEvent != null
+    if (
+      PlayerKeyInputPolicy.shouldIgnoreRepeatedKey(
+        keyCode = keyCode,
+        repeatCount = event?.repeatCount ?: 0,
+        hasModifiers = hasModifiers,
+      )
+    ) {
+      return true
+    }
 
     when (keyCode) {
       KeyEvent.KEYCODE_DPAD_UP -> {
@@ -10124,6 +10425,16 @@ class PlayerActivity :
     keyCode: Int,
     event: KeyEvent?,
   ): Boolean {
+    if (
+      !PlayerKeyInputPolicy.canHandleKeyEvent(
+        hostAttached = viewModelHostAttached,
+        initializationComplete = playerInitializationComplete,
+        isFinishing = isFinishing,
+        isDestroyed = isDestroyed,
+      )
+    ) {
+      return super.onKeyUp(keyCode, event)
+    }
     event?.let {
       if (player.onKey(it)) return true
     }
@@ -12091,6 +12402,7 @@ class PlayerActivity :
     private const val MPV_ASSET_PREPARATION_WAIT_TIMEOUT_MS = 5_000L
     private const val WATCH_STATS_TICK_SECONDS = 15L
     private const val WATCH_STATS_TICK_MS = WATCH_STATS_TICK_SECONDS * 1000L
+    private const val PERIODIC_CHECKPOINT_MIN_DELTA_SECONDS = 5
     @Volatile
     private var activeNativeCloseActivity: WeakReference<PlayerActivity>? = null
 
