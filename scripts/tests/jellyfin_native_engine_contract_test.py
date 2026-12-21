@@ -57,11 +57,15 @@ class JellyfinNativeEngineContractTest(unittest.TestCase):
         self.assertIn("captureActiveJellyfinPosition()", player)
         stop_body = player[player.index("private fun reportJellyfinStop()"):]
         stop_body = stop_body[:stop_body.index("lastJellyfinPositionMs = 0L")]
-        self.assertIn("currentJellyfinPositionMs()", stop_body)
+        self.assertIn("jellyfinStopPositionMs(activePlaybackPositionMs(), lastJellyfinPositionMs)", stop_body)
         self.assertLess(
             player.index("captureActiveJellyfinPosition()\n      nativeEngineOrNull()?.setPlaying(false)"),
             player.index("nativeEngineOrNull()?.stop()", player.index("private fun silenceAudioOnClose")),
         )
+        pip = player[player.index("private fun commitPipDismissal()"):player.index("private fun schedulePipExitResolution()")]
+        self.assertLess(pip.index("captureActiveJellyfinPosition()"), pip.index("nativeEngineOrNull()?.stop()"))
+        destroy = player[player.index("override fun onDestroy()"):player.index("private fun silenceAudioOnClose()")]
+        self.assertLess(destroy.index("captureActiveJellyfinPosition()"), destroy.index("nativeEngineOrNull()?.stop()"))
 
     def test_media_utils_puts_video_hints_into_player_intent(self):
         utils = MEDIA_UTILS.read_text()

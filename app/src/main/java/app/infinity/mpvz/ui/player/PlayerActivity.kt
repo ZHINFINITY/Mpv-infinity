@@ -2083,6 +2083,7 @@ class PlayerActivity :
                   return@launch
                 }
                 if (!rendered) {
+                  captureActiveJellyfinPosition()
                   nativeEngineOrNull()?.stop()
                   if (PlaybackEngineHandoffPolicy.canRestoreMpvAfterNativeFailure(
                       currentRequestIdentity = isCurrentHandoffIdentity(),
@@ -2144,6 +2145,7 @@ class PlayerActivity :
               // unbindSurface() to set vid=no; audio then continues while video waits for a
               // later surface reattachment.
               showMpvSurfaceUnlessMusic(alpha = 0f)
+              captureActiveJellyfinPosition()
               nativeEngineOrNull()?.stop()
               // This is a renderer handoff, not a user-selected queue change. Avoid the normal
               // loader's outgoing-item stop/report path, which can race the new MPV load.
@@ -4074,8 +4076,10 @@ class PlayerActivity :
           nativeEngineOrNull()?.snapshot?.value?.isReady == true)
     if (handledPipDismissal || (!mpvInitialized && !nativePlaybackActive)) return false
     if (!ownsPlaybackSession()) {
+      captureActiveJellyfinPosition()
       nativeEngineOrNull()?.setPlaying(false)
       nativeEngineOrNull()?.stop()
+      reportJellyfinStop()
       handledPipDismissal = true
       return true
     }
@@ -7892,9 +7896,9 @@ class PlayerActivity :
     }
 
   private fun currentJellyfinPositionMs(): Long {
-    val positionMs = activePlaybackPositionMs()
+    val positionMs = jellyfinStopPositionMs(activePlaybackPositionMs(), lastJellyfinPositionMs)
     if (positionMs > 0L) lastJellyfinPositionMs = positionMs
-    return positionMs.takeIf { it > 0L } ?: lastJellyfinPositionMs
+    return positionMs
   }
 
   private fun captureActiveJellyfinPosition() {
@@ -7935,7 +7939,7 @@ class PlayerActivity :
     jellyfinProgressJob?.cancel()
     jellyfinProgressJob = null
     jellyfinSessionReporter?.let { reporter ->
-      reporter.reportPlaybackStop(currentJellyfinPositionMs())
+      reporter.reportPlaybackStop(jellyfinStopPositionMs(activePlaybackPositionMs(), lastJellyfinPositionMs))
       jellyfinSessionReporter = null
     }
     lastJellyfinPositionMs = 0L
@@ -9410,6 +9414,8 @@ class PlayerActivity :
     )
     if (canUseNative) {
       if (activeEngineMode == PlaybackEngineMode.MPV && PlaybackSession.state.value.currentItem != null) {
+        captureActiveJellyfinPosition()
+        reportJellyfinStop()
         PlaybackSession.stop(clearQueue = false)
         if (!PlaybackSession.awaitStopCompletion()) {
           throw IllegalStateException("Timed out waiting for previous playback to stop")

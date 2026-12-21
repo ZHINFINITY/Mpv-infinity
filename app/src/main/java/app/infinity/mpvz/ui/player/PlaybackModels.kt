@@ -52,6 +52,9 @@ data class NetworkPlaybackSource(
   val relativePath: String,
 )
 
+internal fun jellyfinStopPositionMs(activePositionMs: Long, lastKnownPositionMs: Long): Long =
+  activePositionMs.takeIf { it > 0L } ?: lastKnownPositionMs.coerceAtLeast(0L)
+
 internal fun resolvePlaybackMimeType(intentMimeType: String?, mimeTypeExtra: String?): String? =
   intentMimeType?.trim()?.takeIf { it.isNotEmpty() }
     ?: mimeTypeExtra?.trim()?.takeIf { it.isNotEmpty() }

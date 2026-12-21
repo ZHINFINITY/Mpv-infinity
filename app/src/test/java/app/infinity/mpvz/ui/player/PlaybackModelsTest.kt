@@ -320,4 +320,11 @@ fun staleLoadCannotReplaceNewerQueueItemWithSameStableId() {
     assertEquals(2, state.currentIndex)
     assertEquals("c", state.currentItem?.stableId)
   }
+
+  @Test
+  fun jellyfinStopPositionKeepsNonZeroPositionWhenNativeStopClearsEngine() {
+    assertEquals(95_000L, jellyfinStopPositionMs(activePositionMs = 95_000L, lastKnownPositionMs = 40_000L))
+    assertEquals(40_000L, jellyfinStopPositionMs(activePositionMs = 0L, lastKnownPositionMs = 40_000L))
+    assertEquals(0L, jellyfinStopPositionMs(activePositionMs = 0L, lastKnownPositionMs = -5L))
+  }
 }
