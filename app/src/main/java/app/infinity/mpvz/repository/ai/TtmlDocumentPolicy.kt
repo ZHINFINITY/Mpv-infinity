@@ -10,7 +10,7 @@ package app.infinity.mpvz.repository.ai
 internal object TtmlDocumentPolicy {
   private val PARAGRAPH_REGEX =
     Regex(
-      "<((?:[A-Za-z_][\\w.-]*:)?p)\\b((?:[^>\"']|\"[^\"]*\"|'[^']*')*?)(?<!/)>(.*?)</\\1\\s*>",
+      "<((?:[A-Za-z_][\\w.-]*:)?p)\\b((?:[^>\"']++|\"[^\"]*+\"|'[^']*+')*+)(?<!/)>(.*?)</\\1\\s*>",
       RegexOption.DOT_MATCHES_ALL,
     )
   private val STRAY_PARAGRAPH_REGEX = Regex("<\\/?\\s*(?:[A-Za-z_][\\w.-]*:)?p\\b")
@@ -60,8 +60,8 @@ internal object TtmlDocumentPolicy {
       return open + escapeText(raw) + close
     }
     val wrapped = PARAGRAPH_REGEX.matchEntire(raw)
-    val fragment = if (wrapped != null) wrapped.groupValues[3].trim() else raw
-    if (fragment.isEmpty()) return open + close
+    val fragment = if (wrapped != null) wrapped.groupValues[3] else raw
+    if (fragment.isBlank()) return original.value
     if (!MARKUP_START_REGEX.containsMatchIn(fragment)) {
       return open + escapeText(fragment) + close
     }
@@ -124,6 +124,16 @@ internal object TtmlDocumentPolicy {
     val out = StringBuilder(text.length)
     var i = 0
     while (i < text.length) {
+      if (text[i] == '<' && text.startsWith("<![CDATA[", i)) {
+        val end = text.indexOf("]]>", i + 9)
+        if (end < 0) {
+          out.append(text, i, text.length)
+          break
+        }
+        out.append(text, i, end + 3)
+        i = end + 3
+        continue
+      }
       val ch = text[i]
       if (ch == '&') {
         val semi = text.indexOf(';', i + 1)
@@ -145,6 +155,7 @@ internal object TtmlDocumentPolicy {
     val stack = ArrayDeque<String>()
     var i = 0
     var sawTag = false
+    var sawCdata = false
     while (i < fragment.length) {
       if (fragment[i] != '<') {
         i++
@@ -160,6 +171,7 @@ internal object TtmlDocumentPolicy {
       if (fragment.startsWith("<![CDATA[", i)) {
         val end = fragment.indexOf("]]>", i + 9)
         if (end < 0) return false
+        sawCdata = true
         i = end + 3
         continue
       }
@@ -186,7 +198,7 @@ internal object TtmlDocumentPolicy {
       }
       i = end + 1
     }
-    return sawTag && stack.isEmpty()
+    return (sawTag || sawCdata) && stack.isEmpty()
   }
 
   private fun findTagEnd(text: String, start: Int): Int {

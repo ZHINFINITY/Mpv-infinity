@@ -89,6 +89,65 @@ class TtmlDocumentPolicyTest {
   }
 
   @Test
+  fun longAttributeRunInParagraphOpenTagDoesNotOverflow() {
+    val doc = "<p" + " ".repeat(3000) + ">Hello</p>"
+    val paragraphs = TtmlDocumentPolicy.findParagraphs(doc)
+    assertEquals(1, paragraphs.size)
+    assertEquals(doc, paragraphs[0].value)
+    assertEquals(
+      "<p" + " ".repeat(3000) + ">Hola</p>",
+      TtmlDocumentPolicy.replacementFor(paragraphs[0], "Hola"),
+    )
+    val quoted = """<p begin="0s" end="1s" title="a>b">Hello</p>"""
+    val quotedParagraphs = TtmlDocumentPolicy.findParagraphs(quoted)
+    assertEquals(1, quotedParagraphs.size)
+    assertEquals(quoted, quotedParagraphs[0].value)
+    assertEquals(0, TtmlDocumentPolicy.findParagraphs("""<p title="a>Hello</p>""").size)
+  }
+
+  @Test
+  fun wrappedReplyPreservesInnerWhitespace() {
+    val doc = """<p xml:space="preserve" begin="0s" end="1s">Hello</p>"""
+    val paragraphs = TtmlDocumentPolicy.findParagraphs(doc)
+    assertEquals(
+      """<p xml:space="preserve" begin="0s" end="1s"> Hola </p>""",
+      TtmlDocumentPolicy.replacementFor(paragraphs[0], "<p> Hola </p>"),
+    )
+  }
+
+  @Test
+  fun blankWrappedReplyKeepsOriginalParagraph() {
+    val doc = """<p begin="0s" end="1s">Keep</p>"""
+    val paragraphs = TtmlDocumentPolicy.findParagraphs(doc)
+    assertEquals(paragraphs[0].value, TtmlDocumentPolicy.replacementFor(paragraphs[0], "<p></p>"))
+    assertEquals(paragraphs[0].value, TtmlDocumentPolicy.replacementFor(paragraphs[0], "<p>   </p>"))
+  }
+
+  @Test
+  fun cdataEntitiesArePreservedWhilePlainEntitiesAreNormalized() {
+    val doc = """<p begin="0s" end="1s">Keep</p>"""
+    val paragraphs = TtmlDocumentPolicy.findParagraphs(doc)
+    assertEquals(
+      """<p begin="0s" end="1s">A &amp; B <![CDATA[C & D]]></p>""",
+      TtmlDocumentPolicy.replacementFor(paragraphs[0], "<p>A & B <![CDATA[C & D]]></p>"),
+    )
+  }
+
+  @Test
+  fun cdataOnlyMarkupReplyIsAcceptedAndUnterminatedCdataFallsBack() {
+    val doc = """<p begin="0s" end="1s">Keep</p>"""
+    val paragraphs = TtmlDocumentPolicy.findParagraphs(doc)
+    assertEquals(
+      """<p begin="0s" end="1s"><![CDATA[Hola]]></p>""",
+      TtmlDocumentPolicy.replacementFor(paragraphs[0], "<p><![CDATA[Hola]]></p>"),
+    )
+    assertEquals(
+      paragraphs[0].value,
+      TtmlDocumentPolicy.replacementFor(paragraphs[0], "<p><![CDATA[broken</p>"),
+    )
+  }
+
+  @Test
   fun delimiterIsChosenAbsentFromChunks() {
     val chunks = listOf("a\u2016b", "c")
     val delimiter = TtmlDocumentPolicy.chooseDelimiter(chunks)
