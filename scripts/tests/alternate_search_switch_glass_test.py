@@ -32,9 +32,14 @@ def main():
     af=functions(a); nf=functions(n)
     ac=calls(a, "InlineSearchBar"); nc=calls(n, "InlineSearchBar")
     assert len(ac) == 2 and len(nc) == 1
-    for args in ac + nc:
+    for args in ac:
         for required in ("query =", "onQueryChange =", "onSearch =", "WindowInsets(0.dp)"):
             assert required in args, (required, args)
+    for args in nc:
+        for required in ("query =", "onQueryChange =", "onSearch ="):
+            assert required in args, (required, args)
+        assert "WindowInsets(0.dp)" not in args, args
+        assert "windowInsets =" not in args, args
     assert "onQueryChange = { query = it }" in ac[0]
     assert "onSearch = { query = it }" in ac[0]
     assert "onQueryChange = { searchQuery = it }" in ac[1]

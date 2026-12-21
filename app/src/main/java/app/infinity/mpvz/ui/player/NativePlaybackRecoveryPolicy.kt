@@ -23,6 +23,9 @@ internal object NativePlaybackRecoveryPolicy {
     if (causes.any { it.contains("Media3FlowSdrOutputException", ignoreCase = true) }) {
       return NativePlaybackFallbackKind.VIDEO_DECODER
     }
+    if (causes.any { it.contains("LocalNativeBufferingStallException", ignoreCase = true) }) {
+      return NativePlaybackFallbackKind.VIDEO_DECODER
+    }
     if (
       normalizedCode.contains("PARSING_CONTAINER_UNSUPPORTED") ||
       normalizedCode.contains("PARSING_MANIFEST_UNSUPPORTED")

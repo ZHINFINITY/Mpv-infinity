@@ -8,7 +8,13 @@ package app.infinity.mpvz.repository
 
 import app.infinity.mpvz.preferences.IntroSegmentProvider
 import app.infinity.mpvz.utils.media.ParsedMediaInfo
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.Json
 import okhttp3.OkHttpClient
 import okhttp3.Interceptor
@@ -16,9 +22,14 @@ import okhttp3.Protocol
 import okhttp3.Response
 import okhttp3.ResponseBody.Companion.toResponseBody
 import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.util.concurrent.TimeUnit
 
 class IntroDbRepositoryTest {
   private val repository = IntroDbRepository(OkHttpClient(), Json)
@@ -263,5 +274,50 @@ class IntroDbRepositoryTest {
     assertTrue(segment.hasTimingBounds)
     assertEquals(12.5, segment.normalizedStart, 0.0)
     assertEquals(45.0, segment.normalizedEnd, 0.0)
+  }
+
+  @Test
+  fun lookupSegmentsCancelsInFlightCallPromptlyWithoutSwallowingCancellation() = runBlocking {
+    val server = MockWebServer()
+    server.start()
+    try {
+      server.enqueue(
+        MockResponse()
+          .setBody("{}")
+          .setHeadersDelay(30, TimeUnit.SECONDS),
+      )
+      val client =
+        OkHttpClient.Builder()
+          .addInterceptor { chain ->
+            val redirected = chain.request().newBuilder().url(server.url("/v4/media")).build()
+            chain.proceed(redirected)
+          }
+          .build()
+      val repo = lookupRepository(client)
+      val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+      var outcome: IntroDbLookupOutcome? = null
+      val job =
+        scope.launch {
+          outcome =
+            repo.lookupSegments(
+              IntroDbLookupRequest(
+                mediaTitle = "Example Show",
+                tmdbId = 123,
+                mediaType = "tv",
+                season = 2,
+                episode = 7,
+                provider = IntroSegmentProvider.THE_INTRO_DB,
+              ),
+            )
+        }
+      assertNotNull(server.takeRequest(5, TimeUnit.SECONDS))
+      job.cancel()
+      withTimeout(3_000) { job.join() }
+      assertTrue(job.isCancelled)
+      assertNull(outcome)
+      scope.cancel()
+    } finally {
+      server.shutdown()
+    }
   }
 }

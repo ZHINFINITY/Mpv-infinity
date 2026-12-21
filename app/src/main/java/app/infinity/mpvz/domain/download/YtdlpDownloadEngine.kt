@@ -15,6 +15,7 @@ import android.net.Uri
 import android.os.Build
 import android.util.Log
 import app.infinity.mpvz.network.AndroidCookieJar
+import app.infinity.mpvz.network.UserAgentSanitizer
 import app.infinity.mpvz.preferences.YtdlPreferences
 import app.infinity.mpvz.ui.player.ytdlp.YtdlpManager
 import app.infinity.mpvz.ui.player.ytdlp.YtdlpOptionsBuilder
@@ -312,7 +313,7 @@ class YtdlpDownloadEngine(
       add("-o")
       add(outputTemplate)
 
-      val configuredUserAgent = preferences.customUserAgent.get().trim()
+      val configuredUserAgent = UserAgentSanitizer.sanitize(preferences.customUserAgent.get())
       if (configuredUserAgent.isNotBlank()) {
         add("--user-agent")
         add(configuredUserAgent)

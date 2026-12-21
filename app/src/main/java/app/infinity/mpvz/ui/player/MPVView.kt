@@ -538,10 +538,15 @@ class MPVView(
     // A new file can publish its source FPS after Surface callbacks; reassert the active FRC output rate.
     updateSurfaceFrameRateHint()
     val logLevel =
-      MpvFlowLogConfig.messageLevelOption(
+      MpvFlowLogConfig.effectiveMessageLevelOption(
+        basePolicy =
+          MpvFlowLogConfig.messageLevelOption(
+            mpvFlowEnabled = mpvFlowFrameInterpolationEnabled,
+            frameInterpolationEnabled = frameInterpolationEnabled,
+            verboseLogging = advancedPreferences.verboseLogging.get(),
+            debugBuild = BuildConfig.DEBUG,
+          ),
         mpvFlowEnabled = mpvFlowFrameInterpolationEnabled,
-        frameInterpolationEnabled = frameInterpolationEnabled,
-        verboseLogging = advancedPreferences.verboseLogging.get(),
       )
     val flowLogLevelApplyResult =
       if (mpvFlowFrameInterpolationEnabled) PlaybackSession.setOptionString("msg-level", logLevel) else null

@@ -155,6 +155,8 @@ prepare_source() {
 
 patch_profile() {
   local dir="$1"
+  cp "$ROOT/scripts/mpv-patches/mpv-speed-audio-history.patch" \
+    "$dir/buildscripts/patches/mpv-speed-audio-history.patch"
   if [[ -f "$dir/.mpv-lgpl-profile-patched" ]]; then
     echo "Reusing verified LGPL profile patches in $dir."
     return 0
@@ -211,6 +213,7 @@ new_mpv = (
     f'\tgit -C deps/mpv fetch --depth 1 origin {mpv_revision}\n'
     '\tgit -C deps/mpv checkout --detach FETCH_HEAD\n'
     '\tgit -C deps/mpv apply ../../patches/mpv_video_shaders.patch\n'
+    '\tgit -C deps/mpv apply ../../patches/mpv-speed-audio-history.patch\n'
 )
 ci = replace_once(ci_path, ci, old_mpv, new_mpv)
 old_ci_arches = (

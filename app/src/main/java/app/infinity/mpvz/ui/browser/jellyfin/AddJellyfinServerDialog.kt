@@ -162,7 +162,13 @@ fun AddJellyfinServerDialog(
         value = serverUrl,
         onValueChange = { serverUrl = it },
         label = { Text("Server Address") },
-        placeholder = { Text("jellyfin.example.com or 192.168.1.100:8096") },
+        placeholder = {
+          Text(
+            "jellyfin.example.com",
+            maxLines = 1,
+            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+          )
+        },
         leadingIcon = {
           Icon(
             imageVector = Icons.RoundedFilled.BringYourOwnIp,
@@ -316,7 +322,13 @@ fun AddJellyfinServerDialog(
           value = token,
           onValueChange = { token = it },
           label = { Text("Access Token / API Key") },
-          placeholder = { Text("Paste token generated in Jellyfin Dashboard") },
+          placeholder = {
+            Text(
+              "Paste API token",
+              maxLines = 1,
+              overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+            )
+          },
           leadingIcon = {
             Icon(
               imageVector = Icons.RoundedFilled.Security,

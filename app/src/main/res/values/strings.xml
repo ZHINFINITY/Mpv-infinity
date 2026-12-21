@@ -19,6 +19,8 @@
   <string name="player_interpolation_target_fps">Target FPS</string>
   <string name="toast_interpolation_pending_next_playback">Interpolation changes are deferred until next playback: this backend has no safe live option API; current playback was not restarted.</string>
   <string name="toast_interpolation_pending_next_playback_reason">Deferred until next playback: this backend has no safe live option API; current playback was not restarted.</string>
+  <string name="toast_hwplus_requires_vulkan">Enable Vulkan for HW+</string>
+  <string name="toast_hwplus_unsupported_build">HW+ is not available in this build</string>
   <string name="toast_interpolation_pending_native_sink">Deferred until next playback: Native Vulkan flow sink is unavailable for this session; current playback was not restarted.</string>
   <string name="toast_interpolation_applied_live">Interpolation updated for the current playback.</string>
   <string name="player_interpolation_next_playback_note">Native Vulkan updates this playback live when its flow sink is already active. MPV, or an unavailable Native sink, saves changes for next playback without restarting.</string>
@@ -968,6 +970,7 @@
   <string name="torrent_picker_single_episode_label">Episode %1$d</string>
   <string name="pref_manage_scripts_summary_disabled">Set storage location and enable scripts first</string>
   <string name="pref_manage_scripts_summary_none">No scripts enabled</string>
+  <string name="pref_manage_scripts_summary_all">All scripts enabled</string>
   <string name="pref_manage_scripts_summary_singular">1 script enabled</string>
   <string name="pref_manage_scripts_summary_plural">%1$d scripts enabled</string>
   <string name="pref_custom_buttons_title">Custom buttons</string>

@@ -558,7 +558,13 @@ object AudiobookLibraryScreen : Screen {
             onQueryChange = { query = it },
             onSearch = { query = it },
             windowInsets = androidx.compose.foundation.layout.WindowInsets(0.dp),
-            placeholder = { Text(stringResource(R.string.audiobook_search)) },
+            placeholder = {
+              Text(
+                stringResource(R.string.audiobook_search),
+                maxLines = 1,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+              )
+            },
             trailingIcon = {
               IconButton(onClick = { search = false; query = "" }) {
                 Icon(Icons.RoundedFilled.Close, contentDescription = stringResource(R.string.generic_cancel))
@@ -1236,7 +1242,13 @@ private fun AudiobookOnlineSearchDialog(
           onQueryChange = { searchQuery = it },
           onSearch = ::performSearch,
           windowInsets = androidx.compose.foundation.layout.WindowInsets(0.dp),
-          placeholder = { Text(stringResource(R.string.audiobook_search_online_query)) },
+          placeholder = {
+            Text(
+              stringResource(R.string.audiobook_search_online_query),
+              maxLines = 1,
+              overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+            )
+          },
           trailingIcon = {
             IconButton(
               onClick = { performSearch(searchQuery) },

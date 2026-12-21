@@ -8,6 +8,7 @@
 package app.infinity.mpvz.domain.syncplay
 
 import android.util.Log
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -33,9 +34,9 @@ class SyncplayClient {
       ignoreUnknownKeys = true
       explicitNulls = false
     }
-  private var socket: Socket? = null
-  private var reader: BufferedReader? = null
-  private var writer: BufferedWriter? = null
+  @Volatile private var socket: Socket? = null
+  @Volatile private var reader: BufferedReader? = null
+  @Volatile private var writer: BufferedWriter? = null
   private val writeMutex = Mutex()
 
   private val _messages = MutableSharedFlow<SyncplayMessage>(extraBufferCapacity = 64)
@@ -46,6 +47,7 @@ class SyncplayClient {
     port: Int,
   ): Boolean =
     withContext(Dispatchers.IO) {
+      disconnect()
       val newSocket = Socket()
       try {
         socket = newSocket
@@ -55,8 +57,11 @@ class SyncplayClient {
         reader = BufferedReader(InputStreamReader(newSocket.inputStream, StandardCharsets.UTF_8))
         writer = BufferedWriter(OutputStreamWriter(newSocket.outputStream, StandardCharsets.UTF_8))
         true
+      } catch (e: CancellationException) {
+        disconnect()
+        throw e
       } catch (e: Exception) {
-        Log.e(tag, "Connection failed", e)
+        logError("Connection failed", e)
         disconnect()
         false
       }
@@ -74,12 +79,18 @@ class SyncplayClient {
           try {
             val message = json.decodeFromString<SyncplayMessage>(line)
             _messages.emit(message)
+          } catch (e: CancellationException) {
+            throw e
           } catch (e: Exception) {
-            Log.e(tag, "Failed to parse message: $line", e)
+            logError("Failed to parse message: $line", e)
           }
         }
+      } catch (e: CancellationException) {
+        throw e
       } catch (e: Exception) {
-        Log.e(tag, "Listen error", e)
+        if (socket === listeningSocket) {
+          logError("Listen error", e)
+        }
       } finally {
         if (socket === listeningSocket) {
           disconnect()
@@ -99,25 +110,41 @@ class SyncplayClient {
           activeWriter.flush()
           true
         }
+      } catch (e: CancellationException) {
+        throw e
       } catch (e: Exception) {
-        Log.e(tag, "Send error", e)
+        logError("Send error", e)
         disconnect()
         false
       }
     }
 
   fun disconnect() {
-    try {
-      socket?.close()
-    } catch (e: Exception) {
-      Log.e(tag, "Close error", e)
-    }
+    val activeSocket = socket
+    val activeWriter = writer
+    val activeReader = reader
     socket = null
-    reader = null
     writer = null
+    reader = null
+    // Close the socket first so any listen() call blocked in readLine() unblocks immediately
+    // and releases the BufferedReader lock before we close the wrappers.
+    try {
+      activeSocket?.close()
+    } catch (e: Exception) {
+      logError("Close error", e)
+    }
+    runCatching { activeWriter?.close() }
+    runCatching { activeReader?.close() }
   }
 
-  fun isConnected(): Boolean = socket?.isConnected == true && socket?.isClosed == false
+  fun isConnected(): Boolean {
+    val activeSocket = socket ?: return false
+    return activeSocket.isConnected && !activeSocket.isClosed
+  }
+
+  private fun logError(message: String, error: Throwable) {
+    runCatching { Log.e(tag, message, error) }
+  }
 
   private companion object {
     const val CONNECT_TIMEOUT_MS = 10_000

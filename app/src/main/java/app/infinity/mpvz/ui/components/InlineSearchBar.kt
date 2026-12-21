@@ -18,11 +18,15 @@ import androidx.compose.material3.SearchBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import kotlin.math.ceil
 import app.infinity.mpvz.ui.preferences.components.settingsGlassContainerColor
 import app.infinity.mpvz.ui.preferences.components.settingsGlassSurface
 import app.infinity.mpvz.preferences.AppearancePreferences
@@ -75,7 +79,7 @@ fun InlineSearchBar(
         expanded = false,
         onExpandedChange = {},
         modifier = inputFieldModifier.fillMaxWidth(),
-        placeholder = placeholder,
+        placeholder = placeholder?.let { content -> { SingleLinePlaceholder { content() } } },
         leadingIcon = leadingIcon,
         trailingIcon = trailingIcon,
         colors = inputColors,
@@ -98,4 +102,32 @@ fun InlineSearchBar(
     windowInsets = WindowInsets(0.dp),
     content = {},
   )
+}
+
+/**
+ * M3's input field lets a wrapping placeholder grow the whole search bar, so long hints made
+ * some tabs' search boxes taller than others. Constrain the placeholder slot to one text line
+ * and clip anything below it; callers should also use `maxLines = 1` with ellipsis.
+ */
+@Composable
+private fun SingleLinePlaceholder(content: @Composable () -> Unit) {
+  val style = MaterialTheme.typography.bodyLarge
+  val density = LocalDensity.current
+  val lineHeightPx =
+    with(density) {
+      val height =
+        if (style.lineHeight.value > 0f) style.lineHeight.toPx() else style.fontSize.toPx() * 1.35f
+      ceil(height).toInt()
+    }
+  Layout(
+    content = content,
+    modifier = Modifier.fillMaxWidth().clipToBounds(),
+  ) { measurables, constraints ->
+    val child = measurables.first().measure(constraints.copy(minHeight = 0))
+    val height =
+      minOf(child.height, lineHeightPx).coerceIn(constraints.minHeight, constraints.maxHeight)
+    layout(child.width.coerceAtMost(constraints.maxWidth), height) {
+      child.placeRelative(0, 0)
+    }
+  }
 }

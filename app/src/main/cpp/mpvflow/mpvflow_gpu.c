@@ -740,7 +740,7 @@ static void flow_timer_poll_and_report(MPVFlowGPUContext *ctx)
         if (stats->dispatches || stats->completed_samples) {
             const uint64_t unresolved = stats->dispatches > stats->completed_samples
                 ? stats->dispatches - stats->completed_samples : 0;
-            flow_log(ctx->gpu, PL_LOG_INFO,
+            flow_log(ctx->gpu, PL_LOG_DEBUG,
                      "MPVFLOW_DIAGNOSTIC component=mpvflow event=gpu_timing api=Vulkan timer_source=%s "
                      "stage=%s timer_created=%d result_status=%s dispatches_total=%llu "
                      "completed_total=%llu unresolved_dispatches_total=%llu samples=%llu "

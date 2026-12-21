@@ -427,6 +427,8 @@ fun MediaLibraryContent(forceAudio: Boolean = false) {
                 androidx.compose.ui.res
                   .stringResource(app.infinity.mpvz.R.string.ui_search_videos)
               },
+              maxLines = 1,
+              overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
             )
           },
           leadingIcon = {

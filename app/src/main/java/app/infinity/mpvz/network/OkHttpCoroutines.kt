@@ -15,21 +15,30 @@ import java.io.IOException
 
 internal suspend fun Call.awaitResponse(): Response =
   suspendCancellableCoroutine { continuation ->
-    continuation.invokeOnCancellation { cancel() }
+    val pending = java.util.concurrent.atomic.AtomicReference(continuation)
+    continuation.invokeOnCancellation {
+      pending.set(null)
+      cancel()
+    }
     enqueue(
       object : Callback {
         override fun onFailure(
           call: Call,
           e: IOException,
         ) {
-          if (continuation.isActive) continuation.resumeWith(Result.failure(e))
+          pending.getAndSet(null)?.resumeWith(Result.failure(e))
         }
 
         override fun onResponse(
           call: Call,
           response: Response,
         ) {
-          continuation.resume(response) { _, rejectedResponse, _ -> rejectedResponse.close() }
+          val activeContinuation = pending.getAndSet(null)
+          if (activeContinuation == null) {
+            response.close()
+          } else {
+            activeContinuation.resume(response) { _, rejectedResponse, _ -> rejectedResponse.close() }
+          }
         }
       },
     )
@@ -70,6 +79,10 @@ internal suspend fun <T> Call.awaitUse(block: (Response) -> T): T =
           call: Call,
           response: Response,
         ) {
+          if (pending.get() == null) {
+            response.close()
+            return
+          }
           val result = runCatching { response.use(block) }
           pending.getAndSet(null)?.resumeWith(result)
         }
