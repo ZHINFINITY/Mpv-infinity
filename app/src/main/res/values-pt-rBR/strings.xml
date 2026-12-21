@@ -74,8 +74,6 @@
   <string name="pref_nav_playlists_summary">Mostrar ou ocultar Playlists na barra de navegação inferior</string>
   <string name="pref_nav_network_title">Mostrar aba Rede</string>
   <string name="pref_nav_network_summary">Mostrar ou ocultar Rede na barra de navegação inferior</string>
-  <string name="pref_nav_streams_title">Mostrar a aba Streams</string>
-  <string name="pref_nav_streams_summary">Mostrar ou ocultar Streams na barra de navegação inferior</string>
   <string name="pref_nav_jellyfin_title">Mostrar aba do Jellyfin</string>
   <string name="pref_nav_jellyfin_summary">Mostrar ou ocultar o Jellyfin na barra de navegação inferior</string>
   <string name="pref_nav_jellyfin_auto_title">Mostrar automaticamente a aba Jellyfin após conectar</string>
@@ -1336,7 +1334,6 @@ Reinicie o aplicativo para que todas as alterações entrem em vigor.</string>
   <string name="ui_recents">Recentes</string>
   <string name="ui_playlists">Playlists</string>
   <string name="ui_network">Rede</string>
-  <string name="ui_streams">Streams</string>
   <string name="ui_pinned_folder">Pasta fixada</string>
   <string name="ui_folder">Pasta</string>
   <string name="ui_connect_automatically_on_app_launch">Conectar automaticamente ao iniciar o app</string>

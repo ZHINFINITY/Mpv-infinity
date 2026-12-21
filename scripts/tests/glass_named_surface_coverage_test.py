@@ -27,7 +27,7 @@ def main() -> None:
     glass_settings = read("app/src/main/java/app/infinity/mpvz/ui/preferences/GlassPreferencesScreen.kt")
 
     # Shared search implementation is used by music/home/folder/history/playlist,
-    # catalog, torrent and settings callers; preserve the IME callback contract.
+    # torrent and settings callers; preserve the IME callback contract.
     assert "fun InlineSearchBar(" in search
     assert "SearchBarDefaults.InputField" in search
     assert "keyboardController?.hide()" in search

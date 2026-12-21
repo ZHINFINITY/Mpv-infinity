@@ -74,8 +74,6 @@
   <string name="pref_nav_playlists_summary">Pokaż lub ukryj Listy odtwarzania w ten dolny nawigacja pasek</string>
   <string name="pref_nav_network_title">Pokaż Sieć karta</string>
   <string name="pref_nav_network_summary">Pokaż lub ukryj Sieć w ten dolny nawigacja pasek</string>
-  <string name="pref_nav_streams_title">Pokaż Strumienie karta</string>
-  <string name="pref_nav_streams_summary">Pokaż lub ukryj Strumienie w ten dolny nawigacja pasek</string>
   <string name="pref_nav_jellyfin_title">Pokaż Jellyfin karta</string>
   <string name="pref_nav_jellyfin_summary">Pokaż lub ukryj Jellyfin w ten dolny nawigacja pasek</string>
   <string name="pref_nav_jellyfin_auto_title">Automatycznie Pokaż Jellyfin karta po connecting</string>
@@ -1336,7 +1334,6 @@
   <string name="ui_recents">Ostatnie</string>
   <string name="ui_playlists">Listy odtwarzania</string>
   <string name="ui_network">Sieć</string>
-  <string name="ui_streams">Strumienie</string>
   <string name="ui_pinned_folder">Przypięty folder</string>
   <string name="ui_folder">Folder</string>
   <string name="ui_connect_automatically_on_app_launch">Połącz automatycznie Włączone aplikacja launch</string>
