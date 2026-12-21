@@ -4799,6 +4799,7 @@ class PlayerViewModel(
       extraProviderSegments = emptyList()
       return
     }
+    val expectedGeneration = PlaybackSession.state.value.generation
     val originalUrl = hostOrNull?.currentOriginalSourceUrl()?.takeIf { it.isNotBlank() }
     val playableUrl = hostOrNull?.currentMediaLookupHint()?.takeIf { it.isNotBlank() }
     val videoId = originalUrl?.let(ExtraSkipParsers::youtubeVideoId)
@@ -4817,6 +4818,7 @@ class PlayerViewModel(
           }
         }
         if (fetched.isEmpty()) return@launch
+        if (PlaybackSession.state.value.generation != expectedGeneration) return@launch
         if (!playerPreferences.enableIntroDb.get()) return@launch
         extraProviderSegments = fetched
         mergeSkipSegments()

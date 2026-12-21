@@ -33,7 +33,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.documentfile.provider.DocumentFile
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -99,7 +101,7 @@ fun EpisodeRenameDialog(
     scope.launch {
       busy = true
       val outcome =
-        runCatching {
+        try {
           withContext(Dispatchers.IO) {
             val tree = DocumentFile.fromTreeUri(context, uri)
               ?: return@withContext RenameOutcome(0, pending.map { "${it.originalName}: folder unavailable" })
@@ -109,6 +111,7 @@ fun EpisodeRenameDialog(
             val failed = mutableListOf<String>()
             var renamed = 0
             pending.forEach { rename ->
+              coroutineContext.ensureActive()
               val doc = byName[rename.originalName]
               if (doc == null) {
                 failed += "${rename.originalName} → ${rename.proposedName}: file missing"
@@ -122,9 +125,12 @@ fun EpisodeRenameDialog(
               }
               val ok = runCatching { doc.renameTo(rename.proposedName) }.getOrDefault(false)
               val actualName = runCatching { doc.name }.getOrNull()
-              if (ok && actualName == rename.proposedName) {
+              if (ok) {
+                // The provider may store a different name on collision; track whatever it stored.
                 occupied.remove(originalKey)
-                occupied += targetKey
+                occupied += (actualName ?: rename.proposedName).lowercase()
+              }
+              if (ok && actualName == rename.proposedName) {
                 renamed++
               } else {
                 val reason =
@@ -138,7 +144,9 @@ fun EpisodeRenameDialog(
             }
             RenameOutcome(renamed, failed)
           }
-        }.getOrElse { error ->
+        } catch (cancellation: CancellationException) {
+          throw cancellation
+        } catch (error: Exception) {
           RenameOutcome(0, pending.map { "${it.originalName}: ${error.message ?: "rename failed"}" })
         }
       renames = emptyList()
@@ -162,7 +170,7 @@ fun EpisodeRenameDialog(
     }
 
   AlertDialog(
-    onDismissRequest = onDismiss,
+    onDismissRequest = { if (!busy) onDismiss() },
     title = { Text("Rename episodes") },
     text = {
       Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
