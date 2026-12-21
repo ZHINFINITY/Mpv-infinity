@@ -32,7 +32,7 @@ class ReferenceUiRollbackContractTest {
       // Mpv-infinity aspect-recovery follow-up: decoder changes can retry the remembered failed video track.
       // Local playback follow-up: suppress local-startup false buffering until the first frame while retaining remote cache stalls.
       // Native follow-up: loading-ahead does not show a buffering spinner while Media3 is playing.
-      "app/src/main/java/app/infinity/mpvz/ui/player/controls/PlayerControls.kt" to "b8f3a9453879686d0792ad6d10ff37c98bf7a72cfffe47221398271af618d7f7" /* Badge size and mpv named-color parser updates; translated overlay removed with the old cue translator; repeat/shuffle overlay reflects the real session state; compact lock button replaces the slide-to-unlock pill; statistics overlay raises gpu-next log level only while visible */,
+      "app/src/main/java/app/infinity/mpvz/ui/player/controls/PlayerControls.kt" to "ba11234037bb4e49ef8f40cba0decdce7c44dcccebf59214c49625c77a911246" /* Legacy catalog playback flag removed from player chrome; badge size and mpv named-color parser updates; translated overlay removed with the old cue translator; repeat/shuffle overlay reflects the real session state; compact lock button replaces the slide-to-unlock pill; statistics overlay raises gpu-next log level only while visible */,
       // Owner follow-up: music uses its legacy visual rail while video retains the global-glass path.
       "app/src/main/java/app/infinity/mpvz/ui/player/controls/components/Seekbar.kt" to "5e3cbc03be3aa7b35f464e0ee313615192d8d1cdcfbc7e8a819b7a6c2331843c",
       // Build 1910: shared rimLight/thick-surface routing is intentionally owned by this stream.
@@ -669,7 +669,7 @@ half4 main(float2 p) {
     assertTrue(navBody.contains("hoveredTab = targetIndex.toInt().coerceIn(0, lastIndex)"))
     assertTrue(navBody.contains("onRelease = { target, _ -> latestVisibleTabs.getOrNull(target)?.let(latestOnTabSelected) }"))
     assertTrue(!navBody.contains("retainedFinalDrag"))
-    // Owner-requested removal of the Stream tab changes this navigation-only fingerprint.
+    // Owner-requested removal of the legacy streaming screen changes this navigation-only fingerprint.
     // mpvRx Profile tab: a fifth navigation entry joins the pill, changing the fingerprint again.
     assertEquals("225baa94124977d96063a0f9c4ffcc6640e78bb5cdb4f632def7dbef16af31e9", sha(navBody))
     val scene = read("app/src/main/java/app/infinity/mpvz/ui/theme/BrowserGlassScene.kt")

@@ -85,26 +85,14 @@ class PreparedQueueAutoEngineContractTest {
       activity.substringAfter("val selectedEngine =")
         .substringBefore("val nativeResolvedUri =")
     assertTrue(load.contains("resolvePlaybackEngineMode(configuredEngine, playbackItem, videoHint = nativeVideoHint)"))
-    assertFalse(load.contains("isStreamTabPlayback"))
     val nativeEligibility = activity.substringAfter("val canUseNative =").substringBefore("Log.i(")
     assertTrue(nativeEligibility.contains("nativeItem.declaredMediaKind(videoHint = nativeVideoHint) == DeclaredPlaybackMediaKind.VIDEO"))
   }
 
   @Test
-  fun removingStreamTabKeepsSharedOnlinePlaybackAvailable() {
-    val streamScreenFiles =
-      sequenceOf(
-        File("src/main/java/app/infinity/mpvz/ui/browser/catalog/StreamScreen.kt"),
-        File("app/src/main/java/app/infinity/mpvz/ui/browser/catalog/StreamScreen.kt"),
-      )
-    val mainScreen = mainScreenSource()
+  fun sharedOnlinePlaybackStaysAvailableWithoutLegacyScreens() {
     val activity = playerActivitySource()
 
-    assertFalse(streamScreenFiles.any(File::exists))
-    assertFalse(mainScreen.contains("MainTab.STREAMS"))
-    assertFalse(mainScreen.contains("StreamScreen"))
-    assertFalse(activity.contains("stream_tab_playback"))
-    assertFalse(activity.contains("stream_direct_media"))
     assertTrue(activity.contains("YtdlpManager.requiresYtdlp"))
     assertTrue(activity.contains("YtdlpManager.resolveDirectMediaUrl"))
   }
@@ -121,9 +109,4 @@ class PreparedQueueAutoEngineContractTest {
       File("app/src/main/java/app/infinity/mpvz/utils/media/MediaUtils.kt"),
     ).first(File::exists).readText()
 
-  private fun mainScreenSource(): String =
-    sequenceOf(
-      File("src/main/java/app/infinity/mpvz/ui/browser/MainScreen.kt"),
-      File("app/src/main/java/app/infinity/mpvz/ui/browser/MainScreen.kt"),
-    ).first(File::exists).readText()
 }

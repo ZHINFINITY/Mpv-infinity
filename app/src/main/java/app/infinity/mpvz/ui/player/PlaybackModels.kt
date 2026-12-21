@@ -102,7 +102,7 @@ data class PlaybackItem(
   /** Dimensions supplied by external launchers when the stream URL has no descriptive filename. */
   val videoWidth: Int? = null,
   val videoHeight: Int? = null,
-  /** HDR signal supplied by external launchers (for example, Nuvio/Jellyfin). */
+  /** HDR signal supplied by external launchers (for example, Jellyfin). */
   val hdrMetadata: Boolean? = null,
   /** File index inside a multi-file torrent; lets a series episode restart its stream. */
   val torrentFileIndex: Int? = null,

@@ -515,7 +515,7 @@ object YtdlpManager {
   }
 
   /**
-   * Some Nuvio providers return a file-host page instead of a media URL. Resolve the small set of
+   * Some hosted providers return a file-host page instead of a media URL. Resolve the small set of
    * known page-style hosts without handing HTML to MPV. This is intentionally bounded: it follows
    * only a few redirects/pages and accepts only a response that identifies itself as media.
    */
