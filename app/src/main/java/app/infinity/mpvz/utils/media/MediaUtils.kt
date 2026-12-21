@@ -85,7 +85,7 @@ object MediaUtils {
               video.displayName,
               video.videoCodec,
               video.videoCodecMimeType,
-            ),
+            ) || LocalHdrProbe.isHdr(context, video.uri),
         )
       }
     val launchToken =
@@ -116,7 +116,7 @@ object MediaUtils {
             selected.displayName,
             selected.videoCodec,
             selected.videoCodecMimeType,
-          ),
+          ) || LocalHdrProbe.isHdr(context, selected.uri),
         )
       }
     context.startActivity(intent)
@@ -199,7 +199,7 @@ object MediaUtils {
               source.displayName,
               source.videoCodec,
               source.videoCodecMimeType,
-            ),
+            ) || LocalHdrProbe.isHdr(context, playbackUri),
           )
           applyPlaybackExtras(
             intent = intent,

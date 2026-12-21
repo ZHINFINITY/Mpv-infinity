@@ -125,12 +125,15 @@ class RadioMusicUiContracts(unittest.TestCase):
         ):
             self.assertNotIn(forbidden, source)
 
-    def test_player_engine_tabs_exclude_auto_but_global_engine_auto_remains_available(self):
+    def test_player_engine_tabs_include_auto_and_global_engine_auto_remains_available(self):
         policy = (JAVA / "ui/player/DecoderUiPolicy.kt").read_text()
         source = (JAVA / "ui/preferences/DecoderPreferencesScreen.kt").read_text()
         sheet = (JAVA / "ui/player/controls/components/sheets/DecodersSheet.kt").read_text()
         self.assertIn("playerEngineTabs()", sheet)
-        self.assertIn("filterNot { it == PlaybackEngineMode.AUTO }", policy)
+        self.assertIn(
+            "listOf(PlaybackEngineMode.AUTO, PlaybackEngineMode.MPV, PlaybackEngineMode.NATIVE)",
+            policy,
+        )
         self.assertIn("items(Decoder.entries.minusElement(Decoder.Auto)", sheet)
         self.assertNotIn("items(Decoder.entries,", sheet)
         self.assertIn("values = PlaybackEngineMode.entries", source)

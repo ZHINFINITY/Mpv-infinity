@@ -2183,7 +2183,12 @@ class PlayerActivity :
                 queuedItem?.takeUnless { it.requiresTorrentResolution() }
                   ?: queuedItem?.copy(playableUri = currentUri)
               val nativeUri =
-                currentItem?.let { PlaybackSession.resolvePlayableUriForNative(it) }?.toUri()
+                currentItem?.let {
+                  PlaybackSession.resolvePlayableUriForNative(
+                    it,
+                    retainPreviousStream = outgoingEngine == PlaybackEngineMode.MPV,
+                  )
+                }?.toUri()
                   ?: Uri.parse(currentUri)
               // Select Native immediately. The first-frame job only confirms readiness; it must
               // not leave controls and engine state on MPV while Media3 is opening the source.
@@ -2232,6 +2237,7 @@ class PlayerActivity :
                   ) {
                     activeEngineMode = PlaybackEngineMode.MPV
                     viewModel.setNativeEngineActive(false)
+                    PlaybackSession.restoreRetainedNetworkStreamForMpv()
                     PlaybackSession.setPropertyBoolean("mute", false)
                     // Native can fail after MPV was frozen and muted for the handoff. Restore
                     // both properties here; otherwise the fallback surface shows MPV's paused
@@ -2246,6 +2252,7 @@ class PlayerActivity :
                   return@launch
                 }
                 setNativeVideoSurfaceVisible(true)
+                PlaybackSession.releaseRetainedHandoffStream()
                 binding.player.visibility = View.GONE
               }
             } else if (mpvInitialized) {

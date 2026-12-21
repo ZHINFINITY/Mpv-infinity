@@ -1131,6 +1131,7 @@ class JellyfinClient(
             when {
               videoRangeType?.contains("DOVI", ignoreCase = true) == true || videoRange?.contains("DOVI", ignoreCase = true) == true -> "Dolby Vision"
               videoRangeType?.contains("HDR10+", ignoreCase = true) == true -> "HDR10+"
+              videoRangeType?.contains("HLG", ignoreCase = true) == true || videoRange?.contains("HLG", ignoreCase = true) == true -> "HLG"
               videoRangeType?.contains("HDR10", ignoreCase = true) == true || videoRange?.contains("HDR", ignoreCase = true) == true -> "HDR"
               else -> null
             }

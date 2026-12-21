@@ -19,9 +19,9 @@ object DecoderUiPolicy {
     else -> "Balanced"
   }
 
-  /** The in-player sheet deliberately exposes only concrete engines. */
+  /** The in-player sheet exposes the global selector plus both concrete engines. */
   fun playerEngineTabs(): List<PlaybackEngineMode> =
-    PlaybackEngineMode.entries.filterNot { it == PlaybackEngineMode.AUTO }
+    listOf(PlaybackEngineMode.AUTO, PlaybackEngineMode.MPV, PlaybackEngineMode.NATIVE)
 }
 
 private fun Float.roundToInt(): Int = kotlin.math.round(this).toInt()

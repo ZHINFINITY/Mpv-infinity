@@ -277,6 +277,7 @@ object PlaybackSession : MPVLib.EventObserver {
   private var activeCoreConfigurationKey: String? = null
   private var attachedSurfaceOwner: Any? = null
   private var activeNetworkStream: NetworkStreamRegistration? = null
+  private var retainedHandoffStream: NetworkStreamRegistration? = null
   private val auxiliaryNetworkStreams = linkedMapOf<String, NetworkStreamRegistration>()
   private var suspendedVideoTrack: SuspendedVideoTrack? = null
   @Volatile private var lastSelectedVideoTrackForRecovery: RecoverableVideoTrack? = null
@@ -324,11 +325,14 @@ object PlaybackSession : MPVLib.EventObserver {
       .onFailure { error -> Log.e(TAG, "Failed to retire libmpv", error) }
     val active: NetworkStreamRegistration?
     val auxiliary: List<NetworkStreamRegistration>
+    val retained: NetworkStreamRegistration?
     nativeLock.withLock {
       active = activeNetworkStream
       auxiliary = auxiliaryNetworkStreams.values.toList()
+      retained = retainedHandoffStream
       activeNetworkStream = null
       auxiliaryNetworkStreams.clear()
+      retainedHandoffStream = null
       // Observers belong to the process-wide session, not to a native core. Keep the
       // service and Activity registrations alive across replacement; each Activity
       // explicitly rebinds its Main-thread callback epoch before issuing loadfile.
@@ -746,6 +750,8 @@ object PlaybackSession : MPVLib.EventObserver {
     pendingStopClearQueue = false
     releaseActiveNetworkStreamLocked()
     releaseAuxiliaryNetworkStreamsLocked()
+    retainedHandoffStream?.let(::releaseNetworkStream)
+    retainedHandoffStream = null
     propString.clearMediaMetadata()
     runCatching { MPVLib.setPropertyString("force-media-title", "") }
     updateState {
@@ -1155,7 +1161,8 @@ object PlaybackSession : MPVLib.EventObserver {
           )
         if (generation >= 0L) {
           val previous = activeNetworkStream
-          val previousAuxiliary = auxiliaryNetworkStreams.values.toList()
+          val previousAuxiliary = auxiliaryNetworkStreams.values.toList() + listOfNotNull(retainedHandoffStream)
+          retainedHandoffStream = null
           resourceOwner.recordSuccessfulCommit(generation, previous, previousAuxiliary)
           activeNetworkStream = resolved.registration
           auxiliaryNetworkStreams.clear()
@@ -2221,6 +2228,7 @@ object PlaybackSession : MPVLib.EventObserver {
               loadedAudiobookDurationMs = 0L
               releaseActiveNetworkStream()
               releaseAuxiliaryNetworkStreams()
+              releaseRetainedHandoffStream()
               suspendedVideoTrack = null
               deferredVideoSelectionGeneration = null
               desiredPaused = true
@@ -2552,8 +2560,18 @@ object PlaybackSession : MPVLib.EventObserver {
    * credential-free custom URI and must be registered with the app proxy before Media3 can open
    * them; the registration is retained as the active stream until the next playback transition.
    */
-  fun resolvePlayableUriForNative(item: PlaybackItem): String {
-    releaseActiveNetworkStream()
+  fun resolvePlayableUriForNative(item: PlaybackItem, retainPreviousStream: Boolean = false): String {
+    if (retainPreviousStream) {
+      // The paused MPV instance keeps reading the stream registered for it; keep that token and
+      // its connections alive so a failed Native handoff can resume MPV on the same URL.
+      val previous = nativeLock.withLock { activeNetworkStream.also { activeNetworkStream = null } }
+      if (previous != null) {
+        val displaced = nativeLock.withLock { retainedHandoffStream.also { retainedHandoffStream = previous } }
+        if (displaced != null && displaced !== previous) releaseNetworkStream(displaced)
+      }
+    } else {
+      releaseActiveNetworkStream()
+    }
     // Keep MediaStore content URIs for Media3. ContentDataSource can obtain the provider's
     // descriptor directly; converting this back to file:// reintroduces the slow FUSE path.
     if (item.playableUri.startsWith("content://")) return item.playableUri
@@ -2561,6 +2579,26 @@ object PlaybackSession : MPVLib.EventObserver {
     val resolved = resolvePlayableUri(item)
     nativeLock.withLock { activeNetworkStream = resolved.registration }
     return resolved.uri
+  }
+
+  /** Drops the MPV handoff stream once Native has rendered its first frame. */
+  fun releaseRetainedHandoffStream() {
+    val retained = nativeLock.withLock { retainedHandoffStream.also { retainedHandoffStream = null } }
+    retained?.let(::releaseNetworkStream)
+  }
+
+  /** Restores the retained MPV stream after a failed Native handoff and releases Native's stream. */
+  fun restoreRetainedNetworkStreamForMpv() {
+    val released = mutableListOf<NetworkStreamRegistration>()
+    nativeLock.withLock {
+      val retained = retainedHandoffStream
+      retainedHandoffStream = null
+      if (retained != null) {
+        activeNetworkStream?.takeIf { it !== retained }?.let(released::add)
+        activeNetworkStream = retained
+      }
+    }
+    released.forEach(::releaseNetworkStream)
   }
 
   /**
