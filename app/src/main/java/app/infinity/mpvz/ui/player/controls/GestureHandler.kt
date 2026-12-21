@@ -77,6 +77,7 @@ import app.infinity.mpvz.ui.icons.Icons
 import app.infinity.mpvz.ui.player.Panels
 import app.infinity.mpvz.ui.player.PlayerUpdates
 import app.infinity.mpvz.ui.player.PlayerViewModel
+import app.infinity.mpvz.ui.player.VideoAspectGeometry
 import app.infinity.mpvz.ui.player.VideoZoomPanMath
 import app.infinity.mpvz.ui.player.SpeedGesturePolicy
 import app.infinity.mpvz.ui.player.Sheets
@@ -1296,7 +1297,8 @@ fun GestureHandler(
                           viewportHeight = sh,
                           videoAspect = currentVideoAspect,
                           customAspectRatio = currentCustomAspectRatio,
-                          sourceAspect = videoAspectState,
+                          sourceAspect =
+                            VideoAspectGeometry.currentEffectiveDisplayAspect() ?: videoAspectState,
                         )
                       val updated =
                         VideoZoomPanMath.stepPinchAndPan(

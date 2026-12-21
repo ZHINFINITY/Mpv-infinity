@@ -7135,7 +7135,9 @@ class PlayerViewModel(
     val height = PlaybackSession.getPropertyInt("osd-height")?.takeIf { it > 0 }?.toFloat()
       ?: PlaybackSession.getPropertyInt("height")?.takeIf { it > 0 }?.toFloat()
       ?: 1f
-    val sourceAspect = runCatching { PlaybackSession.getPropertyDouble("video-params/aspect") }.getOrNull()
+    val sourceAspect =
+      VideoAspectGeometry.currentEffectiveDisplayAspect()
+        ?: runCatching { PlaybackSession.getPropertyDouble("video-params/aspect") }.getOrNull()
     val (renderedWidth, renderedHeight) =
       VideoZoomPanMath.renderedVideoDimensions(
         viewportWidth = width,
@@ -7152,11 +7154,14 @@ class PlayerViewModel(
       ?.takeIf { it.isFinite() && it > 0.0 }?.toFloat() ?: 1f
     val scaledWidth = renderedWidth * scaleX
     val scaledHeight = renderedHeight * scaleY
+    val effectiveZoom =
+      runCatching { PlaybackSession.getPropertyDouble("video-zoom") }.getOrNull()
+        ?.takeIf { it.isFinite() }?.toFloat() ?: zoom
     val (clampedX, clampedY) =
       VideoZoomPanMath.clampPan(
         panX = x,
         panY = y,
-        zoom = zoom,
+        zoom = effectiveZoom,
         viewportWidth = width,
         viewportHeight = height,
         contentWidth = scaledWidth,
@@ -7164,8 +7169,8 @@ class PlayerViewModel(
       )
     val panXOwned = MpvConfigOverridePolicy.isOwnedByMpvConf("video-pan-x")
     val panYOwned = MpvConfigOverridePolicy.isOwnedByMpvConf("video-pan-y")
-    val panX = if (panXOwned) 0.0 else VideoZoomPanMath.screenPanToMpvNormalized(clampedX, zoom, scaledWidth)
-    val panY = if (panYOwned) 0.0 else VideoZoomPanMath.screenPanToMpvNormalized(clampedY, zoom, scaledHeight)
+    val panX = if (panXOwned) 0.0 else VideoZoomPanMath.screenPanToMpvNormalized(clampedX, effectiveZoom, scaledWidth)
+    val panY = if (panYOwned) 0.0 else VideoZoomPanMath.screenPanToMpvNormalized(clampedY, effectiveZoom, scaledHeight)
     _videoPanX.value = if (panXOwned) 0f else clampedX
     _videoPanY.value = if (panYOwned) 0f else clampedY
     runCatching {

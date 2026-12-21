@@ -3718,9 +3718,9 @@ class PlayerActivity :
         captureActiveJellyfinPosition()
         nativeEngineOrNull()?.setPlaying(false)
         nativeEngineOrNull()?.stop()
-        MediaPlaybackService.registerNativeController(null)
         MediaPlaybackService.setNativeRendererOwnership(false)
       }
+      MediaPlaybackService.registerNativeController(null)
       nativeEngineOrNull()?.onEnded = null
       nativeEngineOrNull()?.onPlaybackError = null
       nativeEngineOrNull()?.release()
