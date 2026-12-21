@@ -37,6 +37,7 @@ import app.infinity.mpvz.repository.JellyfinRepository
 import app.infinity.mpvz.ui.player.PlaybackIdentity
 import app.infinity.mpvz.ui.player.PlaybackItem
 import app.infinity.mpvz.utils.media.MediaUtils
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
@@ -50,8 +51,10 @@ import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
 
@@ -168,6 +171,7 @@ class JellyfinViewModel(
   private val downloadManager: AppDownloadManager by inject()
 
   private var loadDashboardJob: Job? = null
+  private var pendingPlayJob: Job? = null
   // Which server/mode the current state was built for. Re-entering a tab recomposes the pager
   // page, and without this guard every return reset the dashboard and refetched everything.
   private var enteredMode: Pair<Long, Boolean>? = null
@@ -1715,6 +1719,12 @@ class JellyfinViewModel(
   }
 
   /** Plays a completed local copy with its sidecar subtitles; true when handled. */
+  /** A new tap supersedes any pending launch so slow Jellyfin calls cannot start stale videos later. */
+  private fun launchPlayRequest(block: suspend CoroutineScope.() -> Unit) {
+    pendingPlayJob?.cancel()
+    pendingPlayJob = viewModelScope.launch(Dispatchers.IO, block = block)
+  }
+
   private fun playLocalCopyIfAvailable(
     context: Context,
     item: JellyfinItem,
@@ -1909,26 +1919,34 @@ class JellyfinViewModel(
     startFromBeginning: Boolean = false,
   ) {
     val server = _uiState.value.activeServer ?: return
-    viewModelScope.launch(Dispatchers.IO) {
+    launchPlayRequest {
       val targetItem = if (item.type == "MusicAlbum" || item.type == "MusicArtist" || (item.isFolder && item.collectionType == "music")) {
-        val tracksResult = jellyfinRepository.getItems(server = server, parentId = item.id, includeItemTypes = "Audio").getOrNull()
+        val tracksResult =
+          withTimeoutOrNull(PLAYBACK_LOOKUP_BUDGET_MS) {
+            jellyfinRepository.getItems(server = server, parentId = item.id, includeItemTypes = "Audio").getOrNull()
+          }
         tracksResult?.items?.firstOrNull() ?: item
       } else if (item.isSeries) {
-        val unplayedEpisode = jellyfinRepository.getItems(
-          server = server,
-          parentId = item.id,
-          includeItemTypes = "Episode",
-          sortBy = JellyfinSortBy.NAME,
-          isPlayed = false,
-          limit = 1,
-        ).getOrNull()?.items?.firstOrNull()
+        val unplayedEpisode =
+          withTimeoutOrNull(PLAYBACK_LOOKUP_BUDGET_MS) {
+            jellyfinRepository.getItems(
+              server = server,
+              parentId = item.id,
+              includeItemTypes = "Episode",
+              sortBy = JellyfinSortBy.NAME,
+              isPlayed = false,
+              limit = 1,
+            ).getOrNull()?.items?.firstOrNull()
+          }
 
-        unplayedEpisode ?: jellyfinRepository.getItems(
-          server = server,
-          parentId = item.id,
-          includeItemTypes = "Episode",
-          limit = 1,
-        ).getOrNull()?.items?.firstOrNull() ?: item
+        unplayedEpisode ?: withTimeoutOrNull(PLAYBACK_LOOKUP_BUDGET_MS) {
+          jellyfinRepository.getItems(
+            server = server,
+            parentId = item.id,
+            includeItemTypes = "Episode",
+            limit = 1,
+          ).getOrNull()?.items?.firstOrNull()
+        } ?: item
       } else {
         item
       }
@@ -1957,7 +1975,9 @@ class JellyfinViewModel(
               )
             }
           }
+          ensureActive()
           withContext(Dispatchers.Main) {
+            ensureActive()
             playLocalCopyIfAvailable(
               context = context,
               item = targetItem,
@@ -1966,7 +1986,7 @@ class JellyfinViewModel(
               backdropUrl = backdropUrl,
             )
           }
-          return@launch
+          return@launchPlayRequest
         }
       }
 
@@ -1997,7 +2017,12 @@ class JellyfinViewModel(
           }
         }
 
-      val freshItem = freshItemDeferred.await() ?: targetItem
+      val freshItem =
+        withTimeoutOrNull(PLAYBACK_METADATA_BUDGET_MS) { freshItemDeferred.await() }
+          ?: run {
+            freshItemDeferred.cancel()
+            targetItem
+          }
       val effectivePositionTicks =
         if (!startFromBeginning) {
           freshItem.playbackPositionTicks ?: targetItem.playbackPositionTicks ?: 0L
@@ -2041,7 +2066,13 @@ class JellyfinViewModel(
         )
       }
 
-      val externalSubs = subsDeferred.await()
+      val externalSubs =
+        withTimeoutOrNull(PLAYBACK_SUBTITLE_BUDGET_MS) { subsDeferred.await() }
+          ?: run {
+            subsDeferred.cancel()
+            emptyList()
+          }
+      ensureActive()
 
       var playlistArtists: List<String> = emptyList()
       var playlistVideoSources: List<JellyfinItem> = emptyList()
@@ -2137,6 +2168,7 @@ class JellyfinViewModel(
         )
 
       withContext(Dispatchers.Main) {
+        ensureActive()
         val preparedQueueItems =
           if (!isAudio && playlistVideoSources.size == playlistUris.size && playlistVideoSources.isNotEmpty()) {
             playlistVideoSources.mapIndexed { index, episode ->
@@ -2223,8 +2255,11 @@ class JellyfinViewModel(
         "X-Emby-Authorization" to JellyfinClient.authHeader(server.accessToken),
       )
 
-    viewModelScope.launch(Dispatchers.IO) {
-      val freshItem = jellyfinRepository.getItem(server, firstItem.id).getOrNull() ?: firstItem
+    launchPlayRequest {
+      val freshItem =
+        withTimeoutOrNull(PLAYBACK_METADATA_BUDGET_MS) {
+          jellyfinRepository.getItem(server, firstItem.id).getOrNull()
+        } ?: firstItem
       val effectivePositionTicks = freshItem.playbackPositionTicks ?: firstItem.playbackPositionTicks ?: 0L
       val positionSeconds = (effectivePositionTicks / JellyfinClient.TICKS_PER_SECOND).toInt()
 
@@ -2263,7 +2298,9 @@ class JellyfinViewModel(
       }
 
       val playlistArtworks = if (isAudio) playable.map { jellyfinRepository.getImageUrl(server, it) } else emptyList()
+      ensureActive()
       withContext(Dispatchers.Main) {
+        ensureActive()
         val preparedQueueItems =
           if (!isAudio && playable.size == playlistUris.size && playable.isNotEmpty()) {
             playable.mapIndexed { index, video ->
@@ -2430,6 +2467,10 @@ class JellyfinViewModel(
   }
 
   companion object {
+    private const val PLAYBACK_LOOKUP_BUDGET_MS = 4_000L
+    private const val PLAYBACK_METADATA_BUDGET_MS = 3_000L
+    private const val PLAYBACK_SUBTITLE_BUDGET_MS = 2_000L
+
     fun factory(application: Application): ViewModelProvider.Factory =
       viewModelFactory {
         initializer {

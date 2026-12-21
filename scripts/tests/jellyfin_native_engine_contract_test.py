@@ -26,6 +26,20 @@ class JellyfinNativeEngineContractTest(unittest.TestCase):
             self.assertIn("isHdr = freshItem.isHdrHint", body)
             self.assertIn("preparedQueueItems = preparedQueueItems", body)
 
+    def test_play_requests_cancel_previous_and_bound_network_waits(self):
+        vm = JELLYFIN_VM.read_text()
+        self.assertIn("private fun launchPlayRequest(", vm)
+        self.assertIn("pendingPlayJob?.cancel()", vm)
+        play_item = vm[vm.index("fun playItem("):vm.index("fun playSelected(")]
+        play_selected = vm[vm.index("fun playSelected("):]
+        for body in (play_item, play_selected):
+            self.assertIn("launchPlayRequest {", body)
+            self.assertNotIn("viewModelScope.launch(Dispatchers.IO)", body)
+            self.assertIn("withTimeoutOrNull(PLAYBACK_", body)
+            self.assertIn("ensureActive()", body)
+        self.assertNotIn("subsDeferred.await()\n", play_item)
+        self.assertIn("withTimeoutOrNull(PLAYBACK_SUBTITLE_BUDGET_MS) { subsDeferred.await() }", play_item)
+
     def test_episode_queue_only_built_when_target_episode_listed(self):
         vm = JELLYFIN_VM.read_text()
         self.assertIn("episodesSource.size > 1 && episodesSource.any { it.id == targetItem.id }", vm)
