@@ -93,6 +93,7 @@ import app.infinity.mpvz.domain.anime4k.Anime4KManager
 import app.infinity.mpvz.domain.network.NetworkPlaybackUri
 import app.infinity.mpvz.domain.playbackstate.repository.PlaybackStateRepository
 import app.infinity.mpvz.domain.torrent.TorrentStreamRequest
+import app.infinity.mpvz.domain.thumbnail.LocalEmbeddedArtwork
 import app.infinity.mpvz.domain.torrent.TorrentStreamException
 import app.infinity.mpvz.domain.torrent.TorrentStreamResult
 import app.infinity.mpvz.domain.torrent.TorrentStreamingEngine
@@ -108,6 +109,7 @@ import app.infinity.mpvz.preferences.AudioPreferences
 import app.infinity.mpvz.preferences.BrowserPreferences
 import app.infinity.mpvz.preferences.DecoderPreferences
 import app.infinity.mpvz.preferences.InterpolationRuntimeApplyPolicy
+import app.infinity.mpvz.preferences.LuaScriptSelection
 import app.infinity.mpvz.preferences.MpvConfigControlledFeatures
 import app.infinity.mpvz.preferences.MpvConfigOverridePolicy
 import app.infinity.mpvz.preferences.PlayerPreferences
@@ -151,7 +153,9 @@ import `is`.xyz.mpv.MPVLib
 import `is`.xyz.mpv.MPVNode
 import `is`.xyz.mpv.Utils
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.DelicateCoroutinesApi
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
@@ -1301,6 +1305,41 @@ class PlayerActivity :
   private var acceptedPreparedPlaybackLaunch: PreparedPlaybackLaunch? = null
   private var restoredAudioPlaybackSnapshot: AudioPlaybackResumeSnapshot? = null
   private var audioPlaybackSessionAttachableAtLaunch = false
+  private var localArtworkResolutionJob: Job? = null
+
+  /**
+   * Extracts embedded artwork for local queue items that have none yet and publishes it back to
+   * the session, so the now-playing screen, notification and media control all show the cover.
+   */
+  private fun resolveLocalQueueArtwork() {
+    if (!ownsPlaybackSession()) return
+    val pending =
+      PlaybackSession.queue.value.items.filter { item ->
+        item.artworkUri.isNullOrBlank() &&
+          (LocalEmbeddedArtwork.isLocalSource(item.originalUri) || LocalEmbeddedArtwork.isLocalSource(item.playableUri))
+      }
+    if (pending.isEmpty()) return
+    localArtworkResolutionJob?.cancel()
+    localArtworkResolutionJob =
+      lifecycleScope.launch {
+        val resolved =
+          withContext(Dispatchers.IO) {
+            pending.mapNotNull { item ->
+              val source =
+                item.originalUri.takeIf { LocalEmbeddedArtwork.isLocalSource(it) }
+                  ?: item.playableUri.takeIf { LocalEmbeddedArtwork.isLocalSource(it) }
+                  ?: return@mapNotNull null
+              val artwork =
+                LocalEmbeddedArtwork.resolveArtworkUri(applicationContext, source)
+                  ?: return@mapNotNull null
+              item.stableId to artwork
+            }
+          }
+        resolved.forEach { (stableId, artworkUri) ->
+          PlaybackSession.updateItemArtwork(stableId, artworkUri)
+        }
+      }
+  }
 
   /**
    * Playlist ID for tracking play history (optional, only for custom playlists)
@@ -1801,6 +1840,12 @@ class PlayerActivity :
       val surfaceRef = java.lang.ref.WeakReference(snapshotSurfaceView)
       app.infinity.mpvz.ui.player.screenshot.ScreenshotSaver.nativeSurfaceProvider = { surfaceRef.get() }
     }
+    binding.media3Player.subtitleView?.let { subtitleView ->
+      val subtitleRef = java.lang.ref.WeakReference<View>(subtitleView)
+      app.infinity.mpvz.ui.player.screenshot.ScreenshotSaver.nativeSubtitleViewProvider = { subtitleRef.get() }
+    }
+    val libassOverlayRef = java.lang.ref.WeakReference<android.view.TextureView>(binding.media3SubtitleOverlay)
+    app.infinity.mpvz.ui.player.screenshot.ScreenshotSaver.nativeLibassOverlayProvider = { libassOverlayRef.get() }
     startMpvAssetPreparation()
     configureNativeEngineIfNeeded()
     releaseDetachedBackgroundPlaybackBeforeFreshLaunch()
@@ -2475,15 +2520,16 @@ class PlayerActivity :
 
     // Observe selected Lua scripts for runtime loading
     lifecycleScope.launch {
-      var previousScripts = advancedPreferences.selectedLuaScripts.get()
+      var previousScripts = enabledScriptNames(advancedPreferences.selectedLuaScripts.get())
       advancedPreferences.selectedLuaScripts.changes().collect { newScripts ->
+        val newEnabledScripts = enabledScriptNames(newScripts)
         if (!advancedPreferences.enableLuaScripts.get()) {
-          previousScripts = newScripts
+          previousScripts = newEnabledScripts
           return@collect
         }
-        val addedScripts = newScripts - previousScripts
+        val addedScripts = newEnabledScripts - previousScripts
         if (addedScripts.isNotEmpty()) loadScriptsAtRuntime(addedScripts.toList())
-        previousScripts = newScripts
+        previousScripts = newEnabledScripts
       }
     }
 
@@ -2491,10 +2537,12 @@ class PlayerActivity :
       advancedPreferences.enableLuaScripts.changes().drop(1).collect { enabled ->
         if (enabled) {
           val selectedScripts = advancedPreferences.selectedLuaScripts.get()
-          if (selectedScripts.isNotEmpty()) {
+          if (LuaScriptSelection.isExplicitNone(selectedScripts)) {
+            // Explicit "no scripts" selection: nothing to load.
+          } else if (selectedScripts.isNotEmpty()) {
             loadScriptsAtRuntime(selectedScripts.toList())
           } else {
-            viewModel.showToast("Scripts enabled")
+            loadAllAvailableScriptsAtRuntime()
           }
         } else {
           mpvScriptAssetGeneration.incrementAndGet()
@@ -2729,6 +2777,8 @@ class PlayerActivity :
         val controls by viewModel.controlsShown.collectAsState()
         val sheet by viewModel.sheetShown.collectAsState()
         val panel by viewModel.panelShown.collectAsState()
+        val volumeSliderShown by viewModel.isVolumeSliderShown.collectAsState()
+        val brightnessSliderShown by viewModel.isBrightnessSliderShown.collectAsState()
         val audioOnly by viewModel.isAudioOnly.collectAsState()
         val state by PlaybackSession.state.collectAsState()
         val native by nativePlaybackSnapshot.collectAsState()
@@ -2753,7 +2803,7 @@ class PlayerActivity :
         app.infinity.mpvz.ui.theme.LiquidGlassBackdropHost(
           surfaceView = surface,
           enabled = glass,
-          visible = !isInPictureInPictureMode && (controls || glassDrawerVisible || sheet != Sheets.None || panel != Panels.None),
+          visible = !isInPictureInPictureMode && (controls || glassDrawerVisible || sheet != Sheets.None || panel != Panels.None || volumeSliderShown || brightnessSliderShown),
           audioOnly = audioOnly || hasPreclassifiedMusicLaunch(),
           hdr = hdr,
           generation = Triple(glassMediaGeneration, state.generation, state.currentItem?.stableId),
@@ -3409,6 +3459,8 @@ class PlayerActivity :
   override fun onDestroy() {
     Log.d(TAG, "PlayerActivity onDestroy")
     app.infinity.mpvz.ui.player.screenshot.ScreenshotSaver.nativeSurfaceProvider = null
+    app.infinity.mpvz.ui.player.screenshot.ScreenshotSaver.nativeSubtitleViewProvider = null
+    app.infinity.mpvz.ui.player.screenshot.ScreenshotSaver.nativeLibassOverlayProvider = null
     nativeVideoSurfaceCallback?.let { callback ->
       nativeVideoSurfaceCallbackView?.holder?.removeCallback(callback)
     }
@@ -4495,6 +4547,7 @@ class PlayerActivity :
     PlaybackSession.setRepeatMode(savedQueue.repeatMode)
     PlaybackSession.setShuffleEnabled(savedQueue.shuffleEnabled)
     viewModel.refreshPlaylistItems()
+    resolveLocalQueueArtwork()
   }
 
   private fun AudioPlaybackResumeSnapshot.toPositionRestoreOverride() =
@@ -4538,6 +4591,7 @@ class PlayerActivity :
     playlistTotalCount = playlist.size
     networkPlaylistPaths = queueState.items.map { item -> item.networkSource?.relativePath.orEmpty() }
     networkPlaylistTitles = queueState.items.map { item -> item.title.orEmpty() }
+    networkPlaylistArtworkUrls = queueState.items.map { item -> item.artworkUri.orEmpty() }
     networkPlaylistHeaders = queueState.items.map(PlaybackItem::headers)
     networkPlaylistConnectionId = currentItem.networkSource?.connectionId ?: -1L
 
@@ -4592,6 +4646,7 @@ class PlayerActivity :
       )
     }
     viewModel.refreshPlaylistItems()
+    resolveLocalQueueArtwork()
     syncBackgroundPlaybackService(updateThumbnail = false)
     return true
   }
@@ -4638,6 +4693,7 @@ class PlayerActivity :
     networkPlaylistArtworkUrls = restoredItems.map { item -> item.artworkUri.orEmpty() }
     networkPlaylistHeaders = restoredItems.map(PlaybackItem::headers)
     networkPlaylistConnectionId = currentItem.networkSource?.connectionId ?: -1L
+    resolveLocalQueueArtwork()
     return true
   }
 
@@ -4901,14 +4957,17 @@ class PlayerActivity :
     pending.userAssetDirectoryUri = mpvConfStorageUri
     val currentSelection = currentUserMpvAssetSelection(mpvConfStorageUri = mpvConfStorageUri)
     val storedSelection = syncPreferences.getString(USER_MPV_ASSET_SELECTION, null)
+    val storedScriptInventory = syncPreferences.getStringSet(USER_MPV_ASSET_SCRIPTS, null)
     val cacheReady = hasLaunchReadyUserMpvAssetCache(assetRoot)
+    val scriptsReady = cachedScriptsMatchSelection(assetRoot, storedScriptInventory)
     val canAdoptExistingCache =
       storedSelection == null &&
         cacheReady &&
+        scriptsReady &&
         cachedConfigsMatchPreferences(assetRoot) &&
         cachedScriptsMatchSelection(assetRoot)
 
-    if (cacheReady && (storedSelection == currentSelection || canAdoptExistingCache)) {
+    if (cacheReady && scriptsReady && (storedSelection == currentSelection || canAdoptExistingCache)) {
       if (canAdoptExistingCache) pending.userAssetSelection = currentSelection
       Log.d(TAG, "Using cached MPV user assets for startup")
       return
@@ -4928,9 +4987,15 @@ class PlayerActivity :
     mpvConfContent: String = advancedPreferences.mpvConf.get(),
     inputConfContent: String = advancedPreferences.inputConf.get(),
   ): String {
-    val selectedScripts = advancedPreferences.selectedLuaScripts.get().sorted().joinToString("\u0000")
+    val storedSelection = advancedPreferences.selectedLuaScripts.get()
+    val selectedScripts =
+      if (LuaScriptSelection.isExplicitNone(storedSelection)) {
+        "<none>"
+      } else {
+        LuaScriptSelection.explicitNames(storedSelection).sorted().joinToString("\u0000")
+      }
     return buildString {
-      append("v1|uri=")
+      append("v2|uri=")
       append(mpvConfStorageUri)
       append("|lua=")
       append(advancedPreferences.enableLuaScripts.get())
@@ -4967,7 +5032,10 @@ class PlayerActivity :
     preferenceContent.isBlank() ||
       runCatching { File(assetRoot, fileName).readText() == preferenceContent }.getOrDefault(false)
 
-  private fun cachedScriptsMatchSelection(assetRoot: File): Boolean {
+  private fun cachedScriptsMatchSelection(
+    assetRoot: File,
+    storedInventory: Set<String>? = null,
+  ): Boolean {
     val cachedScripts =
       File(assetRoot, "scripts")
         .listFiles()
@@ -4976,11 +5044,35 @@ class PlayerActivity :
         ?.map(File::getName)
         ?.toSet()
         .orEmpty()
-    return if (advancedPreferences.enableLuaScripts.get()) {
-      cachedScripts == advancedPreferences.selectedLuaScripts.get()
-    } else {
-      cachedScripts.isEmpty()
+    if (!advancedPreferences.enableLuaScripts.get()) {
+      return cachedScripts.isEmpty()
     }
+    val storedSelection = advancedPreferences.selectedLuaScripts.get()
+    if (LuaScriptSelection.isExplicitNone(storedSelection)) {
+      return cachedScripts.isEmpty()
+    }
+    if (storedSelection.isNotEmpty()) {
+      return cachedScripts == storedSelection
+    }
+    // All scripts enabled: the cache counts as ready only when the on-disk scripts still match
+    // the inventory recorded by the last successful directory sync (mpvRx's scriptsReady gate).
+    // Without this, an empty cache from a swallowed SAF failure is adopted forever.
+    return storedInventory != null && cachedScripts.toSet() == storedInventory
+  }
+
+  private fun enabledScriptNames(storedSelection: Set<String>): Set<String> {
+    if (!LuaScriptSelection.isExplicitNone(storedSelection) && storedSelection.isNotEmpty()) {
+      return storedSelection
+    }
+    val availableScripts =
+      File(filesDir, "scripts")
+        .listFiles()
+        ?.asSequence()
+        ?.filter { file -> file.isFile && file.extension.lowercase() in setOf("lua", "js") }
+        ?.map(File::getName)
+        ?.toList()
+        .orEmpty()
+    return LuaScriptSelection.effectiveNames(availableScripts, storedSelection)
   }
 
   private fun initializePlayerWithRendererFallback(ownerIsActive: () -> Boolean = { true }): String? {
@@ -5056,17 +5148,26 @@ class PlayerActivity :
     for (configName in listOf("mpv.conf", "input.conf")) {
       runCatching {
         val configFile = findFileCaseInsensitive(tree, configName, rootChildren)
-        if (configFile != null && configFile.exists() && configFile.canRead()) {
-          contentResolver.openInputStream(configFile.uri)?.use { input ->
-            val content = input.bufferedReader().readText()
-            writeTextFileIfChanged(File(assetRoot, configName), content)
-            when (configName) {
-              "mpv.conf" -> pending.mpvConf = content
-              "input.conf" -> pending.inputConf = content
+        val readOutcome =
+          configFile
+            ?.takeIf { it.exists() && it.canRead() }
+            ?.let { file ->
+              runCatching { contentResolver.openInputStream(file.uri)?.use { input -> input.bufferedReader().readText() } }
             }
-            Log.d(TAG, "Synced config: $configName (${content.length} chars)")
+        val externalContent = readOutcome?.getOrNull()
+        if (externalContent != null && externalContent.isNotBlank()) {
+          writeTextFileIfChanged(File(assetRoot, configName), externalContent)
+          when (configName) {
+            "mpv.conf" -> pending.mpvConf = externalContent
+            "input.conf" -> pending.inputConf = externalContent
           }
+          Log.d(TAG, "Synced config: $configName (${externalContent.length} chars)")
         } else {
+          if (readOutcome != null && readOutcome.exceptionOrNull() != null) {
+            Log.e(TAG, "Could not read $configName from the MPV directory", readOutcome.exceptionOrNull())
+          } else if (configFile != null) {
+            Log.d(TAG, "Config in directory is empty, kept cached $configName")
+          }
           val prefContent =
             when (configName) {
               "mpv.conf" -> advancedPreferences.mpvConf.get()
@@ -5106,7 +5207,13 @@ class PlayerActivity :
     val scriptsSubdir = findSubdirCaseInsensitive(tree, "scripts", rootChildren)
     val sourceDir = scriptsSubdir ?: tree
     val scriptExtensions = setOf("lua", "js")
-    val selectedScripts = advancedPreferences.selectedLuaScripts.get()
+    val storedSelection = advancedPreferences.selectedLuaScripts.get()
+    val allowedScripts =
+      when {
+        LuaScriptSelection.isExplicitNone(storedSelection) -> emptySet()
+        storedSelection.isEmpty() -> null
+        else -> storedSelection
+      }
     val protectedCustomButtonScripts =
       internalScriptsDir.listFiles()
         ?.asSequence()
@@ -5123,7 +5230,7 @@ class PlayerActivity :
         sourceDir = sourceDir,
         destinationDir = internalScriptsDir,
         includeFile = { name -> name.substringAfterLast('.', "").lowercase() in scriptExtensions },
-        allowedNames = selectedScripts,
+        allowedNames = allowedScripts,
         protectedNames = protectedCustomButtonScripts,
         deleteMissing = true,
       )
@@ -5284,8 +5391,19 @@ class PlayerActivity :
         if (!isMpvAssetPreparationCurrent(ownerToken, generation, generationState)) return false
         val pending = PendingMpvAssetPreferenceUpdates()
         if (!prepare(stage, pending)) return false
+        // Snapshot the staged script inventory before publish: after the stage is moved into
+        // place a concurrent runtime update can mutate the live directory, and the recorded
+        // inventory must describe exactly what this sync published.
+        val stagedScriptInventory =
+          File(stage, "scripts")
+            .listFiles()
+            ?.asSequence()
+            ?.filter { it.isFile && it.extension.lowercase() in setOf("lua", "js") }
+            ?.map(File::getName)
+            ?.toSet()
+            .orEmpty()
         if (!isMpvAssetPreparationCurrent(ownerToken, generation, generationState)) return false
-        if (publishMpvAssetStage(publisher, stage, ownerToken, generation, generationState, pending, publishPaths)) {
+        if (publishMpvAssetStage(publisher, stage, ownerToken, generation, generationState, pending, publishPaths, stagedScriptInventory)) {
           return true
         }
         retryRevisionConflict =
@@ -5315,6 +5433,7 @@ class PlayerActivity :
     generationState: AtomicLong,
     pending: PendingMpvAssetPreferenceUpdates,
     publishPaths: List<String>,
+    stagedScriptInventory: Set<String>,
   ): Boolean =
     PlaybackActivityOwner.runIfOwner(ownerToken, false) {
       val userAssetDirectoryIsCurrent =
@@ -5328,7 +5447,7 @@ class PlayerActivity :
           { isMpvAssetGenerationCurrent(generation, generationState) },
           publishPaths,
         )
-        if (published) commitPendingMpvAssetPreferenceUpdates(pending)
+        if (published) commitPendingMpvAssetPreferenceUpdates(pending, stagedScriptInventory)
         published
       }
     }
@@ -5348,7 +5467,10 @@ class PlayerActivity :
       !isFinishing &&
       !isDestroyed
 
-  private fun commitPendingMpvAssetPreferenceUpdates(pending: PendingMpvAssetPreferenceUpdates) {
+  private fun commitPendingMpvAssetPreferenceUpdates(
+    pending: PendingMpvAssetPreferenceUpdates,
+    stagedScriptInventory: Set<String>? = null,
+  ) {
     pending.mpvConf?.let { content ->
       runCatching { advancedPreferences.mpvConf.set(content) }
         .onFailure { error -> Log.e(TAG, "Unable to cache synced mpv.conf", error) }
@@ -5363,6 +5485,11 @@ class PlayerActivity :
       val editor = preferences.edit()
       pending.bundledAssetsVersion?.let { editor.putLong("bundled_assets_version", it) }
       pending.userAssetSelection?.let { editor.putString(USER_MPV_ASSET_SELECTION, it) }
+      if (pending.userAssetSelection != null && stagedScriptInventory != null) {
+        // Record the script inventory of a successful sync so the startup cache-adopt gate
+        // can distinguish a real empty-folder sync from a swallowed SAF read failure.
+        editor.putStringSet(USER_MPV_ASSET_SCRIPTS, stagedScriptInventory)
+      }
       runCatching { editor.apply() }
         .onFailure { error -> Log.e(TAG, "Unable to save MPV asset sync state", error) }
     }
@@ -5665,6 +5792,40 @@ class PlayerActivity :
     target.writeText(content)
   }
 
+  private fun loadAllAvailableScriptsAtRuntime() {
+    val mpvConfStorageUri = advancedPreferences.mpvConfStorageUri.get()
+    lifecycleScope.launch(Dispatchers.IO) {
+      val allScripts =
+        runCatching {
+          if (mpvConfStorageUri.isNotBlank()) {
+            openPersistedTreeDocument(this@PlayerActivity, mpvConfStorageUri)?.let { tree ->
+              val rootChildren = listTreeFilesSafely(tree)
+              val scriptsSubdir = findSubdirCaseInsensitive(tree, "scripts", rootChildren)
+              val scriptsDir = scriptsSubdir ?: tree
+              listTreeFilesSafely(scriptsDir)
+                .mapNotNull { it.name }
+                .filter { name -> name.substringAfterLast('.', "").lowercase() in setOf("lua", "js") }
+            }.orEmpty()
+          } else {
+            emptyList()
+          }
+        }.getOrDefault(emptyList()).ifEmpty {
+          File(filesDir, "scripts")
+            .listFiles()
+            ?.filter { it.isFile && it.extension.lowercase() in setOf("lua", "js") }
+            ?.map { it.name }
+            .orEmpty()
+        }
+      if (allScripts.isNotEmpty()) {
+        loadScriptsAtRuntime(allScripts)
+      } else {
+        withContext(Dispatchers.Main) {
+          if (advancedPreferences.enableLuaScripts.get()) viewModel.showToast("Scripts enabled")
+        }
+      }
+    }
+  }
+
   /** Stages and loads a selection as one generation so parallel selections cannot supersede one another. */
   private fun loadScriptsAtRuntime(scriptNames: List<String>) {
     if (!mpvInitialized || isFinishing) return
@@ -5682,8 +5843,15 @@ class PlayerActivity :
     lifecycleScope.launch(Dispatchers.IO) {
       mpvScriptAssetLoadMutex.withLock {
         if (!advancedPreferences.enableLuaScripts.get()) return@withLock
-        val selectedScripts = advancedPreferences.selectedLuaScripts.get()
-        val requestedScripts = requestedScriptNames.filter { it in selectedScripts }
+        val storedSelection = advancedPreferences.selectedLuaScripts.get()
+        val selectedScripts = LuaScriptSelection.explicitNames(storedSelection)
+        val requestedScripts = requestedScriptNames.filter { it in selectedScripts }.ifEmpty {
+          if (!LuaScriptSelection.isExplicitNone(storedSelection) && storedSelection.isEmpty()) {
+            requestedScriptNames
+          } else {
+            emptyList()
+          }
+        }
         if (requestedScripts.isEmpty()) return@withLock
         val generation = mpvScriptAssetGeneration.incrementAndGet()
         runCatching {
@@ -5695,14 +5863,15 @@ class PlayerActivity :
               generationState = mpvScriptAssetGeneration,
               publishPaths = listOf("scripts", "script-modules", "script-opts"),
             ) { assetRoot, _ ->
+              // An inaccessible provider must not abort staging: the internal-cache fallback
+              // discovery above found cached scripts, so stage cached-only copies instead.
               val tree = openPersistedTreeDocument(this@PlayerActivity, mpvConfStorageUri)
-                ?: return@runStagedMpvAssetUpdate false
-              val rootChildren = listTreeFilesSafely(tree)
-              val scriptsSubdir = findSubdirCaseInsensitive(tree, "scripts", rootChildren)
+              val rootChildren: Array<DocumentFile> = tree?.let { listTreeFilesSafely(it) } ?: emptyArray()
+              val scriptsSubdir = tree?.let { findSubdirCaseInsensitive(it, "scripts", rootChildren) }
               val scriptsDir = scriptsSubdir ?: tree
               val stagedScriptsDir = File(assetRoot, "scripts").apply { mkdirs() }
               syncScriptSupportDirectories(scriptsSubdir, assetRoot)
-              syncScriptOpts(tree, rootChildren, assetRoot)
+              if (tree != null) syncScriptOpts(tree, rootChildren, assetRoot)
 
               val stagedNames = mutableListOf<String>()
               val failedNames = mutableListOf<String>()
@@ -5720,7 +5889,10 @@ class PlayerActivity :
                       .getOrNull()
                       ?.takeIf { it.isFile }
                   }
-                val scriptFile = listTreeFilesSafely(scriptsDir).firstOrNull { it.name == scriptName }
+                val scriptFile =
+                  scriptsDir
+                    ?.let { listTreeFilesSafely(it) }
+                    ?.firstOrNull { it.name == scriptName }
                 if (scriptFile != null && (targetFile.isFile.not() || cachedBackup != null)) {
                   val copyResult = runCatching { copyDocumentToFileIfNeeded(scriptFile, targetFile) }
                   if (copyResult.isFailure) {
@@ -5743,7 +5915,14 @@ class PlayerActivity :
               }
               val currentlyEnabled = advancedPreferences.enableLuaScripts.get()
               val currentSelection = advancedPreferences.selectedLuaScripts.get()
-              stagedScriptNames = if (currentlyEnabled) stagedNames.filter { it in currentSelection } else emptyList()
+              stagedScriptNames =
+                if (!currentlyEnabled || LuaScriptSelection.isExplicitNone(currentSelection)) {
+                  emptyList()
+                } else if (currentSelection.isEmpty()) {
+                  stagedNames
+                } else {
+                  stagedNames.filter { it in currentSelection }
+                }
               stagedNames.filterNot { it in stagedScriptNames }.forEach { name ->
                 File(stagedScriptsDir, name).delete()
               }
@@ -5751,11 +5930,15 @@ class PlayerActivity :
               currentlyEnabled && stagedScriptNames.isNotEmpty()
             }
           if (stagedScriptNames.isEmpty()) {
+            val enabledScripts = advancedPreferences.enableLuaScripts.get()
+            val currentSelection = advancedPreferences.selectedLuaScripts.get()
             val selectedFailures =
-              if (advancedPreferences.enableLuaScripts.get()) {
-                failedScriptNames.filter { it in advancedPreferences.selectedLuaScripts.get() }
-              } else {
-                emptyList()
+              when {
+                !enabledScripts -> emptyList()
+                LuaScriptSelection.isExplicitNone(currentSelection) -> emptyList()
+                currentSelection.isNotEmpty() -> failedScriptNames.filter { it in currentSelection }
+                // All-mode: every discovered script was requested, so report every failure.
+                else -> failedScriptNames
               }
             if (selectedFailures.isNotEmpty()) {
               withContext(Dispatchers.Main) {
@@ -5773,10 +5956,23 @@ class PlayerActivity :
             PlaybackActivityOwner.runIfOwner(ownerToken, false) {
               val scriptsEnabled = advancedPreferences.enableLuaScripts.get()
               val currentSelection = advancedPreferences.selectedLuaScripts.get()
+              val scriptsActive = scriptsEnabled && !LuaScriptSelection.isExplicitNone(currentSelection)
               val scriptsToLoad =
-                if (scriptsEnabled) stagedScriptNames.filter { it in currentSelection } else emptyList()
+                if (!scriptsActive) {
+                  emptyList()
+                } else if (currentSelection.isEmpty()) {
+                  stagedScriptNames
+                } else {
+                  stagedScriptNames.filter { it in currentSelection }
+                }
               val unavailableScripts =
-                if (scriptsEnabled) failedScriptNames.filter { it in currentSelection } else emptyList()
+                if (!scriptsActive) {
+                  emptyList()
+                } else if (currentSelection.isEmpty()) {
+                  failedScriptNames
+                } else {
+                  failedScriptNames.filter { it in currentSelection }
+                }
               if (
                 !canIssueMpvCommands() ||
                 mpvScriptAssetGeneration.get() != generation ||
@@ -7141,7 +7337,9 @@ class PlayerActivity :
 
     reportJellyfinStop()
     currentUri?.toString()?.let { url ->
-      jellyfinSessionReporter = JellyfinSessionReporter.create(url, lifecycleScope, networkHttpClient)
+      // Reporters outlive the Activity: the stop report runs during onDestroy, when lifecycleScope
+      // is already being cancelled and would drop the request.
+      jellyfinSessionReporter = JellyfinSessionReporter.create(url, JELLYFIN_REPORT_SCOPE, networkHttpClient)
       jellyfinSessionReporter?.reportPlaybackStart((viewModel.pos ?: 0).toLong() * 1000L)
       startJellyfinProgressLoop()
     }
@@ -7617,6 +7815,14 @@ class PlayerActivity :
     immediate: Boolean = false,
   ): Job? {
     val snapshot = capturePlaybackStateSnapshot(mediaTitle) ?: return null
+    return persistPlaybackStateSnapshot(snapshot, immediate = immediate)
+  }
+
+  @OptIn(DelicateCoroutinesApi::class)
+  private fun persistPlaybackStateSnapshot(
+    snapshot: PlaybackStateSnapshot,
+    immediate: Boolean,
+  ): Job? {
     if (!shouldPersistVideoPlaybackState(snapshot)) return null
     val appContext = applicationContext
     val directAudiobook = PlaybackSession.queue.value.items
@@ -7683,6 +7889,109 @@ class PlayerActivity :
     }
   }
 
+  private var lastPeriodicCheckpointMediaId: String = ""
+  private var lastPeriodicCheckpointPositionSec: Int = -1
+  private var periodicCheckpointCaptureJob: Job? = null
+
+  private fun checkpointPlaybackStateIfNeeded() {
+    if (!playerInitializationComplete || !ownsPlaybackSession() || isFinishing || isDestroyed) return
+    val currentTitle = fileName
+    if (currentTitle.isBlank()) return
+    val saveId = activeSaveMediaIdentifier.ifBlank { mediaIdentifier }
+    if (saveId.isBlank()) return
+
+    val nativeActive = activeEngineMode == PlaybackEngineMode.NATIVE
+    val currentPosSec =
+      if (nativeActive) {
+        (nativeEngineOrNull()?.positionForPersistenceMs() ?: 0L).toSecondsInt()
+      } else {
+        PlaybackSession.propInt["time-pos"].value ?: (viewModel.pos ?: 0)
+      }
+    val positionChanged =
+      saveId != lastPeriodicCheckpointMediaId ||
+        kotlin.math.abs(currentPosSec - lastPeriodicCheckpointPositionSec) >= PERIODIC_CHECKPOINT_MIN_DELTA_SECONDS
+    if (!positionChanged) return
+
+    if (nativeActive) {
+      if (saveVideoPlaybackState(currentTitle, immediate = false) != null) {
+        lastPeriodicCheckpointMediaId = saveId
+        lastPeriodicCheckpointPositionSec = currentPosSec
+      }
+    } else {
+      if (periodicCheckpointCaptureJob?.isActive == true) return
+      val sessionState = PlaybackSession.state.value
+      val expectedGeneration = sessionState.generation
+      val expectedActiveGeneration = sessionState.activeGeneration
+      if (expectedActiveGeneration == 0L || expectedActiveGeneration != expectedGeneration) return
+      val expectedSaveId = saveId
+      val expectedRecentlyPlayedUri =
+        PlaybackSession.queue.value.currentItem
+          ?.takeIf { it.stableId == expectedSaveId }
+          ?.originalUri
+          ?.takeIf { it.isNotBlank() }
+      val expectedIsAudioPlayback = isAudioPlaybackState(expectedSaveId)
+      val expectedFallbackPosition = viewModel.pos ?: 0
+      val expectedFallbackDuration = viewModel.duration ?: 0
+      val expectedVideoZoom = viewModel.videoZoom.value
+      val expectedVideoAspect = viewModel.videoAspect.value.name
+      val expectedCustomAspectRatio = viewModel.currentAspectRatio.value.toFloat()
+      val expectedSubtitleState = viewModel.snapshotExternalSubtitleState() ?: return
+      val pendingTracksValid =
+        pendingSharedTrackMediaId == expectedSaveId &&
+          PlaybackSession.isCurrentGeneration(pendingSharedTrackGeneration)
+      val expectedPendingAudio = if (pendingTracksValid) pendingSharedAudioSelection else null
+      val expectedPendingSubtitle = if (pendingTracksValid) pendingSharedSubtitleSelection else null
+      val expectedPendingSecondarySubtitle = if (pendingTracksValid) pendingSharedSecondarySubtitleSelection else null
+      // Reserve capture sequence on Main BEFORE IO dispatch so an immediate save (e.g. seek/onPause)
+      // captured while this periodic read is in flight always wins in PlaybackStateSaveCoordinator.
+      val reservedCaptureSequence = PlaybackStateSaveCoordinator.nextSequence()
+      // Capture MPV properties off the main thread so periodic checkpoints never wait on nativeLock,
+      // never touch Native Media3 or Main-only Activity state off-thread, and reject stale snapshots.
+      periodicCheckpointCaptureJob =
+        lifecycleScope.launch(Dispatchers.IO) {
+          val snapshot =
+            captureMpvCheckpointSnapshot(
+              expectedGeneration = expectedGeneration,
+              expectedActiveGeneration = expectedActiveGeneration,
+              captureSequence = reservedCaptureSequence,
+              saveIdentifier = expectedSaveId,
+              mediaTitle = currentTitle,
+              recentlyPlayedUri = expectedRecentlyPlayedUri,
+              isAudioPlayback = expectedIsAudioPlayback,
+              fallbackPosition = expectedFallbackPosition,
+              fallbackDuration = expectedFallbackDuration,
+              fallbackVideoZoom = expectedVideoZoom,
+              videoAspect = expectedVideoAspect,
+              customAspectRatio = expectedCustomAspectRatio,
+              expectedSubtitleState = expectedSubtitleState,
+              usePendingTrackSelections = pendingTracksValid,
+              pendingAudioSelection = expectedPendingAudio,
+              pendingSubtitleSelection = expectedPendingSubtitle,
+              pendingSecondarySubtitleSelection = expectedPendingSecondarySubtitle,
+            ) ?: return@launch
+          withContext(Dispatchers.Main) {
+            val currentSaveId = activeSaveMediaIdentifier.ifBlank { mediaIdentifier }
+            val currentState = PlaybackSession.state.value
+            if (
+              !isFinishing &&
+              !isDestroyed &&
+              ownsPlaybackSession() &&
+              activeEngineMode == PlaybackEngineMode.MPV &&
+              currentState.generation == expectedGeneration &&
+              currentState.activeGeneration == expectedActiveGeneration &&
+              currentSaveId == expectedSaveId &&
+              viewModel.isExternalSubtitleStateStable(expectedSubtitleState.revision)
+            ) {
+              if (persistPlaybackStateSnapshot(snapshot, immediate = false) != null) {
+                lastPeriodicCheckpointMediaId = expectedSaveId
+                lastPeriodicCheckpointPositionSec = snapshot.currentPosition
+              }
+            }
+          }
+        }
+    }
+  }
+
   private fun currentStreamHistoryAliases(itemIdentifier: String = mediaIdentifier): List<String> =
     StreamWatchHistory.aliasesForItem(
       enabled = intent.getBooleanExtra("stream_tab_playback", false),
@@ -7734,14 +8043,17 @@ class PlayerActivity :
 
   private suspend fun recordWatchStatsSegment(seconds: Long) {
     val item = PlaybackSession.queue.value.currentItem ?: return
+    val nativeActive = activeEngineMode == PlaybackEngineMode.NATIVE
+    val nativeSnapshot = if (nativeActive) nativeEngineOrNull()?.snapshot?.value else null
     val playing =
-      if (activeEngineMode == PlaybackEngineMode.NATIVE) {
-        nativeEngineOrNull()?.snapshot?.value?.isPlaying == true
+      if (nativeActive) {
+        nativeSnapshot?.isPlaying == true
       } else {
-        PlaybackSession.getPropertyBoolean("pause") == false
+        // Never block the main thread on PlaybackSession.nativeLock during periodic ticks.
+        (PlaybackSession.propBoolean["pause"].value ?: PlaybackSession.getPropertyBooleanNow("pause")) == false
       }
     if (!playing) return
-    val nativeSnapshot = if (activeEngineMode == PlaybackEngineMode.NATIVE) nativeEngineOrNull()?.snapshot?.value else null
+    checkpointPlaybackStateIfNeeded()
     val title = item.title?.takeIf { it.isNotBlank() }
       ?: item.originalUri.substringAfterLast('/').takeIf { it.isNotBlank() }
       ?: return
@@ -7752,29 +8064,173 @@ class PlayerActivity :
     // Native engine: trust what the decoder actually reports. Streaming audio often has no
     // declared kind and no mpv properties, so it was counted as video before this check.
     val nativeReportsNoVideo = nativeSnapshot != null && nativeSnapshot.videoWidth == 0
-    val mpvVideoCodec = PlaybackSession.getPropertyString("video-codec")
-    // mpv exposes embedded album art as a video track (mjpeg/png/webp), so a music file with
-    // cover art reports a non-blank codec and must not be counted as video for stats.
-    val mpvVideoIsCoverArtOnly =
-      mpvVideoCodec?.lowercase() in setOf("mjpeg", "mjpb", "png", "webp", "bmp", "gif")
-    val mpvReportsNoVideo =
-      mpvVideoCodec.isNullOrBlank() &&
-        PlaybackSession.getPropertyString("video-format").isNullOrBlank()
-    val isAudio =
-      item.declaredMediaKind() == DeclaredPlaybackMediaKind.AUDIO ||
-        item.isDefinitelyAudioOnly() ||
-        (item.declaredMediaKind() == DeclaredPlaybackMediaKind.UNKNOWN &&
-          (nativeReportsNoVideo ||
-            (activeEngineMode != PlaybackEngineMode.NATIVE && (mpvReportsNoVideo || mpvVideoIsCoverArtOnly))))
-    watchStatsRepository.record(
-      title = title,
-      isAudio = isAudio,
-      seconds = seconds,
-      artworkUri = item.artworkUri,
-      sourceUri = item.originalUri,
-      countsAsSession = countsAsSession,
+    val expectedMpvGeneration = PlaybackSession.state.value.generation
+    val expectedItemId = item.stableId
+    val needsMpvClassification =
+      !nativeActive &&
+        item.declaredMediaKind() == DeclaredPlaybackMediaKind.UNKNOWN &&
+        !item.isDefinitelyAudioOnly()
+    val recorded =
+      withContext(Dispatchers.IO) {
+        var mpvVideoCodec: String? = null
+        var mpvReportsNoVideo = false
+        if (needsMpvClassification) {
+          val before = PlaybackSession.state.value
+          if (before.generation != expectedMpvGeneration || before.currentItem?.stableId != expectedItemId) {
+            return@withContext false
+          }
+          mpvVideoCodec = PlaybackSession.getPropertyString("video-codec")
+          val mpvVideoFormat = PlaybackSession.getPropertyString("video-format")
+          val after = PlaybackSession.state.value
+          if (after.generation != expectedMpvGeneration || after.currentItem?.stableId != expectedItemId) {
+            return@withContext false
+          }
+          mpvReportsNoVideo =
+            after.phase in setOf(PlaybackPhase.READY, PlaybackPhase.BACKGROUND) &&
+              mpvVideoCodec.isNullOrBlank() &&
+              mpvVideoFormat.isNullOrBlank()
+        }
+        // mpv exposes embedded album art as a video track (mjpeg/png/webp), so a music file with
+        // cover art reports a non-blank codec and must not be counted as video for stats.
+        val mpvVideoIsCoverArtOnly =
+          mpvVideoCodec?.lowercase() in setOf("mjpeg", "mjpb", "png", "webp", "bmp", "gif")
+        val isAudio =
+          item.declaredMediaKind() == DeclaredPlaybackMediaKind.AUDIO ||
+            item.isDefinitelyAudioOnly() ||
+            (item.declaredMediaKind() == DeclaredPlaybackMediaKind.UNKNOWN &&
+              (nativeReportsNoVideo || (!nativeActive && (mpvReportsNoVideo || mpvVideoIsCoverArtOnly))))
+        watchStatsRepository.record(
+          title = title,
+          isAudio = isAudio,
+          seconds = seconds,
+          artworkUri = item.artworkUri,
+          sourceUri = item.originalUri,
+          countsAsSession = countsAsSession,
+        )
+        true
+      }
+    if (recorded) {
+      watchStatsLastRecordAtMs = nowMs
+    }
+  }
+
+  private fun captureMpvCheckpointSnapshot(
+    expectedGeneration: Long,
+    expectedActiveGeneration: Long,
+    captureSequence: Long,
+    saveIdentifier: String,
+    mediaTitle: String,
+    recentlyPlayedUri: String?,
+    isAudioPlayback: Boolean,
+    fallbackPosition: Int,
+    fallbackDuration: Int,
+    fallbackVideoZoom: Float,
+    videoAspect: String,
+    customAspectRatio: Float,
+    expectedSubtitleState: PlayerViewModel.ExternalSubtitleStateSnapshot,
+    usePendingTrackSelections: Boolean,
+    pendingAudioSelection: String?,
+    pendingSubtitleSelection: String?,
+    pendingSecondarySubtitleSelection: String?,
+  ): PlaybackStateSnapshot? {
+    val beforeState = PlaybackSession.state.value
+    if (
+      beforeState.generation != expectedGeneration ||
+      beforeState.activeGeneration != expectedActiveGeneration ||
+      !viewModel.isExternalSubtitleStateStable(expectedSubtitleState.revision)
+    ) {
+      return null
+    }
+    val mpvPosition = readMpvIntSecondsOrNull("time-pos")
+    fun mpvDouble(property: String): Double? =
+      runCatching { PlaybackSession.getPropertyDouble(property) }.getOrNull()
+    fun mpvTrack(property: String): Int? =
+      runCatching {
+        when (val value = PlaybackSession.getPropertyString(property)) {
+          "no" -> -1
+          else -> value?.toIntOrNull()
+        }
+      }.getOrNull()
+    val speed = mpvDouble("speed")
+    val zoom = mpvDouble("video-zoom")
+    val sid = mpvTrack("sid")
+    val secondarySid = mpvTrack("secondary-sid")
+    val aid = mpvTrack("aid")
+    val subDelay = mpvDouble("sub-delay")
+    val secondarySubDelay = mpvDouble("secondary-sub-delay")
+    val subSpeed = mpvDouble("sub-speed")
+    val secondarySubSpeed = mpvDouble("secondary-sub-speed")
+    val audioDelay = mpvDouble("audio-delay")
+    val duration = readMpvIntSeconds("duration", fallbackDuration)
+    val restorePending = PlaybackSession.isPositionRestorePending(expectedActiveGeneration)
+    val mpvPathLookup: (String) -> String? = { expectedSubtitleState.mpvPathToUri[it] }
+    val audioSelection =
+      captureMpvTrackSelection(
+        type = "audio",
+        property = "aid",
+        pending = pendingAudioSelection,
+        usePendingSelection = usePendingTrackSelections,
+        externalSubtitlesSnapshot = expectedSubtitleState.uris,
+        mpvPathToUriLookup = mpvPathLookup,
+      )
+    val subtitleSelection =
+      captureMpvTrackSelection(
+        type = "sub",
+        property = "sid",
+        pending = pendingSubtitleSelection,
+        usePendingSelection = usePendingTrackSelections,
+        externalSubtitlesSnapshot = expectedSubtitleState.uris,
+        mpvPathToUriLookup = mpvPathLookup,
+      )
+    val secondarySubtitleSelection =
+      captureMpvTrackSelection(
+        type = "sub",
+        property = "secondary-sid",
+        pending = pendingSecondarySubtitleSelection,
+        usePendingSelection = usePendingTrackSelections,
+        externalSubtitlesSnapshot = expectedSubtitleState.uris,
+        mpvPathToUriLookup = mpvPathLookup,
+      )
+    val afterState = PlaybackSession.state.value
+    if (
+      afterState.generation != expectedGeneration ||
+      afterState.activeGeneration != expectedActiveGeneration ||
+      !viewModel.isExternalSubtitleStateStable(expectedSubtitleState.revision)
+    ) {
+      return null
+    }
+    return PlaybackStateSnapshot(
+      mediaIdentifier = saveIdentifier,
+      mediaTitle = mediaTitle,
+      recentlyPlayedUri = recentlyPlayedUri,
+      currentPosition = mpvPosition ?: fallbackPosition,
+      duration = duration,
+      isPositionRestorePending = restorePending,
+      positionIsKnown = mpvPosition != null,
+      externalSubtitlesAreKnown = mpvPosition != null,
+      mpvSettingsAreKnown =
+        listOf(sid, secondarySid, aid, subDelay, subSpeed, audioDelay)
+          .all { it != null },
+      playbackSettingsAreKnown = speed != null && zoom != null,
+      playbackSpeed = speed ?: DEFAULT_PLAYBACK_SPEED,
+      videoZoom = zoom?.toFloat() ?: fallbackVideoZoom,
+      videoAspect = videoAspect,
+      customAspectRatio = customAspectRatio,
+      sid = sid ?: -1,
+      secondarySid = secondarySid ?: -1,
+      subDelayMs = ((subDelay ?: 0.0) * MILLISECONDS_TO_SECONDS).toInt(),
+      secondarySubDelayMs = secondarySubDelay?.let { (it * MILLISECONDS_TO_SECONDS).toInt() },
+      subSpeed = subSpeed ?: DEFAULT_SUB_SPEED,
+      secondarySubSpeed = secondarySubSpeed,
+      aid = aid ?: -1,
+      audioDelayMs = ((audioDelay ?: 0.0) * MILLISECONDS_TO_SECONDS).toInt(),
+      externalSubtitles = expectedSubtitleState.uris.joinToString("|"),
+      audioSelection = audioSelection,
+      subtitleSelection = subtitleSelection,
+      secondarySubtitleSelection = secondarySubtitleSelection,
+      isAudioPlayback = isAudioPlayback,
+      captureSequence = captureSequence,
     )
-    watchStatsLastRecordAtMs = nowMs
   }
 
   private fun capturePlaybackStateSnapshot(mediaTitle: String): PlaybackStateSnapshot? {
@@ -7789,9 +8245,9 @@ class PlayerActivity :
         ?.originalUri
         ?.takeIf { it.isNotBlank() }
 
-    val nativeSnapshot = nativeEngineOrNull()?.snapshot?.value
     val nativeEngineActive = activeEngineMode == PlaybackEngineMode.NATIVE
-    val nativeResumePositionMs = nativeEngineOrNull()?.positionForPersistenceMs()
+    val nativeSnapshot = if (nativeEngineActive) nativeEngineOrNull()?.snapshot?.value else null
+    val nativeResumePositionMs = if (nativeEngineActive) nativeEngineOrNull()?.positionForPersistenceMs() else null
     val nativePositionIsKnown = nativeEngineActive && nativeResumePositionMs != null &&
       NativePositionPersistencePolicy.isPositionKnown(
         hasCurrentMediaItem = nativeEngineOrNull()?.currentPlayer?.currentMediaItem != null,
@@ -7799,7 +8255,12 @@ class PlayerActivity :
         hasEstablishedPlaybackPosition = nativeEngineOrNull()?.hasEstablishedPlaybackPosition == true,
       )
     val liveNativePositionMs = nativeResumePositionMs ?: 0L
-    val liveNativeDurationMs = nativeEngineOrNull()?.currentPlayer?.duration?.takeIf { it != C.TIME_UNSET }?.coerceAtLeast(0L) ?: 0L
+    val liveNativeDurationMs =
+      if (nativeEngineActive) {
+        nativeEngineOrNull()?.currentPlayer?.duration?.takeIf { it != C.TIME_UNSET }?.coerceAtLeast(0L) ?: 0L
+      } else {
+        0L
+      }
     val mpvPosition = if (nativeEngineActive) null else readMpvIntSecondsOrNull("time-pos")
     fun mpvDouble(property: String): Double? =
       if (nativeEngineActive) null else runCatching { PlaybackSession.getPropertyDouble(property) }.getOrNull()
@@ -7874,7 +8335,11 @@ class PlayerActivity :
   )
 
   /** Read the owning renderer, not the last UI/other-engine track snapshot. */
-  private fun readSharedMpvTracks(type: String): List<SharedMpvTrack>? = runCatching {
+  private fun readSharedMpvTracks(
+    type: String,
+    externalSubtitlesSnapshot: List<String> = viewModel.externalSubtitles,
+    mpvPathToUriLookup: (String) -> String? = viewModel::originalSubtitleUriForMpvPath,
+  ): List<SharedMpvTrack>? = runCatching {
     val count = PlaybackSession.getPropertyInt("track-list/count") ?: return@runCatching null
     (0 until count).mapNotNull { index ->
       val prefix = "track-list/$index"
@@ -7890,7 +8355,7 @@ class PlayerActivity :
           externalUri = PlaybackSession.getPropertyString("$prefix/external-filename")?.takeIf { it.isNotBlank() }
             ?.let { raw ->
               // MPV may expose an fd/path for the same external URI stored by Native.
-              viewModel.originalSubtitleUriForMpvPath(raw) ?: viewModel.externalSubtitles.firstOrNull { uri ->
+              mpvPathToUriLookup(raw) ?: externalSubtitlesSnapshot.firstOrNull { uri ->
                 uri == raw || Uri.parse(uri).path == raw
               } ?: raw
             },
@@ -7900,11 +8365,18 @@ class PlayerActivity :
     }
   }.getOrNull()
 
-  private fun captureMpvTrackSelection(type: String, property: String, pending: String?): String? {
-    if (pendingSharedTrackMediaId == activeSaveMediaIdentifier &&
-      PlaybackSession.isCurrentGeneration(pendingSharedTrackGeneration) && pending != null
-    ) return pending
-    val tracks = readSharedMpvTracks(type) ?: return null
+  private fun captureMpvTrackSelection(
+    type: String,
+    property: String,
+    pending: String?,
+    usePendingSelection: Boolean =
+      pendingSharedTrackMediaId == activeSaveMediaIdentifier &&
+        PlaybackSession.isCurrentGeneration(pendingSharedTrackGeneration),
+    externalSubtitlesSnapshot: List<String> = viewModel.externalSubtitles,
+    mpvPathToUriLookup: (String) -> String? = viewModel::originalSubtitleUriForMpvPath,
+  ): String? {
+    if (usePendingSelection && pending != null) return pending
+    val tracks = readSharedMpvTracks(type, externalSubtitlesSnapshot, mpvPathToUriLookup) ?: return null
     if (tracks.isEmpty()) return null // Opening/teardown is unknown, not an explicit Off choice.
     val selected = PlaybackSession.getPropertyString(property) ?: return null
     val selection = if (selected == "no") SharedTrackSelection.Disabled else {
@@ -9783,6 +10255,16 @@ class PlayerActivity :
     keyCode: Int,
     event: KeyEvent?,
   ): Boolean {
+    if (
+      !PlayerKeyInputPolicy.canHandleKeyEvent(
+        hostAttached = viewModelHostAttached,
+        initializationComplete = playerInitializationComplete,
+        isFinishing = isFinishing,
+        isDestroyed = isDestroyed,
+      )
+    ) {
+      return super.onKeyDown(keyCode, event)
+    }
     val isTrackSheetOpen =
       viewModel.sheetShown.value == Sheets.SubtitleTracks ||
         viewModel.sheetShown.value == Sheets.AudioTracks
@@ -9794,6 +10276,15 @@ class PlayerActivity :
         it.isShiftPressed || it.isCtrlPressed || it.isAltPressed || it.isMetaPressed
       }
     val hasModifiers = modifierEvent != null
+    if (
+      PlayerKeyInputPolicy.shouldIgnoreRepeatedKey(
+        keyCode = keyCode,
+        repeatCount = event?.repeatCount ?: 0,
+        hasModifiers = hasModifiers,
+      )
+    ) {
+      return true
+    }
 
     when (keyCode) {
       KeyEvent.KEYCODE_DPAD_UP -> {
@@ -9934,6 +10425,16 @@ class PlayerActivity :
     keyCode: Int,
     event: KeyEvent?,
   ): Boolean {
+    if (
+      !PlayerKeyInputPolicy.canHandleKeyEvent(
+        hostAttached = viewModelHostAttached,
+        initializationComplete = playerInitializationComplete,
+        isFinishing = isFinishing,
+        isDestroyed = isDestroyed,
+      )
+    ) {
+      return super.onKeyUp(keyCode, event)
+    }
     event?.let {
       if (player.onKey(it)) return true
     }
@@ -10926,30 +11427,100 @@ class PlayerActivity :
           delay(150)
           val generatedThumbnail =
             withContext(Dispatchers.IO) {
-              app.infinity.mpvz.domain.thumbnail.EmbeddedArtworkResolver.decodeArtworkUri(
-                this@PlayerActivity,
-                currentQueueItem?.artworkUri,
-              ) ?: (if (!audioArtwork) runCatching { PlaybackSession.grabThumbnail(480) }.getOrNull() else null) ?: runCatching {
-                val uriStr = artworkPlayableUri
+              val itemArtworkUri = currentQueueItem?.artworkUri
+              val sharedAlbumArt =
+                app.infinity.mpvz.domain.thumbnail.MusicArtworkPolicy.isSharedMediaStoreAlbumArtUri(itemArtworkUri)
+              val explicitArt =
+                if (!sharedAlbumArt) {
+                  app.infinity.mpvz.domain.thumbnail.EmbeddedArtworkResolver.decodeArtworkUri(
+                    this@PlayerActivity,
+                    itemArtworkUri,
+                  )
+                } else {
+                  null
+                }
+              explicitArt ?: (if (!audioArtwork) runCatching { PlaybackSession.grabThumbnail(480) }.getOrNull() else null) ?: runCatching {
+                val uriStr =
+                  app.infinity.mpvz.domain.thumbnail.MusicArtworkPolicy.selectDurableTrackSource(
+                    durableMediaUri,
+                    currentQueueItem?.favoritePath,
+                    artworkPlayableUri,
+                  )
                 if (!uriStr.isNullOrBlank()) {
                   val parsedUri = Uri.parse(uriStr)
                   val cleanPath =
-                    when (parsedUri.scheme) {
+                    currentQueueItem?.favoritePath?.takeIf {
+                      it.isNotBlank() &&
+                        !app.infinity.mpvz.domain.thumbnail.MusicArtworkPolicy.isEphemeralFdUri(it) &&
+                        !app.infinity.mpvz.domain.thumbnail.MusicArtworkPolicy.isRemoteArtworkUrl(it) &&
+                        !it.startsWith("content://", ignoreCase = true)
+                    } ?: when (parsedUri.scheme) {
                       null, "file" -> parsedUri.path ?: uriStr
                       "content" -> null
                       // Probing a remote/proxied URL opens a second upstream stream that competes
                       // with live playback and audibly stalls it during Mini Player handoffs.
-                      else -> return@runCatching null
+                      else -> {
+                        return@runCatching if (sharedAlbumArt) {
+                          app.infinity.mpvz.domain.thumbnail.EmbeddedArtworkResolver.decodeArtworkUri(
+                            this@PlayerActivity,
+                            itemArtworkUri,
+                          )
+                        } else {
+                          null
+                        }
+                      }
                     }
                   val retriever = android.media.MediaMetadataRetriever()
-                  if (cleanPath != null) {
-                    retriever.setDataSource(cleanPath)
-                  } else {
-                    retriever.setDataSource(this@PlayerActivity, parsedUri)
+                  try {
+                    val dataSourceReady =
+                      app.infinity.mpvz.domain.thumbnail.EmbeddedArtworkResolver.setRetrieverDataSource(
+                        context = this@PlayerActivity,
+                        retriever = retriever,
+                        trackPath = cleanPath,
+                        trackUri = parsedUri,
+                      )
+                    val retrieverAlbum =
+                      if (dataSourceReady) {
+                        retriever.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_ALBUM)
+                      } else {
+                        null
+                      }
+                    val allowSharedFallback =
+                      !dataSourceReady ||
+                        app.infinity.mpvz.domain.thumbnail.MusicArtworkPolicy.shouldAllowSharedAlbumArtFallback(
+                          albumTitle = retrieverAlbum,
+                          parentFolderName = app.infinity.mpvz.domain.thumbnail.MusicArtworkPolicy.parentFolderName(cleanPath),
+                        )
+                    val embeddedPicture =
+                      (if (dataSourceReady) retriever.embeddedPicture else null)?.takeIf { it.isNotEmpty() }
+                        ?: app.infinity.mpvz.domain.thumbnail.EmbeddedArtworkResolver.extractDirectEmbeddedPicture(
+                          context = this@PlayerActivity,
+                          trackPath = cleanPath,
+                          trackUri = parsedUri,
+                        )
+                    val art =
+                      app.infinity.mpvz.domain.thumbnail.EmbeddedArtworkResolver.decodeEmbeddedArtwork(
+                        videoPath = cleanPath,
+                        retriever = retriever,
+                        embeddedPicture = embeddedPicture,
+                        allowFolderSidecar = true,
+                      )
+                    art ?: if (sharedAlbumArt && allowSharedFallback) {
+                      app.infinity.mpvz.domain.thumbnail.EmbeddedArtworkResolver.decodeArtworkUri(
+                        this@PlayerActivity,
+                        itemArtworkUri,
+                      )
+                    } else {
+                      null
+                    }
+                  } finally {
+                    runCatching { retriever.release() }
                   }
-                  val art = app.infinity.mpvz.domain.thumbnail.EmbeddedArtworkResolver.decodeEmbeddedArtwork(cleanPath, retriever)
-                  retriever.release()
-                  art
+                } else if (sharedAlbumArt) {
+                  app.infinity.mpvz.domain.thumbnail.EmbeddedArtworkResolver.decodeArtworkUri(
+                    this@PlayerActivity,
+                    itemArtworkUri,
+                  )
                 } else {
                   null
                 }
@@ -11369,6 +11940,7 @@ class PlayerActivity :
     )
     PlaybackSession.setRepeatMode(viewModel.repeatMode.value)
     PlaybackSession.setShuffleEnabled(viewModel.shuffleEnabled.value)
+    resolveLocalQueueArtwork()
   }
 
   private fun buildNetworkMediaIdentifier(
@@ -11895,10 +12467,12 @@ class PlayerActivity :
   }
 
   companion object {
+    private val JELLYFIN_REPORT_SCOPE = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val MPV_ASSET_PREPARATION_LOCK = Any()
     private const val MPV_ASSET_PREPARATION_WAIT_TIMEOUT_MS = 5_000L
     private const val WATCH_STATS_TICK_SECONDS = 15L
     private const val WATCH_STATS_TICK_MS = WATCH_STATS_TICK_SECONDS * 1000L
+    private const val PERIODIC_CHECKPOINT_MIN_DELTA_SECONDS = 5
     @Volatile
     private var activeNativeCloseActivity: WeakReference<PlayerActivity>? = null
 
@@ -11966,6 +12540,7 @@ class PlayerActivity :
     private const val DEFERRED_MPV_ASSET_SYNC_DELAY_MS = 5_000L
     private const val MPV_ASSET_SYNC_PREFERENCES = "mpv_asset_sync"
     private const val USER_MPV_ASSET_SELECTION = "user_mpv_asset_selection_v1"
+    private const val USER_MPV_ASSET_SCRIPTS = "user_mpv_asset_scripts_v1"
     private const val VIDEO_SESSION_INTENT_REQUEST_CODE = 1200
     private const val AUDIO_SESSION_INTENT_REQUEST_CODE = 1201
 

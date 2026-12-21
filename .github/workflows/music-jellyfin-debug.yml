@@ -65,7 +65,7 @@ jobs:
           "$ANDROID_HOME/build-tools/35.0.0/aapt2" dump badging "$apk" | grep -E "package:|native-code"
 
       - name: Upload private CI artifact for device testing
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: mpv-infinity-music-jellyfin-standard-arm64-debug-${{ github.sha }}
           path: |

@@ -9,12 +9,12 @@ package app.infinity.mpvz.ui.browser.music
 import android.content.ContentUris
 import android.content.Context
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.Build
 import android.provider.MediaStore
 import android.util.Log
+import app.infinity.mpvz.domain.thumbnail.MusicArtworkPolicy
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -194,31 +194,41 @@ object MusicLibraryScanner {
     val file = filePath.takeIf { it.isNotBlank() }?.let(::File)
     val queryUri = parsedUri?.takeIf { it.scheme.equals("content", ignoreCase = true) }
       ?: MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
+    val queryUsesMediaStoreAuthority =
+      MusicArtworkPolicy.isTrustedMediaStoreUri(queryUri.toString())
     val selection = if (queryUri == MediaStore.Audio.Media.EXTERNAL_CONTENT_URI) {
       "${MediaStore.Audio.Media.DATA} = ?"
     } else {
       null
     }
     val selectionArgs = if (selection == null) null else arrayOf(file?.absolutePath ?: path)
-    val projection = arrayOf(
-      MediaStore.Audio.Media._ID,
-      MediaStore.Audio.Media.TITLE,
-      MediaStore.Audio.Media.ARTIST,
-      MediaStore.Audio.Media.ALBUM,
-      MediaStore.Audio.Media.ALBUM_ID,
-      MediaStore.Audio.Media.DURATION,
-      MediaStore.Audio.Media.DATA,
-      MediaStore.Audio.Media.DATE_ADDED,
-      MediaStore.Audio.Media.TRACK,
-      MediaStore.Audio.Media.YEAR,
-      MediaStore.Audio.Media.SIZE,
-    )
+    val projection =
+      buildList {
+        add(MediaStore.Audio.Media._ID)
+        add(MediaStore.Audio.Media.TITLE)
+        add(MediaStore.Audio.Media.ARTIST)
+        add(MediaStore.Audio.Media.ALBUM)
+        add(MediaStore.Audio.Media.ALBUM_ID)
+        add(MediaStore.Audio.Media.DURATION)
+        if (queryUsesMediaStoreAuthority) {
+          add(MediaStore.Audio.Media.DATA)
+        }
+        add(MediaStore.Audio.Media.DATE_ADDED)
+        add(MediaStore.Audio.Media.TRACK)
+        add(MediaStore.Audio.Media.YEAR)
+        add(MediaStore.Audio.Media.SIZE)
+      }.toTypedArray()
 
     val indexedSong = runCatching {
       context.contentResolver.query(queryUri, projection, selection, selectionArgs, null)?.use { cursor ->
         if (!cursor.moveToFirst()) return@use null
         val id = cursor.getLong(cursor.getColumnIndexOrThrow(MediaStore.Audio.Media._ID))
-        val storedPath = cursor.getString(cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DATA)).orEmpty()
+        val storedPath =
+          if (queryUsesMediaStoreAuthority) {
+            cursor.getString(cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DATA)).orEmpty()
+          } else {
+            ""
+          }
         val albumId = cursor.getLong(cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.ALBUM_ID))
         val title = cursor.getString(cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.TITLE))
           ?.takeIf { it.isNotBlank() } ?: file?.nameWithoutExtension ?: fallbackTitle ?: "Unknown Track"
@@ -226,31 +236,51 @@ object MusicLibraryScanner {
           ?.takeIf { it.isNotBlank() && it != "<unknown>" } ?: "Unknown Artist"
         val album = cursor.getString(cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.ALBUM))
           ?.takeIf { it.isNotBlank() && it != "<unknown>" } ?: "Unknown Album"
-        val contentUri = ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, id)
+        val source =
+          MusicArtworkPolicy.resolveTrackSource(
+            queryUri = queryUri.toString(),
+            storedPath = storedPath,
+            fallbackPath = file?.absolutePath ?: path,
+          )
+        val contentUri =
+          if (source.mediaStoreBacked) {
+            ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, id)
+          } else {
+            queryUri
+          }
+        val effectiveAlbumId = if (source.mediaStoreBacked) albumId else 0L
         MusicSong(
           id = id,
           title = title,
           artist = artist,
           album = album,
-          albumId = albumId,
+          albumId = effectiveAlbumId,
           durationMs = cursor.getLong(cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DURATION)),
-          path = storedPath.ifBlank { file?.absolutePath ?: path },
+          path = source.path,
           uri = contentUri,
           dateAdded = cursor.getLong(cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DATE_ADDED)),
           trackNumber = cursor.getInt(cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.TRACK)),
           year = cursor.getInt(cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.YEAR)),
-          albumArtUri = albumId.takeIf { it > 0 }?.let { ContentUris.withAppendedId(ALBUM_ART_BASE_URI, it) },
+          albumArtUri = effectiveAlbumId.takeIf { it > 0 }?.let { ContentUris.withAppendedId(ALBUM_ART_BASE_URI, it) },
           size = cursor.getLong(cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.SIZE)),
         )
       }
     }.getOrNull()
     if (indexedSong != null) {
-      if (indexedSong.albumArtUri != null) return@withContext indexedSong
+      val existingArt = indexedSong.albumArtUri
+      if (existingArt != null && !MusicArtworkPolicy.isSharedMediaStoreAlbumArtUri(existingArt.toString())) {
+        return@withContext indexedSong
+      }
       val artworkUri = findArtworkUri(
         context = context,
         contentUri = indexedSong.uri,
-        path = indexedSong.path,
+        localTrackPath =
+          MusicArtworkPolicy.trustedLocalArtworkPath(
+            queryUri.toString(),
+            indexedSong.path,
+          ),
         albumId = indexedSong.albumId,
+        albumTitle = indexedSong.album,
       )
       return@withContext indexedSong.copy(albumArtUri = artworkUri)
     }
@@ -262,14 +292,22 @@ object MusicLibraryScanner {
         val title = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_TITLE)
           ?.takeIf { it.isNotBlank() } ?: fallbackTitle?.takeIf { it.isNotBlank() }
           ?: file.nameWithoutExtension
-        val artworkUri = findArtworkUri(context, Uri.fromFile(file), file.absolutePath, albumId = 0L)
+        val albumTitle = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUM)
+          ?.takeIf { it.isNotBlank() && it != "<unknown>" } ?: "Unknown Album"
+        val artworkUri =
+          findArtworkUri(
+            context,
+            Uri.fromFile(file),
+            localTrackPath = file.absolutePath,
+            albumId = 0L,
+            albumTitle = albumTitle,
+          )
         MusicSong(
           id = file.absolutePath.hashCode().toLong(),
           title = title,
           artist = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ARTIST)
             ?.takeIf { it.isNotBlank() && it != "<unknown>" } ?: "Unknown Artist",
-          album = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUM)
-            ?.takeIf { it.isNotBlank() && it != "<unknown>" } ?: "Unknown Album",
+          album = albumTitle,
           albumId = 0L,
           durationMs = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L,
           path = file.absolutePath,
@@ -304,35 +342,89 @@ object MusicLibraryScanner {
     }
   }
 
-  /** Prefer embedded/sidecar art because the legacy album-art provider is absent on many devices. */
+  /** Prefer embedded/sidecar art because the legacy album-art provider is absent or shared per folder. */
   private fun findArtworkUri(
     context: Context,
     contentUri: Uri,
-    path: String,
+    localTrackPath: String?,
     albumId: Long,
+    albumTitle: String? = null,
   ): Uri? {
     val embeddedBytes = runCatching {
-      MediaMetadataRetriever().use { retriever ->
-        if (path.isNotBlank() && File(path).canRead()) retriever.setDataSource(path)
-        else retriever.setDataSource(context, contentUri)
-        retriever.embeddedPicture
+      val retriever = MediaMetadataRetriever()
+      try {
+        val opened =
+          app.infinity.mpvz.domain.thumbnail.EmbeddedArtworkResolver.setRetrieverDataSource(
+            context = context,
+            retriever = retriever,
+            trackPath = localTrackPath,
+            trackUri = contentUri,
+          )
+        if (opened) retriever.embeddedPicture else null
+      } finally {
+        runCatching { retriever.release() }
       }
     }.getOrNull()?.takeIf { it.isNotEmpty() }
-    if (embeddedBytes != null) saveArtwork(context, embeddedBytes, "embedded:$path")?.let { return it }
+      ?: app.infinity.mpvz.domain.thumbnail.EmbeddedArtworkResolver.extractDirectEmbeddedPicture(
+        context = context,
+        trackPath = localTrackPath,
+        trackUri = contentUri,
+      )
+    if (embeddedBytes != null) {
+      val contentHash =
+        MessageDigest.getInstance("SHA-256")
+          .digest(embeddedBytes)
+          .take(16)
+          .joinToString("") { "%02x".format(it) }
+      saveArtwork(context, embeddedBytes, "embedded:$contentHash")?.let { return it }
+    }
 
-    app.infinity.mpvz.domain.thumbnail.EmbeddedArtworkResolver.decodeSidecar(path)?.let { bitmap ->
-      return try {
-        saveArtwork(context, bitmap, "sidecar:$path:${File(path).lastModified()}")
-      } finally {
-        bitmap.recycle()
+    val allowSharedFallback =
+      MusicArtworkPolicy.shouldAllowSharedAlbumArtFallback(
+        albumTitle = albumTitle,
+        parentFolderName = MusicArtworkPolicy.parentFolderName(localTrackPath),
+      )
+    if (localTrackPath != null) {
+      val trackLastModified = File(localTrackPath).lastModified()
+      app.infinity.mpvz.domain.thumbnail.EmbeddedArtworkResolver.resolveSidecar(
+        videoPath = localTrackPath,
+        allowFolderSidecar = true,
+      )?.let { sidecar ->
+        val bitmap = sidecar.bitmap ?: return@let
+        val sidecarPath = sidecar.sidecarPath ?: localTrackPath
+        val key =
+          MusicArtworkPolicy.sidecarArtworkCacheKey(
+            trackPath = localTrackPath,
+            trackLastModified = trackLastModified,
+            sidecarPath = sidecarPath,
+            sidecarLastModified = sidecar.sidecarLastModified,
+            sidecarLength = sidecar.sidecarLength,
+          )
+        return try {
+          saveArtwork(context, bitmap, key)
+        } finally {
+          bitmap.recycle()
+        }
       }
     }
 
+    if (!allowSharedFallback) return null
     return albumId.takeIf { it > 0 }?.let { ContentUris.withAppendedId(ALBUM_ART_BASE_URI, it) }
   }
 
+  private fun artworkFile(context: Context, key: String): File {
+    val digest = MessageDigest.getInstance("SHA-256")
+      .digest(key.toByteArray(Charsets.UTF_8))
+      .joinToString("") { "%02x".format(it) }
+    return File(context.filesDir, "music_artwork/$digest.jpg")
+  }
+
   private fun saveArtwork(context: Context, bytes: ByteArray, key: String): Uri? {
-    val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return null
+    val file = artworkFile(context, key)
+    if (file.isFile && file.length() > 0L) return Uri.fromFile(file)
+    val bitmap =
+      app.infinity.mpvz.domain.thumbnail.EmbeddedArtworkResolver.decodeArtworkBytes(bytes)
+        ?: return null
     return try {
       saveArtwork(context, bitmap, key)
     } finally {
@@ -341,10 +433,7 @@ object MusicLibraryScanner {
   }
 
   private fun saveArtwork(context: Context, bitmap: Bitmap, key: String): Uri? {
-    val digest = MessageDigest.getInstance("SHA-256")
-      .digest(key.toByteArray(Charsets.UTF_8))
-      .joinToString("") { "%02x".format(it) }
-    val file = File(context.filesDir, "music_artwork/$digest.jpg")
+    val file = artworkFile(context, key)
     return runCatching {
       file.parentFile?.mkdirs()
       if (!file.isFile || file.length() == 0L) {
@@ -366,7 +455,9 @@ object MusicLibraryScanner {
             artist = firstSong.artist,
             songCount = albumSongs.size,
             year = albumSongs.maxOfOrNull { it.year } ?: 0,
-            albumArtUri = firstSong.albumArtUri
+            albumArtUri = firstSong.albumArtUri,
+            coverTrackUri = firstSong.uri,
+            coverTrackPath = firstSong.path,
           )
         }
         .sortedBy { it.title.lowercase() }

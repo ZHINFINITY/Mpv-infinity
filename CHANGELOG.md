@@ -1,5 +1,25 @@
 # Changelog
 
+## 3.0.0
+
+Player controls, playback speed and improvements.
+
+- Player controls: controls no longer vanish and stay hidden after opening a new video or tapping the screen. They show right away, come back on the first tap, and double-tap forward now shows its seek amount on new videos too.
+- Playback speed: the short freeze and stutter when switching to 2x speed is fixed on both engines. The Native engine re-anchors frame timing on speed change and skips redundant rebuilds, and the MPV engine no longer stalls on the old-speed audio buffer.
+- Decoder settings: the Vulkan HW+ warning is hidden on the Native engine (it does not need Vulkan), and the MPV engine shows a short "Enable Vulkan for HW+" toast instead of a long explanation.
+- Improvements: audio speed patches now carry the nominal playback speed, speed patch application is verified at build time, and the stats overlay contract test is updated.
+
+## 2.2.9
+
+Bug fixes and improvements.
+
+- Login: yt-dlp sign-in no longer crashes when the custom user agent contains pasted multi-line header text; the user agent is cleaned up before use.
+- Battery and heat: release builds no longer write continuous MPV Flow and Native player diagnostics; verbose logging is debug-only, and the statistics overlay still shows cadence data while it is open.
+- Volume and brightness overlay: the liquid-glass fill is stronger and more vivid (including above 100% volume and below 0% brightness), the pill glass look is refined, and the video stays visible behind the sliders while adjusting.
+- Music: embedded album art now shows for local audio files in the player, media controls and notification.
+- Lyrics: lyrics refresh when the track changes (including when starting music from the file manager) instead of staying stuck on the previous song.
+- Search: Jellyfin, Navidrome and library search bars and the server-address fields keep a consistent single-line height; the Navidrome search bar now opens below the status bar like the other tabs.
+
 ## 2.2.8
 
 Subtitles, translations, archive playback and player stability.

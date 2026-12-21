@@ -22,7 +22,7 @@ val activeAbis =
   }
 val includeMpvFlowMpvRuntime = requestedMpvFlowMpvRuntime && activeAbis == listOf("arm64-v8a")
 val universalOnlyDistributions = setOf("noVulkan")
-val releaseVersionCode = 267
+val releaseVersionCode = 269
 val versionCodeBandSize = 10_000
 val stableVersionCode = releaseVersionCode * versionCodeBandSize + (versionCodeBandSize - 1)
 val previewVersionCode =
@@ -50,7 +50,7 @@ android {
     // Stable occupies the top of its version band. Preview uses the next band's commit-count
     // offset, so Stable -> Preview -> newer Preview -> next Stable is always an Android upgrade.
     versionCode = stableVersionCode
-    versionName = "2.2.8"
+    versionName = "3.0.0"
 
     vectorDrawables {
       useSupportLibrary = true
@@ -271,7 +271,7 @@ dependencies {
   testImplementation("junit:junit:4.13.2")
   testImplementation(platform(libs.androidx.compose.bom))
   testImplementation("androidx.compose.ui:ui-test-junit4")
-  testImplementation("org.robolectric:robolectric:4.16.1")
+  testImplementation("org.robolectric:robolectric:4.18.1")
   testImplementation("androidx.media3:media3-test-utils:${libs.versions.media3.get()}")
   testImplementation("androidx.media3:media3-test-utils-robolectric:${libs.versions.media3.get()}")
   testImplementation("com.squareup.okhttp3:mockwebserver:${libs.versions.okhttp.get()}")

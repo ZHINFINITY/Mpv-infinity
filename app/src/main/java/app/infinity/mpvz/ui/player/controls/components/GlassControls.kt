@@ -586,7 +586,7 @@ private fun Modifier.glassTrackOptics(opacity: Float, highlight: Float, radius: 
 }
 
 @Composable
-fun Modifier.playerGlassPane(enabled: Boolean, opacity: Float? = null, highlight: Float? = null, cornerRadius: Dp = 20.dp): Modifier {
+fun Modifier.playerGlassPane(enabled: Boolean, opacity: Float? = null, highlight: Float? = null, cornerRadius: Dp = 20.dp, drawRim: Boolean = true): Modifier {
   val shape = remember(cornerRadius) {
     if (cornerRadius.value >= 999f) CircleShape else RoundedCornerShape(cornerRadius)
   }
@@ -606,8 +606,9 @@ fun Modifier.playerGlassPane(enabled: Boolean, opacity: Float? = null, highlight
   if (on && frame != null && LocalLensGlassEnabled.current && app.infinity.mpvz.ui.theme.lens.VideoLensPolicy.isLensChip(cornerRadius.value)) {
     return clipped.videoLensChip(frame, cornerRadius.value,
       app.infinity.mpvz.ui.theme.GlassSurfacePolicy.opacity(opacity ?: preferredOpacity),
-      app.infinity.mpvz.ui.theme.GlassSurfacePolicy.highlight(highlight ?: preferredHighlight))
+      app.infinity.mpvz.ui.theme.GlassSurfacePolicy.highlight(highlight ?: preferredHighlight),
+      drawRim = drawRim)
   }
   return clipped.liquidGlassPane(on, opacity ?: preferredOpacity,
-    highlight ?: preferredHighlight, cornerRadius, thickSurface = true)
+    highlight ?: preferredHighlight, cornerRadius, drawRim = drawRim, thickSurface = true)
 }

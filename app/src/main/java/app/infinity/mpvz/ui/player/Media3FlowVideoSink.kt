@@ -922,7 +922,40 @@ class Media3FlowVideoSink(
   }
 
   override fun setPlaybackSpeed(speed: Float) {
-    if (speed.isFinite() && speed > 0f) playbackSpeed = speed
+    if (!speed.isFinite() || speed <= 0f) return
+    val previousSpeed = playbackSpeed
+    if (!Media3FlowCadence.shouldReanchorCadenceForSpeedChange(previousSpeed, speed)) return
+    val nowElapsedUs = SystemClock.elapsedRealtimeNanos() / 1_000L
+    val prevClock = playbackClock
+    val anchoredPositionUs =
+      Media3FlowCadence.projectClockPositionUs(
+        clockPositionUs = prevClock.positionUs,
+        clockElapsedUs = prevClock.elapsedRealtimeUs,
+        nowElapsedUs = nowElapsedUs,
+        speed = previousSpeed,
+        running = running,
+      )
+    if (anchoredPositionUs != null) {
+      playbackClock = PlaybackClock(anchoredPositionUs, nowElapsedUs)
+    }
+    playbackSpeed = speed
+    if (!initialized || disposed) return
+    glHandler.post {
+      if (disposed) return@post
+      // Output ticks are indexed as (positionUs - originPtsUs) * targetFps / speed.
+      // Without re-anchoring on speed increase (e.g. 1x -> 2x), tick halves below
+      // lastOutputTick and renderAtPosition drops every frame until media time doubles.
+      if (originPtsUs != C.TIME_UNSET) {
+        val anchorPtsUs =
+          lastRenderedPtsUs.takeIf { it != C.TIME_UNSET }
+            ?: anchoredPositionUs
+            ?: latestPositionUs.takeIf { it != C.TIME_UNSET }
+            ?: sourceFrames.lastOrNull()?.ptsUs
+            ?: originPtsUs
+        originPtsUs = anchorPtsUs
+      }
+      lastOutputTick = -1L
+    }
   }
 
   fun setVideoAspect(aspect: VideoAspect) {
@@ -3804,7 +3837,7 @@ class Media3FlowVideoSink(
       )
       return 0
     }
-    GLES20.glShaderSource(shader, source)
+    GLES20.glShaderSource(shader, normalizeShaderSource(source))
     GLES20.glCompileShader(shader)
     val status = IntArray(1)
     GLES20.glGetShaderiv(shader, GLES20.GL_COMPILE_STATUS, status, 0)
@@ -4248,7 +4281,9 @@ class Media3FlowVideoSink(
       BuildConfig.MPV_SUPPORTS_VULKAN && Build.VERSION.SDK_INT >= 26 &&
         context.packageManager.hasSystemFeature("android.hardware.vulkan.version")
 
-    private const val COPY_VERTEX_SHADER = """
+    internal fun normalizeShaderSource(source: String): String = source.trimIndent().trimStart()
+
+    internal val COPY_VERTEX_SHADER = """
       #version 300 es
       layout(location = 0) in vec2 aPosition;
       out vec2 vUv;
@@ -4256,9 +4291,9 @@ class Media3FlowVideoSink(
         vUv = aPosition * 0.5 + 0.5;
         gl_Position = vec4(aPosition, 0.0, 1.0);
       }
-    """
+    """.trimIndent()
 
-    private const val COPY_EXTERNAL_FRAGMENT_SHADER = """
+    internal val COPY_EXTERNAL_FRAGMENT_SHADER = """
       #version 300 es
       #extension GL_OES_EGL_image_external_essl3 : require
       precision highp float;
@@ -4323,9 +4358,9 @@ class Media3FlowVideoSink(
           outColor = source;
         }
       }
-    """
+    """.trimIndent()
 
-    private const val BLIT_FRAGMENT_SHADER = """
+    internal val BLIT_FRAGMENT_SHADER = """
       #version 300 es
       precision highp float;
       in vec2 vUv;
@@ -4341,7 +4376,7 @@ class Media3FlowVideoSink(
         else if (uRotationDegrees == 270) sourceUv = vec2(vUv.y, 1.0 - vUv.x);
         outColor = texture(uImage, uTextureOffset + sourceUv * uTextureScale);
       }
-    """
+    """.trimIndent()
 
 
   }

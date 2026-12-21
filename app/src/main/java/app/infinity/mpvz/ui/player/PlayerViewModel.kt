@@ -81,6 +81,7 @@ import app.infinity.mpvz.ui.player.controls.components.sheets.EqualizerState
 import app.infinity.mpvz.ui.player.controls.components.sheets.activeFilters
 import app.infinity.mpvz.ui.player.controls.components.sheets.recommendedPreampDb
 import app.infinity.mpvz.ui.player.ytdlp.YtdlpManager
+import app.infinity.mpvz.ui.player.screenshot.ScreenshotMetadata
 import app.infinity.mpvz.ui.player.screenshot.ScreenshotSaver
 import app.infinity.mpvz.ui.player.screenshot.ScreenshotSettings
 import app.infinity.mpvz.ui.preferences.CustomButton
@@ -99,6 +100,7 @@ import `is`.xyz.mpv.FastThumbnails
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
@@ -141,7 +143,6 @@ import kotlin.math.roundToInt
 import kotlin.properties.ReadOnlyProperty
 import kotlin.random.Random
 import kotlin.reflect.KProperty
-import java.util.UUID
 import kotlinx.coroutines.CancellationException
 
 enum class AutoCropState {
@@ -151,13 +152,6 @@ enum class AutoCropState {
   NO_BARS,
   UNSUPPORTED,
   ERROR,
-}
-
-internal object CustomButtonScriptInstancePolicy {
-  private val processToken = UUID.randomUUID().toString()
-  private val instanceSequence = AtomicLong(0L)
-
-  fun versionToken(generation: Long): String = "$processToken-instance-$generation-${instanceSequence.incrementAndGet()}"
 }
 
 internal object CustomButtonScriptFilePolicy {
@@ -179,10 +173,10 @@ class PlayerViewModel(
 ) : ViewModel(),
   KoinComponent {
   private var hostReference = WeakReference<PlayerHost>(null)
-  private val host: PlayerHost
-    get() = checkNotNull(hostReference.get()) { "Player host is not attached" }
+  private val hostOrNull: PlayerHost?
+    get() = hostReference.get()
 
-  fun minimizeToMiniPlayer(): Boolean = hostReference.get()?.minimizeToMiniPlayer() == true
+  fun minimizeToMiniPlayer(): Boolean = hostOrNull?.minimizeToMiniPlayer() == true
 
   fun attachHost(host: PlayerHost) {
     hostReference = WeakReference(host)
@@ -896,7 +890,7 @@ class PlayerViewModel(
       val selectedAudio = pairedYtdlTrack(track, TrackNode::isAudio)
         ?: allTracks.value.firstOrNull { candidate -> candidate.isAudio && candidate.isSelected }
       val selector = buildYtdlFormatSelector(videoTrack = track, audioTrack = selectedAudio)
-      if (selector != null && host.reloadCurrentYtdlFormat(selector)) return
+      if (selector != null && hostOrNull?.reloadCurrentYtdlFormat(selector) == true) return
     }
 
     val selectedProgramIds = track.effectiveProgramIds.toSet()
@@ -930,7 +924,7 @@ class PlayerViewModel(
       val selectedVideo = pairedYtdlTrack(track, TrackNode::isVideo)
         ?: allTracks.value.firstOrNull { candidate -> candidate.isVideo && candidate.isSelected }
       val selector = buildYtdlFormatSelector(videoTrack = selectedVideo, audioTrack = track)
-      if (selector != null && host.reloadCurrentYtdlFormat(selector)) return
+      if (selector != null && hostOrNull?.reloadCurrentYtdlFormat(selector) == true) return
     }
 
     setTrackSelectionId("aid", track.id)
@@ -1074,6 +1068,7 @@ class PlayerViewModel(
   val equalizerState = MutableStateFlow(restoreEqualizerState())
   private val audioEqualizerManager = AudioEqualizerManager()
   private var equalizerMpvDebounceJob: Job? = null
+  private var lastAppliedAppAfFilters: List<String> = emptyList()
 
   private fun restoreEqualizerState(): EqualizerState =
     EqualizerState(
@@ -1119,15 +1114,39 @@ class PlayerViewModel(
   val lyricsUiState = MutableStateFlow(LyricsUiState())
 
   private data class LyricsLoadRequest(
+    val generation: Long,
+    val rawPath: String,
     val path: String,
     val title: String,
     val artist: String,
     val durationSeconds: Int,
   )
 
+  private data class PendingOnlineLyricsRequest(
+    val operationId: Long,
+    val generation: Long,
+    val rawPath: String,
+  )
+
+  private data class PendingLyricsTranslation(
+    val displayedEpoch: Long,
+    val translateOpId: Long,
+    val expectedGeneration: Long,
+    val path: String,
+    val targetLang: String,
+    val baseLyrics: app.infinity.mpvz.domain.lyrics.Lyrics,
+  )
+
+  private val lyricsOperationLock = Any()
+  private var lyricsOperationId: Long = 0L
+  private var displayedLyricsEpoch: Long = 0L
+  private var lyricsTranslateOperationId: Long = 0L
   private var lyricsLoadJob: Job? = null
   private var lyricsTranslateJob: Job? = null
   private var lastLyricsLoadRequest: LyricsLoadRequest? = null
+  private var pendingOnlineLyricsRequest: PendingOnlineLyricsRequest? = null
+  private var activeLyricsCacheKey: Pair<String, String>? = null
+  private var displayedLyricsTrack: Pair<Long, String>? = null
 
   fun setEqualizerEnabled(enabled: Boolean) {
     equalizerState.value = equalizerState.value.copy(isEnabled = enabled)
@@ -1185,9 +1204,141 @@ class PlayerViewModel(
     }
   }
 
+  private fun matchingLoadedLyricsItem(rawPath: String): PlaybackItem? {
+    val target = PlaybackSession.state.value.loadedPlaybackTarget
+    val candidateItem = target?.item ?: PlaybackSession.queue.value.currentItem ?: return null
+    return candidateItem.takeIf { item ->
+      app.infinity.mpvz.utils.media.isLoadedMediaPathMatchingPlaybackItem(
+        rawPath = rawPath,
+        loadedPlayableUri = target?.playableUri,
+        itemPlayableUri = item.playableUri,
+        itemOriginalUri = item.originalUri,
+        itemFavoritePath = item.favoritePath,
+      )
+    }
+  }
+
+  private fun resolveDurableLyricsMediaPath(rawPath: String): String {
+    val target = PlaybackSession.state.value.loadedPlaybackTarget
+    val candidateItem = target?.item ?: PlaybackSession.queue.value.currentItem
+    return app.infinity.mpvz.utils.media.selectDurableLyricsMediaPathForLoadedTrack(
+      rawPath = rawPath,
+      loadedPlayableUri = target?.playableUri,
+      itemPlayableUri = candidateItem?.playableUri,
+      itemOriginalUri = candidateItem?.originalUri,
+      itemFavoritePath = candidateItem?.favoritePath,
+    )
+  }
+
+  private fun registerAndStartLyricsLoad(
+    opId: Long,
+    block: suspend CoroutineScope.() -> Unit,
+  ) {
+    val job =
+      viewModelScope.launch(
+        context = Dispatchers.IO,
+        start = CoroutineStart.LAZY,
+        block = block,
+      )
+    val registered =
+      synchronized(lyricsOperationLock) {
+        if (lyricsOperationId == opId) {
+          lyricsLoadJob = job
+          true
+        } else {
+          false
+        }
+      }
+    if (registered) {
+      job.start()
+    } else {
+      job.cancel()
+    }
+  }
+
+  private fun isLyricsTrackRequestCurrent(
+    expectedRawPath: String,
+    expectedGeneration: Long,
+    expectedOpId: Long,
+  ): Boolean {
+    if (PlaybackSession.state.value.generation != expectedGeneration) return false
+    val currentPath =
+      PlaybackSession.getPropertyString("path")
+        ?: PlaybackSession.getPropertyString("stream-open-filename")
+    if (currentPath != expectedRawPath) return false
+    return synchronized(lyricsOperationLock) { lyricsOperationId == expectedOpId }
+  }
+
+  private fun abortLyricsLoadIfStillOwnerLocked(
+    opId: Long,
+    rawPath: String,
+    request: LyricsLoadRequest? = null,
+  ) {
+    if (lyricsOperationId != opId) return
+    if (pendingOnlineLyricsRequest?.operationId == opId) {
+      pendingOnlineLyricsRequest = null
+    }
+    if (request != null) {
+      if (lastLyricsLoadRequest == request) {
+        lastLyricsLoadRequest = null
+      }
+    } else if (lastLyricsLoadRequest?.rawPath == rawPath) {
+      lastLyricsLoadRequest = null
+    }
+    lyricsUiState.value = lyricsUiState.value.copy(isLoading = false, isTranslating = false)
+  }
+
+  private fun clearLyricsForTrackChange() {
+    synchronized(lyricsOperationLock) {
+      lyricsOperationId++
+      displayedLyricsEpoch++
+      lyricsTranslateOperationId++
+      lyricsLoadJob?.cancel()
+      lyricsLoadJob = null
+      lyricsTranslateJob?.cancel()
+      lyricsTranslateJob = null
+      lastLyricsLoadRequest = null
+      pendingOnlineLyricsRequest = null
+      activeLyricsCacheKey = null
+      displayedLyricsTrack = null
+      val current = lyricsUiState.value
+      lyricsUiState.value =
+        LyricsUiState(
+          targetLanguage = current.targetLanguage,
+          preferredProvider = current.preferredProvider,
+        )
+    }
+  }
+
   fun loadLyricsForCurrentTrack(forceRefresh: Boolean = false) {
-    val path = PlaybackSession.getPropertyString("path") ?: PlaybackSession.getPropertyString("stream-open-filename") ?: return
-    if (path.isBlank()) return
+    val expectedGeneration = PlaybackSession.state.value.generation
+    val rawPath = PlaybackSession.getPropertyString("path") ?: PlaybackSession.getPropertyString("stream-open-filename") ?: return
+    if (rawPath.isBlank()) return
+
+    val matchingQueueItem = matchingLoadedLyricsItem(rawPath)
+    val isAudioTrack = isAudioOnly.value || matchingQueueItem?.isDefinitelyAudioOnly() == true
+    if (!forceRefresh && !isAudioTrack) {
+      synchronized(lyricsOperationLock) {
+        // A manual ONLINE lookup for this track has no track-load request and clears the
+        // displayed owner, so keep it owned while it is still pending instead of cancelling it.
+        val pendingOnlineForCurrentTrack =
+          pendingOnlineLyricsRequest?.let {
+            it.operationId == lyricsOperationId &&
+              it.generation == expectedGeneration &&
+              it.rawPath == rawPath
+          } == true
+        val belongsToCurrentTrack =
+          pendingOnlineForCurrentTrack ||
+            (lastLyricsLoadRequest?.rawPath == rawPath && lastLyricsLoadRequest?.generation == expectedGeneration) ||
+            displayedLyricsTrack == (expectedGeneration to rawPath)
+        if (!belongsToCurrentTrack) {
+          clearLyricsForTrackChange()
+        }
+      }
+      return
+    }
+
+    val durablePath = resolveDurableLyricsMediaPath(rawPath)
 
     val title = currentMediaTitle.takeIf { it.isNotBlank() }
       ?: PlaybackSession.getPropertyString("metadata/by-key/Title")
@@ -1200,81 +1351,215 @@ class PlayerViewModel(
       ?: ""
 
     val duration = PlaybackSession.getPropertyInt("duration") ?: 0
-    val request = LyricsLoadRequest(path, title, artist, duration)
-    if (!forceRefresh && request == lastLyricsLoadRequest) return
-    lastLyricsLoadRequest = request
+    if (PlaybackSession.state.value.generation != expectedGeneration) return
+    val request = LyricsLoadRequest(expectedGeneration, rawPath, durablePath, title, artist, duration)
+    val opId =
+      synchronized(lyricsOperationLock) {
+        if (PlaybackSession.state.value.generation != expectedGeneration) return
+        if (!forceRefresh && request == lastLyricsLoadRequest) return
+        val nextOpId = ++lyricsOperationId
+        pendingOnlineLyricsRequest = null
+        lyricsTranslateOperationId++
+        lastLyricsLoadRequest = request
+        val current = lyricsUiState.value
+        val isNewTrack = displayedLyricsTrack != (expectedGeneration to rawPath)
+        if (isNewTrack) {
+          displayedLyricsEpoch++
+          displayedLyricsTrack = null
+          activeLyricsCacheKey = null
+          lyricsUiState.value =
+            LyricsUiState(
+              isLoading = true,
+              targetLanguage = current.targetLanguage,
+              preferredProvider = current.preferredProvider,
+            )
+        } else {
+          lyricsUiState.value =
+            current.copy(
+              isLoading = true,
+              isTranslating = false,
+              isTranslationActive = false,
+              errorMessage = null,
+              syncOffsetMs = 0,
+            )
+        }
+        // Cancel any in-flight lyrics load/translate for the previous track, otherwise a slow
+        // fetch for the old song can resolve after the new song's fetch and overwrite it with
+        // stale (previous track's) lyrics.
+        lyricsLoadJob?.cancel()
+        lyricsLoadJob = null
+        lyricsTranslateJob?.cancel()
+        lyricsTranslateJob = null
+        nextOpId
+      }
 
-    lyricsUiState.value = lyricsUiState.value.copy(isLoading = true, errorMessage = null, syncOffsetMs = 0)
-
-    // Cancel any in-flight lyrics load/translate for the previous track, otherwise a slow
-    // fetch for the old song can resolve after the new song's fetch and overwrite it with
-    // stale (previous track's) lyrics.
-    lyricsLoadJob?.cancel()
-    lyricsTranslateJob?.cancel()
-
-    lyricsLoadJob = viewModelScope.launch(Dispatchers.IO) {
+    registerAndStartLyricsLoad(opId) {
       val result = lyricsRepository.loadLyricsForTrack(
-        mediaPath = path,
+        mediaPath = durablePath,
         title = title,
         artist = artist,
         durationSeconds = duration,
         forceRefresh = forceRefresh,
+        isRequestCurrent = {
+          isLyricsTrackRequestCurrent(
+            expectedRawPath = rawPath,
+            expectedGeneration = expectedGeneration,
+            expectedOpId = opId,
+          )
+        },
       )
 
       // The track may have changed again while this fetch was in-flight; only apply the
-      // result if we're still on the same track (extra guard on top of job cancellation).
+      // result if this operation still owns the active lyrics load and the track matches.
       val stillCurrentPath = PlaybackSession.getPropertyString("path")
         ?: PlaybackSession.getPropertyString("stream-open-filename")
-      if (stillCurrentPath != path) return@launch
+      if (stillCurrentPath != rawPath || PlaybackSession.state.value.generation != expectedGeneration) {
+        synchronized(lyricsOperationLock) {
+          abortLyricsLoadIfStillOwnerLocked(opId = opId, rawPath = rawPath, request = request)
+        }
+        return@registerAndStartLyricsLoad
+      }
 
-      val activeIndex = app.infinity.mpvz.utils.media.LyricsUtils.getActiveLineIndex(
-        syncedLines = result.activeLyrics?.synced,
-        positionMs = (precisePosition.value * 1000).toLong(),
-        offsetMs = 0,
-      )
       val autoTranslate = audioPreferences.lyricsAutoTranslate.get()
       val defaultTargetLang = audioPreferences.lyricsTargetLanguage.get().ifBlank { "en" }
 
-      lyricsUiState.value = lyricsUiState.value.copy(
-        isLoading = false,
-        isTranslationActive = false,
-        targetLanguage = defaultTargetLang,
-        lyrics = result.activeLyrics,
-        originalLyrics = result.activeLyrics,
-        embeddedLyrics = result.embeddedLyrics,
-        onlineLyrics = result.onlineLyrics,
-        activeLineIndex = activeIndex,
-        selectedSource = result.selectedSource,
-        availableSources = result.availableSources,
-        syncOffsetMs = 0,
-      )
+      val pendingTranslation =
+        synchronized(lyricsOperationLock) {
+          if (lyricsOperationId != opId) return@registerAndStartLyricsLoad
+          if (PlaybackSession.state.value.generation != expectedGeneration) {
+            abortLyricsLoadIfStillOwnerLocked(opId = opId, rawPath = rawPath, request = request)
+            return@registerAndStartLyricsLoad
+          }
+          val posMs = (precisePosition.value * 1000).toLong()
+          val activeLyrics = result.activeLyrics
+          val activeIndex = app.infinity.mpvz.utils.media.LyricsUtils.getActiveLineIndex(
+            syncedLines = activeLyrics?.synced,
+            positionMs = posMs,
+            offsetMs = 0,
+          )
+          val nextDisplayedEpoch = ++displayedLyricsEpoch
+          val nextTranslateOpId = ++lyricsTranslateOperationId
+          lyricsTranslateJob?.cancel()
+          lyricsTranslateJob = null
+          val willAutoTranslate = autoTranslate && activeLyrics?.synced?.isNotEmpty() == true
+          activeLyricsCacheKey = rawPath to durablePath
+          displayedLyricsTrack = expectedGeneration to rawPath
+          lyricsUiState.value = lyricsUiState.value.copy(
+            isLoading = false,
+            isTranslating = willAutoTranslate,
+            isTranslationActive = false,
+            targetLanguage = defaultTargetLang,
+            lyrics = activeLyrics,
+            originalLyrics = activeLyrics,
+            embeddedLyrics = result.embeddedLyrics,
+            onlineLyrics = result.onlineLyrics,
+            activeLineIndex = activeIndex,
+            selectedSource = result.selectedSource,
+            availableSources = result.availableSources,
+            syncOffsetMs = 0,
+            errorMessage = null,
+          )
+          if (willAutoTranslate && activeLyrics != null) {
+            PendingLyricsTranslation(
+              displayedEpoch = nextDisplayedEpoch,
+              translateOpId = nextTranslateOpId,
+              expectedGeneration = expectedGeneration,
+              path = rawPath,
+              targetLang = defaultTargetLang,
+              baseLyrics = activeLyrics,
+            )
+          } else {
+            null
+          }
+        }
 
-      val hasSynced = result.activeLyrics?.synced?.isNotEmpty() == true
-
-      if (autoTranslate && hasSynced) {
-        translateLyrics(defaultTargetLang)
+      if (pendingTranslation != null) {
+        launchLyricsTranslation(pendingTranslation)
       }
     }
   }
 
   fun switchLyricsSource(sourceType: app.infinity.mpvz.domain.lyrics.LyricsSourceType) {
-    val path = PlaybackSession.getPropertyString("path") ?: PlaybackSession.getPropertyString("stream-open-filename") ?: return
-    if (path.isBlank()) return
-
-    val current = lyricsUiState.value
+    val expectedGeneration = PlaybackSession.state.value.generation
+    val rawPath = PlaybackSession.getPropertyString("path") ?: PlaybackSession.getPropertyString("stream-open-filename") ?: return
+    if (rawPath.isBlank()) return
+    val durablePath = resolveDurableLyricsMediaPath(rawPath)
+    val fallbackCacheKey = durablePath
     val autoTranslate = audioPreferences.lyricsAutoTranslate.get()
     val defaultTargetLang = audioPreferences.lyricsTargetLanguage.get().ifBlank { "en" }
 
-    if (sourceType == app.infinity.mpvz.domain.lyrics.LyricsSourceType.ONLINE && current.onlineLyrics == null) {
-      lyricsUiState.value = current.copy(
-        isLoading = true,
-        selectedSource = app.infinity.mpvz.domain.lyrics.LyricsSourceType.ONLINE,
-        lyrics = null,
-        originalLyrics = null,
-      )
-      lyricsLoadJob?.cancel()
-      lyricsTranslateJob?.cancel()
-      lyricsLoadJob = viewModelScope.launch(Dispatchers.IO) {
+    val onlineSnapshot =
+      synchronized(lyricsOperationLock) {
+        if (PlaybackSession.state.value.generation != expectedGeneration) return
+        if (
+          sourceType == app.infinity.mpvz.domain.lyrics.LyricsSourceType.ONLINE &&
+            pendingOnlineLyricsRequest?.let {
+              it.operationId == lyricsOperationId &&
+                it.generation == expectedGeneration &&
+                it.rawPath == rawPath
+            } == true
+        ) {
+          // The same track's ONLINE lookup is still running; keep its embedded fallback instead
+          // of replacing it with an empty state and cancelling the first request.
+          return
+        }
+        val current = lyricsUiState.value
+        val fallbackOwnedByCurrentTrack =
+          displayedLyricsTrack == (expectedGeneration to rawPath)
+        val fallbackState =
+          if (fallbackOwnedByCurrentTrack) {
+            current
+          } else {
+            LyricsUiState(
+              targetLanguage = current.targetLanguage,
+              preferredProvider = current.preferredProvider,
+            )
+          }
+        val cacheKey =
+          activeLyricsCacheKey?.takeIf { it.first == rawPath }?.second
+            ?: fallbackCacheKey
+        if (
+          sourceType == app.infinity.mpvz.domain.lyrics.LyricsSourceType.ONLINE &&
+            fallbackState.onlineLyrics == null
+        ) {
+          val nextOpId = ++lyricsOperationId
+          pendingOnlineLyricsRequest =
+            PendingOnlineLyricsRequest(
+              operationId = nextOpId,
+              generation = expectedGeneration,
+              rawPath = rawPath,
+            )
+          displayedLyricsEpoch++
+          displayedLyricsTrack = null
+          lyricsTranslateOperationId++
+          lyricsUiState.value = fallbackState.copy(
+            isLoading = true,
+            isTranslating = false,
+            isTranslationActive = false,
+            selectedSource = app.infinity.mpvz.domain.lyrics.LyricsSourceType.ONLINE,
+            lyrics = null,
+            originalLyrics = null,
+            errorMessage = null,
+          )
+          lyricsLoadJob?.cancel()
+          lyricsLoadJob = null
+          lyricsTranslateJob?.cancel()
+          lyricsTranslateJob = null
+          Triple(nextOpId, cacheKey, fallbackState)
+        } else {
+          null
+        }
+      }
+
+    if (onlineSnapshot != null) {
+      val (opId, cacheKey, previousState) = onlineSnapshot
+      registerAndStartLyricsLoad(opId) {
+        if (!isLyricsTrackRequestCurrent(rawPath, expectedGeneration, opId)) {
+          synchronized(lyricsOperationLock) {
+            abortLyricsLoadIfStillOwnerLocked(opId = opId, rawPath = rawPath)
+          }
+          return@registerAndStartLyricsLoad
+        }
         val title = currentMediaTitle.takeIf { it.isNotBlank() }
           ?: PlaybackSession.getPropertyString("metadata/by-key/Title")
           ?: PlaybackSession.getPropertyString("media-title")
@@ -1285,134 +1570,324 @@ class PlayerViewModel(
           ?: ""
         val duration = PlaybackSession.getPropertyInt("duration") ?: 0
 
-        val online = lyricsRepository.fetchOnlineLyrics(title, artist, duration)
+        val online = lyricsRepository.fetchOnlineLyrics(title, artist, duration, mediaPath = durablePath)
 
-        val updatedSources = (current.availableSources + app.infinity.mpvz.domain.lyrics.LyricsSourceType.ONLINE).distinct()
-        val activeLyrics = online ?: current.embeddedLyrics
-        val activeIndex = app.infinity.mpvz.utils.media.LyricsUtils.getActiveLineIndex(
-          syncedLines = activeLyrics?.synced,
-          positionMs = (precisePosition.value * 1000).toLong(),
-          offsetMs = current.syncOffsetMs,
-        )
-        val hasSynced = activeLyrics?.synced?.isNotEmpty() == true
+        val stillCurrentPath = PlaybackSession.getPropertyString("path")
+          ?: PlaybackSession.getPropertyString("stream-open-filename")
+        if (stillCurrentPath != rawPath || PlaybackSession.state.value.generation != expectedGeneration) {
+          synchronized(lyricsOperationLock) {
+            abortLyricsLoadIfStillOwnerLocked(opId = opId, rawPath = rawPath)
+          }
+          return@registerAndStartLyricsLoad
+        }
 
-        lyricsUiState.value = current.copy(
-          isLoading = false,
-          isTranslationActive = false,
-          onlineLyrics = online,
-          lyrics = activeLyrics,
-          originalLyrics = activeLyrics,
-          selectedSource = if (online != null) app.infinity.mpvz.domain.lyrics.LyricsSourceType.ONLINE else current.selectedSource,
-          availableSources = updatedSources,
-          activeLineIndex = activeIndex,
-        )
+        val updatedSources = (previousState.availableSources + app.infinity.mpvz.domain.lyrics.LyricsSourceType.ONLINE).distinct()
+        val activeLyrics = online ?: previousState.embeddedLyrics
 
-        if (autoTranslate && hasSynced) {
-          translateLyrics(defaultTargetLang)
+        val pendingTranslation =
+          synchronized(lyricsOperationLock) {
+            if (lyricsOperationId != opId) return@registerAndStartLyricsLoad
+            if (pendingOnlineLyricsRequest?.operationId == opId) {
+              pendingOnlineLyricsRequest = null
+            }
+            if (PlaybackSession.state.value.generation != expectedGeneration) {
+              abortLyricsLoadIfStillOwnerLocked(opId = opId, rawPath = rawPath)
+              return@registerAndStartLyricsLoad
+            }
+            val latest = lyricsUiState.value
+            val posMs = (precisePosition.value * 1000).toLong()
+            val activeIndex = app.infinity.mpvz.utils.media.LyricsUtils.getActiveLineIndex(
+              syncedLines = activeLyrics?.synced,
+              positionMs = posMs,
+              offsetMs = latest.syncOffsetMs,
+            )
+            val nextDisplayedEpoch = ++displayedLyricsEpoch
+            val nextTranslateOpId = ++lyricsTranslateOperationId
+            lyricsTranslateJob?.cancel()
+            lyricsTranslateJob = null
+            val willAutoTranslate = autoTranslate && activeLyrics?.synced?.isNotEmpty() == true
+            activeLyricsCacheKey = rawPath to cacheKey
+            displayedLyricsTrack = expectedGeneration to rawPath
+            lyricsUiState.value = previousState.copy(
+              isLoading = false,
+              isTranslating = willAutoTranslate,
+              isTranslationActive = false,
+              targetLanguage = if (willAutoTranslate) defaultTargetLang else previousState.targetLanguage,
+              syncOffsetMs = latest.syncOffsetMs,
+              onlineLyrics = online,
+              lyrics = activeLyrics,
+              originalLyrics = activeLyrics,
+              selectedSource = if (online != null) app.infinity.mpvz.domain.lyrics.LyricsSourceType.ONLINE else previousState.selectedSource,
+              availableSources = updatedSources,
+              activeLineIndex = activeIndex,
+              errorMessage = null,
+            )
+            if (willAutoTranslate && activeLyrics != null) {
+              PendingLyricsTranslation(
+                displayedEpoch = nextDisplayedEpoch,
+                translateOpId = nextTranslateOpId,
+                expectedGeneration = expectedGeneration,
+                path = rawPath,
+                targetLang = defaultTargetLang,
+                baseLyrics = activeLyrics,
+              )
+            } else {
+              null
+            }
+          }
+
+        if (pendingTranslation != null) {
+          launchLyricsTranslation(pendingTranslation)
         }
       }
       return
     }
 
-    val updatedResult = lyricsRepository.switchSource(path, sourceType)
+    val cacheKey =
+      synchronized(lyricsOperationLock) {
+        activeLyricsCacheKey?.takeIf { it.first == rawPath }?.second
+      } ?: fallbackCacheKey
+
+    val updatedResult = lyricsRepository.switchSource(cacheKey, sourceType)
     if (updatedResult != null) {
       val activeLyrics = updatedResult.activeLyrics
-      val activeIndex = app.infinity.mpvz.utils.media.LyricsUtils.getActiveLineIndex(
-        syncedLines = activeLyrics?.synced,
-        positionMs = (precisePosition.value * 1000).toLong(),
-        offsetMs = current.syncOffsetMs,
-      )
-      val hasSynced = activeLyrics?.synced?.isNotEmpty() == true
+      val pendingTranslation =
+        synchronized(lyricsOperationLock) {
+          if (PlaybackSession.state.value.generation != expectedGeneration) return
+          lyricsOperationId++
+          pendingOnlineLyricsRequest = null
+          val nextDisplayedEpoch = ++displayedLyricsEpoch
+          val nextTranslateOpId = ++lyricsTranslateOperationId
+          lyricsLoadJob?.cancel()
+          lyricsLoadJob = null
+          lyricsTranslateJob?.cancel()
+          lyricsTranslateJob = null
+          val current = lyricsUiState.value
+          val posMs = (precisePosition.value * 1000).toLong()
+          val activeIndex = app.infinity.mpvz.utils.media.LyricsUtils.getActiveLineIndex(
+            syncedLines = activeLyrics?.synced,
+            positionMs = posMs,
+            offsetMs = current.syncOffsetMs,
+          )
+          val willAutoTranslate = autoTranslate && activeLyrics?.synced?.isNotEmpty() == true
+          activeLyricsCacheKey = rawPath to cacheKey
+          displayedLyricsTrack = expectedGeneration to rawPath
+          lyricsUiState.value = current.copy(
+            isLoading = false,
+            isTranslating = willAutoTranslate,
+            targetLanguage = if (willAutoTranslate) defaultTargetLang else current.targetLanguage,
+            lyrics = activeLyrics,
+            originalLyrics = activeLyrics,
+            isTranslationActive = false,
+            selectedSource = updatedResult.selectedSource,
+            activeLineIndex = activeIndex,
+            errorMessage = null,
+          )
+          if (willAutoTranslate && activeLyrics != null) {
+            PendingLyricsTranslation(
+              displayedEpoch = nextDisplayedEpoch,
+              translateOpId = nextTranslateOpId,
+              expectedGeneration = expectedGeneration,
+              path = rawPath,
+              targetLang = defaultTargetLang,
+              baseLyrics = activeLyrics,
+            )
+          } else {
+            null
+          }
+        }
 
-      lyricsUiState.value = current.copy(
-        lyrics = activeLyrics,
-        originalLyrics = activeLyrics,
-        isTranslationActive = false,
-        selectedSource = updatedResult.selectedSource,
-        activeLineIndex = activeIndex,
-      )
-
-      if (autoTranslate && hasSynced) {
-        translateLyrics(defaultTargetLang)
+      if (pendingTranslation != null) {
+        launchLyricsTranslation(pendingTranslation)
       }
     }
   }
 
   fun adjustLyricsSyncOffset(deltaMs: Int) {
-    val newOffset = lyricsUiState.value.syncOffsetMs + deltaMs
-    lyricsUiState.value = lyricsUiState.value.copy(syncOffsetMs = newOffset)
-    updateLyricsActiveLine()
+    synchronized(lyricsOperationLock) {
+      val posMs = (precisePosition.value * 1000).toLong()
+      val current = lyricsUiState.value
+      val newOffset = current.syncOffsetMs + deltaMs
+      val synced = current.lyrics?.synced
+      val activeIndex =
+        if (synced != null) {
+          app.infinity.mpvz.utils.media.LyricsUtils.getActiveLineIndex(synced, posMs, newOffset)
+        } else {
+          current.activeLineIndex
+        }
+      lyricsUiState.value = current.copy(syncOffsetMs = newOffset, activeLineIndex = activeIndex)
+    }
   }
 
   fun resetLyricsSyncOffset() {
-    lyricsUiState.value = lyricsUiState.value.copy(syncOffsetMs = 0)
-    updateLyricsActiveLine()
+    synchronized(lyricsOperationLock) {
+      val posMs = (precisePosition.value * 1000).toLong()
+      val current = lyricsUiState.value
+      val synced = current.lyrics?.synced
+      val activeIndex =
+        if (synced != null) {
+          app.infinity.mpvz.utils.media.LyricsUtils.getActiveLineIndex(synced, posMs, 0)
+        } else {
+          current.activeLineIndex
+        }
+      lyricsUiState.value = current.copy(syncOffsetMs = 0, activeLineIndex = activeIndex)
+    }
   }
 
   fun updateLyricsActiveLine() {
-    val state = lyricsUiState.value
-    val synced = state.lyrics?.synced ?: return
-    val posMs = (precisePosition.value * 1000).toLong()
-    val index = app.infinity.mpvz.utils.media.LyricsUtils.getActiveLineIndex(synced, posMs, state.syncOffsetMs)
-    if (index != state.activeLineIndex) {
-      lyricsUiState.value = state.copy(activeLineIndex = index)
+    synchronized(lyricsOperationLock) {
+      val state = lyricsUiState.value
+      val synced = state.lyrics?.synced ?: return
+      val posMs = (precisePosition.value * 1000).toLong()
+      val index = app.infinity.mpvz.utils.media.LyricsUtils.getActiveLineIndex(synced, posMs, state.syncOffsetMs)
+      if (index != state.activeLineIndex) {
+        lyricsUiState.value = state.copy(activeLineIndex = index)
+      }
     }
   }
 
   fun translateLyrics(targetLang: String? = null) {
-    val current = lyricsUiState.value
-    val baseLyrics = current.originalLyrics ?: current.lyrics ?: return
     val lang = targetLang ?: audioPreferences.lyricsTargetLanguage.get().ifBlank { "en" }
+    val expectedGeneration = PlaybackSession.state.value.generation
     val path = PlaybackSession.getPropertyString("path") ?: PlaybackSession.getPropertyString("stream-open-filename") ?: ""
+    if (path.isBlank() || PlaybackSession.state.value.generation != expectedGeneration) return
+
+    val pending =
+      synchronized(lyricsOperationLock) {
+        val appliedTrack = displayedLyricsTrack ?: return
+        if (appliedTrack.first != expectedGeneration || appliedTrack.second != path) return
+        val current = lyricsUiState.value
+        val baseLyrics = current.originalLyrics ?: current.lyrics ?: return
+        val expectedEpoch = displayedLyricsEpoch
+        val translateOpId = ++lyricsTranslateOperationId
+        lyricsTranslateJob?.cancel()
+        lyricsTranslateJob = null
+        lyricsUiState.value = current.copy(
+          isTranslating = true,
+          targetLanguage = lang,
+          originalLyrics = baseLyrics,
+          errorMessage = null,
+        )
+        PendingLyricsTranslation(
+          displayedEpoch = expectedEpoch,
+          translateOpId = translateOpId,
+          expectedGeneration = expectedGeneration,
+          path = path,
+          targetLang = lang,
+          baseLyrics = baseLyrics,
+        )
+      }
 
     audioPreferences.lyricsAutoTranslate.set(true)
     audioPreferences.lyricsTargetLanguage.set(lang)
+    launchLyricsTranslation(pending)
+  }
 
-    lyricsUiState.value = current.copy(
-      isTranslating = true,
-      targetLanguage = lang,
-      originalLyrics = current.originalLyrics ?: current.lyrics,
-      errorMessage = null,
-    )
+  private fun isPendingTranslationOwnerLocked(pending: PendingLyricsTranslation): Boolean =
+    displayedLyricsEpoch == pending.displayedEpoch &&
+      lyricsTranslateOperationId == pending.translateOpId
 
-    lyricsTranslateJob?.cancel()
-    lyricsTranslateJob = viewModelScope.launch(Dispatchers.IO) {
-      val outcome = lyricsTranslationService.translateLyrics(
-        lyrics = baseLyrics,
-        targetLanguage = lang,
-        cacheKey = path,
-      )
-
-      // Bail out if the track changed while translation was in-flight, so a slow
-      // translation for the previous song can't overwrite the new song's lyrics.
-      val stillCurrentPath = PlaybackSession.getPropertyString("path")
-        ?: PlaybackSession.getPropertyString("stream-open-filename")
-      if (stillCurrentPath != path) return@launch
-
-      if (!outcome.isSuccessful) {
-        lyricsUiState.value = lyricsUiState.value.copy(
-          isTranslating = false,
-          isTranslationActive = false,
-          lyrics = baseLyrics,
-          errorMessage = appContext.getString(R.string.lyrics_translation_failed),
-        )
-        return@launch
+  private fun clearTranslatingIfPendingOwner(pending: PendingLyricsTranslation) {
+    synchronized(lyricsOperationLock) {
+      if (isPendingTranslationOwnerLocked(pending)) {
+        lyricsUiState.value = lyricsUiState.value.copy(isTranslating = false)
       }
+    }
+  }
 
-      val translated = outcome.lyrics
-      val activeIndex = app.infinity.mpvz.utils.media.LyricsUtils.getActiveLineIndex(
-        syncedLines = translated.synced,
-        positionMs = (precisePosition.value * 1000).toLong(),
-        offsetMs = current.syncOffsetMs,
-      )
-      lyricsUiState.value = lyricsUiState.value.copy(
-        isTranslating = false,
-        isTranslationActive = true,
-        lyrics = translated,
-        activeLineIndex = activeIndex,
-        errorMessage =
-          if (outcome.isComplete) null else appContext.getString(R.string.lyrics_translation_partial),
-      )
+  private fun launchLyricsTranslation(pending: PendingLyricsTranslation) {
+    val job =
+      viewModelScope.launch(context = Dispatchers.IO, start = CoroutineStart.LAZY) {
+        val entryPath =
+          PlaybackSession.getPropertyString("path")
+            ?: PlaybackSession.getPropertyString("stream-open-filename")
+        val isEntryCurrent =
+          entryPath == pending.path &&
+            PlaybackSession.state.value.generation == pending.expectedGeneration &&
+            synchronized(lyricsOperationLock) { isPendingTranslationOwnerLocked(pending) }
+        if (!isEntryCurrent) {
+          clearTranslatingIfPendingOwner(pending)
+          return@launch
+        }
+
+        val outcome = lyricsTranslationService.translateLyrics(
+          lyrics = pending.baseLyrics,
+          targetLanguage = pending.targetLang,
+          cacheKey = pending.path,
+        )
+
+        // Bail out if the track changed or displayed lyrics / translation ownership moved on.
+        val stillCurrentPath = PlaybackSession.getPropertyString("path")
+          ?: PlaybackSession.getPropertyString("stream-open-filename")
+        if (stillCurrentPath != pending.path || PlaybackSession.state.value.generation != pending.expectedGeneration) {
+          clearTranslatingIfPendingOwner(pending)
+          return@launch
+        }
+
+        if (!outcome.isSuccessful) {
+          synchronized(lyricsOperationLock) {
+            if (!isPendingTranslationOwnerLocked(pending)) {
+              return@launch
+            }
+            if (PlaybackSession.state.value.generation != pending.expectedGeneration) {
+              lyricsUiState.value = lyricsUiState.value.copy(isTranslating = false)
+              return@launch
+            }
+            lyricsUiState.value = lyricsUiState.value.copy(
+              isTranslating = false,
+              isTranslationActive = false,
+              lyrics = pending.baseLyrics,
+              errorMessage = appContext.getString(R.string.lyrics_translation_failed),
+            )
+          }
+          return@launch
+        }
+
+        val translated = outcome.lyrics
+        synchronized(lyricsOperationLock) {
+          if (!isPendingTranslationOwnerLocked(pending)) {
+            return@launch
+          }
+          if (PlaybackSession.state.value.generation != pending.expectedGeneration) {
+            lyricsUiState.value = lyricsUiState.value.copy(isTranslating = false)
+            return@launch
+          }
+          val latest = lyricsUiState.value
+          val posMs = (precisePosition.value * 1000).toLong()
+          val activeIndex = app.infinity.mpvz.utils.media.LyricsUtils.getActiveLineIndex(
+            syncedLines = translated.synced,
+            positionMs = posMs,
+            offsetMs = latest.syncOffsetMs,
+          )
+          lyricsUiState.value = latest.copy(
+            isTranslating = false,
+            isTranslationActive = true,
+            lyrics = translated,
+            activeLineIndex = activeIndex,
+            errorMessage =
+              if (outcome.isComplete) null else appContext.getString(R.string.lyrics_translation_partial),
+          )
+        }
+      }
+    val registered =
+      synchronized(lyricsOperationLock) {
+        if (
+          isPendingTranslationOwnerLocked(pending) &&
+          PlaybackSession.state.value.generation == pending.expectedGeneration
+        ) {
+          lyricsTranslateJob = job
+          true
+        } else {
+          if (isPendingTranslationOwnerLocked(pending)) {
+            lyricsUiState.value = lyricsUiState.value.copy(isTranslating = false)
+          }
+          false
+        }
+      }
+    if (registered) {
+      job.start()
+    } else {
+      job.cancel()
     }
   }
 
@@ -1427,21 +1902,36 @@ class PlayerViewModel(
 
   fun showOriginalLyrics() {
     audioPreferences.lyricsAutoTranslate.set(false)
-    lyricsTranslateJob?.cancel()
-    val current = lyricsUiState.value
-    val original = current.originalLyrics ?: current.lyrics ?: return
-    val activeIndex = app.infinity.mpvz.utils.media.LyricsUtils.getActiveLineIndex(
-      syncedLines = original.synced,
-      positionMs = (precisePosition.value * 1000).toLong(),
-      offsetMs = current.syncOffsetMs,
-    )
-    lyricsUiState.value = current.copy(
-      isTranslating = false,
-      isTranslationActive = false,
-      lyrics = original,
-      activeLineIndex = activeIndex,
-      errorMessage = null,
-    )
+    synchronized(lyricsOperationLock) {
+      lyricsTranslateOperationId++
+      lyricsTranslateJob?.cancel()
+      lyricsTranslateJob = null
+      val current = lyricsUiState.value
+      val original = current.originalLyrics ?: current.lyrics
+      if (original == null) {
+        if (current.isTranslating || current.isTranslationActive) {
+          lyricsUiState.value = current.copy(
+            isTranslating = false,
+            isTranslationActive = false,
+            errorMessage = null,
+          )
+        }
+        return
+      }
+      val posMs = (precisePosition.value * 1000).toLong()
+      val activeIndex = app.infinity.mpvz.utils.media.LyricsUtils.getActiveLineIndex(
+        syncedLines = original.synced,
+        positionMs = posMs,
+        offsetMs = current.syncOffsetMs,
+      )
+      lyricsUiState.value = current.copy(
+        isTranslating = false,
+        isTranslationActive = false,
+        lyrics = original,
+        activeLineIndex = activeIndex,
+        errorMessage = null,
+      )
+    }
   }
 
   fun setEqualizerVolumeBoost(db: Int) {
@@ -1532,7 +2022,10 @@ class PlayerViewModel(
       }
     }
 
-    val afString = filterList.joinToString(",")
+    val appFilters = filterList.flatMap { AudioFilterMergePolicy.splitFilters(it) }
+    val currentAf = runCatching { PlaybackSession.getPropertyString("af") }.getOrNull()
+    val afString = AudioFilterMergePolicy.merge(appFilters, currentAf, lastAppliedAppAfFilters)
+    lastAppliedAppAfFilters = appFilters
     PlaybackSession.setPropertyString("af", afString)
   }
 
@@ -1748,9 +2241,19 @@ class PlayerViewModel(
   @Volatile
   private var videoHashGeneration = 0
 
-  // External subtitle tracking
+  internal data class ExternalSubtitleStateSnapshot(
+    val revision: Long,
+    val uris: List<String>,
+    val mpvPathToUri: Map<String, String>,
+  )
+
+  // External subtitle tracking (guarded by externalSubtitleLock because add/remove run on IO
+  // while checkpoints and UI reads can run on Main).
+  private val externalSubtitleLock = Any()
+  private var externalSubtitleRevision: Long = 0L
+  private var pendingExternalSubtitleUpdates: Int = 0
   private val _externalSubtitles = mutableListOf<String>()
-  val externalSubtitles: List<String> get() = _externalSubtitles.toList()
+  val externalSubtitles: List<String> get() = synchronized(externalSubtitleLock) { _externalSubtitles.toList() }
 
   // Mutex to prevent race-condition duplicates when scan adds multiple subtitle URIs concurrently
   private val subtitleAddMutex = Mutex()
@@ -1760,7 +2263,41 @@ class PlayerViewModel(
   // Mapping from mpv internal path/URI to the original source URI (resolves deletion issues)
   private val mpvPathToUriMap = mutableMapOf<String, String>()
 
-  internal fun originalSubtitleUriForMpvPath(path: String): String? = mpvPathToUriMap[path]
+  private inline fun <T> withPendingExternalSubtitleUpdate(block: () -> T): T {
+    synchronized(externalSubtitleLock) {
+      pendingExternalSubtitleUpdates++
+      externalSubtitleRevision++
+    }
+    return try {
+      block()
+    } finally {
+      synchronized(externalSubtitleLock) {
+        pendingExternalSubtitleUpdates = (pendingExternalSubtitleUpdates - 1).coerceAtLeast(0)
+        externalSubtitleRevision++
+      }
+    }
+  }
+
+  internal fun originalSubtitleUriForMpvPath(path: String): String? =
+    synchronized(externalSubtitleLock) { mpvPathToUriMap[path] }
+
+  internal fun isExternalSubtitleStateStable(expectedRevision: Long): Boolean =
+    synchronized(externalSubtitleLock) {
+      pendingExternalSubtitleUpdates == 0 && externalSubtitleRevision == expectedRevision
+    }
+
+  internal fun snapshotExternalSubtitleState(): ExternalSubtitleStateSnapshot? =
+    synchronized(externalSubtitleLock) {
+      if (pendingExternalSubtitleUpdates > 0) {
+        null
+      } else {
+        ExternalSubtitleStateSnapshot(
+          revision = externalSubtitleRevision,
+          uris = _externalSubtitles.toList(),
+          mpvPathToUri = mpvPathToUriMap.toMap(),
+        )
+      }
+    }
 
   fun calculateVideoHash(uri: Uri) {
     _videoHash.value = null
@@ -1911,6 +2448,7 @@ class PlayerViewModel(
   private val customButtonsLoadMutex = Mutex()
   private val customButtonFilesMutex = Mutex()
   private val customButtonScriptsLock = Any()
+  private val loadedCustomButtonScriptVersions = mutableMapOf<CustomButtonScriptLanguage, String>()
   private val customButtonSetupGeneration = AtomicLong(0L)
 
   private data class CustomButtonScriptsSnapshot(
@@ -1995,12 +2533,12 @@ class PlayerViewModel(
         val currentlyPaused = PlaybackSession.getPropertyBoolean("pause") ?: false
         if (currentlyPaused != shouldPause) {
           if (!shouldPause) {
-            val focusGranted = withContext(Dispatchers.Main) { host.requestAudioFocus() }
+            val focusGranted = withContext(Dispatchers.Main) { hostOrNull?.requestAudioFocus() == true }
             if (!focusGranted) return@launch
           }
           PlaybackSession.setPropertyBoolean("pause", shouldPause)
           if (shouldPause) {
-            withContext(Dispatchers.Main) { host.abandonAudioFocus() }
+            withContext(Dispatchers.Main) { hostOrNull?.abandonAudioFocus() }
           }
         }
       }
@@ -2040,11 +2578,12 @@ class PlayerViewModel(
           // Poll only the active renderer. Reading MPV time-pos while Native Media3 is active
           // produced redundant bridge traffic, stale positions, and unnecessary work on every
           // playback tick; it also prevented auto-skip from following Native playback.
+          val attachedHost = hostOrNull
           val time =
             if (hostedInBrowser) {
               PlaybackSession.getPropertyDoubleNow("time-pos") ?: Double.NaN
-            } else if (host.isNativeEngineActive()) {
-              host.nativePlaybackPositionSeconds()
+            } else if (attachedHost?.isNativeEngineActive() == true) {
+              attachedHost.nativePlaybackPositionSeconds()
             } else {
               PlaybackSession.getPropertyDoubleNow("time-pos") ?: Double.NaN
             }
@@ -2055,6 +2594,9 @@ class PlayerViewModel(
               updateLyricsActiveLine()
             }
             maybeAutoSkipIntro(time)
+          }
+          if (!hostedInBrowser && attachedHost?.isNativeEngineActive() != true) {
+            maybeRecoverLocalMpvStall(time)
           }
         }.onFailure { error ->
           if (isActive) {
@@ -2245,7 +2787,10 @@ class PlayerViewModel(
     scheduleAmbientUpdate(0)
     startMpvStateCollectors()
     isMpvReadyForCustomButtons = true
+    synchronized(customButtonScriptsLock) { loadedCustomButtonScriptVersions.clear() }
+    lastAppliedAppAfFilters = emptyList()
     if (customButtonsSetupComplete || customButtonsSetupJob?.isActive == true) {
+      loadPublishedCustomButtonsScriptsNow("mpv_core_initialized")
       reloadCustomButtonsScript("mpv_core_initialized")
     } else {
       setupCustomButtons()
@@ -2391,15 +2936,22 @@ class PlayerViewModel(
         launch {
           // Lyrics: the first load often runs before mpv has published media-title / metadata
           // Title, so the embedded extractor and the online fetch both come up empty. Retry
-          // once the title becomes available if the lyrics pane is still empty.
+          // once the title becomes available if the lyrics pane is still empty (audio only).
           var lastRetriedTitle: String? = null
           combine(
+            isAudioOnly,
             PlaybackSession.propString["media-title"],
             PlaybackSession.propString["metadata/by-key/Title"],
-          ) { mediaTitle, metaTitle -> mediaTitle ?: metaTitle ?: "" }
+          ) { audioOnly, mediaTitle, metaTitle ->
+            if (!audioOnly) "" else (mediaTitle ?: metaTitle ?: "")
+          }
             .collect { title ->
+              if (title.isBlank()) {
+                lastRetriedTitle = null
+                return@collect
+              }
               val state = lyricsUiState.value
-              if (title.isBlank() || state.isLoading) return@collect
+              if (state.isLoading) return@collect
               if (state.lyrics != null || state.embeddedLyrics != null || state.onlineLyrics != null) return@collect
               if (title == lastRetriedTitle) return@collect
               lastRetriedTitle = title
@@ -2601,6 +3153,15 @@ class PlayerViewModel(
         customButtonScriptsSnapshot = CustomButtonScriptsSnapshot(nextGeneration, emptyMap(), emptyMap())
       }
     }
+    // Invalidate the previous generation's script client up front: until the regenerated
+    // script loads and sets its version property, a stale handler would still answer taps
+    // and long presses with the old command.
+    if (isMpvReadyForCustomButtons) {
+      synchronized(customButtonScriptsLock) {
+        customButtonScriptTargets.forEach(::deactivateCustomButtonsScript)
+        deactivateLegacyCustomButtonsScript()
+      }
+    }
     val jsonString = playerPreferences.customButtons.get()
     _customButtons.value = parseCustomButtonUiStates(jsonString)
     customButtonsSetupJob =
@@ -2662,36 +3223,32 @@ class PlayerViewModel(
 
           val generatedPaths = mutableMapOf<CustomButtonScriptLanguage, String>()
           val generatedVersions = mutableMapOf<CustomButtonScriptLanguage, String>()
-          val scriptsDir = File(appContext.filesDir, "scripts")
+          // Generated button scripts live outside the staged asset root: the mpv asset publish
+          // replaces `filesDir/scripts` wholesale, which used to wipe them before mpv could
+          // load them (mpvRx keeps its generated scripts in a separate directory too).
+          val scriptsDir = File(appContext.filesDir, "custom-button-scripts")
 
           customButtonFilesMutex.withLock {
             if (!isCurrentCustomButtonSetup(generation)) throw CancellationException("Superseded custom-button setup")
-            MpvAssetSetPublisher.withLivePathMutation(appContext.filesDir, listOf("scripts")) {
-              if (!scriptsDir.exists()) scriptsDir.mkdirs()
-            }
+            if (!scriptsDir.exists()) scriptsDir.mkdirs()
 
             scriptBodies.forEach { (language, bodyBuilder) ->
               if (!isCurrentCustomButtonSetup(generation)) throw CancellationException("Superseded custom-button setup")
               val rawScriptContent = bodyBuilder.toString()
               val target = customButtonScriptTargetsByLanguage[language]
               if (rawScriptContent.isNotBlank() && target != null) {
-                MpvAssetSetPublisher.withLivePathMutation(appContext.filesDir, listOf("scripts")) {
-                  if (!isCurrentCustomButtonSetup(generation)) throw CancellationException("Superseded custom-button setup")
-                  val scriptVersion = CustomButtonScriptInstancePolicy.versionToken(generation)
-                  val scriptContent = buildCustomButtonsScript(rawScriptContent, scriptVersion, target)
-                  val extension = target.fileName.substringAfterLast('.', "lua")
-                  val uniqueId = UUID.randomUUID().toString()
-                  val temporaryFile = File(scriptsDir, "custombuttons-${language.name.lowercase()}-$generation-$uniqueId.$extension.tmp")
-                  generatedFiles += temporaryFile
-                  temporaryFile.writeText(scriptContent)
-                  if (!isCurrentCustomButtonSetup(generation)) throw CancellationException("Superseded custom-button setup")
-                  val scriptFile = File(scriptsDir, "custombuttons-${language.name.lowercase()}-$generation-$uniqueId.$extension")
-                  if (!temporaryFile.renameTo(scriptFile)) throw java.io.IOException("Could not publish generated ${target.fileName}")
-                  generatedFiles.remove(temporaryFile)
-                  generatedFiles += scriptFile
-                  generatedPaths[language] = scriptFile.absolutePath
-                  generatedVersions[language] = scriptVersion
-                }
+                if (!isCurrentCustomButtonSetup(generation)) throw CancellationException("Superseded custom-button setup")
+                // The mpv core is reused across player sessions and keeps loaded scripts alive.
+                // Key the version on the script content so an unchanged script is loaded once and
+                // keeps its timers and state across sessions; a new content hash loads a fresh
+                // client whose version property makes the superseded client's callbacks inert.
+                val scriptVersion = rawScriptContent.md5()
+                val scriptContent = buildCustomButtonsScript(rawScriptContent, scriptVersion, target)
+                val scriptFile = File(scriptsDir, target.fileName)
+                if (!scriptFile.isFile || scriptFile.readText() != scriptContent) scriptFile.writeText(scriptContent)
+                generatedFiles += scriptFile
+                generatedPaths[language] = scriptFile.absolutePath
+                generatedVersions[language] = scriptVersion
               }
             }
 
@@ -2708,13 +3265,11 @@ class PlayerViewModel(
             }
             if (!published) throw CancellationException("Superseded custom-button setup")
             deleteCustomButtonsScriptFiles(activePaths = publishedPaths.values.toSet())
-            withContext(Dispatchers.Main) {
-              synchronized(customButtonScriptsLock) {
-                if (isCurrentCustomButtonSetup(generation)) {
-                  customButtonScriptTargets
-                    .filter { it.language !in publishedPaths.keys }
-                    .forEach(::deactivateCustomButtonsScript)
-                }
+            synchronized(customButtonScriptsLock) {
+              if (isCurrentCustomButtonSetup(generation)) {
+                customButtonScriptTargets
+                  .filter { it.language !in publishedPaths.keys }
+                  .forEach(::deactivateCustomButtonsScript)
               }
             }
             if (!isCurrentCustomButtonSetup(generation)) throw CancellationException("Superseded custom-button setup")
@@ -2723,19 +3278,16 @@ class PlayerViewModel(
               if (isMpvReadyForCustomButtons) {
                 customButtonsLoadMutex.withLock {
                   if (!isCurrentCustomButtonSetup(generation)) throw CancellationException("Superseded custom-button setup")
-                  withContext(Dispatchers.Main) {
-                    synchronized(customButtonScriptsLock) {
-                      if (isCurrentCustomButtonSetup(generation)) deactivateLegacyCustomButtonsScript()
-                    }
+                  synchronized(customButtonScriptsLock) {
+                    if (isCurrentCustomButtonSetup(generation)) deactivateLegacyCustomButtonsScript()
                   }
                   if (!isCurrentCustomButtonSetup(generation)) throw CancellationException("Superseded custom-button setup")
                   publishedPaths.forEach { (language, scriptPath) ->
                     if (!isCurrentCustomButtonSetup(generation)) throw CancellationException("Superseded custom-button setup")
                     val target = customButtonScriptTargetsByLanguage[language] ?: return@forEach
-                    val loaded = withContext(Dispatchers.Main) {
-                      synchronized(customButtonScriptsLock) {
-                        if (isCurrentCustomButtonSetup(generation)) loadCustomButtonsScript(File(scriptPath), target) else false
-                      }
+                    val version = publishedVersions[language].orEmpty()
+                    val loaded = synchronized(customButtonScriptsLock) {
+                      if (isCurrentCustomButtonSetup(generation)) loadCustomButtonsScript(File(scriptPath), target, version) else false
                     }
                     if (!loaded && isCurrentCustomButtonSetup(generation)) {
                       android.util.Log.w("PlayerViewModel", "Failed to load ${target.fileName}")
@@ -2747,12 +3299,10 @@ class PlayerViewModel(
               }
             } else {
               deleteCustomButtonsScriptFiles()
-              withContext(Dispatchers.Main) {
-                synchronized(customButtonScriptsLock) {
-                  if (isCurrentCustomButtonSetup(generation)) {
-                    customButtonScriptTargets.forEach(::deactivateCustomButtonsScript)
-                    deactivateLegacyCustomButtonsScript()
-                  }
+              synchronized(customButtonScriptsLock) {
+                if (isCurrentCustomButtonSetup(generation)) {
+                  customButtonScriptTargets.forEach(::deactivateCustomButtonsScript)
+                  deactivateLegacyCustomButtonsScript()
                 }
               }
             }
@@ -2760,6 +3310,12 @@ class PlayerViewModel(
           synchronized(customButtonScriptsLock) {
             if (!isCurrentCustomButtonSetup(generation)) throw CancellationException("Superseded custom-button setup")
             customButtonsSetupComplete = true
+          }
+          // The core can become ready while this setup was writing the generated scripts.
+          // Without this reload the deferred scripts would never be loaded, because
+          // onMpvCoreInitialized already saw setup as in-flight and skipped its own reload.
+          if (isMpvReadyForCustomButtons && customButtonScriptsSnapshot.paths.isNotEmpty()) {
+            reloadCustomButtonsScript("custom_buttons_setup_completed_after_core_ready")
           }
         } catch (cancelled: CancellationException) {
           throw cancelled
@@ -2769,9 +3325,12 @@ class PlayerViewModel(
           }
         } finally {
           if (generatedFiles.isNotEmpty()) {
-            MpvAssetSetPublisher.withLivePathMutation(appContext.filesDir, listOf("scripts")) {
+            // A superseded setup can race a newer one that is still writing its files: hold the
+            // file mutex and only remove orphans the live snapshot does not reference.
+            customButtonFilesMutex.withLock {
+              val referencedPaths = customButtonScriptsSnapshot.paths.values.toSet()
               generatedFiles.forEach { file ->
-                if (customButtonScriptsSnapshot.paths.values.none { it == file.absolutePath }) {
+                if (file.absolutePath !in referencedPaths) {
                   runCatching { file.delete() }
                 }
               }
@@ -2784,6 +3343,33 @@ class PlayerViewModel(
   private fun isCurrentCustomButtonSetup(generation: Long): Boolean =
     customButtonSetupGeneration.get() == generation
 
+  private fun loadPublishedCustomButtonsScriptsNow(reason: String) {
+    val scriptsSnapshot = customButtonScriptsSnapshot
+    val scriptPaths = scriptsSnapshot.paths
+    if (scriptPaths.isEmpty() || !isCurrentCustomButtonSetup(scriptsSnapshot.generation)) return
+    if (!customButtonsLoadMutex.tryLock()) return
+    try {
+      if (!isMpvReadyForCustomButtons) return
+      if (!isCurrentCustomButtonSetup(scriptsSnapshot.generation)) return
+      synchronized(customButtonScriptsLock) {
+        if (!isCurrentCustomButtonSetup(scriptsSnapshot.generation)) return
+        deactivateLegacyCustomButtonsScript()
+        for ((language, scriptPath) in scriptPaths) {
+          val target = customButtonScriptTargetsByLanguage[language] ?: continue
+          val file = File(scriptPath)
+          if (!file.exists()) continue
+          val version = scriptsSnapshot.versions[language].orEmpty()
+          val loaded = loadCustomButtonsScript(file, target, version)
+          if (!loaded) {
+            android.util.Log.w("PlayerViewModel", "${target.fileName} load failed during $reason")
+          }
+        }
+      }
+    } finally {
+      customButtonsLoadMutex.unlock()
+    }
+  }
+
   private fun reloadCustomButtonsScript(reason: String) {
     if (!isMpvReadyForCustomButtons) return
 
@@ -2794,26 +3380,14 @@ class PlayerViewModel(
         val scriptPaths = scriptsSnapshot.paths
         if (scriptPaths.isEmpty() || !isCurrentCustomButtonSetup(scriptsSnapshot.generation)) return@withLock
 
-        withContext(Dispatchers.Main) {
-          synchronized(customButtonScriptsLock) {
-            if (isCurrentCustomButtonSetup(scriptsSnapshot.generation)) deactivateLegacyCustomButtonsScript()
-          }
+        synchronized(customButtonScriptsLock) {
+          if (isCurrentCustomButtonSetup(scriptsSnapshot.generation)) deactivateLegacyCustomButtonsScript()
         }
         if (!isCurrentCustomButtonSetup(scriptsSnapshot.generation)) return@withLock
 
         for ((language, scriptPath) in scriptPaths) {
           val target = customButtonScriptTargetsByLanguage[language] ?: continue
           if (!isCurrentCustomButtonSetup(scriptsSnapshot.generation)) return@withLock
-          val expectedVersion = scriptsSnapshot.versions[language] ?: continue
-          val isLoaded =
-            withContext(Dispatchers.Main) {
-              synchronized(customButtonScriptsLock) {
-                isCurrentCustomButtonSetup(scriptsSnapshot.generation) &&
-                  isCustomButtonsScriptLoaded(target, expectedVersion)
-              }
-            }
-          if (!isCurrentCustomButtonSetup(scriptsSnapshot.generation)) return@withLock
-          if (isLoaded) continue
 
           val file = File(scriptPath)
           if (!file.exists()) {
@@ -2822,10 +3396,13 @@ class PlayerViewModel(
             break
           }
 
+          val version = scriptsSnapshot.versions[language].orEmpty()
           val loaded =
-            withContext(Dispatchers.Main) {
-              synchronized(customButtonScriptsLock) {
-                if (isCurrentCustomButtonSetup(scriptsSnapshot.generation)) loadCustomButtonsScript(file, target) else false
+            synchronized(customButtonScriptsLock) {
+              if (isCurrentCustomButtonSetup(scriptsSnapshot.generation)) {
+                loadCustomButtonsScript(file, target, version)
+              } else {
+                false
               }
             }
           if (!loaded) {
@@ -2839,42 +3416,44 @@ class PlayerViewModel(
     }
   }
 
-  private fun isCustomButtonsScriptLoaded(
-    target: CustomButtonScriptTarget,
-    expectedVersion: String,
-  ): Boolean =
-    runCatching {
-      PlaybackSession.getPropertyString(target.loadedFlagProperty) == "1" &&
-        PlaybackSession.getPropertyString(target.versionProperty) == expectedVersion
-    }.getOrDefault(false)
-
-  private fun areCustomButtonHandlersReady(): Boolean {
-    val scriptsSnapshot = customButtonScriptsSnapshot
-    val scriptPaths = scriptsSnapshot.paths
-    if (scriptPaths.isEmpty()) return true
-    return scriptPaths.keys.all { language ->
-      val target = customButtonScriptTargetsByLanguage[language] ?: return@all false
-      val expectedVersion = scriptsSnapshot.versions[language] ?: return@all false
-      isCustomButtonsScriptLoaded(target, expectedVersion)
-    }
-  }
-
   private fun loadCustomButtonsScript(
     file: File,
     target: CustomButtonScriptTarget,
+    version: String,
   ): Boolean {
+    if (version.isEmpty()) {
+      val loaded = PlaybackSession.loadCustomButtonScript(file)
+      if (!loaded) android.util.Log.w("PlayerViewModel", "load-script failed for ${target.fileName}")
+      return loaded
+    }
+    if (isCustomButtonsScriptActiveInCore(target, version)) {
+      loadedCustomButtonScriptVersions[target.language] = version
+      return true
+    }
     runCatching { PlaybackSession.setPropertyString(target.loadedFlagProperty, "0") }
 
-    return runCatching {
-      PlaybackSession.command("load-script", file.absolutePath)
-      true
-    }.getOrElse {
-      android.util.Log.w("PlayerViewModel", "load-script failed for ${target.fileName}: ${it.message}")
-      false
+    val loaded = PlaybackSession.loadCustomButtonScript(file)
+    if (!loaded) {
+      android.util.Log.w("PlayerViewModel", "load-script failed for ${target.fileName}")
+    } else {
+      loadedCustomButtonScriptVersions[target.language] = version
     }
+    return loaded
   }
 
+  private fun isCustomButtonsScriptActiveInCore(
+    target: CustomButtonScriptTarget,
+    version: String,
+  ): Boolean =
+    runCatching {
+      val activeVersion = PlaybackSession.getPropertyString(target.versionProperty)
+      activeVersion != null &&
+        activeVersion.startsWith("$version:") &&
+        PlaybackSession.getPropertyString(target.loadedFlagProperty) == "1"
+    }.getOrDefault(false)
+
   private fun deactivateCustomButtonsScript(target: CustomButtonScriptTarget) {
+    loadedCustomButtonScriptVersions.remove(target.language)
     runCatching {
       PlaybackSession.setPropertyString(target.loadedFlagProperty, "0")
       PlaybackSession.setPropertyString(target.versionProperty, "")
@@ -2889,12 +3468,13 @@ class PlayerViewModel(
   }
 
   private fun deleteCustomButtonsScriptFiles(activePaths: Set<String> = emptySet()) {
-    MpvAssetSetPublisher.withLivePathMutation(appContext.filesDir, listOf("scripts")) {
-      runCatching {
-        val activeNames = activePaths.map { File(it).name }.toSet()
-        val scriptsDir = File(appContext.filesDir, "scripts")
-        val targetNames = customButtonScriptTargets.map { it.fileName }.toSet()
-        scriptsDir.listFiles()?.forEach { file ->
+    runCatching {
+      val activeNames = activePaths.map { File(it).name }.toSet()
+      val targetNames = customButtonScriptTargets.map { it.fileName }.toSet()
+      val generatedDir = File(appContext.filesDir, "custom-button-scripts")
+      val legacyScriptsDir = File(appContext.filesDir, "scripts")
+      (sequenceOf(generatedDir) + sequenceOf(legacyScriptsDir)).forEach { dir ->
+        dir.listFiles()?.forEach { file ->
           if (CustomButtonScriptFilePolicy.isManaged(file.name, targetNames) && file.name !in activeNames) {
             file.delete()
           }
@@ -2914,14 +3494,50 @@ class PlayerViewModel(
           appendLine("local loaded_flag_property = '${target.loadedFlagProperty.toScriptLiteral()}'")
           appendLine("local version_property = '${target.versionProperty.toScriptLiteral()}'")
           appendLine("local instance_version = '${version.toScriptLiteral()}'")
-          appendLine("if mp.get_property_native(version_property) == instance_version then")
-          appendLine("    mp.set_property_native(loaded_flag_property, '1')")
-          appendLine("    return")
-          appendLine("end")
-          appendLine("mp.set_property_native(version_property, instance_version)")
+          appendLine("local instance_token = instance_version .. ':' .. tostring({})")
+          appendLine("mp.set_property_native(version_property, instance_token)")
           appendLine("mp.set_property_native(loaded_flag_property, '1')")
           appendLine("local function is_active_instance()")
-          appendLine("    return mp.get_property_native(version_property) == instance_version")
+          appendLine("    return mp.get_property_native(version_property) == instance_token")
+          appendLine("end")
+          appendLine("local __mpvz_wrapped_callbacks = setmetatable({}, { __mode = 'k' })")
+          appendLine("local function __mpvz_wrap_callback(__mpvz_callback)")
+          appendLine("    local __mpvz_wrapped = __mpvz_wrapped_callbacks[__mpvz_callback]")
+          appendLine("    if __mpvz_wrapped then return __mpvz_wrapped end")
+          appendLine("    __mpvz_wrapped = function(...)")
+          appendLine("        if not is_active_instance() then return end")
+          appendLine("        return __mpvz_callback(...)")
+          appendLine("    end")
+          appendLine("    __mpvz_wrapped_callbacks[__mpvz_callback] = __mpvz_wrapped")
+          appendLine("    return __mpvz_wrapped")
+          appendLine("end")
+          appendLine("local __mpvz_callback_methods = {")
+          appendLine("    'register_event', 'register_script_message', 'register_idle', 'observe_property',")
+          appendLine("    'add_periodic_timer', 'add_timeout', 'add_timer',")
+          appendLine("    'add_key_binding', 'add_forced_key_binding', 'hook', 'command_native_async',")
+          appendLine("}")
+          appendLine("local __mpvz_unpack = table.unpack or unpack")
+          appendLine("for _, __mpvz_name in ipairs(__mpvz_callback_methods) do")
+          appendLine("    local __mpvz_original = mp[__mpvz_name]")
+          appendLine("    if type(__mpvz_original) == 'function' then")
+          appendLine("        mp[__mpvz_name] = function(...)")
+          appendLine("            local __mpvz_args = {...}")
+          appendLine("            local __mpvz_n = select('#', ...)")
+          appendLine("            for __mpvz_i = 1, __mpvz_n do")
+          appendLine("                local __mpvz_callback = __mpvz_args[__mpvz_i]")
+          appendLine("                if type(__mpvz_callback) == 'function' then")
+          appendLine("                    __mpvz_args[__mpvz_i] = __mpvz_wrap_callback(__mpvz_callback)")
+          appendLine("                end")
+          appendLine("            end")
+          appendLine("            return __mpvz_original(__mpvz_unpack(__mpvz_args, 1, __mpvz_n))")
+          appendLine("        end")
+          appendLine("    end")
+          appendLine("end")
+          appendLine("local __mpvz_original_unobserve_property = mp.unobserve_property")
+          appendLine("if type(__mpvz_original_unobserve_property) == 'function' then")
+          appendLine("    mp.unobserve_property = function(__mpvz_callback)")
+          appendLine("        return __mpvz_original_unobserve_property(__mpvz_wrapped_callbacks[__mpvz_callback] or __mpvz_callback)")
+          appendLine("    end")
           appendLine("end")
           appendLine()
           append(body)
@@ -2932,49 +3548,26 @@ class PlayerViewModel(
           appendLine("var loadedFlagProperty = '${target.loadedFlagProperty.toScriptLiteral()}';")
           appendLine("var versionProperty = '${target.versionProperty.toScriptLiteral()}';")
           appendLine("var instanceVersion = '${version.toScriptLiteral()}';")
-          appendLine("if (mp.get_property_native(versionProperty) === instanceVersion) {")
-          appendLine("    mp.set_property_native(loadedFlagProperty, '1');")
-          appendLine("} else {")
-          appendLine("    mp.set_property_native(versionProperty, instanceVersion);")
-          appendLine("    mp.set_property_native(loadedFlagProperty, '1');")
-          appendLine("    var isActiveInstance = function() {")
-          appendLine("        return mp.get_property_native(versionProperty) === instanceVersion;")
-          appendLine("    };")
+          appendLine("var instanceToken = instanceVersion + ':' + Math.random().toString(36).slice(2) + Date.now().toString(36);")
+          appendLine("mp.set_property_native(versionProperty, instanceToken);")
+          appendLine("mp.set_property_native(loadedFlagProperty, '1');")
+          appendLine("var isActiveInstance = function() {")
+          appendLine("    return mp.get_property_native(versionProperty) === instanceToken;")
+          appendLine("};")
           appendLine()
-          append(body.prependIndent("    "))
-          appendLine()
-          appendLine("}")
+          append(body)
         }
     }
 
-  private fun isCustomButtonHandlerReady(id: String): Boolean {
-    val scriptsSnapshot = customButtonScriptsSnapshot
-    val jsonString = playerPreferences.customButtons.get()
-    val slots =
-      runCatching {
-        json.decodeFromString<app.infinity.mpvz.ui.preferences.CustomButtonSlots>(jsonString)
-      }.getOrNull()
-    val language =
-      slots?.slots?.firstOrNull { it?.id == id }?.scriptLanguage
-        ?: runCatching {
-          json.decodeFromString<List<app.infinity.mpvz.ui.preferences.CustomButton>>(jsonString)
-            .firstOrNull { it.id == id }?.scriptLanguage
-        }.getOrNull()
-        ?: return false
-    val target = customButtonScriptTargetsByLanguage[language] ?: return false
-    val expectedVersion = scriptsSnapshot.versions[language] ?: return false
-    if (scriptsSnapshot.paths[language].isNullOrBlank()) return false
-    return isCustomButtonsScriptLoaded(target, expectedVersion)
-  }
-
   fun callCustomButton(id: String) {
-    if (!isCustomButtonHandlerReady(id)) return
+    // Send unconditionally like mpvRx: a script that is still initializing swallows and
+    // re-issues nothing, but dropping the click here made fresh buttons feel dead.
     val safeId = id.replace("-", "_")
     PlaybackSession.command("script-message", "call_button_$safeId")
   }
 
   fun callCustomButtonLongPress(id: String) {
-    if (!isCustomButtonHandlerReady(id)) return
+    // Sent unconditionally, same as the tap path (see callCustomButton).
     val safeId = id.replace("-", "_")
     PlaybackSession.command("script-message", "call_button_long_$safeId")
   }
@@ -3130,6 +3723,7 @@ class PlayerViewModel(
       setOf(
         // Common & modern
         "srt",
+        "subrip",
         "vtt",
         "ass",
         "ssa",
@@ -3185,7 +3779,8 @@ class PlayerViewModel(
           _remainingTime.value = time
           delay(1000)
         }
-        if (host.isNativeEngineActive()) host.nativePause()
+        val attachedHost = hostOrNull
+        if (attachedHost?.isNativeEngineActive() == true) attachedHost.nativePause()
         else PlaybackSession.setPropertyBoolean("pause", true)
         showToast(appContext.getString(R.string.toast_sleep_timer_ended))
       }
@@ -3262,7 +3857,8 @@ class PlayerViewModel(
         nativeExternalSubtitleTracks.value.any { it.externalFilename == uriString }
       // The common URI list is history, not proof that the current renderer has loaded it.
       // A subtitle added in Native still needs sub-add after switching/reloading MPV.
-      if (nativeActive && _externalSubtitles.contains(uriString) && nativeAlreadyRegistered) {
+      val alreadyTracked = synchronized(externalSubtitleLock) { _externalSubtitles.contains(uriString) }
+      if (nativeActive && alreadyTracked && nativeAlreadyRegistered) {
         android.util.Log.d("PlayerViewModel", "Subtitle already tracked, skipping: $uriString")
         return@withLock
       }
@@ -3296,10 +3892,17 @@ class PlayerViewModel(
         val mode = if (select) "select" else "auto"
 
         if (nativeActive) {
-          val attached = withContext(Dispatchers.Main) { host.nativeAddSubtitle(uri, select) }
-          if (!attached) throw Exception("Native subtitle renderer is not ready")
-          if (!_externalSubtitles.contains(uriString)) _externalSubtitles.add(uriString)
-          registerNativeExternalSubtitle(uri, fileName, select)
+          withPendingExternalSubtitleUpdate {
+            val attached = withContext(Dispatchers.Main) { hostOrNull?.nativeAddSubtitle(uri, select) == true }
+            if (!attached) throw Exception("Native subtitle renderer is not ready")
+            synchronized(externalSubtitleLock) {
+              if (!_externalSubtitles.contains(uriString)) {
+                _externalSubtitles.add(uriString)
+                externalSubtitleRevision++
+              }
+            }
+            registerNativeExternalSubtitle(uri, fileName, select)
+          }
           if (!silent) {
             withContext(Dispatchers.Main) { showToast("$fileName added") }
           }
@@ -3310,28 +3913,63 @@ class PlayerViewModel(
         val existingTrack = allTracks.value.find { it.type == "sub" && it.externalFilename == mpvPath }
         if (existingTrack != null && !forceMpvReload) {
           android.util.Log.d("PlayerViewModel", "Subtitle already loaded by MPV, skipping sub-add: $mpvPath")
-          if (select) {
-            withContext(Dispatchers.Main) {
-              runCatching { PlaybackSession.setPropertyInt("sid", existingTrack.id) }
+          withPendingExternalSubtitleUpdate {
+            if (select) {
+              withContext(Dispatchers.Main) {
+                runCatching { PlaybackSession.setPropertyInt("sid", existingTrack.id) }
+              }
             }
-          }
-          // Still track it in _externalSubtitles if it's not there
-          if (!_externalSubtitles.contains(uriString)) {
-            _externalSubtitles.add(uriString)
+            // Still track it in _externalSubtitles and mpvPathToUriMap if missing
+            synchronized(externalSubtitleLock) {
+              var changed = false
+              if (mpvPathToUriMap[mpvPath] != uriString) {
+                mpvPathToUriMap[mpvPath] = uriString
+                changed = true
+              }
+              if (!_externalSubtitles.contains(uriString)) {
+                _externalSubtitles.add(uriString)
+                changed = true
+              }
+              if (changed) {
+                externalSubtitleRevision++
+              }
+            }
           }
           return@withLock
         }
 
-        // Store mapping for reliable physical deletion later
-        mpvPathToUriMap[mpvPath] = uri.toString()
+        withPendingExternalSubtitleUpdate {
+          // Store mapping for reliable physical deletion later; roll back if sub-add fails.
+          val previousMappedUri =
+            synchronized(externalSubtitleLock) {
+              val previous = mpvPathToUriMap.put(mpvPath, uriString)
+              externalSubtitleRevision++
+              previous
+            }
 
-        withContext(Dispatchers.Main) {
-          PlaybackSession.command("sub-add", mpvPath, mode)
-        }
+          try {
+            withContext(Dispatchers.Main) {
+              PlaybackSession.command("sub-add", mpvPath, mode)
+            }
+          } catch (error: Throwable) {
+            synchronized(externalSubtitleLock) {
+              if (previousMappedUri != null) {
+                mpvPathToUriMap[mpvPath] = previousMappedUri
+              } else {
+                mpvPathToUriMap.remove(mpvPath)
+              }
+              externalSubtitleRevision++
+            }
+            throw error
+          }
 
-        // Track external subtitle URI for persistence
-        if (!_externalSubtitles.contains(uriString)) {
-          _externalSubtitles.add(uriString)
+          // Track external subtitle URI for persistence
+          synchronized(externalSubtitleLock) {
+            if (!_externalSubtitles.contains(uriString)) {
+              _externalSubtitles.add(uriString)
+              externalSubtitleRevision++
+            }
+          }
         }
 
         val displayName = fileName.take(30).let { if (fileName.length > 30) "$it..." else it }
@@ -3525,7 +4163,7 @@ class PlayerViewModel(
     targetLanguage: String,
   ) {
     val externalPath = track.externalFilename ?: return
-    val uriString = mpvPathToUriMap[externalPath] ?: externalPath
+    val uriString = originalSubtitleUriForMpvPath(externalPath) ?: externalPath
 
     // Convert file path to proper URI if needed
     val uri =
@@ -3622,7 +4260,7 @@ class PlayerViewModel(
       showToast(appContext.getString(R.string.toast_could_not_locate_track_in_file))
       return
     }
-    val media = host.currentMediaLookupHint()?.takeIf { it.isNotBlank() }?.let { resolveLocalMediaPath(it) }
+    val media = hostOrNull?.currentMediaLookupHint()?.takeIf { it.isNotBlank() }?.let { resolveLocalMediaPath(it) }
     if (media == null) {
       showToast(appContext.getString(R.string.toast_could_not_find_current_video_file))
       return
@@ -3763,7 +4401,7 @@ class PlayerViewModel(
   }
 
   private fun currentVideoUriForSubtitleGeneration(): Uri? {
-    val media = host.currentMediaLookupHint()?.takeIf { it.isNotBlank() } ?: return null
+    val media = hostOrNull?.currentMediaLookupHint()?.takeIf { it.isNotBlank() } ?: return null
     return if (media.startsWith("/")) File(media).toUri() else Uri.parse(media)
   }
 
@@ -4007,7 +4645,13 @@ class PlayerViewModel(
       pendingIntroLookupTitle = null
       videoHashJob?.cancel()
       // Clear external subtitles when media changes
-      _externalSubtitles.clear()
+      synchronized(externalSubtitleLock) {
+        if (_externalSubtitles.isNotEmpty() || mpvPathToUriMap.isNotEmpty()) {
+          _externalSubtitles.clear()
+          mpvPathToUriMap.clear()
+          externalSubtitleRevision++
+        }
+      }
       nativeExternalSubtitleTracks.value = emptyList()
       // Reset subtitle hash when media changes.
       _videoHash.value = null
@@ -4092,10 +4736,11 @@ class PlayerViewModel(
     auto: Boolean,
   ) {
     val seekTarget = SkipMarkerResolver.seekTarget(segment, currentDurationSeconds())
-    if (host.isNativeEngineActive()) {
+    val attachedHost = hostOrNull
+    if (attachedHost?.isNativeEngineActive() == true) {
       // Skip markers were previously always written to MPV's time-pos. When Native Media3 was
       // active that changed an inactive renderer, so the chip appeared but playback did not move.
-      host.nativeSeekTo((seekTarget * 1000.0).toLong().coerceAtLeast(0L))
+      attachedHost.nativeSeekTo((seekTarget * 1000.0).toLong().coerceAtLeast(0L))
     } else {
       PlaybackSession.setPropertyDouble("time-pos", seekTarget)
       syncplayManager.updatePlayerState(
@@ -4150,12 +4795,13 @@ class PlayerViewModel(
 
     val lookupKey = mediaTitle
     val provider = playerPreferences.introSegmentProvider.get()
-    val lookupHints = host.currentPlayerLookupHints()
+    val attachedHost = hostOrNull
+    val lookupHints = attachedHost?.currentPlayerLookupHints() ?: PlayerLookupHints()
     val lookupRequest =
       IntroDbLookupRequest(
         mediaTitle = mediaTitle,
         canonicalTitle = lookupHints.canonicalTitle,
-        lookupHint = host.currentMediaLookupHint(),
+        lookupHint = attachedHost?.currentMediaLookupHint(),
         imdbId = lookupHints.imdbId,
         tmdbId = lookupHints.tmdbId,
         mediaType = lookupHints.mediaType,
@@ -4541,23 +5187,39 @@ class PlayerViewModel(
       val trackToRemove = tracks.firstOrNull { it.id == id }
 
       // If it's external, physically delete the file if we can find its URI
+      var deletedExternal = false
+      var mpvPathToRemove: String? = null
+      var originalUriToRemove: String? = null
       if (trackToRemove?.external == true && trackToRemove.externalFilename != null) {
         val mpvPath = trackToRemove.externalFilename
-        val originalUriString = mpvPathToUriMap[mpvPath] ?: mpvPath
+        val originalUriString = originalSubtitleUriForMpvPath(mpvPath) ?: mpvPath
         val uri = Uri.parse(originalUriString)
 
-        val deleted = wyzieRepository.deleteSubtitleFile(uri)
-
-        if (deleted) {
-          _externalSubtitles.remove(originalUriString)
-          mpvPathToUriMap.remove(mpvPath)
-          withContext(Dispatchers.Main) {
-            showToast("Subtitle deleted")
-          }
+        if (wyzieRepository.deleteSubtitleFile(uri)) {
+          deletedExternal = true
+          mpvPathToRemove = mpvPath
+          originalUriToRemove = originalUriString
         }
       }
 
-      PlaybackSession.command("sub-remove", id.toString())
+      withPendingExternalSubtitleUpdate {
+        if (deletedExternal) {
+          synchronized(externalSubtitleLock) {
+            val removedUri = originalUriToRemove?.let { _externalSubtitles.remove(it) } == true
+            val removedPath = mpvPathToRemove?.let { mpvPathToUriMap.remove(it) } != null
+            if (removedUri || removedPath) {
+              externalSubtitleRevision++
+            }
+          }
+        }
+        PlaybackSession.command("sub-remove", id.toString())
+      }
+
+      if (deletedExternal) {
+        withContext(Dispatchers.Main) {
+          showToast("Subtitle deleted")
+        }
+      }
     }
   }
 
@@ -4690,7 +5352,7 @@ class PlayerViewModel(
 
   private fun subtitleSearchMediaTitle(): String {
     currentMediaTitle.takeIf { it.isNotBlank() }?.let { return it }
-    val source = host.currentMediaLookupHint().orEmpty()
+    val source = hostOrNull?.currentMediaLookupHint().orEmpty()
     val uriName = runCatching { Uri.decode(Uri.parse(source).lastPathSegment.orEmpty()) }.getOrDefault("")
     return uriName.substringAfterLast('/').takeIf { it.isNotBlank() } ?: source
   }
@@ -4758,7 +5420,7 @@ class PlayerViewModel(
       viewModelScope.launch {
         _isSearchingSub.value = true
         val cleanSubHubTitle = MediaInfoParser.parse(effectiveQuery).title.ifBlank { effectiveQuery.trim() }
-        val lookupHints = host.currentPlayerLookupHints()
+        val lookupHints = hostOrNull?.currentPlayerLookupHints() ?: PlayerLookupHints()
         val lookupTitle = lookupHints.canonicalTitle ?: subtitleSearchMediaTitle()
         val cleanLookupTitle = MediaInfoParser.parse(lookupTitle).title.ifBlank { lookupTitle.trim() }
         val matchesCurrentLookup =
@@ -5019,6 +5681,7 @@ class PlayerViewModel(
   // ==================== Playback Control ====================
 
   fun pauseUnpause() {
+    val host = hostOrNull ?: return
     if (host.isNativeEngineActive()) {
       host.nativePauseUnpause()
       return
@@ -5026,19 +5689,20 @@ class PlayerViewModel(
     viewModelScope.launch(playbackStateDispatcher) {
       val wasPaused = PlaybackSession.getPropertyBoolean("pause") ?: PlaybackSession.state.value.paused
       if (wasPaused) {
-        val focusGranted = withContext(Dispatchers.Main) { host.requestAudioFocus() }
+        val focusGranted = withContext(Dispatchers.Main) { hostOrNull?.requestAudioFocus() == true }
         if (!focusGranted) return@launch
         PlaybackSession.setPropertyBoolean("pause", false)
         syncplayManager.updatePlayerState(precisePosition.value.toDouble(), false, doSeek = false)
       } else {
         PlaybackSession.setPropertyBoolean("pause", true)
         syncplayManager.updatePlayerState(precisePosition.value.toDouble(), true, doSeek = false)
-        withContext(Dispatchers.Main) { host.abandonAudioFocus() }
+        withContext(Dispatchers.Main) { hostOrNull?.abandonAudioFocus() }
       }
     }
   }
 
   fun pause() {
+    val host = hostOrNull ?: return
     if (host.isNativeEngineActive()) {
       host.nativePause()
       return
@@ -5046,17 +5710,18 @@ class PlayerViewModel(
     viewModelScope.launch(playbackStateDispatcher) {
       PlaybackSession.setPropertyBoolean("pause", true)
       syncplayManager.updatePlayerState(precisePosition.value.toDouble(), true, doSeek = false)
-      withContext(Dispatchers.Main) { host.abandonAudioFocus() }
+      withContext(Dispatchers.Main) { hostOrNull?.abandonAudioFocus() }
     }
   }
 
   fun unpause() {
+    val host = hostOrNull ?: return
     if (host.isNativeEngineActive()) {
       host.nativeUnpause()
       return
     }
     viewModelScope.launch(playbackStateDispatcher) {
-      val focusGranted = withContext(Dispatchers.Main) { host.requestAudioFocus() }
+      val focusGranted = withContext(Dispatchers.Main) { hostOrNull?.requestAudioFocus() == true }
       if (!focusGranted) return@launch
       PlaybackSession.setPropertyBoolean("pause", false)
       syncplayManager.updatePlayerState(precisePosition.value.toDouble(), false, doSeek = false)
@@ -5068,18 +5733,21 @@ class PlayerViewModel(
   fun showControls() {
     if (sheetShown.value != Sheets.None || panelShown.value != Panels.None) return
     if (!isAudioOnly.value) {
-      try {
-        if (playerPreferences.showSystemStatusBar.get()) {
-          host.windowInsetsController.show(WindowInsetsCompat.Type.statusBars())
-          host.windowInsetsController.isAppearanceLightStatusBars = false
+      val attachedHost = hostOrNull
+      if (attachedHost != null) {
+        try {
+          if (playerPreferences.showSystemStatusBar.get()) {
+            attachedHost.windowInsetsController.show(WindowInsetsCompat.Type.statusBars())
+            attachedHost.windowInsetsController.isAppearanceLightStatusBars = false
+          }
+          if (playerPreferences.showSystemNavigationBar.get()) {
+            attachedHost.windowInsetsController.show(WindowInsetsCompat.Type.navigationBars())
+          }
+        } catch (e: Exception) {
+          // Defensive: InsetsController animation can crash under FD pressure
+          // (e.g. during high-res HEVC playback on certain devices)
+          Log.e(TAG, "Failed to show system bars", e)
         }
-        if (playerPreferences.showSystemNavigationBar.get()) {
-          host.windowInsetsController.show(WindowInsetsCompat.Type.navigationBars())
-        }
-      } catch (e: Exception) {
-        // Defensive: InsetsController animation can crash under FD pressure
-        // (e.g. during high-res HEVC playback on certain devices)
-        Log.e(TAG, "Failed to show system bars", e)
       }
     }
     _controlsShown.value = true
@@ -5088,11 +5756,14 @@ class PlayerViewModel(
 
   fun hideControls() {
     if (!isAudioOnly.value) {
-      try {
-        host.windowInsetsController.hide(WindowInsetsCompat.Type.statusBars())
-        host.windowInsetsController.hide(WindowInsetsCompat.Type.navigationBars())
-      } catch (e: Exception) {
-        Log.e(TAG, "Failed to hide system bars", e)
+      val attachedHost = hostOrNull
+      if (attachedHost != null) {
+        try {
+          attachedHost.windowInsetsController.hide(WindowInsetsCompat.Type.statusBars())
+          attachedHost.windowInsetsController.hide(WindowInsetsCompat.Type.navigationBars())
+        } catch (e: Exception) {
+          Log.e(TAG, "Failed to hide system bars", e)
+        }
       }
     }
     _controlsShown.value = false
@@ -5103,11 +5774,14 @@ class PlayerViewModel(
 
   fun autoHideControls() {
     if (!isAudioOnly.value) {
-      try {
-        host.windowInsetsController.hide(WindowInsetsCompat.Type.statusBars())
-        host.windowInsetsController.hide(WindowInsetsCompat.Type.navigationBars())
-      } catch (e: Exception) {
-        Log.e(TAG, "Failed to hide system bars", e)
+      val attachedHost = hostOrNull
+      if (attachedHost != null) {
+        try {
+          attachedHost.windowInsetsController.hide(WindowInsetsCompat.Type.statusBars())
+          attachedHost.windowInsetsController.hide(WindowInsetsCompat.Type.navigationBars())
+        } catch (e: Exception) {
+          Log.e(TAG, "Failed to hide system bars", e)
+        }
       }
     }
     _controlsShown.value = false
@@ -5141,8 +5815,9 @@ class PlayerViewModel(
 
   fun seekBy(offset: Int) {
     cancelFrameSeek()
-    if (host.isNativeEngineActive()) {
-      host.nativeSeekBy(offset.toLong() * 1000L)
+    val attachedHost = hostOrNull
+    if (attachedHost?.isNativeEngineActive() == true) {
+      attachedHost.nativeSeekBy(offset.toLong() * 1000L)
       return
     }
     coalesceSeek(offset)
@@ -5191,9 +5866,9 @@ class PlayerViewModel(
     }
   }
 
-  fun nativePlaybackPositionSeconds(): Double = host.nativePlaybackPositionSeconds()
+  fun nativePlaybackPositionSeconds(): Double = hostOrNull?.nativePlaybackPositionSeconds() ?: 0.0
 
-  fun nativePlaybackDurationSeconds(): Double = host.nativePlaybackDurationSeconds()
+  fun nativePlaybackDurationSeconds(): Double = hostOrNull?.nativePlaybackDurationSeconds() ?: 0.0
 
   /**
    * Conflated live scene preview. Native bounds decoder seeks in its main-thread dispatcher;
@@ -5201,14 +5876,19 @@ class PlayerViewModel(
    */
   fun seekPreviewTo(position: Float) {
     cancelFrameSeek()
-    if (host.isNativeEngineActive()) {
+    val host = hostOrNull
+    if (host?.isNativeEngineActive() == true) {
       // Like MPV, live preview does not change play/pause intent. Both engines
       // conflate pointer events into keyframe seeks at the shared preview cadence.
       host.nativeSeekPreviewTo((position.coerceAtLeast(0f).toDouble() * 1000.0).toLong())
       return
     }
     synchronized(seekPreviewLock) {
-      pendingSeekPreviewPosition = position.coerceAtLeast(0f)
+      pendingSeekPreviewPosition =
+        MpvSeekBoundsPolicy.clampPreviewPositionSeconds(
+          position = position,
+          durationSeconds = currentDurationSeconds().takeIf { it > 0.0 },
+        )
       if (seekPreviewJob?.isActive == true) return
       seekPreviewJob = viewModelScope.launch(Dispatchers.IO) { runSeekPreviewLoop() }
     }
@@ -5240,14 +5920,16 @@ class PlayerViewModel(
   /** Discard a trailing preview on cancellation without changing play/pause intent. */
   fun cancelSeekPreviewInteraction() {
     cancelSeekPreview()
-    if (host.isNativeEngineActive()) host.nativeCancelSeekPreview()
+    val host = hostOrNull
+    if (host?.isNativeEngineActive() == true) host.nativeCancelSeekPreview()
   }
 
   fun finishSeekPreview(position: Float) {
-    if (host.isNativeEngineActive()) {
+    val attachedHost = hostOrNull
+    if (attachedHost?.isNativeEngineActive() == true) {
       cancelFrameSeek()
       cancelSeekPreview()
-      host.nativeSeekTo((position.coerceAtLeast(0f).toDouble() * 1000.0).toLong())
+      attachedHost.nativeSeekTo((position.coerceAtLeast(0f).toDouble() * 1000.0).toLong())
     } else {
       seekTo(position.toInt(), fast = false)
     }
@@ -5259,8 +5941,9 @@ class PlayerViewModel(
   ) {
     cancelFrameSeek()
     cancelSeekPreview()
-    if (host.isNativeEngineActive()) {
-      host.nativeSeekTo(position.toLong() * 1000L)
+    val attachedHost = hostOrNull
+    if (attachedHost?.isNativeEngineActive() == true) {
+      attachedHost.nativeSeekTo(position.toLong() * 1000L)
       return
     }
     viewModelScope.launch(Dispatchers.IO) {
@@ -5287,13 +5970,98 @@ class PlayerViewModel(
       // leave sparse-keyframe MP4/MKV files on a black frame. Drag previews always use keyframes.
       val seekMode =
         if (!fast && playerPreferences.usePreciseSeeking.get()) "absolute+exact" else "absolute+keyframes"
-      PlaybackSession.command("seek", clampedPosition.toString(), seekMode)
+      val recoveredTarget =
+        if (isCurrentLocalMpvSustainedStall()) {
+          PlaybackSession.recoverLocalStalledPlayback(
+            expectedGeneration = PlaybackSession.state.value.generation,
+            targetPositionSeconds = clampedPosition.toDouble(),
+            seekMode = seekMode,
+          )
+        } else {
+          null
+        }
+      if (recoveredTarget == null) {
+        PlaybackSession.command("seek", clampedPosition.toString(), seekMode)
+      }
       syncplayManager.updatePlayerState(
-        clampedPosition.toDouble(),
+        recoveredTarget ?: clampedPosition.toDouble(),
         PlaybackSession.getPropertyBoolean("pause") ?: false,
         doSeek = true,
       )
     }
+  }
+
+  private var localMpvStallGeneration: Long = 0L
+  private var localMpvStallStartedAtMs: Long? = null
+  private var localMpvLastObservedPosition: Double = Double.NaN
+  private var localMpvRecoveryAttempts: Int = 0
+  private var localMpvRecoveryJob: Job? = null
+
+  private fun isCurrentLocalMpvSustainedStall(): Boolean {
+    if (!isCurrentLocalMpvStalled()) return false
+    val session = PlaybackSession.state.value
+    if (session.generation != localMpvStallGeneration) return false
+    val startedAt = localMpvStallStartedAtMs ?: return false
+    return android.os.SystemClock.elapsedRealtime() - startedAt >= LocalStallRecoveryPolicy.MPV_WATCHDOG_TIMEOUT_MS
+  }
+
+  private fun isCurrentLocalMpvStalled(): Boolean {
+    val session = PlaybackSession.state.value
+    val item = session.currentItem ?: return false
+    if (session.phase != PlaybackPhase.READY || shouldPauseForCache(item)) return false
+    val isPaused = PlaybackSession.propBoolean["pause"].value ?: session.paused
+    val eofReached = PlaybackSession.propBoolean["eof-reached"].value == true
+    val idleActive = PlaybackSession.propBoolean["idle-active"].value == true
+    val coreIdle = PlaybackSession.propBoolean["core-idle"].value == true
+    val pausedForCache = PlaybackSession.propBoolean["paused-for-cache"].value == true
+    return !isPaused && !eofReached && !idleActive && (coreIdle || pausedForCache)
+  }
+
+  private fun maybeRecoverLocalMpvStall(observedPositionSeconds: Double) {
+    val session = PlaybackSession.state.value
+    if (session.generation != localMpvStallGeneration) {
+      localMpvStallGeneration = session.generation
+      localMpvStallStartedAtMs = null
+      localMpvLastObservedPosition = observedPositionSeconds
+      localMpvRecoveryAttempts = 0
+      return
+    }
+    val positionAdvanced =
+      observedPositionSeconds.isFinite() &&
+        localMpvLastObservedPosition.isFinite() &&
+        kotlin.math.abs(observedPositionSeconds - localMpvLastObservedPosition) >= 0.05
+    if (positionAdvanced) {
+      localMpvLastObservedPosition = observedPositionSeconds
+      localMpvStallStartedAtMs = null
+      localMpvRecoveryAttempts = 0
+      return
+    }
+    if (!localMpvLastObservedPosition.isFinite() && observedPositionSeconds.isFinite()) {
+      localMpvLastObservedPosition = observedPositionSeconds
+    }
+    if (!isCurrentLocalMpvStalled()) {
+      localMpvStallStartedAtMs = null
+      return
+    }
+    val nowMs = android.os.SystemClock.elapsedRealtime()
+    val startedAt = localMpvStallStartedAtMs ?: run {
+      localMpvStallStartedAtMs = nowMs
+      return
+    }
+    if (
+      nowMs - startedAt < LocalStallRecoveryPolicy.MPV_WATCHDOG_TIMEOUT_MS ||
+      localMpvRecoveryAttempts >= LocalStallRecoveryPolicy.MAX_MPV_RECOVERY_ATTEMPTS ||
+      localMpvRecoveryJob?.isActive == true
+    ) {
+      return
+    }
+    localMpvRecoveryAttempts += 1
+    localMpvStallStartedAtMs = nowMs
+    val expectedGeneration = session.generation
+    localMpvRecoveryJob =
+      viewModelScope.launch(Dispatchers.IO) {
+        PlaybackSession.recoverLocalStalledPlayback(expectedGeneration)
+      }
   }
 
   private fun coalesceSeek(offset: Int) {
@@ -5353,7 +6121,15 @@ class PlayerViewModel(
           // A clamped forward seek uses an absolute target, but non-precise mode must still let
           // MPV choose a safe keyframe instead of HR-seeking into the EOF boundary.
           val targetWasClamped = targetPosition != null && targetPosition < requestedTarget
-          val useRelativeKeyframeSeek = !preciseSeeking && toApply > 0 && !targetWasClamped
+          val useRelativeKeyframeSeek =
+            MpvSeekBoundsPolicy.shouldUseRelativeKeyframeSeek(
+              preciseSeeking = preciseSeeking,
+              offsetSeconds = toApply,
+              targetWasClamped = targetWasClamped,
+              requestedTargetSeconds = requestedTarget,
+              durationSeconds = durationSeconds,
+              seekIntervalSeconds = doubleTapToSeekDuration,
+            )
           val useExactSeeking = toApply < 0 || preciseSeeking
           val seekMode =
             if (useRelativeKeyframeSeek) {
@@ -5382,7 +6158,7 @@ class PlayerViewModel(
   }
 
   fun leftSeek() {
-    val currentPosition = if (host.isNativeEngineActive()) nativePlaybackPositionSeconds().toInt() else (pos ?: 0)
+    val currentPosition = if (isNativeEngineActive()) nativePlaybackPositionSeconds().toInt() else (pos ?: 0)
     _seekState.update { s ->
       s.copy(amount = if (currentPosition > 0) s.amount - doubleTapToSeekDuration else s.amount, isForwards = false)
     }
@@ -5390,18 +6166,12 @@ class PlayerViewModel(
   }
 
   fun rightSeek() {
-    val currentPosition = if (host.isNativeEngineActive()) nativePlaybackPositionSeconds().toInt() else (pos ?: 0)
-    val currentDuration = if (host.isNativeEngineActive()) nativePlaybackDurationSeconds().toInt() else (duration ?: 0)
+    val currentPosition = if (isNativeEngineActive()) nativePlaybackPositionSeconds().toInt() else (pos ?: 0)
+    val currentDuration = if (isNativeEngineActive()) nativePlaybackDurationSeconds().toInt() else (duration ?: 0)
+    val canSeekForward = currentDuration <= 0 || currentPosition < currentDuration
     _seekState.update { s ->
       s.copy(
-        amount =
-          if (currentPosition <
-            currentDuration
-          ) {
-            s.amount + doubleTapToSeekDuration
-          } else {
-            s.amount
-          },
+        amount = if (canSeekForward) s.amount + doubleTapToSeekDuration else s.amount,
         isForwards = true,
       )
     }
@@ -5446,13 +6216,16 @@ class PlayerViewModel(
   // ==================== Brightness & Volume ====================
 
   fun changeBrightnessTo(brightness: Float) {
-    val isAudio = host.isCurrentMediaKnownAudio() || isAudioOnly.value
+    val attachedHost = hostOrNull
+    val isAudio = attachedHost?.isCurrentMediaKnownAudio() == true || isAudioOnly.value
     val minBrightness = if (isAudio) 0f else -0.75f
     val coercedBrightness = brightness.coerceIn(minBrightness, 1f)
-    host.hostWindow.attributes =
-      host.hostWindow.attributes.apply {
-        screenBrightness = coercedBrightness.coerceIn(0f, 1f)
-      }
+    attachedHost?.hostWindow?.let { window ->
+      window.attributes =
+        window.attributes.apply {
+          screenBrightness = coercedBrightness.coerceIn(0f, 1f)
+        }
+    }
     currentBrightness.value = coercedBrightness
 
     // Save brightness to preferences if enabled
@@ -5481,10 +6254,12 @@ class PlayerViewModel(
       }.getOrNull() ?: 0f
     currentBrightness.value = systemBrightness
     runCatching {
-      host.hostWindow.attributes =
-        host.hostWindow.attributes.apply {
-          screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
-        }
+      hostOrNull?.hostWindow?.let { window ->
+        window.attributes =
+          window.attributes.apply {
+            screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+          }
+      }
     }
   }
 
@@ -5574,15 +6349,16 @@ class PlayerViewModel(
   internal fun changeSubtitlePositionTo(position: Int, lane: SubtitleLane = SubtitleLane.Primary) {
     val newPosition = clampSubtitlePosition(position)
     val effectiveLane = lane
-    if (effectiveLane == SubtitleLane.Secondary && !host.isNativeEngineActive()) {
+    val attachedHost = hostOrNull
+    if (effectiveLane == SubtitleLane.Secondary && attachedHost?.isNativeEngineActive() != true) {
       subtitlesPreferences.secondarySubPos.set(newPosition)
       PlaybackSession.setPropertyInt("secondary-sub-pos", newPosition)
       playerUpdate.value = PlayerUpdates.ShowText(appContext.getString(R.string.subtitle_position_update, newPosition))
       return
     }
     subtitlesPreferences.subPos.set(newPosition)
-    if (host.isNativeEngineActive()) {
-      host.nativeSetSubtitlePosition(newPosition)
+    if (attachedHost?.isNativeEngineActive() == true) {
+      attachedHost.nativeSetSubtitlePosition(newPosition)
       playerUpdate.value = PlayerUpdates.ShowText(appContext.getString(R.string.subtitle_position_update, newPosition))
       return
     }
@@ -5598,8 +6374,9 @@ class PlayerViewModel(
       playerUpdate.value = PlayerUpdates.SubtitleZoom(clamped)
       return
     }
-    if (host.isNativeEngineActive()) {
-      host.nativeSetSubtitleScale(clamped)
+    val attachedHost = hostOrNull
+    if (attachedHost?.isNativeEngineActive() == true) {
+      attachedHost.nativeSetSubtitleScale(clamped)
     } else {
       PlaybackSession.setPropertyFloat("sub-scale", clamped)
     }
@@ -5608,17 +6385,26 @@ class PlayerViewModel(
 
   fun setPlaybackSpeed(speed: Float) {
     val clamped = speed.coerceIn(0.25f, 8f)
-    if (host.isNativeEngineActive()) host.nativeSetSpeed(clamped)
-    else PlaybackSession.setPropertyFloat("speed", clamped)
+    val attachedHost = hostOrNull
+    if (attachedHost?.isNativeEngineActive() == true) {
+      if (kotlin.math.abs(attachedHost.nativePlaybackSpeed() - clamped) < 0.001f) return
+      attachedHost.nativeSetSpeed(clamped)
+    } else {
+      val currentSpeed = PlaybackSession.getPropertyFloat("speed")
+      if (currentSpeed != null && kotlin.math.abs(currentSpeed - clamped) < 0.001f) return
+      PlaybackSession.setPropertyFloat("speed", clamped)
+    }
   }
 
-  fun isNativePlaying(): Boolean = host.isNativePlaying()
+  fun isNativePlaying(): Boolean = hostOrNull?.isNativePlaying() == true
 
-  fun isNativeEngineActive(): Boolean = host.isNativeEngineActive()
+  fun isNativeEngineActive(): Boolean = hostOrNull?.isNativeEngineActive() == true
 
-  fun activePlaybackSpeed(): Float =
-    if (host.isNativeEngineActive()) host.nativePlaybackSpeed()
+  fun activePlaybackSpeed(): Float {
+    val attachedHost = hostOrNull
+    return if (attachedHost?.isNativeEngineActive() == true) attachedHost.nativePlaybackSpeed()
     else PlaybackSession.getPropertyFloat("speed") ?: 1f
+  }
 
   private fun syncSubtitleLayout(primaryPosition: Int = subtitlesPreferences.subPos.get()) {
     applySubtitleLayout(primaryPosition, subtitlesPreferences.overrideAssSubs.get())
@@ -5671,8 +6457,9 @@ class PlayerViewModel(
     showUpdate: Boolean = true,
     persistGlobal: Boolean = true,
   ) {
-    if (host.isNativeEngineActive()) {
-      host.nativeSetVideoAspect(aspect)
+    val attachedHost = hostOrNull
+    if (attachedHost?.isNativeEngineActive() == true) {
+      attachedHost.nativeSetVideoAspect(aspect)
       if (persistGlobal) {
         playerPreferences.lastVideoAspect.set(aspect)
         playerPreferences.lastCustomAspectRatio.set(-1f)
@@ -5681,7 +6468,7 @@ class PlayerViewModel(
       _currentAspectRatio.value = -1.0
       if (showUpdate) {
         playerUpdate.value = PlayerUpdates.AspectRatio
-        host.onVideoAspectChanged()
+        attachedHost.onVideoAspectChanged()
       }
       return
     }
@@ -5700,10 +6487,11 @@ class PlayerViewModel(
       }
       VideoAspect.Stretch -> {
         // To STRETCH: Calculate screen ratio accounting for video rotation
+        val windowManager = attachedHost?.hostWindowManager ?: return
         @Suppress("DEPRECATION")
         val dm = DisplayMetrics()
         @Suppress("DEPRECATION")
-        host.hostWindowManager.defaultDisplay.getRealMetrics(dm)
+        windowManager.defaultDisplay.getRealMetrics(dm)
 
         // Get video rotation from metadata
         val rotate = PlaybackSession.getPropertyInt("video-params/rotate") ?: 0
@@ -5737,7 +6525,7 @@ class PlayerViewModel(
     // Notify the UI
     if (showUpdate) {
       playerUpdate.value = PlayerUpdates.AspectRatio
-      host.onVideoAspectChanged()
+      attachedHost?.onVideoAspectChanged()
     }
   }
 
@@ -5746,7 +6534,8 @@ class PlayerViewModel(
     showUpdate: Boolean = true,
     persistGlobal: Boolean = true,
   ) {
-    if (host.isNativeEngineActive()) {
+    val host = hostOrNull
+    if (host?.isNativeEngineActive() == true) {
       host.nativeSetCustomAspectRatio(ratio)
       if (persistGlobal) playerPreferences.lastCustomAspectRatio.set(ratio.toFloat())
       _currentAspectRatio.value = ratio
@@ -5764,7 +6553,7 @@ class PlayerViewModel(
     _currentAspectRatio.value = ratio
     if (showUpdate) {
       playerUpdate.value = PlayerUpdates.AspectRatio
-      host.onVideoAspectChanged()
+      host?.onVideoAspectChanged()
     }
   }
 
@@ -5859,7 +6648,7 @@ class PlayerViewModel(
     }
     val generation = session.generation
     if (!force && autoCropAnalyzedGeneration == generation) return
-    val source = runCatching { host.currentThumbnailSource() }.getOrNull()?.takeIf(String::isNotBlank)
+    val source = runCatching { hostOrNull?.currentThumbnailSource() }.getOrNull()?.takeIf(String::isNotBlank)
     val durationSeconds = PlaybackSession.getPropertyDouble("duration") ?: preciseDuration.value.toDouble()
     val sourceWidth = PlaybackSession.getPropertyInt("video-params/w") ?: 0
     val sourceHeight = PlaybackSession.getPropertyInt("video-params/h") ?: 0
@@ -6062,14 +6851,15 @@ class PlayerViewModel(
   // ==================== Screen Rotation ====================
 
   fun cycleScreenRotations() {
+    val attachedHost = hostOrNull ?: return
     if (isAudioOnly.value) {
-      host.onManualOrientationOverride()
-      host.hostRequestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+      attachedHost.onManualOrientationOverride()
+      attachedHost.hostRequestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
       return
     }
     // Temporarily cycle orientation WITHOUT modifying preferences
     // Preferences remain the single source of truth and will be reapplied on next video
-    val nextOrientation = when (host.hostRequestedOrientation) {
+    val nextOrientation = when (attachedHost.hostRequestedOrientation) {
       ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE,
       ActivityInfo.SCREEN_ORIENTATION_REVERSE_LANDSCAPE,
       ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE,
@@ -6082,8 +6872,8 @@ class PlayerViewModel(
     }
     // Mark the tap before assigning requestedOrientation. On some devices the configuration
     // callback is delivered synchronously and would otherwise reapply the video aspect first.
-    host.onManualOrientationOverride()
-    host.hostRequestedOrientation = nextOrientation
+    attachedHost.onManualOrientationOverride()
+    attachedHost.hostRequestedOrientation = nextOrientation
   }
 
   // ==================== Lua Invocation Handling ====================
@@ -6266,9 +7056,10 @@ class PlayerViewModel(
   // ==================== Video Zoom ====================
 
   fun setVideoZoom(zoom: Float) {
-    if (host.isNativeEngineActive()) {
+    val attachedHost = hostOrNull
+    if (attachedHost?.isNativeEngineActive() == true) {
       _videoZoom.value = zoom
-      host.nativeSetZoom(zoom)
+      attachedHost.nativeSetZoom(zoom)
       return
     }
     if (MpvConfigOverridePolicy.ownsAny(MpvConfigControlledFeatures.VIDEO_ZOOM)) {
@@ -6290,10 +7081,11 @@ class PlayerViewModel(
     x: Float,
     y: Float,
   ) {
-    if (host.isNativeEngineActive()) {
+    val attachedHost = hostOrNull
+    if (attachedHost?.isNativeEngineActive() == true) {
       _videoPanX.value = x
       _videoPanY.value = y
-      host.nativeSetPan(x, y)
+      attachedHost.nativeSetPan(x, y)
       return
     }
     val width = PlaybackSession.getPropertyInt("osd-width")?.takeIf { it > 0 }?.toFloat()
@@ -6394,7 +7186,7 @@ class PlayerViewModel(
         pendingSeekOffset = 0
         if (PlaybackSession.getPropertyBoolean("pause") != true) {
           PlaybackSession.setPropertyBoolean("pause", true)
-          withContext(Dispatchers.Main) { host.abandonAudioFocus() }
+          withContext(Dispatchers.Main) { hostOrNull?.abandonAudioFocus() }
         }
 
         var refinedPosition = targetPosition
@@ -6518,26 +7310,50 @@ class PlayerViewModel(
       }
   }
 
+  private val snapshotInFlight = java.util.concurrent.atomic.AtomicBoolean(false)
+
+  private fun buildNativeScreenshotMetadata(): ScreenshotMetadata {
+    val item = PlaybackSession.queue.value.currentItem
+    val uriPath = item?.originalUri?.substringBefore('?')?.substringBefore('#')
+    val leaf = uriPath?.substringAfterLast('/')?.let { runCatching { Uri.decode(it) }.getOrDefault(it) }
+    val resolvedName = leaf?.takeIf { it.isNotBlank() } ?: item?.title?.takeIf { it.isNotBlank() }
+    return ScreenshotMetadata(
+      filename = resolvedName,
+      filenameNoExt = resolvedName?.substringBeforeLast('.')?.takeIf { it.isNotBlank() },
+      mediaTitle = item?.title ?: currentMediaTitle.takeIf { it.isNotBlank() },
+      path = uriPath,
+      positionSeconds = nativePlaybackPositionSeconds().coerceAtLeast(0.0),
+    )
+  }
+
   fun takeSnapshot(context: Context) {
+    if (!snapshotInFlight.compareAndSet(false, true)) return
+    val useNative = isNativeEngineActive()
+    val metadata = if (useNative) buildNativeScreenshotMetadata() else null
+    val includeSubtitles = playerPreferences.includeSubtitlesInSnapshot.get()
+    val settings = ScreenshotSettings.fromPreferences(playerPreferences)
+    _isSnapshotLoading.value = true
     viewModelScope.launch(Dispatchers.IO) {
-      _isSnapshotLoading.value = true
       try {
-        val includeSubtitles = playerPreferences.includeSubtitlesInSnapshot.get()
-        ScreenshotSaver
-          .save(
-            context = context,
-            settings = ScreenshotSettings.fromPreferences(playerPreferences),
-            includeSubtitles = includeSubtitles,
-            useNativeCapture = isNativeEngineActive(),
-          ).getOrThrow()
+        val saved =
+          ScreenshotSaver
+            .save(
+              context = context,
+              settings = settings,
+              includeSubtitles = includeSubtitles,
+              useNativeCapture = useNative,
+              metadata = metadata,
+            ).getOrThrow()
         withContext(Dispatchers.Main) {
           Toast
             .makeText(
               context,
-              context.getString(R.string.player_sheets_frame_navigation_snapshot_saved),
+              ScreenshotSaver.formatSavedToastMessage(context, saved),
               Toast.LENGTH_SHORT,
             ).show()
         }
+      } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
       } catch (e: Exception) {
         withContext(Dispatchers.Main) {
           Toast
@@ -6552,6 +7368,7 @@ class PlayerViewModel(
         }
       } finally {
         _isSnapshotLoading.value = false
+        snapshotInFlight.set(false)
       }
     }
   }
@@ -6874,14 +7691,14 @@ class PlayerViewModel(
   }
 
   fun playPlaylistItem(index: Int) {
-    host.playQueueItem(index)
+    hostOrNull?.playQueueItem(index)
   }
 
   fun reorderPlaylistItem(
     from: Int,
     to: Int,
   ) {
-    host.reorderQueueItem(from, to)
+    hostOrNull?.reorderQueueItem(from, to)
   }
 
   /**
@@ -6987,7 +7804,7 @@ class PlayerViewModel(
   fun hasPrevious(): Boolean = PlaybackSession.hasPrevious()
 
   fun playNext() {
-    host.playNextQueueItem()
+    hostOrNull?.playNextQueueItem()
   }
 
   fun playNextAudiobook() {
@@ -6998,7 +7815,7 @@ class PlayerViewModel(
   }
 
   fun playPrevious() {
-    host.playPreviousQueueItem()
+    hostOrNull?.playPreviousQueueItem()
   }
 
   // ==================== Repeat and Shuffle ====================
@@ -7006,7 +7823,7 @@ class PlayerViewModel(
   fun applyPersistedShuffleState() {
     PlaybackSession.setShuffleEnabled(_shuffleEnabled.value)
     if (_shuffleEnabled.value) {
-      host.onQueueShuffleChanged(true)
+      hostOrNull?.onQueueShuffleChanged(true)
     }
   }
 
@@ -7023,7 +7840,8 @@ class PlayerViewModel(
     // Persist the repeat mode
     playerPreferences.repeatMode.set(_repeatMode.value)
     PlaybackSession.setRepeatMode(_repeatMode.value)
-    if (host.isNativeEngineActive()) host.nativeSetRepeatMode(_repeatMode.value)
+    val attachedHost = hostOrNull
+    if (attachedHost?.isNativeEngineActive() == true) attachedHost.nativeSetRepeatMode(_repeatMode.value)
 
     // Show overlay update instead of toast
     playerUpdate.value = PlayerUpdates.RepeatMode(_repeatMode.value)
@@ -7037,7 +7855,7 @@ class PlayerViewModel(
     PlaybackSession.setShuffleEnabled(_shuffleEnabled.value)
 
     // Notify activity to handle shuffle state change
-    host.onQueueShuffleChanged(_shuffleEnabled.value)
+    hostOrNull?.onQueueShuffleChanged(_shuffleEnabled.value)
 
     // Show overlay update instead of toast
     playerUpdate.value = PlayerUpdates.Shuffle(_shuffleEnabled.value)
@@ -7057,33 +7875,35 @@ class PlayerViewModel(
   }
 
   fun setLoopA() {
+    val attachedHost = hostOrNull
     if (_abLoopState.value.a != null) {
       _abLoopState.update { it.copy(a = null) }
-      if (host.isNativeEngineActive()) host.nativeSetLoopA(null) else PlaybackSession.setPropertyString("ab-loop-a", "no")
+      if (attachedHost?.isNativeEngineActive() == true) attachedHost.nativeSetLoopA(null) else PlaybackSession.setPropertyString("ab-loop-a", "no")
       return
     }
-    val currentPos = if (host.isNativeEngineActive()) {
-      host.nativePlaybackPositionSeconds()
+    val currentPos = if (attachedHost?.isNativeEngineActive() == true) {
+      attachedHost.nativePlaybackPositionSeconds()
     } else {
       PlaybackSession.getPropertyDouble("time-pos") ?: return
     }
     _abLoopState.update { it.copy(a = currentPos) }
-    if (host.isNativeEngineActive()) host.nativeSetLoopA(currentPos) else PlaybackSession.setPropertyDouble("ab-loop-a", currentPos)
+    if (attachedHost?.isNativeEngineActive() == true) attachedHost.nativeSetLoopA(currentPos) else PlaybackSession.setPropertyDouble("ab-loop-a", currentPos)
   }
 
   fun setLoopB() {
+    val attachedHost = hostOrNull
     if (_abLoopState.value.b != null) {
       _abLoopState.update { it.copy(b = null) }
-      if (host.isNativeEngineActive()) host.nativeSetLoopB(null) else PlaybackSession.setPropertyString("ab-loop-b", "no")
+      if (attachedHost?.isNativeEngineActive() == true) attachedHost.nativeSetLoopB(null) else PlaybackSession.setPropertyString("ab-loop-b", "no")
       return
     }
-    val currentPos = if (host.isNativeEngineActive()) {
-      host.nativePlaybackPositionSeconds()
+    val currentPos = if (attachedHost?.isNativeEngineActive() == true) {
+      attachedHost.nativePlaybackPositionSeconds()
     } else {
       PlaybackSession.getPropertyDouble("time-pos") ?: return
     }
     _abLoopState.update { it.copy(b = currentPos) }
-    if (host.isNativeEngineActive()) host.nativeSetLoopB(currentPos) else PlaybackSession.setPropertyDouble("ab-loop-b", currentPos)
+    if (attachedHost?.isNativeEngineActive() == true) attachedHost.nativeSetLoopB(currentPos) else PlaybackSession.setPropertyDouble("ab-loop-b", currentPos)
   }
 
   /** The interpolation transaction already restored native loop properties. */
@@ -7093,8 +7913,9 @@ class PlayerViewModel(
 
   fun clearABLoop() {
     _abLoopState.update { it.copy(a = null, b = null) }
-    if (host.isNativeEngineActive()) {
-      host.nativeClearLoop()
+    val attachedHost = hostOrNull
+    if (attachedHost?.isNativeEngineActive() == true) {
+      attachedHost.nativeClearLoop()
     } else {
       PlaybackSession.setPropertyString("ab-loop-a", "no")
       PlaybackSession.setPropertyString("ab-loop-b", "no")
@@ -7112,7 +7933,7 @@ class PlayerViewModel(
   // ==================== Mirroring ====================
 
   private fun blockFlipForHwPlus(): Boolean {
-    val activeEngine = if (host.isNativeEngineActive()) PlaybackEngineMode.NATIVE else PlaybackEngineMode.MPV
+    val activeEngine = if (isNativeEngineActive()) PlaybackEngineMode.NATIVE else PlaybackEngineMode.MPV
     val activeDecoder =
       if (activeEngine == PlaybackEngineMode.MPV) {
         runCatching { PlaybackSession.getPropertyString("hwdec-current") }.getOrNull()
@@ -7130,8 +7951,9 @@ class PlayerViewModel(
     val newMirrorState = !_transformState.value.isMirrored
     _transformState.update { it.copy(isMirrored = newMirrorState) }
 
-    if (host.isNativeEngineActive()) {
-      host.nativeSetHorizontalFlip(newMirrorState)
+    val attachedHost = hostOrNull
+    if (attachedHost?.isNativeEngineActive() == true) {
+      attachedHost.nativeSetHorizontalFlip(newMirrorState)
     } else if (newMirrorState) {
       PlaybackSession.command("vf", "add", "@mpvinfinity_hflip:hflip")
     } else {
@@ -7150,8 +7972,9 @@ class PlayerViewModel(
     val newState = !_transformState.value.isVerticalFlipped
     _transformState.update { it.copy(isVerticalFlipped = newState) }
 
-    if (host.isNativeEngineActive()) {
-      host.nativeSetVerticalFlip(newState)
+    val attachedHost = hostOrNull
+    if (attachedHost?.isNativeEngineActive() == true) {
+      attachedHost.nativeSetVerticalFlip(newState)
     } else if (newState) {
       PlaybackSession.command("vf", "add", "@mpvinfinity_vflip:vflip")
     } else {
@@ -7854,4 +8677,54 @@ fun <T> Flow<T>.collectAsState(
 private fun String.md5(): String {
   val digest = MessageDigest.getInstance("MD5").digest(toByteArray())
   return digest.joinToString("") { byte -> "%02x".format(byte) }
+}
+
+internal object AudioFilterMergePolicy {
+  fun splitFilters(af: String): List<String> {
+    val result = mutableListOf<String>()
+    val current = StringBuilder()
+    var depth = 0
+    var escaped = false
+    for (character in af) {
+      when {
+        escaped -> {
+          current.append(character)
+          escaped = false
+        }
+        character == '\\' -> {
+          current.append(character)
+          escaped = true
+        }
+        character == '[' -> {
+          depth++
+          current.append(character)
+        }
+        character == ']' -> {
+          if (depth > 0) depth--
+          current.append(character)
+        }
+        character == ',' && depth == 0 -> {
+          val item = current.toString().trim()
+          if (item.isNotEmpty()) result.add(item)
+          current.clear()
+        }
+        else -> current.append(character)
+      }
+    }
+    val last = current.toString().trim()
+    if (last.isNotEmpty()) result.add(last)
+    return result
+  }
+
+  fun merge(
+    appFilters: List<String>,
+    currentAf: String?,
+    lastAppliedAppFilters: List<String>,
+  ): String {
+    val owned = lastAppliedAppFilters.toSet()
+    val foreign = splitFilters(currentAf.orEmpty())
+      .filter { it !in owned && it !in appFilters }
+      .distinct()
+    return (appFilters + foreign).joinToString(",")
+  }
 }

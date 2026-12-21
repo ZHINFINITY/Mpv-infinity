@@ -15,6 +15,8 @@
   <string name="player_interpolation_target_fps">Tốc độ khung hình mục tiêu</string>
   <string name="toast_interpolation_pending_next_playback">Các thay đổi nội suy sẽ được áp dụng từ lần phát lại tiếp theo: backend này không có API tùy chọn trực tiếp an toàn; lần phát lại hiện tại không được khởi động lại.</string>
   <string name="toast_interpolation_pending_next_playback_reason">Áp dụng từ lần phát lại tiếp theo: backend này không có API tùy chọn trực tiếp an toàn; lần phát lại hiện tại không được khởi động lại.</string>
+  <string name="toast_hwplus_requires_vulkan">Bật Vulkan cho HW+</string>
+  <string name="toast_hwplus_unsupported_build">HW+ không có trong bản dựng này</string>
   <string name="toast_interpolation_pending_native_sink">Áp dụng từ lần phát lại tiếp theo: luồng Native Vulkan không khả dụng trong phiên này; lần phát lại hiện tại không được khởi động lại.</string>
   <string name="toast_interpolation_applied_live">Đã cập nhật nội suy cho lần phát lại hiện tại.</string>
   <string name="player_interpolation_next_playback_note">Native Vulkan cập nhật trực tiếp lần phát lại này khi flow sink đã hoạt động. MPV hoặc Native sink không khả dụng sẽ lưu thay đổi cho lần phát lại tiếp theo mà không khởi động lại.</string>
@@ -907,6 +909,7 @@
   <string name="torrent_picker_episode_label">Phần %1$d • Tập %2$d</string>
   <string name="torrent_picker_single_episode_label">Tập %1$d</string>
   <string name="pref_manage_scripts_summary_disabled">Đặt vị trí lưu trữ và bật tập lệnh trước</string>
+  <string name="pref_manage_scripts_summary_all">Tất cả tập lệnh đều được kích hoạt</string>
   <string name="pref_manage_scripts_summary_none">Không có tập lệnh nào được kích hoạt</string>
   <string name="pref_manage_scripts_summary_singular">Đã bật 1 tập lệnh</string>
   <string name="pref_manage_scripts_summary_plural">Đã bật tập lệnh %1$d</string>

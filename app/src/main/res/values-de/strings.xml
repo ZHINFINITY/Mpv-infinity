@@ -15,6 +15,8 @@
   <string name="player_interpolation_target_fps">Ziel-FPS</string>
   <string name="toast_interpolation_pending_next_playback">Änderungen an der Interpolation werden bis zur nächsten Wiedergabe zurückgestellt: Dieses Backend bietet keine sichere Live-Option-API; die aktuelle Wiedergabe wurde nicht neu gestartet.</string>
   <string name="toast_interpolation_pending_next_playback_reason">Bis zur nächsten Wiedergabe zurückgestellt: Dieses Backend bietet keine sichere Live-Option-API; die aktuelle Wiedergabe wurde nicht neu gestartet.</string>
+  <string name="toast_hwplus_requires_vulkan">Vulkan für HW+ aktivieren</string>
+  <string name="toast_hwplus_unsupported_build">HW+ ist in diesem Build nicht verfügbar</string>
   <string name="toast_interpolation_pending_native_sink">Bis zur nächsten Wiedergabe zurückgestellt: Der native Vulkan-Flow-Sink ist für diese Sitzung nicht verfügbar; die aktuelle Wiedergabe wurde nicht neu gestartet.</string>
   <string name="toast_interpolation_applied_live">Interpolation für die aktuelle Wiedergabe aktualisiert.</string>
   <string name="player_interpolation_next_playback_note">Native Vulkan aktualisiert diese Wiedergabe live, wenn sein Flow-Sink bereits aktiv ist. MPV oder ein nicht verfügbarer nativer Sink speichert Änderungen für die nächste Wiedergabe, ohne neu zu starten.</string>
@@ -919,6 +921,7 @@ Bitte starten Sie die App neu, damit alle Änderungen wirksam werden.</string>
   <string name="torrent_picker_episode_label">Staffel %1$d • Folge %2$d</string>
   <string name="torrent_picker_single_episode_label">Folge %1$d</string>
   <string name="pref_manage_scripts_summary_disabled">Zuerst Speicherort festlegen und Skripte aktivieren</string>
+  <string name="pref_manage_scripts_summary_all">Alle Skripte aktiviert</string>
   <string name="pref_manage_scripts_summary_none">Keine Skripte aktiviert</string>
   <string name="pref_manage_scripts_summary_singular">1 Skript aktiviert</string>
   <string name="pref_manage_scripts_summary_plural">%1$d Skripte aktiviert</string>

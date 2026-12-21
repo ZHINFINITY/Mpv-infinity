@@ -8,9 +8,11 @@
 package app.infinity.mpvz.repository
 
 import android.util.Log
+import app.infinity.mpvz.network.awaitUse
 import app.infinity.mpvz.preferences.IntroSegmentProvider
 import app.infinity.mpvz.utils.media.MediaInfoParser
 import app.infinity.mpvz.utils.media.ParsedMediaInfo
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerialName
@@ -276,6 +278,7 @@ class IntroDbRepository(
             )
         }
       }.getOrElse { error ->
+        if (error is CancellationException) throw error
         Log.w(TAG, "Online marker lookup failed for ${request.mediaTitle}", error)
         IntroDbLookupOutcome.Error(
           reason = error.message ?: "unknown error",
@@ -311,21 +314,21 @@ class IntroDbRepository(
 
         client
           .newCall(request)
-          .execute()
-          .use { response ->
+          .awaitUse { response ->
             if (response.code == 404) {
-              return@use emptyList()
+              return@awaitUse emptyList()
             }
             if (!response.isSuccessful) {
               error("IntroDB request failed with HTTP ${response.code}")
             }
 
             val body = response.body.string()
-            if (body.isBlank()) return@use emptyList()
+            if (body.isBlank()) return@awaitUse emptyList()
 
             parseSegmentsBody(body)
           }.filter { it.hasTimingBounds }
       }.onFailure { error ->
+        if (error is CancellationException) throw error
         Log.w(TAG, "Failed to fetch IntroDB data for $imdbId", error)
       }
     }
@@ -357,13 +360,14 @@ class IntroDbRepository(
             .get()
             .build()
 
-        client.newCall(request).execute().use { response ->
-          if (response.code == 404) return@use emptyList()
+        client.newCall(request).awaitUse { response ->
+          if (response.code == 404) return@awaitUse emptyList()
           if (!response.isSuccessful) error("TheIntroDB request failed with HTTP ${response.code}")
           val body = response.body.string()
           if (body.isBlank()) emptyList() else parseTheIntroDbMediaBody(body)
         }
       }.onFailure { error ->
+        if (error is CancellationException) throw error
         Log.w(TAG, "Failed to fetch TheIntroDB data for tmdbId=$tmdbId imdbId=$imdbId", error)
       }
     }
@@ -407,21 +411,20 @@ class IntroDbRepository(
 
         client
           .newCall(request)
-          .execute()
-          .use { response ->
+          .awaitUse { response ->
             if (response.code == 404) {
-              return@use emptyList()
+              return@awaitUse emptyList()
             }
             if (!response.isSuccessful) {
               error("AniSkip request failed with HTTP ${response.code}")
             }
 
             val body = response.body.string()
-            if (body.isBlank()) return@use emptyList()
+            if (body.isBlank()) return@awaitUse emptyList()
 
             val payload = json.decodeFromString<AniSkipLookupResponse>(body)
             if (!payload.found) {
-              return@use emptyList()
+              return@awaitUse emptyList()
             }
 
             payload.results.mapNotNull { result ->
@@ -446,6 +449,7 @@ class IntroDbRepository(
             }
           }.filter { it.hasTimingBounds }
       }.onFailure { error ->
+        if (error is CancellationException) throw error
         Log.w(TAG, "Failed to fetch AniSkip data for malId=$malId episode=$episode", error)
       }
     }
@@ -477,7 +481,7 @@ class IntroDbRepository(
             .build()
 
         val responseBody =
-          client.newCall(request).execute().use { response ->
+          client.newCall(request).awaitUse { response ->
             val body = response.body.string()
             if (!response.isSuccessful) {
               val details = body.take(300)
@@ -517,6 +521,7 @@ class IntroDbRepository(
 
         buildAnimeSkipSegments(timestamps)
       }.onFailure { error ->
+        if (error is CancellationException) throw error
         Log.w(TAG, "Failed to fetch Anime Skip data for $showName S${season}E$episode", error)
       }
     }
@@ -1018,7 +1023,7 @@ class IntroDbRepository(
         .get()
         .build()
 
-    return client.newCall(request).execute().use { response ->
+    return client.newCall(request).awaitUse { response ->
       if (!response.isSuccessful) {
         error("AniSkip MAL search failed with HTTP ${response.code}")
       }
@@ -1160,7 +1165,7 @@ class IntroDbRepository(
       else -> "${season}th"
     }
 
-  private fun searchTmdb(
+  private suspend fun searchTmdb(
     title: String,
     year: String?,
     mediaType: String,
@@ -1174,7 +1179,7 @@ class IntroDbRepository(
         .build()
 
     val results =
-      client.newCall(request).execute().use { response ->
+      client.newCall(request).awaitUse { response ->
         if (!response.isSuccessful) {
           error("TMDB search failed with HTTP ${response.code}")
         }

@@ -29,6 +29,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import app.infinity.mpvz.R
 import app.infinity.mpvz.preferences.AdvancedPreferences
+import app.infinity.mpvz.preferences.LuaScriptSelection
 import app.infinity.mpvz.preferences.preference.collectAsState
 import app.infinity.mpvz.ui.icons.Icon
 import app.infinity.mpvz.ui.icons.Icons
@@ -55,13 +56,19 @@ fun LuaScriptsPanel(
     rememberLuaScriptsCatalog(
       storageUri = mpvConfStorageLocation,
       selectedScripts = selectedScripts,
-      onSelectionPruned = preferences.selectedLuaScripts::set,
+      onSelectionPruned = { preferences.selectedLuaScripts.set(LuaScriptSelection.encode(it)) },
     )
-  val enabledScriptsCount = selectedScripts.count { it in catalog.availableScripts }
+  val effectiveSelectedScripts =
+    if (enableLuaScripts) {
+      LuaScriptSelection.effectiveNames(catalog.availableScripts, selectedScripts)
+    } else {
+      LuaScriptSelection.explicitNames(selectedScripts)
+    }
+  val enabledScriptsCount = effectiveSelectedScripts.count { it in catalog.availableScripts }
   val scriptsListEnabled = enableLuaScripts && mpvConfStorageLocation.isNotBlank()
 
   fun toggleScriptSelection(scriptName: String) {
-    val isEnabled = selectedScripts.contains(scriptName)
+    val isEnabled = effectiveSelectedScripts.contains(scriptName)
     val newSelection =
       if (isEnabled) {
         Toast
@@ -70,11 +77,11 @@ fun LuaScriptsPanel(
             "$scriptName disabled. Reopen the video if the script stays active.",
             Toast.LENGTH_LONG,
           ).show()
-        selectedScripts - scriptName
+        effectiveSelectedScripts - scriptName
       } else {
-        selectedScripts + scriptName
+        effectiveSelectedScripts + scriptName
       }
-    preferences.selectedLuaScripts.set(newSelection)
+    preferences.selectedLuaScripts.set(LuaScriptSelection.encode(newSelection))
   }
 
   DraggablePanel(

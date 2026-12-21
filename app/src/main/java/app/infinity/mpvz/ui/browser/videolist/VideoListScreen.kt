@@ -380,7 +380,13 @@ data class VideoListScreen(
             onSearch = { },
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
             inputFieldModifier = Modifier.focusRequester(focusRequester),
-            placeholder = { Text(stringResource(R.string.ui_search_videos)) },
+            placeholder = {
+              Text(
+                stringResource(R.string.ui_search_videos),
+                maxLines = 1,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+              )
+            },
             leadingIcon = {
               Icon(Icons.RoundedFilled.Search, contentDescription = stringResource(R.string.settings_search_title))
             },

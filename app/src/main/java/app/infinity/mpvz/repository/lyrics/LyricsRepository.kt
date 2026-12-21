@@ -93,7 +93,9 @@ class LyricsRepository(
     artist: String?,
     durationSeconds: Int = 0,
     forceRefresh: Boolean = false,
+    isRequestCurrent: () -> Boolean = { true },
   ): LyricsResult = withContext(Dispatchers.IO) {
+    if (!isRequestCurrent()) return@withContext LyricsResult()
     if (!forceRefresh) {
       // A cached miss (no embedded or online lyrics) is not sticky: the first load often runs
       // before mpv has published Title/Artist metadata, so an empty result must be retried
@@ -103,11 +105,18 @@ class LyricsRepository(
 
     Log.d(TAG, "Loading lyrics for: $title by $artist")
 
-    // 1. Check embedded lyrics first
-    val embedded = EmbeddedLyricsExtractor.extractEmbeddedLyrics(context, mediaPath)
+    // 1. Check embedded lyrics first, verifying MPV tags still belong to the requested item
+    val embedded =
+      EmbeddedLyricsExtractor.extractEmbeddedLyrics(
+        context = context,
+        mediaPath = mediaPath,
+        isRequestCurrent = isRequestCurrent,
+      )
+    if (!isRequestCurrent()) return@withContext LyricsResult()
 
     // 2. Fetch online lyrics from LRCLIB
     val online = fetchOnlineLyrics(title, artist, durationSeconds)
+    if (!isRequestCurrent()) return@withContext LyricsResult()
 
     // 3. Determine available sources and default preference (Embedded first if available)
     val sources = mutableListOf<LyricsSourceType>()
@@ -137,7 +146,7 @@ class LyricsRepository(
       availableSources = sources.distinct(),
     )
 
-    if (result.activeLyrics != null) {
+    if (result.activeLyrics != null && isRequestCurrent()) {
       cache.put(mediaPath, result)
     }
     result
@@ -147,6 +156,7 @@ class LyricsRepository(
     rawTitle: String?,
     rawArtist: String?,
     durationSeconds: Int = 0,
+    mediaPath: String? = null,
   ): Lyrics? = withContext(Dispatchers.IO) {
     if (rawTitle.isNullOrBlank()) return@withContext null
 

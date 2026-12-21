@@ -843,6 +843,15 @@ class JellyfinClient(
 
             val index = stream["Index"]?.jsonPrimitive?.intOrNull ?: return@mapNotNull null
             val codec = stream["Codec"]?.jsonPrimitive?.content ?: "srt"
+            // Jellyfin reports SRT as "subrip" and WebVTT as "webvtt"; the stream URL
+            // extension must be a real subtitle extension so the player accepts it.
+            val extension =
+              when (codec.lowercase()) {
+                "subrip", "srt", "application/x-subrip", "text/srt", "s_text/srt" -> "srt"
+                "webvtt", "vtt", "text/vtt" -> "vtt"
+                "ssa", "ass", "text/x-ssa", "text/x-ass" -> "ass"
+                else -> codec
+              }
             val language = stream["Language"]?.jsonPrimitive?.content
             val displayTitle = stream["DisplayTitle"]?.jsonPrimitive?.content ?: language ?: "Subtitle #$index"
             val forced = stream["IsForced"]?.jsonPrimitive?.booleanOrNull ?: false
@@ -852,7 +861,7 @@ class JellyfinClient(
               if (!deliveryUrl.isNullOrBlank()) {
                 if (deliveryUrl.startsWith("http")) deliveryUrl else "$base$deliveryUrl"
               } else {
-                "$base/Videos/$itemId/$mediaSourceId/Subtitles/$index/Stream.$codec"
+                "$base/Videos/$itemId/$mediaSourceId/Subtitles/$index/Stream.$extension"
               }
 
             val finalUrl = if (subUrl.contains("?")) "$subUrl&api_key=$token" else "$subUrl?api_key=$token"
