@@ -51,11 +51,19 @@ class JellyfinClient(
       get() {
         val model = Build.MODEL.orEmpty()
         val manufacturer = Build.MANUFACTURER.orEmpty()
-        return if (model.startsWith(manufacturer, ignoreCase = true)) {
+        val raw = if (model.startsWith(manufacturer, ignoreCase = true)) {
           model
         } else {
           "$manufacturer $model".trim().ifBlank { "Android" }
         }
+        // OkHttp rejects non-ASCII or control characters in header values; keep only printable
+        // ASCII and escape quotes/backslashes so the quoted Device parameter stays valid.
+        return raw.map { ch ->
+          when {
+            ch.code in 0x20..0x7E && ch != '"' && ch != '\\' -> ch
+            else -> ' '
+          }
+        }.joinToString("").replace(Regex("\\s+"), " ").trim().ifBlank { "Android" }
       }
 
     @Volatile
@@ -1131,6 +1139,7 @@ class JellyfinClient(
             when {
               videoRangeType?.contains("DOVI", ignoreCase = true) == true || videoRange?.contains("DOVI", ignoreCase = true) == true -> "Dolby Vision"
               videoRangeType?.contains("HDR10+", ignoreCase = true) == true -> "HDR10+"
+              videoRangeType?.contains("HLG", ignoreCase = true) == true || videoRange?.contains("HLG", ignoreCase = true) == true -> "HLG"
               videoRangeType?.contains("HDR10", ignoreCase = true) == true || videoRange?.contains("HDR", ignoreCase = true) == true -> "HDR"
               else -> null
             }

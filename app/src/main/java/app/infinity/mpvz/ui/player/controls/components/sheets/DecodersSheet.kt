@@ -34,6 +34,7 @@ fun DecodersSheet(
   selectedDecoder: Decoder,
   onSelect: (Decoder) -> Unit,
   selectedEngine: PlaybackEngineMode = PlaybackEngineMode.MPV,
+  activeEngine: PlaybackEngineMode = selectedEngine,
   onSelectEngine: (PlaybackEngineMode) -> Unit = {},
   onDismissRequest: () -> Unit,
 ) {
@@ -67,7 +68,7 @@ fun DecodersSheet(
         }
       }
       LazyColumn {
-        if (selectedEngine == PlaybackEngineMode.NATIVE) {
+        if (activeEngine == PlaybackEngineMode.NATIVE) {
           item(key = "native-active") {
             AudioTrackRow(
               title = "Native playback engine active",

@@ -11,6 +11,8 @@ import android.content.ContentUris
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Handler
+import android.os.Looper
 import android.provider.MediaStore
 import androidx.core.content.FileProvider
 import androidx.core.net.toUri
@@ -68,58 +70,74 @@ object MediaUtils {
     if (videos.isEmpty()) return
     val selectedIndex = startIndex.coerceIn(videos.indices)
     if (videos.size == 1) {
-      playFile(videos.single(), context, launchSource)
+      val video = videos.single()
+      startBackgroundWork("media-hdr-probe") { playFile(video, context, launchSource) }
       return
     }
 
-    val queueItems =
-      videos.map { video ->
-        PlaybackItem.fromUri(
-          uri = video.uri.toString(),
-          stableId = video.path.takeIf(String::isNotBlank)?.let(PlaybackIdentity::forLocalPath),
-          title = video.displayName,
-          mimeType = video.mimeType,
-          hdrMetadata =
+    val appContext = context.applicationContext
+    startBackgroundWork("media-hdr-probe") {
+      val queueItems = videos.map { video -> buildQueueItem(appContext, video) }
+      val launchToken =
+        PreparedPlaybackLaunchStore.stage(
+          items = queueItems,
+          currentIndex = selectedIndex,
+          isExplicitQueue = true,
+        )
+      val selected = videos[selectedIndex]
+      val intent =
+        Intent(Intent.ACTION_VIEW, selected.uri).apply {
+          setClass(context, PlayerActivity::class.java)
+          addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+          putExtra("internal_launch", true)
+          putExtra(PlayerActivity.EXTRA_PREPARED_PLAYBACK_QUEUE, true)
+          putExtra(PlayerActivity.EXTRA_PREPARED_PLAYBACK_TOKEN, launchToken)
+          putExtra("playlist_index", selectedIndex)
+          putExtra("launch_source", launchSource)
+          putExtra("is_audio", selected.isAudio)
+          putExtra("title", selected.displayName)
+          putExtra("local_media_path", selected.path)
+          putExtra(PlayerActivity.EXTRA_VIDEO_WIDTH, selected.width)
+          putExtra(PlayerActivity.EXTRA_VIDEO_HEIGHT, selected.height)
+          putExtra(
+            "is_hdr",
             isHdrOrDolbyVisionMetadata(
-              video.title,
-              video.displayName,
-              video.videoCodec,
-              video.videoCodecMimeType,
-            ),
-        )
-      }
-    val launchToken =
-      PreparedPlaybackLaunchStore.stage(
-        items = queueItems,
-        currentIndex = selectedIndex,
-        isExplicitQueue = true,
-      )
-    val selected = videos[selectedIndex]
-    val intent =
-      Intent(Intent.ACTION_VIEW, selected.uri).apply {
-        setClass(context, PlayerActivity::class.java)
-        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        putExtra("internal_launch", true)
-        putExtra(PlayerActivity.EXTRA_PREPARED_PLAYBACK_QUEUE, true)
-        putExtra(PlayerActivity.EXTRA_PREPARED_PLAYBACK_TOKEN, launchToken)
-        putExtra("playlist_index", selectedIndex)
-        putExtra("launch_source", launchSource)
-        putExtra("is_audio", selected.isAudio)
-        putExtra("title", selected.displayName)
-        putExtra("local_media_path", selected.path)
-        putExtra(PlayerActivity.EXTRA_VIDEO_WIDTH, selected.width)
-        putExtra(PlayerActivity.EXTRA_VIDEO_HEIGHT, selected.height)
-        putExtra(
-          "is_hdr",
-          isHdrOrDolbyVisionMetadata(
-            selected.title,
-            selected.displayName,
-            selected.videoCodec,
-            selected.videoCodecMimeType,
-          ),
-        )
-      }
-    context.startActivity(intent)
+              selected.title,
+              selected.displayName,
+              selected.videoCodec,
+              selected.videoCodecMimeType,
+            ) || queueItems[selectedIndex].hdrMetadata == true,
+          )
+        }
+      startActivityOnMain(context, intent)
+    }
+  }
+
+  private fun buildQueueItem(context: Context, video: Video): PlaybackItem =
+    PlaybackItem.fromUri(
+      uri = video.uri.toString(),
+      stableId = video.path.takeIf(String::isNotBlank)?.let(PlaybackIdentity::forLocalPath),
+      title = video.displayName,
+      mimeType = video.mimeType,
+      hdrMetadata =
+        isHdrOrDolbyVisionMetadata(
+          video.title,
+          video.displayName,
+          video.videoCodec,
+          video.videoCodecMimeType,
+        ) || (!video.isAudio && LocalHdrProbe.isHdr(context, video.uri)),
+    )
+
+  private fun startBackgroundWork(name: String, block: () -> Unit) {
+    Thread(block, name).apply { isDaemon = true }.start()
+  }
+
+  private fun startActivityOnMain(context: Context, intent: Intent) {
+    if (Looper.myLooper() == Looper.getMainLooper()) {
+      context.startActivity(intent)
+    } else {
+      Handler(Looper.getMainLooper()).post { context.startActivity(intent) }
+    }
   }
 
   /**
@@ -160,6 +178,39 @@ object MediaUtils {
     videoHeight: Int? = null,
     isHdr: Boolean? = null,
   ) {
+    if (source is Video && Looper.myLooper() == Looper.getMainLooper()) {
+      // LocalHdrProbe reads file headers through MediaExtractor; keep it off the UI thread.
+      startBackgroundWork("media-hdr-probe") {
+        playFile(
+          source = source,
+          context = context,
+          launchSource = launchSource,
+          title = title,
+          headers = headers,
+          subtitles = subtitles,
+          enabledSubtitles = enabledSubtitles,
+          subtitleTracks = subtitleTracks,
+          lookupHints = lookupHints,
+          torrentFileIndex = torrentFileIndex,
+          torrentPreparationId = torrentPreparationId,
+          mediaDescription = mediaDescription,
+          posterUrl = posterUrl,
+          backdropUrl = backdropUrl,
+          playlist = playlist,
+          playlistIndex = playlistIndex,
+          playlistTitles = playlistTitles,
+          playlistArtists = playlistArtists,
+          playlistArtworkUrls = playlistArtworkUrls,
+          isAudio = isAudio,
+          playlistDurationsSeconds = playlistDurationsSeconds,
+          preparedQueueItems = preparedQueueItems,
+          videoWidth = videoWidth,
+          videoHeight = videoHeight,
+          isHdr = isHdr,
+        )
+      }
+      return
+    }
     val uri =
       when (source) {
         is Video -> {
@@ -199,7 +250,7 @@ object MediaUtils {
               source.displayName,
               source.videoCodec,
               source.videoCodecMimeType,
-            ),
+            ) || LocalHdrProbe.isHdr(context, playbackUri),
           )
           applyPlaybackExtras(
             intent = intent,
@@ -238,7 +289,7 @@ object MediaUtils {
             videoHeight = videoHeight,
             isHdr = isHdr,
           )
-          context.startActivity(intent)
+          startActivityOnMain(context, intent)
           return
         }
 

@@ -401,6 +401,7 @@ fun PlayerSheets(
         selectedDecoder = decoder,
         onSelect = onUpdateDecoder,
         selectedEngine = selectedEngine,
+        activeEngine = activeEngine,
         onSelectEngine = onSelectEngine,
         onDismissRequest,
       )

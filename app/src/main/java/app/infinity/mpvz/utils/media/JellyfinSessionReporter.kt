@@ -9,6 +9,7 @@ package app.infinity.mpvz.utils.media
 
 import android.net.Uri
 import android.util.Log
+import app.infinity.mpvz.data.jellyfin.JellyfinClient.Companion.addJellyfinHeaders
 import app.infinity.mpvz.network.SharedHttpClient
 import app.infinity.mpvz.network.awaitResponseRetrying
 import kotlinx.coroutines.CancellationException
@@ -261,7 +262,7 @@ class JellyfinSessionReporter(
         Request.Builder()
           .url(urlString)
           .header("Content-Type", "application/json")
-          .header("X-Emby-Token", apiKey)
+          .addJellyfinHeaders(apiKey)
           .header("User-Agent", "MpvInfinity/1.0")
           .post(jsonBody.toRequestBody(JSON_MEDIA_TYPE))
           .build()
@@ -276,7 +277,8 @@ class JellyfinSessionReporter(
     } catch (cancellation: CancellationException) {
       throw cancellation
     } catch (e: Exception) {
-      Log.e(TAG, "Error sending playback report to Jellyfin: ${e.message}", e)
+      // Exception text from OkHttp header validation can echo the auth header/token.
+      Log.e(TAG, "Error sending playback report to Jellyfin (${e.javaClass.simpleName})")
     }
   }
 }

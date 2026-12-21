@@ -133,6 +133,7 @@ import app.infinity.mpvz.utils.history.RecentlyPlayedOps
 import app.infinity.mpvz.utils.media.HttpUtils
 import app.infinity.mpvz.utils.media.FontFamilyName
 import app.infinity.mpvz.utils.media.JellyfinSessionReporter
+import app.infinity.mpvz.utils.media.LocalHdrProbe
 import app.infinity.mpvz.utils.media.MediaUtils
 import app.infinity.mpvz.utils.media.fileExtension
 import app.infinity.mpvz.utils.media.resolveSeekMode
@@ -184,6 +185,7 @@ import org.koin.android.ext.android.inject
 import okhttp3.OkHttpClient
 import java.io.File
 import java.lang.ref.WeakReference
+import java.util.Locale
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 import java.util.concurrent.atomic.AtomicLong
@@ -325,7 +327,12 @@ class PlayerActivity :
   private var pendingNativeInterpolationFallbackState: NativeInterpolationRestartState? = null
   private var pendingInterpolationRestore: PlaybackPositionRestoreOverride? = null
   private var pendingInterpolationEngine: Pair<String, PlaybackEngineMode>? = null
-  private var manualEngineOverride: Pair<String, PlaybackEngineMode>? = null
+  private val manualEngineOverrideState = mutableStateOf<Pair<String, PlaybackEngineMode>?>(null)
+  private var manualEngineOverride: Pair<String, PlaybackEngineMode>?
+    get() = manualEngineOverrideState.value
+    set(value) {
+      manualEngineOverrideState.value = value
+    }
   @Volatile private var nativeVideoHintMediaId: String? = null
   private var manualOrientationOverride = false
   private val engineSelectionRequests = MutableSharedFlow<PlaybackEngineMode>(extraBufferCapacity = 1)
@@ -2183,7 +2190,12 @@ class PlayerActivity :
                 queuedItem?.takeUnless { it.requiresTorrentResolution() }
                   ?: queuedItem?.copy(playableUri = currentUri)
               val nativeUri =
-                currentItem?.let { PlaybackSession.resolvePlayableUriForNative(it) }?.toUri()
+                currentItem?.let {
+                  PlaybackSession.resolvePlayableUriForNative(
+                    it,
+                    retainPreviousStream = outgoingEngine == PlaybackEngineMode.MPV,
+                  )
+                }?.toUri()
                   ?: Uri.parse(currentUri)
               // Select Native immediately. The first-frame job only confirms readiness; it must
               // not leave controls and engine state on MPV while Media3 is opening the source.
@@ -2232,6 +2244,7 @@ class PlayerActivity :
                   ) {
                     activeEngineMode = PlaybackEngineMode.MPV
                     viewModel.setNativeEngineActive(false)
+                    PlaybackSession.restoreRetainedNetworkStreamForMpv()
                     PlaybackSession.setPropertyBoolean("mute", false)
                     // Native can fail after MPV was frozen and muted for the handoff. Restore
                     // both properties here; otherwise the fallback surface shows MPV's paused
@@ -2246,6 +2259,7 @@ class PlayerActivity :
                   return@launch
                 }
                 setNativeVideoSurfaceVisible(true)
+                PlaybackSession.releaseRetainedHandoffStream()
                 binding.player.visibility = View.GONE
               }
             } else if (mpvInitialized) {
@@ -2927,14 +2941,31 @@ class PlayerActivity :
     engineSelectionRequests.tryEmit(engine)
   }
 
+  private fun probeLocalHdrMetadata(item: PlaybackItem): PlaybackItem {
+    if (item.hdrMetadata != null) return item
+    val mime = item.mimeType?.trim()?.lowercase(Locale.ROOT)
+    if (mime != null && mime.startsWith("audio/")) return item
+    val rawUri = item.playableUri
+    val uri =
+      if (rawUri.startsWith("/")) {
+        Uri.fromFile(File(rawUri))
+      } else {
+        val parsed = runCatching { Uri.parse(rawUri) }.getOrNull() ?: return item
+        if (parsed.scheme?.lowercase(Locale.ROOT) != "content" && parsed.scheme?.lowercase(Locale.ROOT) != "file") {
+          return item
+        }
+        parsed
+      }
+    return if (LocalHdrProbe.isHdr(this, uri)) item.copy(hdrMetadata = true) else item
+  }
+
   fun currentEngineSelectionForControls(): PlaybackEngineMode {
     val mediaId = if (isNativeEngineActive()) activeSaveMediaIdentifier
       else PlaybackSession.queue.value.currentItem?.stableId ?: activeSaveMediaIdentifier
     return manualEngineOverride
       ?.takeIf { it.first == mediaId }
       ?.second
-      ?: if (activeEngineMode == PlaybackEngineMode.NATIVE) PlaybackEngineMode.NATIVE
-      else decoderPreferences.playbackEngine.get()
+      ?: decoderPreferences.playbackEngine.get()
   }
 
   private fun setupPlayerControls() {
@@ -9620,18 +9651,23 @@ class PlayerActivity :
             )
           val launchIntentUri = extractUriFromIntent(sourceIntent)?.toString()
           val item =
-            if (launchIntentUri != null &&
-              (builtItem.originalUri == launchIntentUri || builtItem.playableUri == launchIntentUri)
-            ) {
-              mergePlaybackLaunchMetadata(
-                item = builtItem,
-                videoWidth = intentVideoDimension(sourceIntent, "width"),
-                videoHeight = intentVideoDimension(sourceIntent, "height"),
-                hdrMetadata = intentHdrMetadata(sourceIntent),
-              )
-            } else {
-              builtItem
-            }
+            probeLocalHdrMetadata(
+              if (launchIntentUri != null &&
+                (builtItem.originalUri == launchIntentUri || builtItem.playableUri == launchIntentUri)
+              ) {
+                mergePlaybackLaunchMetadata(
+                  item = builtItem,
+                  videoWidth = intentVideoDimension(sourceIntent, "width"),
+                  videoHeight = intentVideoDimension(sourceIntent, "height"),
+                  hdrMetadata = intentHdrMetadata(sourceIntent),
+                )
+              } else {
+                builtItem
+              }
+            )
+          if (requestedQueueItem != null && item.hdrMetadata != requestedQueueItem.hdrMetadata) {
+            PlaybackSession.updateCurrentQueueItemMetadata(requestedQueueItem, item)
+          }
           val cookieSource =
             sequenceOf(resolvedPlayableUri, resolvedOriginalUri)
               .firstOrNull { value -> value.startsWith("http://", true) || value.startsWith("https://", true) }
