@@ -7071,17 +7071,11 @@ class PlayerViewModel(
   // ==================== Video Zoom ====================
 
   fun setVideoZoom(zoom: Float) {
-<<<<<<< HEAD
     val clampedZoom = zoom.coerceIn(VideoZoomPanMath.MIN_ZOOM, VideoZoomPanMath.MAX_ZOOM)
-    if (host.isNativeEngineActive()) {
-      _videoZoom.value = clampedZoom
-      host.nativeSetZoom(clampedZoom)
-=======
     val attachedHost = hostOrNull
     if (attachedHost?.isNativeEngineActive() == true) {
-      _videoZoom.value = zoom
-      attachedHost.nativeSetZoom(zoom)
->>>>>>> 523863ba25c95c268a7fcb3967ebda02dcc3a9a5
+      _videoZoom.value = clampedZoom
+      attachedHost.nativeSetZoom(clampedZoom)
       return
     }
     if (MpvConfigOverridePolicy.ownsAny(MpvConfigControlledFeatures.VIDEO_ZOOM)) {
@@ -7122,11 +7116,12 @@ class PlayerViewModel(
     y: Float,
   ) {
     val clampedZoom = zoom.coerceIn(VideoZoomPanMath.MIN_ZOOM, VideoZoomPanMath.MAX_ZOOM)
-    if (host.isNativeEngineActive()) {
+    val attachedHost = hostOrNull
+    if (attachedHost?.isNativeEngineActive() == true) {
       _videoZoom.value = clampedZoom
       _videoPanX.value = x
       _videoPanY.value = y
-      host.nativeSetZoomAndPan(clampedZoom, x, y)
+      attachedHost.nativeSetZoomAndPan(clampedZoom, x, y)
       return
     }
     if (!MpvConfigOverridePolicy.ownsAny(MpvConfigControlledFeatures.VIDEO_ZOOM)) {
@@ -7158,6 +7153,14 @@ class PlayerViewModel(
         customAspectRatio = _currentAspectRatio.value,
         sourceAspect = sourceAspect,
       )
+    // Ambient glow scales the picture via video-scale-x/y; mpv applies the pan extent over the
+    // scaled size, so clamp and normalize against the live scaled dimensions.
+    val scaleX = runCatching { PlaybackSession.getPropertyDouble("video-scale-x") }.getOrNull()
+      ?.takeIf { it.isFinite() && it > 0.0 }?.toFloat() ?: 1f
+    val scaleY = runCatching { PlaybackSession.getPropertyDouble("video-scale-y") }.getOrNull()
+      ?.takeIf { it.isFinite() && it > 0.0 }?.toFloat() ?: 1f
+    val scaledWidth = renderedWidth * scaleX
+    val scaledHeight = renderedHeight * scaleY
     val (clampedX, clampedY) =
       VideoZoomPanMath.clampPan(
         panX = x,
@@ -7165,13 +7168,13 @@ class PlayerViewModel(
         zoom = zoom,
         viewportWidth = width,
         viewportHeight = height,
-        contentWidth = renderedWidth,
-        contentHeight = renderedHeight,
+        contentWidth = scaledWidth,
+        contentHeight = scaledHeight,
       )
     val panXOwned = MpvConfigOverridePolicy.isOwnedByMpvConf("video-pan-x")
     val panYOwned = MpvConfigOverridePolicy.isOwnedByMpvConf("video-pan-y")
-    val panX = if (panXOwned) 0.0 else VideoZoomPanMath.screenPanToMpvNormalized(clampedX, zoom, renderedWidth)
-    val panY = if (panYOwned) 0.0 else VideoZoomPanMath.screenPanToMpvNormalized(clampedY, zoom, renderedHeight)
+    val panX = if (panXOwned) 0.0 else VideoZoomPanMath.screenPanToMpvNormalized(clampedX, zoom, scaledWidth)
+    val panY = if (panYOwned) 0.0 else VideoZoomPanMath.screenPanToMpvNormalized(clampedY, zoom, scaledHeight)
     _videoPanX.value = if (panXOwned) 0f else clampedX
     _videoPanY.value = if (panYOwned) 0f else clampedY
     runCatching {
@@ -7181,8 +7184,9 @@ class PlayerViewModel(
   }
 
   fun applyVideoFilterConfig(config: NativeVideoFilterConfig) {
-    if (host.isNativeEngineActive()) {
-      host.nativeApplyVideoFilters(config)
+    val attachedHost = hostOrNull
+    if (attachedHost?.isNativeEngineActive() == true) {
+      attachedHost.nativeApplyVideoFilters(config)
       return
     }
     runCatching {
