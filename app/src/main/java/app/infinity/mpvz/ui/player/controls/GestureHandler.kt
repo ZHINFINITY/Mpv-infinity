@@ -77,6 +77,8 @@ import app.infinity.mpvz.ui.icons.Icons
 import app.infinity.mpvz.ui.player.Panels
 import app.infinity.mpvz.ui.player.PlayerUpdates
 import app.infinity.mpvz.ui.player.PlayerViewModel
+import app.infinity.mpvz.ui.player.VideoAspectGeometry
+import app.infinity.mpvz.ui.player.VideoZoomPanMath
 import app.infinity.mpvz.ui.player.SpeedGesturePolicy
 import app.infinity.mpvz.ui.player.Sheets
 import app.infinity.mpvz.ui.player.SingleActionGesture
@@ -132,6 +134,8 @@ fun GestureHandler(
   val context = LocalContext.current
   val subtitleTracks by viewModel.subtitleTracks.collectAsState(emptyList())
   val videoAspectState by PlaybackSession.propDouble["video-params/aspect"].collectAsState()
+  val currentVideoAspect by viewModel.videoAspect.collectAsState()
+  val currentCustomAspectRatio by viewModel.currentAspectRatio.collectAsState()
   val videoZoomState by PlaybackSession.propDouble["video-zoom"].collectAsState()
   val videoPanYState by PlaybackSession.propDouble["video-pan-y"].collectAsState()
   val subUseMarginsState by PlaybackSession.propString["sub-use-margins"].collectAsState()
@@ -1272,12 +1276,14 @@ fun GestureHandler(
                       viewModel.playerUpdate.update { PlayerUpdates.SubtitleZoom(currentSubScale) }
                     }
                   } else if (pinchToZoomGesture || panAndZoomEnabled) {
-                    // Activate on significant pinch movement OR mid movement (pan)
+                    // Activate on pinch movement OR 2-finger pan movement (works while playing or paused)
                     val distDelta = abs(dist - prevDist)
                     val midDeltaX = abs(midX - prevMidX)
                     val midDeltaY = abs(midY - prevMidY)
+                    val allowZoom = pinchToZoomGesture && prevDist > 0f && distDelta > 0.5f
+                    val allowPan = panAndZoomEnabled
 
-                    if (!gestureStarted && (distDelta > 5f || (panAndZoomEnabled && (midDeltaX > 3f || midDeltaY > 3f)))) {
+                    if (!gestureStarted && (distDelta > 5f || (allowPan && (midDeltaX > 3f || midDeltaY > 3f)))) {
                       gestureStarted = true
                       if (pinchToZoomGesture && distDelta > 5f) {
                         viewModel.playerUpdate.update { PlayerUpdates.VideoZoom }
@@ -1285,42 +1291,37 @@ fun GestureHandler(
                     }
 
                     if (gestureStarted) {
-                      if (pinchToZoomGesture && prevDist > 0f && distDelta > 0.5f) {
-                        // Keep the content below the pinch midpoint stationary while changing
-                        // scale. Without this correction every pinch is anchored at the view
-                        // center, preventing reliable zooming into corners.
-                        val previousZoom = zoom
-                        val zoomRatio = dist / prevDist
-                        val zoomDelta = ln(zoomRatio.toDouble()).toFloat() * 1.2f
-                        zoom = (zoom + zoomDelta).coerceIn(-1f, 3f)
-                        val previousScale = 2f.pow(previousZoom)
-                        val nextScale = 2f.pow(zoom)
-                        if (previousScale > 0f && nextScale > 0f && sw > 0f && sh > 0f) {
-                          val scaleRatio = nextScale / previousScale
-                          val focalOffsetX = midX - sw / 2f
-                          val focalOffsetY = midY - sh / 2f
-                          currentPanX += (1f - scaleRatio) * (focalOffsetX - currentPanX)
-                          currentPanY += (1f - scaleRatio) * (focalOffsetY - currentPanY)
-                        }
-                        viewModel.setVideoZoom(zoom)
-                      }
-
-                      // Clamp after focal-point correction so the zoomed content remains
-                      // reachable without exposing empty edges.
-                      if (panAndZoomEnabled && sw > 0f && sh > 0f) {
-                        val currentZoom = viewModel.videoZoom.value
-                        val scale = 2f.pow(currentZoom)
-                        val extraWidth = (scale - 1f) * sw
-                        val extraHeight = (scale - 1f) * sh
-                        val maxX = (extraWidth / 2f).coerceAtLeast(0f)
-                        val maxY = (extraHeight / 2f).coerceAtLeast(0f)
-
-                        val panDx = midX - prevMidX
-                        val panDy = midY - prevMidY
-                        currentPanX = (currentPanX + panDx).coerceIn(-maxX, maxX)
-                        currentPanY = (currentPanY + panDy).coerceIn(-maxY, maxY)
-                        viewModel.setVideoPan(currentPanX, currentPanY)
-                      }
+                      val (renderedVideoWidth, renderedVideoHeight) =
+                        VideoZoomPanMath.renderedVideoDimensions(
+                          viewportWidth = sw,
+                          viewportHeight = sh,
+                          videoAspect = currentVideoAspect,
+                          customAspectRatio = currentCustomAspectRatio,
+                          sourceAspect =
+                            VideoAspectGeometry.currentEffectiveDisplayAspect() ?: videoAspectState,
+                        )
+                      val updated =
+                        VideoZoomPanMath.stepPinchAndPan(
+                          currentZoom = zoom,
+                          currentPanX = currentPanX,
+                          currentPanY = currentPanY,
+                          prevDist = prevDist,
+                          dist = dist,
+                          prevMidX = prevMidX,
+                          prevMidY = prevMidY,
+                          midX = midX,
+                          midY = midY,
+                          viewportWidth = sw,
+                          viewportHeight = sh,
+                          allowZoom = allowZoom,
+                          allowPan = allowPan,
+                          contentWidth = renderedVideoWidth,
+                          contentHeight = renderedVideoHeight,
+                        )
+                      viewModel.setVideoZoomAndPan(updated.zoom, updated.panX, updated.panY)
+                      zoom = viewModel.videoZoom.value
+                      currentPanX = viewModel.videoPanX.value
+                      currentPanY = viewModel.videoPanY.value
                     }
                   }
 

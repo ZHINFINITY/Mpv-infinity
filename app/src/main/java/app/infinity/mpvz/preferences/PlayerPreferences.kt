@@ -91,7 +91,7 @@ class PlayerPreferences(
   val clockFormat = preferenceStore.getEnum("player_clock_format", PlayerClockFormat.SYSTEM)
 
   val defaultVideoZoom = preferenceStore.getFloat("default_video_zoom", 0f)
-  val panAndZoomEnabled = preferenceStore.getBoolean("pan_and_zoom_enabled", false)
+  val panAndZoomEnabled = preferenceStore.getBoolean("pan_and_zoom_enabled", true)
 
   val includeSubtitlesInSnapshot = preferenceStore.getBoolean("include_subtitles_in_snapshot", false)
   val screenshotFormat = preferenceStore.getEnum("screenshot_format", ScreenshotFormat.PNG)

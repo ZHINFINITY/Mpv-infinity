@@ -26,10 +26,12 @@ import androidx.compose.ui.unit.dp
 import app.infinity.mpvz.R
 import app.infinity.mpvz.ui.icons.Icon
 import app.infinity.mpvz.ui.icons.Icons
+import app.infinity.mpvz.ui.player.PlayerViewModel
 import app.infinity.mpvz.ui.theme.spacing
 
 @Composable
 fun VideoSettingsPanel(
+  viewModel: PlayerViewModel,
   onDismissRequest: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
@@ -60,9 +62,9 @@ fun VideoSettingsPanel(
       Modifier.padding(MaterialTheme.spacing.medium),
       verticalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.medium),
     ) {
-      VideoSettingsFilterPresetsCard()
+      VideoSettingsFilterPresetsCard(viewModel = viewModel)
       VideoSettingsFxCard()
-      VideoSettingsFiltersCard()
+      VideoSettingsFiltersCard(viewModel = viewModel)
       VideoSettingsDebandCard()
     }
   }

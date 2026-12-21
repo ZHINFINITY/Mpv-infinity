@@ -926,6 +926,13 @@ class MPVView(
   override fun postInitOptions() {
     applyOsdSafeAreaMargins()
 
+    if (decoderPreferences.autoDeinterlace.get() && !MpvConfigOverridePolicy.isOwnedByMpvConf("deinterlace")) {
+      PlaybackSession.setOptionString("deinterlace", "auto")
+    }
+    if (audioPreferences.headphoneCrossfeed.get()) {
+      runCatching { PlaybackSession.command("af", "add", "@crossfeed:lavfi=[crossfeed=strength=0.2]") }
+    }
+
     when (decoderPreferences.debanding.get()) {
       Debanding.None -> {}
       Debanding.CPU -> PlaybackSession.command("vf", "add", "@deband:gradfun=radius=12")

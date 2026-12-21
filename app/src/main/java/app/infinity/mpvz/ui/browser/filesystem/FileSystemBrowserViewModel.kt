@@ -45,6 +45,8 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -127,6 +129,8 @@ class FileSystemBrowserViewModel(
   private val _searchItems = MutableStateFlow<List<FileSystemItem>>(emptyList())
   private val searchPlaybackRefreshOwner = SearchPlaybackRefreshOwner()
   private var searchPlaybackJob: Job? = null
+  private val loadDirectoryLock = Any()
+  private var loadDirectoryJob: Job? = null
 
   private data class PlaybackDisplayState(
     val progressByVideoId: Map<Long, Float>,
@@ -522,20 +526,31 @@ class FileSystemBrowserViewModel(
   }
 
   private fun loadCurrentDirectory(forceFileSystemCheck: Boolean = false) {
-    viewModelScope.launch(Dispatchers.IO) {
-      _isLoading.value = true
-      _error.value = null
+    synchronized(loadDirectoryLock) {
+      val path = _currentPath.value
+      loadDirectoryJob?.cancel()
+      val job = viewModelScope.launch(Dispatchers.IO, start = CoroutineStart.LAZY) {
+      val stillCurrent = synchronized(loadDirectoryLock) {
+        if (loadDirectoryJob === coroutineContext[Job]) {
+          _isLoading.value = true
+          _error.value = null
+          true
+        } else {
+          false
+        }
+      }
+      if (!stillCurrent) return@launch
       // Don't reset the flag here - let navigation handle it
 
       try {
-        val path = _currentPath.value
-
         // Special case: Show storage roots at the special marker
         // Similar to Fossify's StoragePickerDialog logic
         if (path == STORAGE_ROOTS_MARKER) {
           Log.d(TAG, "Loading storage roots")
-          _breadcrumbs.value = emptyList()
           val roots = MediaFileRepository.getStorageRoots(getApplication(), forceFileSystemCheck)
+          currentCoroutineContext().ensureActive()
+          if (_currentPath.value != path) return@launch
+          _breadcrumbs.value = emptyList()
           _unsortedItems.value = roots
           _videoFilesWithPlayback.value = emptyMap()
           _newVideoIds.value = emptySet()
@@ -570,6 +585,8 @@ class FileSystemBrowserViewModel(
                   forceFileSystemCheck = forceFileSystemCheck,
                 ).map { items -> items + zipFolderItems(getApplication(), path) }
             }
+          currentCoroutineContext().ensureActive()
+          if (_currentPath.value != path) return@launch
           directoryScan.onSuccess { items ->
               // Get previous count for this path
               val previousCount = itemCountByPath[path] ?: 0
@@ -625,6 +642,8 @@ class FileSystemBrowserViewModel(
                   items
                 }
 
+              currentCoroutineContext().ensureActive()
+              if (_currentPath.value != path) return@launch
               _unsortedItems.value = enrichedItems
 
               // Load playback info and NEW-state data for videos in the current tree view.
@@ -644,6 +663,8 @@ class FileSystemBrowserViewModel(
               Log.e(TAG, "Error loading directory: $path", error)
             }
         }
+      } catch (e: CancellationException) {
+        throw e
       } catch (e: Exception) {
         _error.value = e.message
         _unsortedItems.value = emptyList()
@@ -652,8 +673,15 @@ class FileSystemBrowserViewModel(
         _watchedVideoIds.value = emptySet()
         Log.e(TAG, "Exception loading directory", e)
       } finally {
-        _isLoading.value = false
+        synchronized(loadDirectoryLock) {
+          if (loadDirectoryJob === coroutineContext[Job]) {
+            _isLoading.value = false
+          }
+        }
       }
+      }
+      loadDirectoryJob = job
+      job.start()
     }
   }
 

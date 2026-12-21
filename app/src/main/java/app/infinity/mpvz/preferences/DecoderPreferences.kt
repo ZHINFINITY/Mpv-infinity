@@ -100,6 +100,7 @@ class DecoderPreferences(
   val mpvFlowVisibilityResolverDebug = preferenceStore.getBoolean("mpvflow_visibility_resolver_debug", false)
   val mpvFlowSoftBlendDebug = preferenceStore.getBoolean("mpvflow_soft_blend_debug", false)
 
+  val autoDeinterlace = preferenceStore.getBoolean("auto_deinterlace", false)
   val debanding = preferenceStore.getEnum("debanding", Debanding.None)
   val debandIterations = preferenceStore.getInt("deband_iterations", 1)
   val debandThreshold = preferenceStore.getInt("deband_threshold", 48)

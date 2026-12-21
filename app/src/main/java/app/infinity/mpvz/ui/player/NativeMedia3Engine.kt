@@ -1,7 +1,10 @@
 package app.infinity.mpvz.ui.player
 
 import android.content.Context
+import android.graphics.ColorMatrixColorFilter
+import android.graphics.RenderEffect
 import android.net.Uri
+import android.os.Build
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.Looper
@@ -413,6 +416,7 @@ class NativeMedia3Engine internal constructor(
   private var verticalFlip = false
   private var videoPanX = 0f
   private var videoPanY = 0f
+  private var currentFilterConfig = NativeVideoFilterConfig.NONE
   private val videoAspect = Media3AspectModeState()
   private var customAspectRatio: Float? = null
   private var subtitleOverlay: LibassSubtitleSurfaceView? = null
@@ -673,6 +677,7 @@ class NativeMedia3Engine internal constructor(
       decoderReuseEvaluation: androidx.media3.exoplayer.DecoderReuseEvaluation?,
     ) {
       currentVideoFormat = format
+      applyVideoFilters()
       NativeMediaMetadata.publish(currentVideoFormat, currentAudioFormat)
       if (BuildConfig.DEBUG) {
         val colorInfo = format.colorInfo
@@ -949,6 +954,7 @@ class NativeMedia3Engine internal constructor(
     applyVideoViewport(view)
     view.player = player
     applyVideoScale()
+    applyVideoFilters()
     media3FlowSink?.setVideoAspect(media3OutputAspect(videoAspect.aspect(), customAspectRatio))
     configureSubtitleView()
     view.post {
@@ -1231,18 +1237,74 @@ class NativeMedia3Engine internal constructor(
 
   private fun applyVideoScale() {
     val scale = videoScaleFactors(videoZoom, horizontalFlip, verticalFlip)
+    attachedView?.let { playerView ->
+      playerView.clipChildren = false
+      playerView
+        .findViewById<AspectRatioFrameLayout>(androidx.media3.ui.R.id.exo_content_frame)
+        ?.clipChildren = false
+    }
     attachedView?.videoSurfaceView?.apply {
       scaleX = scale.x
       scaleY = scale.y
       translationX = videoPanX
       translationY = videoPanY
+      invalidate()
     }
+    attachedView?.invalidate()
   }
 
   fun setPan(x: Float, y: Float) {
     videoPanX = x
     videoPanY = y
     applyVideoScale()
+  }
+
+  fun setZoomAndPan(zoom: Float, x: Float, y: Float) {
+    videoZoom = zoom.coerceIn(VideoZoomPanMath.MIN_ZOOM, VideoZoomPanMath.MAX_ZOOM)
+    videoPanX = x
+    videoPanY = y
+    applyVideoScale()
+  }
+
+  fun setVideoFilterConfig(config: NativeVideoFilterConfig) {
+    currentFilterConfig = config
+    applyVideoFilters()
+  }
+
+  private fun applyVideoFilters() {
+    val config = currentFilterConfig
+    val isHdrVideo = ColorInfo.isTransferHdr(currentVideoFormat?.colorInfo)
+    if (media3FlowSink == null && !isHdrVideo) {
+      runCatching {
+        player.setVideoEffects(NativeVideoFilterPolicy.buildMedia3Effects(config))
+      }.onFailure { error ->
+        Log.w(logTag, "Unable to apply Media3 video effects; falling back to RenderEffect", error)
+        applyViewColorFilterFallback(config)
+      }
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        attachedView?.setRenderEffect(null)
+      }
+    } else {
+      if (media3FlowSink == null) {
+        runCatching { player.setVideoEffects(emptyList()) }
+      }
+      applyViewColorFilterFallback(config)
+    }
+  }
+
+  private fun applyViewColorFilterFallback(config: NativeVideoFilterConfig) {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
+    val view = attachedView ?: return
+    if (config.isIdentity()) {
+      view.setRenderEffect(null)
+    } else {
+      val matrix = NativeVideoFilterPolicy.buildColorMatrixValues(config)
+      view.setRenderEffect(RenderEffect.createColorFilterEffect(ColorMatrixColorFilter(matrix)))
+    }
+  }
+
+  fun setVolumeScale(scale: Float) {
+    player.volume = scale.coerceIn(0f, 1f)
   }
 
   fun setSubtitleScale(scale: Float) {

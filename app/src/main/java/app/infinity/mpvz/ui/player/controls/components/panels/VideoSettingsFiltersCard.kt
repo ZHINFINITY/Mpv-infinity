@@ -32,6 +32,8 @@ import app.infinity.mpvz.presentation.components.ExpandableCard
 import app.infinity.mpvz.presentation.components.SliderItem
 import app.infinity.mpvz.ui.icons.Icon
 import app.infinity.mpvz.ui.icons.Icons
+import app.infinity.mpvz.ui.player.NativeVideoFilterConfig
+import app.infinity.mpvz.ui.player.PlayerViewModel
 import app.infinity.mpvz.ui.player.VideoFilters
 import app.infinity.mpvz.ui.player.controls.CARDS_MAX_WIDTH
 import app.infinity.mpvz.ui.player.controls.panelCardsColors
@@ -42,10 +44,14 @@ import me.zhanghai.compose.preference.ProvidePreferenceLocals
 import org.koin.compose.koinInject
 
 @Composable
-fun VideoSettingsFiltersCard(modifier: Modifier = Modifier) {
+fun VideoSettingsFiltersCard(
+  viewModel: PlayerViewModel,
+  modifier: Modifier = Modifier,
+) {
   val decoderPreferences = koinInject<DecoderPreferences>()
   val configOwnedOptions = currentMpvConfigOverrideOptions()
-  val hasOwnedFilter = VideoFilters.entries.any { it.mpvProperty in configOwnedOptions }
+  val nativeActive = viewModel.isNativeEngineActive()
+  val hasOwnedFilter = !nativeActive && VideoFilters.entries.any { it.mpvProperty in configOwnedOptions }
   var isExpanded by remember { mutableStateOf(true) }
 
   ExpandableCard(
@@ -68,8 +74,9 @@ fun VideoSettingsFiltersCard(modifier: Modifier = Modifier) {
           enabled = !hasOwnedFilter,
           onClick = {
             VideoFilters.entries.forEach {
-              PlaybackSession.setPropertyInt(it.mpvProperty, it.preference(decoderPreferences).deleteAndGet())
+              it.preference(decoderPreferences).deleteAndGet()
             }
+            viewModel.applyVideoFilterConfig(NativeVideoFilterConfig.NONE)
           },
         ) {
           Text(text = stringResource(id = R.string.generic_reset))
@@ -83,11 +90,11 @@ fun VideoSettingsFiltersCard(modifier: Modifier = Modifier) {
             valueText = value.toString(),
             onChange = {
               filter.preference(decoderPreferences).set(it)
-              PlaybackSession.setPropertyInt(filter.mpvProperty, it)
+              viewModel.applyVideoFilterConfig(NativeVideoFilterConfig.fromPreferences(decoderPreferences))
             },
             max = filter.max,
             min = filter.min,
-            enabled = filter.mpvProperty !in configOwnedOptions,
+            enabled = nativeActive || filter.mpvProperty !in configOwnedOptions,
           )
         }
 

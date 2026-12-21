@@ -123,6 +123,13 @@ interface PlayerHost {
 
   fun nativeSetPan(x: Float, y: Float) {}
 
+  fun nativeSetZoomAndPan(zoom: Float, x: Float, y: Float) {
+    nativeSetZoom(zoom)
+    nativeSetPan(x, y)
+  }
+
+  fun nativeApplyVideoFilters(config: NativeVideoFilterConfig) {}
+
   fun nativeSetHorizontalFlip(enabled: Boolean) {}
 
   fun nativeSetVerticalFlip(enabled: Boolean) {}
