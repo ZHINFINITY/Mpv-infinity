@@ -137,6 +137,7 @@ internal object SkipMarkerResolver {
         "recap" in loweredType || "summary" in loweredType -> SkipSegmentType.RECAP
         "credit" in loweredType -> SkipSegmentType.CREDITS
         "preview" in loweredType || "next" in loweredType -> SkipSegmentType.PREVIEW
+        "sponsor" in loweredType -> SkipSegmentType.SPONSOR
         "out" in loweredType ||
           "ending" in loweredType ||
           "ed" == loweredType ||

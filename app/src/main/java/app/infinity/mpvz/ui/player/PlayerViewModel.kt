@@ -59,6 +59,7 @@ import app.infinity.mpvz.preferences.SubtitlesPreferences
 import app.infinity.mpvz.repository.IntroDbLookupOutcome
 import app.infinity.mpvz.repository.IntroDbLookupRequest
 import app.infinity.mpvz.repository.IntroDbRepository
+import app.infinity.mpvz.repository.SkipSourceRepository
 import app.infinity.mpvz.repository.ai.EmbeddedSubtitleTranslator
 import app.infinity.mpvz.repository.ai.SubtitleGenerationService
 import app.infinity.mpvz.repository.ai.SubtitleTranslator
@@ -273,6 +274,7 @@ class PlayerViewModel(
   private val wyzieRepository: WyzieSearchRepository by inject()
   private val onlineSubtitleOrchestrator: OnlineSubtitleOrchestrator by inject()
   private val introDbRepository: IntroDbRepository by inject()
+  private val skipSourceRepository: SkipSourceRepository by inject()
   val syncplayManager: app.infinity.mpvz.domain.syncplay.SyncplayManager by inject()
   private val lyricsRepository: app.infinity.mpvz.repository.lyrics.LyricsRepository by inject()
   private val lyricsTranslationService: app.infinity.mpvz.data.lyrics.LyricsTranslationService by inject()
@@ -404,6 +406,9 @@ class PlayerViewModel(
   private val skippedSegments = mutableSetOf<SkipSegment>()
   private var chapterDerivedSegments: List<SkipSegment> = emptyList()
   private var introDbSegments: List<app.infinity.mpvz.repository.IntroDbSegment> = emptyList()
+  private var extraProviderSegments: List<SkipSegment> = emptyList()
+  private var extraSkipLookupJob: Job? = null
+  private var extraSkipLookupAttempted = false
   private var introDbSourceKey: String = IntroSegmentProvider.INTRO_DB.sourceKey
   private var introLookupJob: Job? = null
   private val introKeywordPatterns =
@@ -703,8 +708,13 @@ class PlayerViewModel(
   private var nativeAudioToggleListener: ((Int) -> Unit)? = null
   fun setNativeEngineActive(active: Boolean) {
     activePlaybackEngine.value = if (active) PlaybackEngineMode.NATIVE else PlaybackEngineMode.MPV
-    if (active) nativeChapters.value = emptyList()
+    // Carry over chapters already read by mpv (e.g. engine switched mid-file) so local skip
+    // markers keep working on Native until Media3 publishes its own chapter list.
+    if (active && nativeChapters.value.isEmpty()) {
+      nativeChapters.value = mpvChapters.value
+    }
     syncHardwareAudioFx()
+    refreshChapterDerivedSegments(chapters.value)
   }
 
   fun setNativeTracks(snapshot: NativePlaybackSnapshot) {
@@ -3037,6 +3047,7 @@ class PlayerViewModel(
     _preciseDuration.value = 0f
     chapterDerivedSegments = emptyList()
     introDbSegments = emptyList()
+    resetExtraSkipLookup()
     skipSegmentsSnapshot = emptyList()
     _skipSegments.value = emptyList()
     _currentSkippableSegment.value = null
@@ -3067,6 +3078,8 @@ class PlayerViewModel(
     applyEqualizerMpvFilters()
     loadLyricsForCurrentTrack()
     scheduleAutoCropAnalysis()
+    // Shared by both engines (including direct Native loads that skip setMediaTitle).
+    lookupExtraSkipSegments()
   }
 
   fun onVideoLoadFailed() {
@@ -4650,8 +4663,10 @@ class PlayerViewModel(
       syncplayManager.updateFileInfo(currentSyncplayFileInfo())
 
       skippedSegments.clear()
+      nativeChapters.value = emptyList()
       chapterDerivedSegments = emptyList()
       introDbSegments = emptyList()
+      resetExtraSkipLookup()
       _skipSegments.value = emptyList()
       skipSegmentsSnapshot = emptyList()
       _currentSkippableSegment.value = null
@@ -4666,6 +4681,7 @@ class PlayerViewModel(
           )
         }
       lookupIntroSegments(mediaTitle)
+      lookupExtraSkipSegments()
       refreshChapterDerivedSegments(chapters.value)
 
       // Reset Video Pan
@@ -4689,9 +4705,9 @@ class PlayerViewModel(
           segment !in skippedSegments
       }
 
-    val showChip =
-      activeSegment != null &&
-        (positionSeconds - activeSegment.startSeconds) < AUTO_SHOW_SKIP_CHIP_DURATION
+    // Keep the pill available for the whole segment when controls are hidden; the 10 s window
+    // previously hid it for anyone who joined the intro a little late or missed the first seconds.
+    val showChip = activeSegment != null
     if (_currentSkippableSegment.value != activeSegment) {
       _currentSkippableSegment.value = activeSegment
     }
@@ -4699,7 +4715,16 @@ class PlayerViewModel(
       _showSkipChipAuto.value = showChip
     }
 
-    if (paused == true || activeSegment == null) return
+    val attachedHost = hostOrNull
+    val isPaused =
+      if (attachedHost?.isNativeEngineActive() == true) {
+        // MPV's "pause" property can stay stale (often true) while Native Media3 is playing,
+        // which blocked auto-skip entirely in Native playback.
+        !attachedHost.isNativePlaying()
+      } else {
+        paused == true
+      }
+    if (isPaused || activeSegment == null) return
     val autoSkipEnabled =
       when (activeSegment.type) {
         SkipSegmentType.INTRO -> playerPreferences.autoSkipIntro.get()
@@ -4707,6 +4732,7 @@ class PlayerViewModel(
         SkipSegmentType.OUTRO -> playerPreferences.autoSkipOutro.get()
         SkipSegmentType.CREDITS -> playerPreferences.autoSkipOutro.get()
         SkipSegmentType.PREVIEW -> playerPreferences.autoSkipOutro.get()
+        SkipSegmentType.SPONSOR -> playerPreferences.autoSkipIntro.get()
       }
     if (!autoSkipEnabled) return
 
@@ -4744,9 +4770,59 @@ class PlayerViewModel(
   }
 
   private fun mergeSkipSegments() {
-    val merged = SkipMarkerResolver.merge(resolveIntroDbSegments() + chapterDerivedSegments)
+    val durationSec = currentDurationSeconds()
+    val extraResolved =
+      if (durationSec > 0) {
+        extraProviderSegments.mapNotNull { segment ->
+          val end = minOf(segment.endSeconds, durationSec)
+          if (end > segment.startSeconds) segment.copy(endSeconds = end) else null
+        }
+      } else {
+        extraProviderSegments
+      }
+    val merged = SkipMarkerResolver.merge(resolveIntroDbSegments() + extraResolved + chapterDerivedSegments)
     skipSegmentsSnapshot = merged
     _skipSegments.value = merged
+  }
+
+  private fun resetExtraSkipLookup() {
+    extraSkipLookupJob?.cancel()
+    extraSkipLookupJob = null
+    extraSkipLookupAttempted = false
+    extraProviderSegments = emptyList()
+  }
+
+  private fun lookupExtraSkipSegments() {
+    if (extraSkipLookupAttempted || extraSkipLookupJob?.isActive == true) return
+    if (!playerPreferences.enableIntroDb.get()) {
+      extraSkipLookupJob?.cancel()
+      extraProviderSegments = emptyList()
+      return
+    }
+    val expectedGeneration = PlaybackSession.state.value.generation
+    val originalUrl = hostOrNull?.currentOriginalSourceUrl()?.takeIf { it.isNotBlank() }
+    val playableUrl = hostOrNull?.currentMediaLookupHint()?.takeIf { it.isNotBlank() }
+    val videoId = originalUrl?.let(ExtraSkipParsers::youtubeVideoId)
+    val jellyfinUrl =
+      listOfNotNull(originalUrl, playableUrl).firstOrNull { ExtraSkipParsers.jellyfinSkipTarget(it) != null }
+    if (videoId == null && jellyfinUrl == null) return
+    extraSkipLookupAttempted = true
+    extraSkipLookupJob =
+      viewModelScope.launch {
+        val fetched = buildList {
+          if (videoId != null) {
+            addAll(runCatching { skipSourceRepository.fetchSponsorBlock(videoId) }.getOrDefault(emptyList()))
+          }
+          if (jellyfinUrl != null) {
+            addAll(runCatching { skipSourceRepository.fetchJellyfinIntroSkipper(jellyfinUrl) }.getOrDefault(emptyList()))
+          }
+        }
+        if (fetched.isEmpty()) return@launch
+        if (PlaybackSession.state.value.generation != expectedGeneration) return@launch
+        if (!playerPreferences.enableIntroDb.get()) return@launch
+        extraProviderSegments = fetched
+        mergeSkipSegments()
+      }
   }
 
   private fun currentDurationSeconds(): Double =
@@ -4907,11 +4983,18 @@ class PlayerViewModel(
   }
 
   private fun checkPendingIntroLookup() {
-    val pendingTitle = pendingIntroLookupTitle ?: return
     val durationSec = currentDurationSeconds()
     if (durationSec <= 0) return
-    pendingIntroLookupTitle = null
-    lookupIntroSegments(pendingTitle)
+    val pendingTitle = pendingIntroLookupTitle
+    if (pendingTitle != null) {
+      pendingIntroLookupTitle = null
+      lookupIntroSegments(pendingTitle)
+    }
+    if (!extraSkipLookupAttempted) {
+      lookupExtraSkipSegments()
+    } else if (extraProviderSegments.isNotEmpty()) {
+      mergeSkipSegments()
+    }
   }
 
   private fun buildIntroMarkerCacheKey(request: IntroDbLookupRequest): String =
@@ -7564,6 +7647,12 @@ class PlayerViewModel(
     // Skip M3U/M3U8 files
     val uriString = resolvedUri.toString().lowercase()
     if (uriString.contains(".m3u8") || uriString.contains(".m3u")) {
+      return "" to ""
+    }
+
+    // Magnet and raw torrent sources have no retrievable metadata; probing them blocks for the
+    // metadata timeout before failing ("could not access magnet:...").
+    if (scheme == "magnet" || uriString.startsWith("magnet:") || uriString.endsWith(".torrent")) {
       return "" to ""
     }
 

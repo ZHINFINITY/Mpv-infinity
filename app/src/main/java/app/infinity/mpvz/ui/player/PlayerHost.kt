@@ -49,6 +49,9 @@ interface PlayerHost {
 
   fun currentMediaLookupHint(): String? = null
 
+  /** Original URL the user launched (e.g. a YouTube link that yt-dlp resolved), when known. */
+  fun currentOriginalSourceUrl(): String? = currentMediaLookupHint()
+
   fun currentPlayerLookupHints(): PlayerLookupHints = PlayerLookupHints()
 
   fun currentThumbnailSource(): String? = null

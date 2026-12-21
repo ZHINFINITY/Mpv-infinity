@@ -15,6 +15,7 @@ enum class SkipSegmentType {
   OUTRO,
   CREDITS,
   PREVIEW,
+  SPONSOR,
   ;
 
   val label: String
@@ -25,6 +26,7 @@ enum class SkipSegmentType {
         OUTRO -> "Skip outro"
         CREDITS -> "Skip credits"
         PREVIEW -> "Skip preview"
+        SPONSOR -> "Skip sponsor"
       }
 
   val accentColor: Color
@@ -35,6 +37,7 @@ enum class SkipSegmentType {
         OUTRO -> Color(0xFFE05666)
         CREDITS -> Color(0xFFA64DFF)
         PREVIEW -> Color(0xFF00D4C7)
+        SPONSOR -> Color(0xFFFFC247)
       }
 }
 

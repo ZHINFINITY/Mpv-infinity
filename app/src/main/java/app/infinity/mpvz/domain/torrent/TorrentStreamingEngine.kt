@@ -650,10 +650,10 @@ class TorrentStreamingEngine(
     val lastPiece = ((fileOffset + selected.size - 1L) / pieceLength).toInt()
     handle.setSequentialRange(firstPiece, lastPiece)
 
-    val headEnd = (firstPiece + 15).coerceAtMost(lastPiece)
+    val headEnd = (firstPiece + 90).coerceAtMost(lastPiece)
     for (piece in firstPiece..headEnd) {
       handle.piecePriority(piece, Priority.TOP_PRIORITY)
-      handle.setPieceDeadline(piece, (piece - firstPiece) * 100)
+      handle.setPieceDeadline(piece, (piece - firstPiece) * 20)
     }
     val tailStart = (lastPiece - 7).coerceAtLeast(firstPiece)
     for (piece in tailStart..lastPiece) handle.piecePriority(piece, Priority.TOP_PRIORITY)
