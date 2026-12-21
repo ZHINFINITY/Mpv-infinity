@@ -14,10 +14,7 @@ class DecoderUiPolicyTest {
     }
   }
 
-  @Test fun playerTabsIncludeAuto() {
-    assertEquals(
-      listOf(PlaybackEngineMode.AUTO, PlaybackEngineMode.MPV, PlaybackEngineMode.NATIVE),
-      DecoderUiPolicy.playerEngineTabs(),
-    )
+  @Test fun playerTabsNeverExposeGlobalAuto() {
+    assertEquals(listOf(PlaybackEngineMode.MPV, PlaybackEngineMode.NATIVE), DecoderUiPolicy.playerEngineTabs())
   }
 }

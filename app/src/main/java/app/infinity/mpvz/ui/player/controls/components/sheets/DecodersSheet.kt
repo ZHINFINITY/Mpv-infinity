@@ -45,7 +45,7 @@ fun DecodersSheet(
     buildSupportsMediaCodecVulkan = BuildConfig.MPV_SUPPORTS_MEDIACODEC_VULKAN,
   )
   val tabs = DecoderUiPolicy.playerEngineTabs()
-  val selectedTab = tabs.indexOf(selectedEngine).coerceAtLeast(0)
+  val selectedTab = tabs.indexOf(selectedEngine.takeIf { it in tabs } ?: activeEngine).coerceAtLeast(0)
   val context = LocalContext.current
 
 
