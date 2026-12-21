@@ -362,6 +362,7 @@ object PlaybackSession : MPVLib.EventObserver {
     }
     active?.let(::releaseNetworkStream)
     auxiliary.forEach(::releaseNetworkStream)
+    retained?.let(::releaseNetworkStream)
   }
 
   val isInitialized: Boolean
@@ -2571,6 +2572,8 @@ object PlaybackSession : MPVLib.EventObserver {
       }
     } else {
       releaseActiveNetworkStream()
+      val abandoned = nativeLock.withLock { retainedHandoffStream.also { retainedHandoffStream = null } }
+      abandoned?.let(::releaseNetworkStream)
     }
     // Keep MediaStore content URIs for Media3. ContentDataSource can obtain the provider's
     // descriptor directly; converting this back to file:// reintroduces the slow FUSE path.

@@ -277,7 +277,8 @@ class JellyfinSessionReporter(
     } catch (cancellation: CancellationException) {
       throw cancellation
     } catch (e: Exception) {
-      Log.e(TAG, "Error sending playback report to Jellyfin: ${e.message}", e)
+      // Exception text from OkHttp header validation can echo the auth header/token.
+      Log.e(TAG, "Error sending playback report to Jellyfin (${e.javaClass.simpleName})")
     }
   }
 }

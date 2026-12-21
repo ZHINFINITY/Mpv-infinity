@@ -133,6 +133,7 @@ import app.infinity.mpvz.utils.history.RecentlyPlayedOps
 import app.infinity.mpvz.utils.media.HttpUtils
 import app.infinity.mpvz.utils.media.FontFamilyName
 import app.infinity.mpvz.utils.media.JellyfinSessionReporter
+import app.infinity.mpvz.utils.media.LocalHdrProbe
 import app.infinity.mpvz.utils.media.MediaUtils
 import app.infinity.mpvz.utils.media.fileExtension
 import app.infinity.mpvz.utils.media.resolveSeekMode
@@ -184,6 +185,7 @@ import org.koin.android.ext.android.inject
 import okhttp3.OkHttpClient
 import java.io.File
 import java.lang.ref.WeakReference
+import java.util.Locale
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 import java.util.concurrent.atomic.AtomicLong
@@ -2934,14 +2936,24 @@ class PlayerActivity :
     engineSelectionRequests.tryEmit(engine)
   }
 
+  private fun probeLocalHdrMetadata(item: PlaybackItem): PlaybackItem {
+    if (item.hdrMetadata != null) return item
+    val mime = item.mimeType?.trim()?.lowercase(Locale.ROOT)
+    if (mime != null && mime.startsWith("audio/")) return item
+    val uri = runCatching { Uri.parse(item.playableUri) }.getOrNull() ?: return item
+    if (uri.scheme?.lowercase(Locale.ROOT) != "content" && uri.scheme?.lowercase(Locale.ROOT) != "file") {
+      return item
+    }
+    return if (LocalHdrProbe.isHdr(this, uri)) item.copy(hdrMetadata = true) else item
+  }
+
   fun currentEngineSelectionForControls(): PlaybackEngineMode {
     val mediaId = if (isNativeEngineActive()) activeSaveMediaIdentifier
       else PlaybackSession.queue.value.currentItem?.stableId ?: activeSaveMediaIdentifier
     return manualEngineOverride
       ?.takeIf { it.first == mediaId }
       ?.second
-      ?: if (activeEngineMode == PlaybackEngineMode.NATIVE) PlaybackEngineMode.NATIVE
-      else decoderPreferences.playbackEngine.get()
+      ?: decoderPreferences.playbackEngine.get()
   }
 
   private fun setupPlayerControls() {
@@ -9627,18 +9639,20 @@ class PlayerActivity :
             )
           val launchIntentUri = extractUriFromIntent(sourceIntent)?.toString()
           val item =
-            if (launchIntentUri != null &&
-              (builtItem.originalUri == launchIntentUri || builtItem.playableUri == launchIntentUri)
-            ) {
-              mergePlaybackLaunchMetadata(
-                item = builtItem,
-                videoWidth = intentVideoDimension(sourceIntent, "width"),
-                videoHeight = intentVideoDimension(sourceIntent, "height"),
-                hdrMetadata = intentHdrMetadata(sourceIntent),
-              )
-            } else {
-              builtItem
-            }
+            probeLocalHdrMetadata(
+              if (launchIntentUri != null &&
+                (builtItem.originalUri == launchIntentUri || builtItem.playableUri == launchIntentUri)
+              ) {
+                mergePlaybackLaunchMetadata(
+                  item = builtItem,
+                  videoWidth = intentVideoDimension(sourceIntent, "width"),
+                  videoHeight = intentVideoDimension(sourceIntent, "height"),
+                  hdrMetadata = intentHdrMetadata(sourceIntent),
+                )
+              } else {
+                builtItem
+              }
+            )
           val cookieSource =
             sequenceOf(resolvedPlayableUri, resolvedOriginalUri)
               .firstOrNull { value -> value.startsWith("http://", true) || value.startsWith("https://", true) }

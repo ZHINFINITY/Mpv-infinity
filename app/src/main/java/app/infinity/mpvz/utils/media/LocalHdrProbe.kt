@@ -31,8 +31,8 @@ object LocalHdrProbe {
           val format = extractor.getTrackFormat(index)
           val mime = format.getString(MediaFormat.KEY_MIME) ?: continue
           if (!mime.startsWith("video/")) continue
+          // Wide gamut alone (BT.2020) can carry SDR content; require an HDR transfer curve.
           if (format.intOrNull(MediaFormat.KEY_COLOR_TRANSFER) in HDR_TRANSFERS) return true
-          if (format.intOrNull(MediaFormat.KEY_COLOR_STANDARD) == MediaFormat.COLOR_STANDARD_BT2020) return true
         }
         false
       } finally {

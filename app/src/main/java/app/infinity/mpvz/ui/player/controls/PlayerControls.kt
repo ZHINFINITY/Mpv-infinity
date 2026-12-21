@@ -317,7 +317,7 @@ internal fun AudioPlayerScreen(
       decoder = decoder,
       onUpdateDecoder = { PlaybackSession.setDecoderAndRecover(it.value) },
       selectedEngine = activity?.currentEngineSelectionForControls()
-        ?: if (nativeEngineActive) PlaybackEngineMode.NATIVE else PlaybackEngineMode.MPV,
+        ?: decoderPreferences.playbackEngine.get(),
       onSelectEngine = onSelectEngine ?: { decoderPreferences.playbackEngine.set(it) },
       speed = playbackSpeed ?: playerPreferences.defaultSpeed.get(),
       onSpeedChange = {
@@ -2343,7 +2343,7 @@ fun PlayerControls(
       decoder = decoder,
       onUpdateDecoder = { PlaybackSession.setDecoderAndRecover(it.value) },
       selectedEngine = activity?.currentEngineSelectionForControls()
-        ?: if (nativeEngineActive) PlaybackEngineMode.NATIVE else PlaybackEngineMode.MPV,
+        ?: decoderPreferences.playbackEngine.get(),
       onSelectEngine = onSelectEngine ?: { decoderPreferences.playbackEngine.set(it) },
       speed = playbackSpeed ?: playerPreferences.defaultSpeed.get(),
       onSpeedChange = {

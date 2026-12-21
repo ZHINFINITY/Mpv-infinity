@@ -46,6 +46,9 @@ class DirectLinkProxy private constructor() : NanoHTTPD("127.0.0.1", 0) {
     private const val CONNECT_TIMEOUT_MS = 10_000
     private const val READ_TIMEOUT_MS = 20_000
     private const val IN_FLIGHT_WAIT_MS = 8_000L
+    // Reconnect cycles allowed while the sequential reader receives no bytes; reaching the
+    // limit propagates EOF instead of holding a stalled response open indefinitely.
+    private const val NO_PROGRESS_RECONNECT_LIMIT = 3
 
     @Volatile
     private var instance: DirectLinkProxy? = null
@@ -159,8 +162,10 @@ class DirectLinkProxy private constructor() : NanoHTTPD("127.0.0.1", 0) {
   }
 
   private fun closeAllStreams() {
-    streamsByToken.values.forEach { stream -> stream.activeStreams.toList().forEach { it.close() } }
-    streamsByToken.clear()
+    // Remove registrations before snapshotting their bodies: a body added concurrently either
+    // lands before the snapshot and is closed here, or fails serve()'s registration check.
+    val removed = streamsByToken.keys.toList().mapNotNull { streamsByToken.remove(it) }
+    removed.forEach { stream -> stream.activeStreams.toList().forEach { it.close() } }
   }
 
   override fun serve(session: IHTTPSession): Response {
@@ -262,8 +267,10 @@ class DirectLinkProxy private constructor() : NanoHTTPD("127.0.0.1", 0) {
     @Volatile private var position = start
     private var currentData: ByteArray? = null
     private var offsetInChunk = (start - chunkStart(chunkOf(start))).toInt()
+    private val connectionLock = Any()
     private var connection: HttpURLConnection? = null
     private var input: InputStream? = null
+    private var noProgressReconnects = 0
 
     // Workers fill the out-of-order cache ahead of the reader. The reader never depends on
     // them: it streams its own bytes, so a slow or failing prefetch can cost throughput but
@@ -353,9 +360,11 @@ class DirectLinkProxy private constructor() : NanoHTTPD("127.0.0.1", 0) {
       closeOwnStream()
       repeat(FETCH_ATTEMPTS) { attempt ->
         if (closed.get()) return false
+        val opened = URL(url).openConnection() as HttpURLConnection
+        // Track the connection while it opens so close() can disconnect a blocked handshake.
+        workerConnections.add(opened)
         try {
           val target = position
-          val opened = URL(url).openConnection() as HttpURLConnection
           opened.requestMethod = "GET"
           opened.connectTimeout = CONNECT_TIMEOUT_MS
           opened.readTimeout = READ_TIMEOUT_MS
@@ -363,15 +372,30 @@ class DirectLinkProxy private constructor() : NanoHTTPD("127.0.0.1", 0) {
           opened.setRequestProperty("Range", "bytes=$target-$end")
           val code = opened.responseCode
           if (code != HttpURLConnection.HTTP_PARTIAL && !(code == HttpURLConnection.HTTP_OK && target == 0L)) {
-            opened.disconnect()
             throw IOException("Unexpected range response $code")
           }
-          connection = opened
-          input = opened.inputStream
-          return true
+          val stream = opened.inputStream
+          val published = synchronized(connectionLock) {
+            if (closed.get()) {
+              false
+            } else {
+              connection = opened
+              input = stream
+              workerConnections.remove(opened)
+              true
+            }
+          }
+          if (published) return true
+          runCatching { stream.close() }
+          runCatching { opened.disconnect() }
+          workerConnections.remove(opened)
+          return false
         } catch (error: IOException) {
+          workerConnections.remove(opened)
+          runCatching { opened.disconnect() }
+          if (closed.get()) return false
           if (attempt == FETCH_ATTEMPTS - 1) {
-            Log.w(TAG, "Stream resume at $position failed (${error.message})")
+            Log.w(TAG, "Stream resume at $position failed (${error.javaClass.simpleName})")
           } else {
             Thread.sleep(150L * (attempt + 1))
           }
@@ -381,10 +405,27 @@ class DirectLinkProxy private constructor() : NanoHTTPD("127.0.0.1", 0) {
     }
 
     private fun closeOwnStream() {
-      runCatching { input?.close() }
-      runCatching { connection?.disconnect() }
-      input = null
-      connection = null
+      val oldInput: InputStream?
+      val oldConnection: HttpURLConnection?
+      synchronized(connectionLock) {
+        oldInput = input
+        oldConnection = connection
+        input = null
+        connection = null
+      }
+      runCatching { oldInput?.close() }
+      runCatching { oldConnection?.disconnect() }
+    }
+
+    /** Bounds reconnect cycles that deliver no bytes; progress resets the budget. */
+    private fun reconnectAfterStall(): Boolean {
+      if (noProgressReconnects >= NO_PROGRESS_RECONNECT_LIMIT) {
+        Log.w(TAG, "Sequential stream stalled at $position; giving up after $NO_PROGRESS_RECONNECT_LIMIT reconnects")
+        closeOwnStream()
+        return false
+      }
+      noProgressReconnects += 1
+      return openOwnStream()
     }
 
     override fun read(): Int {
@@ -414,6 +455,7 @@ class DirectLinkProxy private constructor() : NanoHTTPD("127.0.0.1", 0) {
           offsetInChunk += toCopy
           position += toCopy
           count += toCopy
+          noProgressReconnects = 0
           if (offsetInChunk >= cached.size) currentData = null
           continue
         }
@@ -427,23 +469,25 @@ class DirectLinkProxy private constructor() : NanoHTTPD("127.0.0.1", 0) {
         // Stop at the chunk boundary so a prefetched chunk is served from the cache instead of
         // being downloaded a second time on the sequential socket.
         val untilChunkEnd = (chunkEnd(index) - position + 1L).toInt()
+        val stream = input ?: break
         val read =
           try {
-            input!!.read(b, off + count, minOf(len - count, untilChunkEnd))
+            stream.read(b, off + count, minOf(len - count, untilChunkEnd))
           } catch (error: IOException) {
-            Log.w(TAG, "Sequential stream read failed at $position (${error.message})")
+            Log.w(TAG, "Sequential stream read failed at $position (${error.javaClass.simpleName})")
             closeOwnStream()
             if (count > 0) break
-            if (!openOwnStream()) break
+            if (!reconnectAfterStall()) break
             continue
           }
         if (read < 0) {
           closeOwnStream()
-          if (!openOwnStream()) break
+          if (!reconnectAfterStall()) break
           continue
         }
         position += read
         count += read
+        noProgressReconnects = 0
         if (position > chunkEnd(index)) {
           if (index == firstChunk) startPrefetch()
           val next = index + 1L
