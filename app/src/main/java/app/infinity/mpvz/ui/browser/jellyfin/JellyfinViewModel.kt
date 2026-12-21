@@ -1405,17 +1405,19 @@ class JellyfinViewModel(
         val similarDeferred = async { jellyfinRepository.getSimilarItems(active, item.id, limit = 12) }
 
         val freshResult = freshDeferred.await()
-        val similarResult = similarDeferred.await()
 
         val fullItem = freshResult.getOrNull() ?: item
-        val similar = similarResult.getOrDefault(emptyList())
 
         _uiState.update {
           it.copy(
             detailItem = fullItem,
-            detailSimilarItems = similar,
             isDetailLoading = false,
           )
+        }
+
+        launch {
+          val similar = similarDeferred.await().getOrDefault(emptyList())
+          _uiState.update { it.copy(detailSimilarItems = similar) }
         }
 
         if (fullItem.isSeries) {
