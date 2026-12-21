@@ -1177,21 +1177,20 @@ class NativeMedia3Engine internal constructor(
 
   private fun applyVideoScale() {
     val scale = videoScaleFactors(videoZoom, horizontalFlip, verticalFlip)
-    val playerView = attachedView ?: return
-    playerView.clipChildren = false
-    val contentFrame =
-      playerView.findViewById<AspectRatioFrameLayout>(
-        androidx.media3.ui.R.id.exo_content_frame,
-      )
-    contentFrame?.clipChildren = false
-    playerView.videoSurfaceView?.apply {
+    attachedView?.let { playerView ->
+      playerView.clipChildren = false
+      playerView
+        .findViewById<AspectRatioFrameLayout>(androidx.media3.ui.R.id.exo_content_frame)
+        ?.clipChildren = false
+    }
+    attachedView?.videoSurfaceView?.apply {
       scaleX = scale.x
       scaleY = scale.y
       translationX = videoPanX
       translationY = videoPanY
       invalidate()
     }
-    playerView.invalidate()
+    attachedView?.invalidate()
   }
 
   fun setPan(x: Float, y: Float) {

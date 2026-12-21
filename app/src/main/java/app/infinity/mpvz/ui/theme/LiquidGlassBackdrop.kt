@@ -684,9 +684,8 @@ fun Modifier.liquidGlassPane(
         backdrop = pageBackdrop,
         shape = { shape },
         effects = {
-          // Apple Liquid Glass profile: smooth, high-clarity optical frost paired with
-          // tighter perimeter meniscus lensing instead of muddy distortion across the interior.
-          val frostBlur = (4.5f * tuning.frost).coerceIn(0f, 14f)
+          // Kyant order is colour filter -> blur -> lens; this surface has no filter.
+          val frostBlur = (2.5f * tuning.frost).coerceIn(0f, 8f)
           blur(
             if (materialRole == GlassSurfacePolicy.MaterialRole.Regular) {
               maxOf(GlassSurfacePolicy.RegularMinimumFrostDp, frostBlur)
@@ -695,19 +694,14 @@ fun Modifier.liquidGlassPane(
             },
           )
           val minCornerRadiusPx = cornerRadius.toPx().coerceAtMost(size.minDimension / 2f)
-          if (tuning.lensRefraction > 0f || tuning.lensDepth > 0f) {
-            lens(
-              refractionHeight = LensGlassPolicy.refractionHeightPx(14.dp.toPx(), minCornerRadiusPx, tuning.lensDepth),
-              refractionAmount = LensGlassPolicy.refractionAmountPx(10.dp.toPx(), size.minDimension, tuning.lensRefraction),
-              depthEffect = tuning.lensDepth > 0f,
-              chromaticAberration = tuning.colourEdge,
-            )
-          }
+          lens(
+            refractionHeight = LensGlassPolicy.refractionHeightPx(24.dp.toPx(), minCornerRadiusPx, tuning.lensDepth),
+            refractionAmount = LensGlassPolicy.refractionAmountPx(16.dp.toPx(), size.minDimension, tuning.lensRefraction),
+            depthEffect = tuning.lensDepth > 0f,
+            chromaticAberration = tuning.colourEdge,
+          )
         },
-        onDrawSurface = {
-          val resolvedRadius = cornerRadius.toPx().coerceAtMost(size.minDimension / 2f)
-          drawRoundRect(Color.Transparent, cornerRadius = CornerRadius(resolvedRadius))
-        },
+        onDrawSurface = { drawRoundRect(Color.Transparent, cornerRadius = CornerRadius(24.dp.toPx())) },
       )
     } else Modifier)
     .glassRimLight(shape = shape, enabled = drawRim, ambient = if (backdrop != null) ({ PlayerAmbientTint.color }) else null,
@@ -746,17 +740,13 @@ half4 main(float2 p) {
   float bevelBand = 1.0 - smoothstep(0.0, max(bevel, 0.001), max(edgeDistance, 0.0));
   float grazing = 1.0 - abs(dot(normal, light));
   float facing = max(dot(normal, light), 0.0);
-  // Subtle opposing caustic bounce along the lower-right meniscus (Apple Liquid Glass signature).
-  float opposingBounce = max(dot(normal, -light), 0.0) * 0.42;
-  float fresnelTerm = pow(clamp(grazing, 0.0, 1.0), 2.6) * fresnel;
-  float meniscus = bevelBand * bevelBand;
-  float directionalReflection = ((facing + opposingBounce) * specular + fresnelTerm) * meniscus;
-  float2 bent = origin + p - normal * strength * meniscus * 0.78;
-  bent += light * strength * 0.24 * directionalReflection;
+  float fresnelTerm = pow(clamp(grazing, 0.0, 1.0), 3.0) * fresnel;
+  float directionalReflection = (facing * specular + fresnelTerm) * bevelBand;
+  float2 bent = origin + p - normal * strength * bevelBand * bevelBand;
+  bent += light * strength * 0.35 * directionalReflection;
+  // The shared frame is already frosted before publication; a second multi-tap blur here
+  // multiplies pane cost without improving the material.
   half4 color = sampleAt(bent);
-  // Subtle Apple-style vibrancy lift so glass feels luminous rather than muddy grey.
-  half luma = dot(color.rgb, half3(0.2126, 0.7152, 0.0722));
-  half3 vibrant = mix(half3(luma), color.rgb, half(1.18));
-  return half4(clamp(vibrant + directionalReflection * 0.16, half3(0.0), half3(1.0)), 1.0);
+  return half4(color.rgb + directionalReflection * 0.12, 1.0);
 }
 """
