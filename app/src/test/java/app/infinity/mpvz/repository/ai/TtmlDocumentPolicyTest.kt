@@ -148,6 +148,53 @@ class TtmlDocumentPolicyTest {
   }
 
   @Test
+  fun preserveSpaceKeepsBoundaryWhitespaceForUnwrappedReplies() {
+    val doc = """<p xml:space="preserve" begin="0s" end="1s">Hello</p>"""
+    val paragraphs = TtmlDocumentPolicy.findParagraphs(doc)
+    val open = """<p xml:space="preserve" begin="0s" end="1s">"""
+    assertEquals("${open} Hola </p>", TtmlDocumentPolicy.replacementFor(paragraphs[0], " Hola "))
+    assertEquals(
+      "${open} Hola <span>mundo</span> </p>",
+      TtmlDocumentPolicy.replacementFor(paragraphs[0], " Hola <span>mundo</span> "),
+    )
+    val plainDoc = """<p begin="0s" end="1s">Hello</p>"""
+    val plainParagraphs = TtmlDocumentPolicy.findParagraphs(plainDoc)
+    assertEquals(
+      """<p begin="0s" end="1s">Hola</p>""",
+      TtmlDocumentPolicy.replacementFor(plainParagraphs[0], " Hola "),
+    )
+  }
+
+  @Test
+  fun emptyCdataOnlyReplyKeepsOriginalParagraph() {
+    val doc = """<p begin="0s" end="1s">Keep</p>"""
+    val paragraphs = TtmlDocumentPolicy.findParagraphs(doc)
+    assertEquals(paragraphs[0].value, TtmlDocumentPolicy.replacementFor(paragraphs[0], "<p><![CDATA[]]></p>"))
+    assertEquals(
+      paragraphs[0].value,
+      TtmlDocumentPolicy.replacementFor(paragraphs[0], "<p><![CDATA[   ]]></p>"),
+    )
+    assertEquals(
+      """<p begin="0s" end="1s">Hello<![CDATA[]]></p>""",
+      TtmlDocumentPolicy.replacementFor(paragraphs[0], "<p>Hello<![CDATA[]]></p>"),
+    )
+  }
+
+  @Test
+  fun strayCdataTerminatorOutsideCdataIsRejected() {
+    val doc = """<p begin="0s" end="1s">Keep</p>"""
+    val paragraphs = TtmlDocumentPolicy.findParagraphs(doc)
+    assertEquals(
+      paragraphs[0].value,
+      TtmlDocumentPolicy.replacementFor(paragraphs[0], "<p><![CDATA[Hola]]>]]></p>"),
+    )
+    assertEquals(
+      """<p begin="0s" end="1s">A ]]&gt; B</p>""",
+      TtmlDocumentPolicy.replacementFor(paragraphs[0], "A ]]> B"),
+    )
+  }
+
+  @Test
   fun delimiterIsChosenAbsentFromChunks() {
     val chunks = listOf("a\u2016b", "c")
     val delimiter = TtmlDocumentPolicy.chooseDelimiter(chunks)

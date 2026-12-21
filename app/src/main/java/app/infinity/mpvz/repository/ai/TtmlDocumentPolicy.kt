@@ -17,6 +17,7 @@ internal object TtmlDocumentPolicy {
   private val MARKUP_START_REGEX = Regex("<\\/?\\s*[A-Za-z_!?]")
   private val XML_NAME_REGEX = Regex("[A-Za-z_][\\w.-]*(?::[A-Za-z_][\\w.-]*)?")
   private val XML_ENTITY_REGEX = Regex("&(?:[A-Za-z_][\\w.-]*|#\\d+|#x[0-9A-Fa-f]+);")
+  private val XML_SPACE_PRESERVE_REGEX = Regex("\\bxml:space\\s*=\\s*([\"'])preserve\\1")
 
   fun findParagraphs(document: String): List<MatchResult> = PARAGRAPH_REGEX.findAll(document).toList()
 
@@ -56,12 +57,18 @@ internal object TtmlDocumentPolicy {
     if (raw.isEmpty()) return original.value
     val open = "<$tag$attributes>"
     val close = "</$tag>"
+    val preserveSpace = XML_SPACE_PRESERVE_REGEX.containsMatchIn(attributes)
     if (!MARKUP_START_REGEX.containsMatchIn(raw)) {
-      return open + escapeText(raw) + close
+      return open + escapeText(if (preserveSpace) reply else raw) + close
     }
     val wrapped = PARAGRAPH_REGEX.matchEntire(raw)
-    val fragment = if (wrapped != null) wrapped.groupValues[3] else raw
-    if (fragment.isBlank()) return original.value
+    val fragment =
+      when {
+        wrapped != null -> wrapped.groupValues[3]
+        preserveSpace -> reply
+        else -> raw
+      }
+    if (fragment.isBlank() || isBlankCdataMarkup(fragment)) return original.value
     if (!MARKUP_START_REGEX.containsMatchIn(fragment)) {
       return open + escapeText(fragment) + close
     }
@@ -158,6 +165,7 @@ internal object TtmlDocumentPolicy {
     var sawCdata = false
     while (i < fragment.length) {
       if (fragment[i] != '<') {
+        if (fragment.startsWith("]]>", i)) return false
         i++
         continue
       }
@@ -199,6 +207,22 @@ internal object TtmlDocumentPolicy {
       i = end + 1
     }
     return (sawTag || sawCdata) && stack.isEmpty()
+  }
+
+  private fun isBlankCdataMarkup(fragment: String): Boolean {
+    if ("<![CDATA[" !in fragment) return false
+    var rest = fragment
+    var sawCdata = false
+    while (true) {
+      val start = rest.indexOf("<![CDATA[")
+      if (start < 0) break
+      val end = rest.indexOf("]]>", start + 9)
+      if (end < 0) return false
+      if (rest.substring(start + 9, end).isNotBlank()) return false
+      sawCdata = true
+      rest = rest.removeRange(start, end + 3)
+    }
+    return sawCdata && rest.isBlank()
   }
 
   private fun findTagEnd(text: String, start: Int): Int {
