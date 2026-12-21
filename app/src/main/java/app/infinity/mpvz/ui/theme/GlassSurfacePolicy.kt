@@ -95,16 +95,17 @@ object GlassSurfacePolicy {
     val d = if (shade.isFinite()) shade.coerceIn(0f, 1f) else 0f
     var a = floor
     while (a < RegularMaximumFilmAlpha) {
-      val invA = 1f - a
-      val r = u * invA + tint.red * a
-      val g = u * invA + tint.green * a
-      val b = u * invA + tint.blue * a
-      val ok =
-        contrastRatio(text, wcagLuminanceRgb(r, g, b)) >= TextContrastTarget &&
-          contrastRatio(text, wcagLuminanceRgb(r + (1f - r) * s, g + (1f - g) * s, b + (1f - b) * s)) >=
-            TextContrastTarget &&
-          contrastRatio(text, wcagLuminanceRgb(r * (1f - d), g * (1f - d), b * (1f - d))) >=
-            TextContrastTarget
+      val r = u * (1f - a) + tint.red * a
+      val g = u * (1f - a) + tint.green * a
+      val b = u * (1f - a) + tint.blue * a
+      val ok = listOf(
+        Triple(r, g, b),
+        Triple(r + (1f - r) * s, g + (1f - g) * s, b + (1f - b) * s),
+        Triple(r * (1f - d), g * (1f - d), b * (1f - d)),
+      ).all { (cr, cg, cb) ->
+        contrastRatio(text, wcagLuminance(Color(cr.coerceIn(0f, 1f), cg.coerceIn(0f, 1f), cb.coerceIn(0f, 1f)))) >=
+          TextContrastTarget
+      }
       if (ok) return a
       a += 0.02f
     }
@@ -147,15 +148,11 @@ object GlassSurfacePolicy {
   }
 
   /** WCAG relative luminance of an sRGB colour. */
-  fun wcagLuminance(color: Color): Float = wcagLuminanceRgb(color.red, color.green, color.blue)
-
-  private fun wcagLuminanceRgb(r: Float, g: Float, b: Float): Float =
-    0.2126f * srgbToLinear(r.coerceIn(0f, 1f)) +
-      0.7152f * srgbToLinear(g.coerceIn(0f, 1f)) +
-      0.0722f * srgbToLinear(b.coerceIn(0f, 1f))
-
-  private fun srgbToLinear(c: Float): Float =
-    if (c <= 0.04045f) c / 12.92f else Math.pow(((c + 0.055f) / 1.055f).toDouble(), 2.4).toFloat()
+  fun wcagLuminance(color: Color): Float {
+    fun linear(c: Float): Float = if (c <= 0.04045f) c / 12.92f
+      else Math.pow(((c + 0.055f) / 1.055f).toDouble(), 2.4).toFloat()
+    return 0.2126f * linear(color.red) + 0.7152f * linear(color.green) + 0.0722f * linear(color.blue)
+  }
 
   /**
    * Pick a theme-directed, sRGB tint endpoint for regular panes.  A themed
