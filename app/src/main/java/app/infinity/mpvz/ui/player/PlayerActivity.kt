@@ -9455,8 +9455,8 @@ class PlayerActivity :
           sourceUri = nativeItem.originalUri.toUri(),
           mediaId = nativeItem.stableId,
         )
-        applyNativePlaybackState(savedPlaybackState, requestGeneration)
         startJellyfinReporting(nativeItem.originalUri)
+        applyNativePlaybackState(savedPlaybackState, requestGeneration)
         if (isLaunchIntentItem(nativeItem, intent)) {
           intent.extras?.let { addSubtitlesFromExtras(it) }
         }

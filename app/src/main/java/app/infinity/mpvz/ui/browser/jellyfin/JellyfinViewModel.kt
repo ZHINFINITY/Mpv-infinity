@@ -1949,10 +1949,14 @@ class JellyfinViewModel(
               limit = 1,
             ).getOrNull()?.items?.firstOrNull()
           }
-          ?: (_uiState.value.detailEpisodes + _uiState.value.currentItems)
-            .firstOrNull {
-              it.type == "Episode" && (it.seriesId == item.id || _uiState.value.detailItem?.id == item.id)
+          ?: run {
+            val detailItem = _uiState.value.detailItem
+            _uiState.value.detailEpisodes.firstOrNull {
+              it.type == "Episode" && (it.seriesId == item.id || detailItem?.id == item.id)
+            } ?: _uiState.value.currentItems.firstOrNull {
+              it.type == "Episode" && it.seriesId == item.id
             }
+          }
           ?: run {
             showDownloadToast(
               getApplication<Application>().getString(app.infinity.mpvz.R.string.jellyfin_episode_lookup_failed),

@@ -87,9 +87,9 @@ class JellyfinNativeEngineContractTest(unittest.TestCase):
         player = PLAYER.read_text()
         body = player[player.index("if (canUseNative)"):player.index("// If a web source cannot be resolved")]
         self.assertLess(body.index("PlaybackSession.stop(clearQueue = false)"), body.index("nativeEngine.play("))
-        self.assertLess(body.index("nativeEngine.play("), body.index("applyNativePlaybackState("))
-        self.assertLess(body.index("applyNativePlaybackState("), body.index("startJellyfinReporting("))
-        self.assertLess(body.index("startJellyfinReporting("), body.index("addSubtitlesFromExtras("))
+        self.assertLess(body.index("nativeEngine.play("), body.index("startJellyfinReporting("))
+        self.assertLess(body.index("startJellyfinReporting("), body.index("applyNativePlaybackState("))
+        self.assertLess(body.index("applyNativePlaybackState("), body.index("addSubtitlesFromExtras("))
         self.assertIn("activePlaybackPositionMs()", player)
         self.assertIn("activePlaybackIsPaused()", player)
 
@@ -98,9 +98,20 @@ class JellyfinNativeEngineContractTest(unittest.TestCase):
         play_item = vm[vm.index("fun playItem("):vm.index("fun playSelected(")]
         play_selected = vm[vm.index("fun playSelected("):vm.index("fun togglePlayed(")]
         for body in (play_item, play_selected):
-            self.assertNotIn("reportPlaybackStart(", body[:body.index("MediaUtils.playFile(")])
-            self.assertIn("NonCancellable + Dispatchers.IO", body[body.index("MediaUtils.playFile("):])
-        self.assertIn("it.type == \"Episode\" && (it.seriesId == item.id || _uiState.value.detailItem?.id == item.id)", vm)
+            play_file = body.index("MediaUtils.playFile(")
+            self.assertNotIn("reportPlaybackStart(", body[:play_file])
+            self.assertRegex(
+                body[play_file:],
+                r"viewModelScope\.launch\(NonCancellable \+ Dispatchers\.IO\) \{\n\s+jellyfinRepository\.reportPlaybackStart\(",
+            )
+        self.assertIn(
+            "_uiState.value.detailEpisodes.firstOrNull {\n"
+            "              it.type == \"Episode\" && (it.seriesId == item.id || detailItem?.id == item.id)\n"
+            "            } ?: _uiState.value.currentItems.firstOrNull {\n"
+            "              it.type == \"Episode\" && it.seriesId == item.id\n"
+            "            }",
+            vm,
+        )
         self.assertIn("jellyfin_episode_lookup_failed", vm)
 
     def test_native_engine_switches_stop_jellyfin_with_live_position(self):
