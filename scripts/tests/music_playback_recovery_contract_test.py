@@ -49,7 +49,8 @@ class MusicEngineSelectionTest(unittest.TestCase):
     def test_engine_reads_in_shared_paths_do_not_construct_native_media3(self):
         body = function_body(ACTIVITY, "private fun startBackgroundPlaybackInternal(")
         self.assertNotIn("nativeEngine.", body)
-        self.assertIn("nativeEngineOrNull()", body)
+        self.assertNotIn("nativeEngineOrNull(", body)
+        self.assertIn("if (isNativeEngineActive())", body)
 
 
 class BackgroundStartTest(unittest.TestCase):

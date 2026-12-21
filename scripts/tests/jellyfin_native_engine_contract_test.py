@@ -14,7 +14,7 @@ class JellyfinNativeEngineContractTest(unittest.TestCase):
         player = PLAYER.read_text()
         self.assertIn('getStringExtra("launch_source") == "jellyfin_stream"', player)
         self.assertIn("jellyfinStreamVideoHint", player)
-        self.assertIn("streamTabVideoHint || networkStreamVideoHint || jellyfinStreamVideoHint", player)
+        self.assertIn("networkStreamVideoHint || jellyfinStreamVideoHint", player)
 
     def test_jellyfin_launches_forward_video_dimensions_and_hdr(self):
         vm = JELLYFIN_VM.read_text()

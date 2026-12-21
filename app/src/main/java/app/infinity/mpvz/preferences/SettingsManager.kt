@@ -49,13 +49,9 @@ class SettingsManager(
     private const val TAG_WATCH_HISTORY_ENTRY = "entry"
     private const val TAG_WATCH_STATS = "watchStats"
     private const val TAG_WATCH_STATISTICS = "watchStatistics"
-    private const val TAG_STREAM_WATCH_DATA = "streamWatchData"
-    private const val TAG_STREAM_WATCH_ENTRY = "watchEntry"
 
     private const val WATCH_STATS_FILE = "watch_stats.json"
     private const val WATCH_STATISTICS_PREFERENCES = "watch_statistics_snapshot"
-    private const val STREAM_WATCH_HISTORY_PREFERENCES = "stream_watch_history"
-    private const val STREAM_WATCH_PROGRESS_PREFERENCES = "stream_watch_progress"
     private const val WATCH_STATISTICS_INITIALIZED_KEY = "initialized"
     private const val WATCH_STATISTICS_COUNT_KEY = "count"
     private const val WATCH_STATISTICS_ITEM_KEYS_KEY = "item_key_digests"
@@ -188,23 +184,6 @@ class SettingsManager(
       exportedCount++
       exportedKeys.add("watchStatistics")
     }
-
-    serializer.startTag(null, TAG_STREAM_WATCH_DATA)
-    listOf(STREAM_WATCH_HISTORY_PREFERENCES, STREAM_WATCH_PROGRESS_PREFERENCES).forEach { name ->
-      val values = context.applicationContext.getSharedPreferences(name, Context.MODE_PRIVATE).all
-      values.forEach { (key, value) ->
-        serializer.startTag(null, TAG_STREAM_WATCH_ENTRY)
-        serializer.attribute(null, "prefs", name)
-        serializer.attribute(null, "key", sanitizeXmlValue(key))
-        val (type, encoded) = encodePreferenceValue(value)
-        serializer.attribute(null, "type", type)
-        serializer.attribute(null, "value", sanitizeXmlValue(encoded))
-        serializer.endTag(null, TAG_STREAM_WATCH_ENTRY)
-        exportedCount++
-        exportedKeys.add("$name:$key")
-      }
-    }
-    serializer.endTag(null, TAG_STREAM_WATCH_DATA)
 
     serializer.endTag(null, TAG_DATABASE)
 
@@ -342,7 +321,6 @@ class SettingsManager(
     val recentlyPlayed = mutableListOf<RecentlyPlayedEntity>()
     var watchStatsJson: String? = null
     var restoredWatchStatistics: WatchStatisticsBackup? = null
-    val streamWatchData = mutableListOf<StreamWatchEntry>()
 
     while (eventType != XmlPullParser.END_DOCUMENT) {
       when (eventType) {
@@ -393,20 +371,6 @@ class SettingsManager(
                   itemKeys = parser.getAttributeValue(null, WATCH_STATISTICS_ITEM_KEYS_KEY).orEmpty(),
                   aliasKeys = parser.getAttributeValue(null, WATCH_STATISTICS_ALIAS_KEYS_KEY).orEmpty(),
                 )
-            }
-            TAG_STREAM_WATCH_ENTRY -> {
-              val prefs = parser.getAttributeValue(null, "prefs")
-              val key = parser.getAttributeValue(null, "key")
-              if (prefs != null && key != null) {
-                streamWatchData.add(
-                  StreamWatchEntry(
-                    prefs = prefs,
-                    key = key,
-                    type = parser.getAttributeValue(null, "type").orEmpty(),
-                    value = parser.getAttributeValue(null, "value").orEmpty(),
-                  ),
-                )
-              }
             }
           }
         }
@@ -474,21 +438,6 @@ class SettingsManager(
       }
     }
 
-    streamWatchData.groupBy { it.prefs }.forEach { (prefsName, entries) ->
-      try {
-        val editor =
-          context.applicationContext
-            .getSharedPreferences(prefsName, Context.MODE_PRIVATE)
-            .edit()
-        entries.forEach { putPreferenceValue(editor, it) }
-        editor.apply()
-        stats.imported += entries.size
-      } catch (e: Exception) {
-        stats.failed++
-        stats.errors.add("Failed to restore watch history ($prefsName): ${e.message}")
-      }
-    }
-
     restoredWatchStatistics?.let { backup ->
       try {
         WatchStatisticsStore.restoreSnapshot(
@@ -513,47 +462,6 @@ class SettingsManager(
     val aliasKeys: String,
   )
 
-  private data class StreamWatchEntry(
-    val prefs: String,
-    val key: String,
-    val type: String,
-    val value: String,
-  )
-
-  private fun encodePreferenceValue(value: Any?): Pair<String, String> =
-    when (value) {
-      null -> "string" to ""
-      is Set<*> ->
-        "stringSet" to
-          value.joinToString(",") { android.util.Base64.encodeToString(it.toString().toByteArray(Charsets.UTF_8), android.util.Base64.NO_WRAP) }
-      is Int -> "int" to value.toString()
-      is Long -> "long" to value.toString()
-      is Float -> "float" to value.toString()
-      is Boolean -> "boolean" to value.toString()
-      else -> "string" to value.toString()
-    }
-
-  private fun putPreferenceValue(
-    editor: android.content.SharedPreferences.Editor,
-    entry: StreamWatchEntry,
-  ) {
-    when (entry.type) {
-      "stringSet" ->
-        editor.putStringSet(
-          entry.key,
-          entry.value
-            .split(",")
-            .filter { it.isNotEmpty() }
-            .map { String(android.util.Base64.decode(it, android.util.Base64.NO_WRAP), Charsets.UTF_8) }
-            .toSet(),
-        )
-      "int" -> editor.putInt(entry.key, entry.value.toIntOrNull() ?: 0)
-      "long" -> editor.putLong(entry.key, entry.value.toLongOrNull() ?: 0L)
-      "float" -> editor.putFloat(entry.key, entry.value.toFloatOrNull() ?: 0f)
-      "boolean" -> editor.putBoolean(entry.key, entry.value.toBoolean())
-      else -> editor.putString(entry.key, entry.value)
-    }
-  }
 
   private fun readRecentlyPlayed(parser: XmlPullParser): RecentlyPlayedEntity? {
     val filePath = parser.getAttributeValue(null, "filePath")?.takeIf { it.isNotBlank() } ?: return null

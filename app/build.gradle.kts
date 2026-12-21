@@ -1,5 +1,6 @@
 import com.android.build.api.variant.FilterConfiguration
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+import java.io.File
 import java.util.Properties
 
 val localProperties =
@@ -197,7 +198,12 @@ android {
   testOptions {
     unitTests {
       isIncludeAndroidResources = true
-      all { it.maxHeapSize = "4g" }
+      all {
+        it.maxHeapSize = "4g"
+        System.getenv("HOME")?.let { home ->
+          it.systemProperty("maven.repo.local", File(home, ".m2/repository").absolutePath)
+        }
+      }
     }
   }
 }

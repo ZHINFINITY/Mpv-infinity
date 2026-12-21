@@ -108,13 +108,6 @@ class SettingsBackupWatchDataTest {
           database,
           repository,
         )
-      val streamPrefs =
-        context.getSharedPreferences("stream_watch_history", Context.MODE_PRIVATE)
-      streamPrefs.edit().putString("items", "show-1").putStringSet("keys", setOf("k1", "k2")).apply()
-      val progressPrefs =
-        context.getSharedPreferences("stream_watch_progress", Context.MODE_PRIVATE)
-      progressPrefs.edit().putFloat("https://example.com/v", 0.5f).apply()
-
       val backup = File(context.cacheDir, "settings-backup.xml")
       val uri = Uri.parse("content://test/settings-backup.xml")
       val resolver = shadowOf(context.contentResolver)
@@ -127,8 +120,6 @@ class SettingsBackupWatchDataTest {
 
       database.recentlyPlayedDao().clearAll()
       statsFile.delete()
-      streamPrefs.edit().clear().commit()
-      progressPrefs.edit().clear().commit()
       assertEquals(0L, repository.snapshot().days[today] ?: 0L)
 
       resolver.registerInputStreamSupplier(uri) { backup.inputStream() }
@@ -148,21 +139,6 @@ class SettingsBackupWatchDataTest {
         "tapped-day detail survives the backup (media watched that day)",
         900L,
         repository.snapshot().dayDetails[today]?.media?.get("v:a")?.seconds,
-      )
-      assertEquals(
-        "streaming watch history restored",
-        "show-1",
-        streamPrefs.getString("items", null),
-      )
-      assertEquals(
-        "streaming history keys restore as a StringSet",
-        setOf("k1", "k2"),
-        streamPrefs.getStringSet("keys", null),
-      )
-      assertEquals(
-        "streaming playback progress restores as a float",
-        0.5f,
-        progressPrefs.getFloat("https://example.com/v", 0f),
       )
       assertTrue("export reported the watch data", exported.exportedKeys.any { it.startsWith("history:") })
     }

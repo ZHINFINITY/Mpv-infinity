@@ -113,7 +113,6 @@ class TorrentSelectionActivity : AppCompatActivity() {
       episodeTitle = intent.getStringExtra("episode_title"),
       episodeOverview = intent.getStringExtra("episode_overview"),
       episodeThumbnail = intent.getStringExtra("episode_thumbnail"),
-      seasonsJson = intent.getStringExtra("seasons_json"),
       fileIndex = intent.getIntExtra(MediaUtils.EXTRA_TORRENT_FILE_INDEX, -1).takeIf { it >= 0 },
     )
   }

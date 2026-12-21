@@ -57,7 +57,6 @@ import androidx.core.net.toUri
 import androidx.core.os.LocaleListCompat
 import androidx.documentfile.provider.DocumentFile
 import app.infinity.mpvz.R
-import app.infinity.mpvz.catalog.StreamWatchHistory
 import app.infinity.mpvz.domain.playbackstate.repository.PlaybackStateRepository
 import app.infinity.mpvz.domain.thumbnail.ThumbnailRepository
 import app.infinity.mpvz.preferences.AdvancedPreferences
@@ -826,7 +825,6 @@ object AdvancedPreferencesScreen : Screen {
                       runCatching {
                         playbackStateRepository.clearAllPlaybackStates()
                         RecentlyPlayedOps.clearAll()
-                        StreamWatchHistory.clear(context)
                         PlaybackStateEvents.notifyChanged("")
                       }.onSuccess {
                         withContext(Dispatchers.Main) {
