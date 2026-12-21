@@ -2140,14 +2140,16 @@ class JellyfinViewModel(
         val preparedQueueItems =
           if (!isAudio && playlistVideoSources.size == playlistUris.size && playlistVideoSources.isNotEmpty()) {
             playlistVideoSources.mapIndexed { index, episode ->
+              val hintSource = if (index == playlistIndex) freshItem else episode
               PlaybackItem.fromUri(
                 uri = playlistUris[index].toString(),
                 title = playlistTitles.getOrNull(index),
                 mimeType = "video/*",
                 headers = headers,
-                videoWidth = episode.videoWidthHint,
-                videoHeight = episode.videoHeightHint,
-                hdrMetadata = episode.isHdrHint,
+                artworkUri = posterUrl?.takeIf { index == playlistIndex },
+                videoWidth = hintSource.videoWidthHint,
+                videoHeight = hintSource.videoHeightHint,
+                hdrMetadata = hintSource.isHdrHint,
               )
             }
           } else {
@@ -2265,14 +2267,16 @@ class JellyfinViewModel(
         val preparedQueueItems =
           if (!isAudio && playable.size == playlistUris.size && playable.isNotEmpty()) {
             playable.mapIndexed { index, video ->
+              val hintSource = if (index == 0) freshItem else video
               PlaybackItem.fromUri(
                 uri = playlistUris[index].toString(),
                 title = playlistTitles.getOrNull(index),
                 mimeType = "video/*",
                 headers = headers,
-                videoWidth = video.videoWidthHint,
-                videoHeight = video.videoHeightHint,
-                hdrMetadata = video.isHdrHint,
+                artworkUri = posterUrl?.takeIf { index == 0 },
+                videoWidth = hintSource.videoWidthHint,
+                videoHeight = hintSource.videoHeightHint,
+                hdrMetadata = hintSource.isHdrHint,
               )
             }
           } else {

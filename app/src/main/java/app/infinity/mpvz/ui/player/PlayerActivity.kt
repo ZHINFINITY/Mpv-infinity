@@ -6948,8 +6948,7 @@ class PlayerActivity :
     }.onFailure { /* Silently ignore PiP update failures */ }
 
     jellyfinSessionReporter?.let { reporter ->
-      val currentPosMs = (viewModel.pos ?: 0).toLong() * 1000L
-      reporter.reportPlaybackProgress(currentPosMs, isPaused)
+      reporter.reportPlaybackProgress(activePlaybackPositionMs(), isPaused)
     }
   }
 
@@ -7327,14 +7326,7 @@ class PlayerActivity :
     val audioPlayback = isAudioPlaybackState(loadedMediaIdentifier)
     currentUri?.let { viewModel.calculateVideoHash(it) }
 
-    reportJellyfinStop()
-    currentUri?.toString()?.let { url ->
-      // Reporters outlive the Activity: the stop report runs during onDestroy, when lifecycleScope
-      // is already being cancelled and would drop the request.
-      jellyfinSessionReporter = JellyfinSessionReporter.create(url, JELLYFIN_REPORT_SCOPE, networkHttpClient)
-      jellyfinSessionReporter?.reportPlaybackStart((viewModel.pos ?: 0).toLong() * 1000L)
-      startJellyfinProgressLoop()
-    }
+    startJellyfinReporting(currentUri?.toString())
 
     // Reset AB loop values when video changes
     viewModel.clearABLoop()
@@ -7880,6 +7872,32 @@ class PlayerActivity :
       itemIdentifier = itemIdentifier,
     )
 
+  private fun activePlaybackPositionMs(): Long =
+    if (activeEngineMode == PlaybackEngineMode.NATIVE) {
+      nativeEngineOrNull()?.snapshot?.value?.positionMs?.coerceAtLeast(0L)
+        ?: nativeEngineOrNull()?.positionForPersistenceMs()
+        ?: 0L
+    } else {
+      (viewModel.pos ?: 0).toLong() * 1000L
+    }
+
+  private fun activePlaybackIsPaused(): Boolean =
+    if (activeEngineMode == PlaybackEngineMode.NATIVE) {
+      nativeEngineOrNull()?.snapshot?.value?.isPlaying != true
+    } else {
+      viewModel.paused ?: false
+    }
+
+  private fun startJellyfinReporting(url: String?) {
+    // Reporters outlive the Activity: the stop report runs during onDestroy, when lifecycleScope
+    // is already being cancelled and would drop the request.
+    reportJellyfinStop()
+    if (url.isNullOrBlank()) return
+    jellyfinSessionReporter = JellyfinSessionReporter.create(url, JELLYFIN_REPORT_SCOPE, networkHttpClient)
+    jellyfinSessionReporter?.reportPlaybackStart(activePlaybackPositionMs())
+    startJellyfinProgressLoop()
+  }
+
   private fun startJellyfinProgressLoop() {
     jellyfinProgressJob?.cancel()
     jellyfinProgressJob =
@@ -7887,9 +7905,7 @@ class PlayerActivity :
         while (isActive) {
           delay(10000) // Report progress every 10 seconds
           val reporter = jellyfinSessionReporter ?: continue
-          val currentPosMs = (viewModel.pos ?: 0).toLong() * 1000L
-          val isPaused = viewModel.paused ?: false
-          reporter.reportPlaybackProgress(currentPosMs, isPaused)
+          reporter.reportPlaybackProgress(activePlaybackPositionMs(), activePlaybackIsPaused())
         }
       }
   }
@@ -7898,8 +7914,7 @@ class PlayerActivity :
     jellyfinProgressJob?.cancel()
     jellyfinProgressJob = null
     jellyfinSessionReporter?.let { reporter ->
-      val currentPosMs = (viewModel.pos ?: 0).toLong() * 1000L
-      reporter.reportPlaybackStop(currentPosMs)
+      reporter.reportPlaybackStop(activePlaybackPositionMs())
       jellyfinSessionReporter = null
     }
   }
@@ -9088,25 +9103,32 @@ class PlayerActivity :
                 !audioLaunch || mimeType.startsWith("audio/") || mimeType.startsWith("video/")
               } ?: "audio/*".takeIf { audioLaunch }
           val item =
-            if (!isTorrentRequest) {
-              requestedQueueItem?.copy(
-                playableUri = resolvedPlayableUri,
-                headers = requestedHeaders,
-                mimeType = itemMimeType,
-              )
-            } else {
-              null
-            }
-              ?: PlaybackItem(
-                stableId = resolvedMediaIdentifier.ifBlank { PlaybackIdentity.forUri(resolvedOriginalUri) },
-                originalUri = resolvedOriginalUri,
-                playableUri = resolvedPlayableUri,
-                title = resolvedFileName,
-                mimeType = itemMimeType,
-                headers = requestedHeaders,
-                networkSource = networkSource,
-                torrentFileIndex = torrentResult?.selectedFile?.index,
-              )
+            mergePlaybackLaunchMetadata(
+              item =
+                (
+                  if (!isTorrentRequest) {
+                    requestedQueueItem?.copy(
+                      playableUri = resolvedPlayableUri,
+                      headers = requestedHeaders,
+                      mimeType = itemMimeType,
+                    )
+                  } else {
+                    null
+                  }
+                ) ?: PlaybackItem(
+                  stableId = resolvedMediaIdentifier.ifBlank { PlaybackIdentity.forUri(resolvedOriginalUri) },
+                  originalUri = resolvedOriginalUri,
+                  playableUri = resolvedPlayableUri,
+                  title = resolvedFileName,
+                  mimeType = itemMimeType,
+                  headers = requestedHeaders,
+                  networkSource = networkSource,
+                  torrentFileIndex = torrentResult?.selectedFile?.index,
+                ),
+              videoWidth = intentVideoDimension(sourceIntent, "width"),
+              videoHeight = intentVideoDimension(sourceIntent, "height"),
+              hdrMetadata = intentHdrMetadata(sourceIntent),
+            )
           val cookieSource =
             sequenceOf(resolvedPlayableUri, resolvedOriginalUri)
               .firstOrNull { value -> value.startsWith("http://", true) || value.startsWith("https://", true) }
@@ -9357,6 +9379,12 @@ class PlayerActivity :
         "uri=${nativeItem.playableUri}",
     )
     if (canUseNative) {
+      if (activeEngineMode == PlaybackEngineMode.MPV && PlaybackSession.state.value.currentItem != null) {
+        PlaybackSession.stop(clearQueue = false)
+        if (!PlaybackSession.awaitStopCompletion()) {
+          throw IllegalStateException("Timed out waiting for previous playback to stop")
+        }
+      }
       withContext(Dispatchers.Main) {
         activeSaveMediaIdentifier = item.stableId
         activeEngineMode = PlaybackEngineMode.NATIVE
@@ -9385,6 +9413,8 @@ class PlayerActivity :
           mediaId = nativeItem.stableId,
         )
         applyNativePlaybackState(savedPlaybackState, requestGeneration)
+        startJellyfinReporting(nativeItem.originalUri)
+        intent.extras?.let { addSubtitlesFromExtras(it) }
         viewModel.onVideoLoadCompleted()
       }
       return

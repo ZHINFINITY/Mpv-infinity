@@ -32,6 +32,24 @@ class JellyfinNativeEngineContractTest(unittest.TestCase):
         self.assertIn("PlayerActivity.EXTRA_VIDEO_HEIGHT", utils)
         self.assertIn('intent.putExtra("is_hdr", it)', utils)
 
+    def test_single_file_launch_merges_launch_metadata_into_queue_item(self):
+        player = PLAYER.read_text()
+        body = player[player.index("private fun startMediaLoad("):player.index("if (canUseNative)")]
+        self.assertIn("mergePlaybackLaunchMetadata(", body)
+        self.assertIn('intentVideoDimension(sourceIntent, "width")', body)
+        self.assertIn('intentVideoDimension(sourceIntent, "height")', body)
+        self.assertIn("intentHdrMetadata(sourceIntent)", body)
+
+    def test_native_launch_stops_mpv_starts_jellyfin_reporting_and_loads_subtitles(self):
+        player = PLAYER.read_text()
+        body = player[player.index("if (canUseNative)"):player.index("// If a web source cannot be resolved")]
+        self.assertLess(body.index("PlaybackSession.stop(clearQueue = false)"), body.index("nativeEngine.play("))
+        self.assertLess(body.index("nativeEngine.play("), body.index("applyNativePlaybackState("))
+        self.assertLess(body.index("applyNativePlaybackState("), body.index("startJellyfinReporting("))
+        self.assertLess(body.index("startJellyfinReporting("), body.index("addSubtitlesFromExtras("))
+        self.assertIn("activePlaybackPositionMs()", player)
+        self.assertIn("activePlaybackIsPaused()", player)
+
 
 if __name__ == "__main__":
     unittest.main()
