@@ -105,6 +105,42 @@ data class JellyfinItem(
   val isAudio: Boolean
     get() = type == "Audio"
 
+  val videoHeightHint: Int?
+    get() {
+      if (!isVideo) return null
+      val resolution = videoResolution?.trim()?.lowercase().orEmpty()
+      if (resolution.isEmpty()) return null
+      return when (resolution) {
+        "8k" -> 4320
+        "4k" -> 2160
+        else -> Regex("(\\d{3,4})").find(resolution)?.groupValues?.get(1)?.toIntOrNull()
+      }
+    }
+
+  val videoWidthHint: Int?
+    get() =
+      when (val height = videoHeightHint) {
+        null -> null
+        4320 -> 7680
+        2160 -> 3840
+        1440 -> 2560
+        1080 -> 1920
+        720 -> 1280
+        576 -> 1024
+        480 -> 854
+        else -> (height * 16.0 / 9.0).roundToInt()
+      }
+
+  val isHdrHint: Boolean?
+    get() {
+      if (!isVideo) return null
+      val hdrType = videoHdrType?.trim().orEmpty()
+      if (hdrType.isEmpty()) return null
+      return !hdrType.equals("SDR", ignoreCase = true) &&
+        !hdrType.equals("None", ignoreCase = true) &&
+        !hdrType.equals("Unknown", ignoreCase = true)
+    }
+
   val isSeries: Boolean
     get() = type == "Series"
 

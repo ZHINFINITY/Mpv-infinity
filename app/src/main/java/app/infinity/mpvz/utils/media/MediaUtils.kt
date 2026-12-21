@@ -156,6 +156,9 @@ object MediaUtils {
     isAudio: Boolean = false,
     playlistDurationsSeconds: List<Int> = emptyList(),
     preparedQueueItems: List<PlaybackItem> = emptyList(),
+    videoWidth: Int? = null,
+    videoHeight: Int? = null,
+    isHdr: Boolean? = null,
   ) {
     val uri =
       when (source) {
@@ -231,6 +234,9 @@ object MediaUtils {
             isAudio = isAudio,
             playlistDurationsSeconds = playlistDurationsSeconds,
             preparedQueueItems = preparedQueueItems,
+            videoWidth = videoWidth,
+            videoHeight = videoHeight,
+            isHdr = isHdr,
           )
           context.startActivity(intent)
           return
@@ -319,6 +325,9 @@ object MediaUtils {
       isAudio = isAudio,
       playlistDurationsSeconds = playlistDurationsSeconds,
       preparedQueueItems = preparedQueueItems,
+      videoWidth = videoWidth,
+      videoHeight = videoHeight,
+      isHdr = isHdr,
     )
     context.startActivity(intent)
   }
@@ -382,11 +391,17 @@ object MediaUtils {
     isAudio: Boolean = false,
     playlistDurationsSeconds: List<Int> = emptyList(),
     preparedQueueItems: List<PlaybackItem> = emptyList(),
+    videoWidth: Int? = null,
+    videoHeight: Int? = null,
+    isHdr: Boolean? = null,
   ) {
     if (isAudio) {
       intent.putExtra("is_audio", true)
       intent.putExtra("media_library_audio", true)
     }
+    videoWidth?.takeIf { it > 0 }?.let { intent.putExtra(PlayerActivity.EXTRA_VIDEO_WIDTH, it) }
+    videoHeight?.takeIf { it > 0 }?.let { intent.putExtra(PlayerActivity.EXTRA_VIDEO_HEIGHT, it) }
+    isHdr?.let { intent.putExtra("is_hdr", it) }
     if (playlist.isNotEmpty()) {
       val selectedIndex = playlistIndex.coerceIn(playlist.indices)
       val queueItems =
@@ -403,6 +418,9 @@ object MediaUtils {
               playlistArtworkUrls.getOrNull(index)?.takeIf(String::isNotBlank)
                 ?: posterUrl?.takeIf { index == selectedIndex },
             durationSeconds = playlistDurationsSeconds.getOrNull(index)?.takeIf { it > 0 },
+            videoWidth = videoWidth?.takeIf { index == selectedIndex },
+            videoHeight = videoHeight?.takeIf { index == selectedIndex },
+            hdrMetadata = isHdr?.takeIf { index == selectedIndex },
           )
         }
       val launchToken =
