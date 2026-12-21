@@ -38,6 +38,7 @@ internal class CustomMpvAfCache {
     val filePath: String?,
     val lastModified: Long,
     val length: Long,
+    val content: String?,
     val prefText: String?,
     val parsedAf: String,
   )
@@ -61,7 +62,12 @@ internal class CustomMpvAfCache {
         existing.lastModified == lastModified &&
         existing.length == length
       ) {
-        return existing.parsedAf
+        // Same length and millisecond mtime can hide an edit; confirm the bytes still match
+        // before serving the cached parse so same-size rewrites are never stale.
+        val current = runCatching { confFile.readText() }.getOrNull()
+        if (current != null && current == existing.content) {
+          return existing.parsedAf
+        }
       }
       val text =
         try {
@@ -78,6 +84,7 @@ internal class CustomMpvAfCache {
           filePath = path,
           lastModified = lastModified,
           length = length,
+          content = text,
           prefText = null,
           parsedAf = parsed,
         )
@@ -94,6 +101,7 @@ internal class CustomMpvAfCache {
         filePath = null,
         lastModified = 0L,
         length = 0L,
+        content = null,
         prefText = prefText,
         parsedAf = parsed,
       )

@@ -53,7 +53,7 @@ class AiService(
      */
     private const val TRANSLATION_CONCURRENCY = 4
     private val NEWLINE_RUN_REGEX = Regex("[\\r\\n]+")
-    private val PARAGRAPH_SPLIT_REGEX = Regex("\n{2,}")
+    private val PARAGRAPH_SPLIT_REGEX = Regex("\n[ \\t]*\n(?:[ \\t]*\n)*")
     private val TTML_PARAGRAPH_REGEX = Regex("<p\\b[^>]*>.*?</p>", RegexOption.DOT_MATCHES_ALL)
     private val INVALID_FILENAME_CHARS_REGEX = Regex("[\\u0000-\\u001F\\u007F/\\\\:*?\"<>|]")
     private val WHITESPACE_RUN_REGEX = Regex("\\s+")
@@ -332,26 +332,28 @@ class AiService(
           return@withContext translateAssContent(normalizedContent, targetLanguage, onProgress)
         }
 
+        val ttmlParagraphs =
+          if (fmt in setOf("ttml", "dfxp", "itt", "imsc")) {
+            TTML_PARAGRAPH_REGEX.findAll(normalizedContent).toList()
+          } else {
+            null
+          }
         val chunks =
-          when (fmt) {
-            "srt", "vtt", "sbv", "srv1", "srv2", "srv3" ->
+          when {
+            ttmlParagraphs != null -> ttmlParagraphs.map { it.value }
+            fmt in setOf("srt", "vtt", "sbv", "srv1", "srv2", "srv3") ->
               normalizedContent.split(PARAGRAPH_SPLIT_REGEX).map(String::trim).filter { it.isNotBlank() }
-            "ttml", "dfxp", "itt", "imsc" ->
-              TTML_PARAGRAPH_REGEX
-                .findAll(normalizedContent)
-                .map { it.value }
-                .toList()
-            "lrc", "krc" ->
-              normalizedContent.lines().filter { it.isNotBlank() }
             else ->
               normalizedContent.lines().filter { it.isNotBlank() }
           }
 
         if (chunks.isEmpty()) return@withContext Result.success(content)
 
+        val ttmlDelimiter = "\u2016"
         val chunkSize = 15
         val totalChunks = (chunks.size + chunkSize - 1) / chunkSize
-        val cacheKey = translationCacheKey(normalizedContent, targetLanguage, fmt)
+        val cacheFormat = if (ttmlParagraphs != null) "${fmt.orEmpty()}-paragraphs" else fmt
+        val cacheKey = translationCacheKey(normalizedContent, targetLanguage, cacheFormat)
         val cacheFile = translationCacheFile(cacheKey)
         val cachedChunks = loadTranslationCache(cacheKey, totalChunks)
         val translatedChunks = MutableList<String?>(totalChunks) { index -> cachedChunks.getOrNull(index) }
@@ -373,12 +375,25 @@ class AiService(
           }
           val start = i * chunkSize
           val end = minOf(start + chunkSize, chunks.size)
-          val chunk = chunks.subList(start, end).joinToString("\n\n")
+          val chunk =
+            if (ttmlParagraphs != null) {
+              chunks.subList(start, end).joinToString(ttmlDelimiter)
+            } else {
+              chunks.subList(start, end).joinToString("\n\n")
+            }
 
           val extra =
             buildString {
               append("TARGET LANGUAGE: $targetLanguage\n")
-              append("OUTPUT FORMAT: keep the exact subtitle format and structure of the original file.")
+              if (ttmlParagraphs != null) {
+                append(
+                  "OUTPUT FORMAT: Return ONLY the translated paragraphs in the same order separated by '$ttmlDelimiter'. " +
+                    "Preserve ALL TTML tags such as <p>, <span> and <br/> with their attributes exactly. " +
+                    "Do NOT add or remove any '$ttmlDelimiter' separators.",
+                )
+              } else {
+                append("OUTPUT FORMAT: keep the exact subtitle format and structure of the original file.")
+              }
               subtitleFormat?.let { append("\nSOURCE FORMAT: .$it") }
             }
 
@@ -401,7 +416,23 @@ class AiService(
         }
 
         cacheFile.delete()
-        Result.success(translatedChunks.filterNotNull().joinToString("\n\n"))
+        if (ttmlParagraphs != null) {
+          Result.success(
+            rebuildTtmlDocument(
+              document = normalizedContent,
+              paragraphs = ttmlParagraphs,
+              replacements =
+                ttmlParagraphReplacements(
+                  paragraphs = ttmlParagraphs,
+                  translatedChunks = translatedChunks,
+                  chunkSize = chunkSize,
+                  delimiter = ttmlDelimiter,
+                ),
+            ),
+          )
+        } else {
+          Result.success(translatedChunks.filterNotNull().joinToString("\n\n"))
+        }
       } catch (e: CancellationException) {
         throw e
       } catch (e: Exception) {
@@ -420,6 +451,26 @@ class AiService(
     try {
       if (fmt == "ass" || fmt == "ssa") {
         translateAssWithProvider(translator, content, targetLanguage, onProgress)
+      } else if (fmt in setOf("ttml", "dfxp", "itt", "imsc")) {
+        val paragraphs = TTML_PARAGRAPH_REGEX.findAll(content).toList()
+        if (paragraphs.isEmpty()) {
+          Result.success(content)
+        } else {
+          val translated =
+            translateInParallel(paragraphs, onProgress) { paragraph ->
+              translateProviderText(translator, paragraph.value, targetLanguage)
+            }
+          Result.success(
+            rebuildTtmlDocument(
+              document = content,
+              paragraphs = paragraphs,
+              replacements =
+                translated.mapIndexed { index, text ->
+                  text.trim().takeIf { it.isNotBlank() } ?: paragraphs[index].value
+                },
+            ),
+          )
+        }
       } else {
         val chunks =
           when (fmt) {
@@ -646,6 +697,44 @@ class AiService(
       }
     cacheFile.delete()
     return Result.success(resultLines.joinToString("\n"))
+  }
+
+  private fun ttmlParagraphReplacements(
+    paragraphs: List<MatchResult>,
+    translatedChunks: List<String?>,
+    chunkSize: Int,
+    delimiter: String,
+  ): List<String> {
+    val translated = paragraphs.map { it.value }.toMutableList()
+    translatedChunks.forEachIndexed { chunkIdx, chunk ->
+      if (chunk == null) return@forEachIndexed
+      val start = chunkIdx * chunkSize
+      val expected = minOf(start + chunkSize, paragraphs.size) - start
+      if (expected <= 0) return@forEachIndexed
+      val parts = chunk.split(delimiter)
+      if (parts.size != expected) return@forEachIndexed
+      parts.forEachIndexed { partIdx, part ->
+        val clean = part.trim()
+        if (clean.isNotBlank()) translated[start + partIdx] = clean
+      }
+    }
+    return translated
+  }
+
+  private fun rebuildTtmlDocument(
+    document: String,
+    paragraphs: List<MatchResult>,
+    replacements: List<String>,
+  ): String {
+    val out = StringBuilder(document.length)
+    var cursor = 0
+    paragraphs.forEachIndexed { index, paragraph ->
+      out.append(document, cursor, paragraph.range.first)
+      out.append(replacements.getOrElse(index) { paragraph.value })
+      cursor = paragraph.range.last + 1
+    }
+    out.append(document, cursor, document.length)
+    return out.toString()
   }
 
   private fun translationCacheKey(
