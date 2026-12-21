@@ -327,7 +327,12 @@ class PlayerActivity :
   private var pendingNativeInterpolationFallbackState: NativeInterpolationRestartState? = null
   private var pendingInterpolationRestore: PlaybackPositionRestoreOverride? = null
   private var pendingInterpolationEngine: Pair<String, PlaybackEngineMode>? = null
-  private var manualEngineOverride: Pair<String, PlaybackEngineMode>? = null
+  private val manualEngineOverrideState = mutableStateOf<Pair<String, PlaybackEngineMode>?>(null)
+  private var manualEngineOverride: Pair<String, PlaybackEngineMode>?
+    get() = manualEngineOverrideState.value
+    set(value) {
+      manualEngineOverrideState.value = value
+    }
   @Volatile private var nativeVideoHintMediaId: String? = null
   private var manualOrientationOverride = false
   private val engineSelectionRequests = MutableSharedFlow<PlaybackEngineMode>(extraBufferCapacity = 1)
@@ -2940,10 +2945,17 @@ class PlayerActivity :
     if (item.hdrMetadata != null) return item
     val mime = item.mimeType?.trim()?.lowercase(Locale.ROOT)
     if (mime != null && mime.startsWith("audio/")) return item
-    val uri = runCatching { Uri.parse(item.playableUri) }.getOrNull() ?: return item
-    if (uri.scheme?.lowercase(Locale.ROOT) != "content" && uri.scheme?.lowercase(Locale.ROOT) != "file") {
-      return item
-    }
+    val rawUri = item.playableUri
+    val uri =
+      if (rawUri.startsWith("/")) {
+        Uri.fromFile(File(rawUri))
+      } else {
+        val parsed = runCatching { Uri.parse(rawUri) }.getOrNull() ?: return item
+        if (parsed.scheme?.lowercase(Locale.ROOT) != "content" && parsed.scheme?.lowercase(Locale.ROOT) != "file") {
+          return item
+        }
+        parsed
+      }
     return if (LocalHdrProbe.isHdr(this, uri)) item.copy(hdrMetadata = true) else item
   }
 
@@ -9653,6 +9665,9 @@ class PlayerActivity :
                 builtItem
               }
             )
+          if (requestedQueueItem != null && item.hdrMetadata != requestedQueueItem.hdrMetadata) {
+            PlaybackSession.updateCurrentQueueItemMetadata(requestedQueueItem, item)
+          }
           val cookieSource =
             sequenceOf(resolvedPlayableUri, resolvedOriginalUri)
               .firstOrNull { value -> value.startsWith("http://", true) || value.startsWith("https://", true) }

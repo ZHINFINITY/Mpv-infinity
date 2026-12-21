@@ -87,7 +87,7 @@ object MediaUtils {
       val selected = videos[selectedIndex]
       val intent =
         Intent(Intent.ACTION_VIEW, selected.uri).apply {
-          setClass(appContext, PlayerActivity::class.java)
+          setClass(context, PlayerActivity::class.java)
           addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
           putExtra("internal_launch", true)
           putExtra(PlayerActivity.EXTRA_PREPARED_PLAYBACK_QUEUE, true)
@@ -109,7 +109,7 @@ object MediaUtils {
             ) || queueItems[selectedIndex].hdrMetadata == true,
           )
         }
-      startActivityOnMain(appContext, intent)
+      startActivityOnMain(context, intent)
     }
   }
 

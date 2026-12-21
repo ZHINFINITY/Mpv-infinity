@@ -847,6 +847,23 @@ object PlaybackSession : MPVLib.EventObserver {
       true
     }
 
+  /**
+   * Publishes launch-time metadata (for example a probed HDR flag) onto the queue item it was
+   * resolved for, so later renderer selection sees the same values as the active load.
+   */
+  fun updateCurrentQueueItemMetadata(
+    expectedItem: PlaybackItem,
+    replacement: PlaybackItem,
+  ): Boolean =
+    nativeLock.withLock {
+      val queue = _queue.value
+      val next = PlaybackQueueReducer.replaceCurrentItemIfUnchanged(queue, expectedItem, replacement)
+      if (next === queue) return@withLock false
+      _queue.value = next
+      updateState { it.copy(currentItem = next.currentItem) }
+      true
+    }
+
   fun moveQueueItem(
     from: Int,
     to: Int,
@@ -2565,11 +2582,14 @@ object PlaybackSession : MPVLib.EventObserver {
     if (retainPreviousStream) {
       // The paused MPV instance keeps reading the stream registered for it; keep that token and
       // its connections alive so a failed Native handoff can resume MPV on the same URL.
-      val previous = nativeLock.withLock { activeNetworkStream.also { activeNetworkStream = null } }
-      if (previous != null) {
-        val displaced = nativeLock.withLock { retainedHandoffStream.also { retainedHandoffStream = previous } }
-        if (displaced != null && displaced !== previous) releaseNetworkStream(displaced)
-      }
+      val (previous, displaced) =
+        nativeLock.withLock {
+          val active = activeNetworkStream.also { activeNetworkStream = null }
+          val old =
+            if (active != null) retainedHandoffStream.also { retainedHandoffStream = active } else null
+          active to old
+        }
+      if (displaced != null && displaced !== previous) releaseNetworkStream(displaced)
     } else {
       releaseActiveNetworkStream()
       val abandoned = nativeLock.withLock { retainedHandoffStream.also { retainedHandoffStream = null } }
