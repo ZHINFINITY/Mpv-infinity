@@ -18,6 +18,8 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import app.infinity.mpvz.database.repository.NetworkStreamEntryRepository
 import app.infinity.mpvz.domain.torrent.TorrentStreamingEngine
 import app.infinity.mpvz.repository.wyzie.WyzieSearchRepository
@@ -83,13 +85,18 @@ class TorrentSelectionActivity : AppCompatActivity() {
     setContent {
       val state by viewModel.uiState.collectAsState()
       LaunchedEffect(viewModel) { viewModel.launches.collect(::openPlayer) }
-      MpvInfinityTheme {
-        TorrentSelectionScreen(
-          state = state,
-          onBack = ::closePicker,
-          onRetry = viewModel::retry,
-          onSelect = viewModel::select,
-        )
+      MpvInfinityTheme(showCustomThemeBackdrop = false) {
+        Dialog(
+          onDismissRequest = ::closePicker,
+          properties = DialogProperties(usePlatformDefaultWidth = false),
+        ) {
+          TorrentSelectionScreen(
+            state = state,
+            onBack = ::closePicker,
+            onRetry = viewModel::retry,
+            onSelect = viewModel::select,
+          )
+        }
       }
     }
   }

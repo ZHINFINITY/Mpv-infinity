@@ -18,13 +18,19 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -75,10 +81,37 @@ fun TorrentSelectionScreen(
   isDownloadable: (Int) -> Boolean = { false },
   onDownload: (Int) -> Unit = {},
 ) {
-  when (state) {
-    TorrentSelectionUiState.Loading -> TorrentLoadingScreen(onBack)
-    is TorrentSelectionUiState.Error -> TorrentErrorScreen(state.message, onBack, onRetry)
-    is TorrentSelectionUiState.Ready -> TorrentReadyScreen(state, onBack, onSelect, isDownloadable, onDownload)
+  Box(
+    modifier =
+      Modifier
+        .fillMaxSize()
+        .background(Color.Black.copy(alpha = 0.45f))
+        .pointerInput(Unit) { detectTapGestures { onBack() } },
+    contentAlignment = Alignment.Center,
+  ) {
+    Surface(
+      modifier =
+        Modifier
+          .systemBarsPadding()
+          .padding(horizontal = 12.dp, vertical = 16.dp)
+          .widthIn(max = 560.dp)
+          .fillMaxWidth()
+          .heightIn(max = 760.dp)
+          .fillMaxHeight(0.9f)
+          .clip(RoundedCornerShape(28.dp))
+          .pointerInput(Unit) { detectTapGestures { } },
+      shape = RoundedCornerShape(28.dp),
+      color = MaterialTheme.colorScheme.surface,
+      contentColor = MaterialTheme.colorScheme.onSurface,
+      tonalElevation = 6.dp,
+      shadowElevation = 16.dp,
+    ) {
+      when (state) {
+        TorrentSelectionUiState.Loading -> TorrentLoadingScreen(onBack)
+        is TorrentSelectionUiState.Error -> TorrentErrorScreen(state.message, onBack, onRetry)
+        is TorrentSelectionUiState.Ready -> TorrentReadyScreen(state, onBack, onSelect, isDownloadable, onDownload)
+      }
+    }
   }
 }
 
@@ -108,7 +141,8 @@ private fun TorrentReadyScreen(
 
   Surface(
     modifier = Modifier.fillMaxSize(),
-    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
+    color = Color.Transparent,
+    contentColor = MaterialTheme.colorScheme.onSurface,
   ) {
     Box(modifier = Modifier.fillMaxSize()) {
       val backdropUrl = artwork.backdropUrl
@@ -143,7 +177,6 @@ private fun TorrentReadyScreen(
           modifier =
             Modifier
               .fillMaxWidth()
-              .statusBarsPadding()
               .padding(horizontal = 4.dp, vertical = 4.dp),
           verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -629,13 +662,13 @@ fun TorrentLoadingScreen(onBack: () -> Unit) {
   BackHandler { onBack() }
   Surface(
     modifier = Modifier.fillMaxSize(),
-    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
+    color = Color.Transparent,
+    contentColor = MaterialTheme.colorScheme.onSurface,
   ) {
     Column(
       modifier =
         Modifier
           .fillMaxSize()
-          .statusBarsPadding()
           .padding(20.dp),
       horizontalAlignment = Alignment.CenterHorizontally,
       verticalArrangement = Arrangement.Center,
@@ -670,13 +703,13 @@ private fun TorrentErrorScreen(
   BackHandler { onBack() }
   Surface(
     modifier = Modifier.fillMaxSize(),
-    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
+    color = Color.Transparent,
+    contentColor = MaterialTheme.colorScheme.onSurface,
   ) {
     Column(
       modifier =
         Modifier
           .fillMaxSize()
-          .statusBarsPadding()
           .padding(20.dp),
       horizontalAlignment = Alignment.CenterHorizontally,
       verticalArrangement = Arrangement.Center,

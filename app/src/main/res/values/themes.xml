@@ -16,6 +16,11 @@
         <item name="android:backgroundDimAmount">0.45</item>
     </style>
 
+    <style name="Theme.mpvinfinity.TorrentChooser" parent="Theme.mpvinfinity.QuickDownload">
+        <item name="android:backgroundDimEnabled">false</item>
+        <item name="android:backgroundDimAmount">0.0</item>
+    </style>
+
     <style name="leak_canary_LeakCanary.Base" parent="Theme.AppCompat.Light.DarkActionBar">
         <item name="android:fitsSystemWindows">true</item>
     </style>

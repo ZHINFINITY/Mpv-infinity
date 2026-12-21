@@ -58,6 +58,27 @@ class EpisodeRenamePolicyTest {
   }
 
   @Test
+  fun keepsOrdinaryWordsLikeWebAndProperInShowTitles() {
+    assertEquals("Dark Web - S01E01.mkv", EpisodeRenamePolicy.parse("Dark.Web.S01E01.1080p.mkv"))
+    assertEquals("The Proper Way - S01E01.mkv", EpisodeRenamePolicy.parse("The.Proper.Way.S01E01.1080p.mkv"))
+  }
+
+  @Test
+  fun freesAPendingOriginalOnlyWhenAllocatingItsOwnTarget() {
+    val renames =
+      EpisodeRenamePolicy.propose(
+        listOf(
+          "Show - S01E01.mkv",
+          "[A] Show - S01E01 [1080p].mkv",
+          "Show - S01E01 (2).mkv",
+        ),
+      )
+    assertEquals(1, renames.size)
+    assertEquals("[A] Show - S01E01 [1080p].mkv", renames[0].originalName)
+    assertEquals("Show - S01E01 (3).mkv", renames[0].proposedName)
+  }
+
+  @Test
   fun avoidsOverwritingAnUnchangedExistingTarget() {
     val renames =
       EpisodeRenamePolicy.propose(

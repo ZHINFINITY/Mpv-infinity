@@ -159,7 +159,8 @@ object ExtraSkipParsers {
     val path = uri.path.orEmpty()
     return when {
       host == "youtu.be" -> path.trim('/').takeIf { it.matches(Regex("""[A-Za-z0-9_-]{11}""")) }
-      host.endsWith("youtube.com") || host.endsWith("youtube-nocookie.com") -> {
+      host == "youtube.com" || host.endsWith(".youtube.com") ||
+        host == "youtube-nocookie.com" || host.endsWith(".youtube-nocookie.com") -> {
         val query = parseQuery(uri.rawQuery)
         query["v"]?.takeIf { it.matches(Regex("""[A-Za-z0-9_-]{11}""")) }
           ?: Regex("""/(?:shorts|embed|live|v)/([A-Za-z0-9_-]{11})""").find(path)?.groupValues?.getOrNull(1)

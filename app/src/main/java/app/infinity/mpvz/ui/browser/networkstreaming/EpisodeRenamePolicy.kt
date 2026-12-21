@@ -30,6 +30,13 @@ object EpisodeRenamePolicy {
     Regex(
       """(?i)\b(?:2160p|1080p|1080i|720p|576p|480p|4k|uhd|hdr10\+?|hdr|dv|do[vb]i|dolby\s*vision|x264|x265|h\.?264|h\.?265|hevc|avc|10\s*bit|8\s*bit|web[-\s]?dl|webrip|web|bluray|blu[-\s]?ray|bdrip|brrip|dvdrip|hdtv|remux|proper|repack|aac\d?(?:\.\d)?|eac3|ac3|ddp?\d?(?:\.\d)?|dts(?:[-\s]?hd)?|flac|opus|atmos|truehd|dual\s*audio|multi|v\d+)\b""",
     )
+
+  // Show titles keep ordinary words such as "Web", "Proper" or "Multi"; only unambiguous
+  // release tags (resolution, codec, source, audio) are stripped from the title segment.
+  private val SHOW_TITLE_JUNK =
+    Regex(
+      """(?i)\b(?:2160p|1080p|1080i|720p|576p|480p|4k|uhd|hdr10\+?|hdr|dolby\s*vision|x264|x265|h\.?264|h\.?265|hevc|avc|10\s*bit|8\s*bit|web[-\s]?dl|webrip|bluray|blu[-\s]?ray|bdrip|brrip|dvdrip|hdtv|remux|aac\d?(?:\.\d)?|eac3|ac3|ddp?\d?(?:\.\d)?|dts(?:[-\s]?hd)?|flac|opus|atmos|truehd)\b""",
+    )
   private val NULL_WORDS = Regex("""(?i)^(?:null|none|undefined|na)$""")
 
   fun propose(fileNames: List<String>): List<EpisodeRename> {
@@ -39,20 +46,20 @@ object EpisodeRenamePolicy {
         if (parsedName == name) null else EpisodeRename(name, parsedName)
       }
     if (parsed.isEmpty()) return emptyList()
-    val renamedOriginals = parsed.map { it.originalName.lowercase() }.toSet()
-    val reserved =
-      fileNames
-        .filter { it.lowercase() !in renamedOriginals }
-        .map { it.lowercase() }
-        .toMutableSet()
-    return parsed.map { rename ->
-      var candidate = rename.proposedName
-      if (candidate.lowercase() in reserved) {
-        candidate = uniqueName(rename.proposedName, reserved)
+    // Reserve every existing name up front; each pending original is only freed when its own
+    // entry is allocated, so a rename can never claim a name another pending file still holds.
+    val reserved = fileNames.map { it.lowercase() }.toMutableSet()
+    val allocated =
+      parsed.map { rename ->
+        reserved.remove(rename.originalName.lowercase())
+        var candidate = rename.proposedName
+        if (candidate.lowercase() in reserved) {
+          candidate = uniqueName(rename.proposedName, reserved)
+        }
+        reserved += candidate.lowercase()
+        rename.copy(proposedName = candidate)
       }
-      reserved += candidate.lowercase()
-      rename.copy(proposedName = candidate)
-    }
+    return allocated.filter { it.proposedName.lowercase() != it.originalName.lowercase() }
   }
 
   private fun uniqueName(proposed: String, reserved: Set<String>): String {
@@ -84,7 +91,7 @@ object EpisodeRenamePolicy {
     val marker = findMarker(normalized) ?: return null
     val titleSegment = normalized.substring(0, marker.range.first)
     val restSegment = normalized.substring(marker.range.last + 1)
-    val showTitle = cleanTitle(titleSegment, stripEpisodeAfter = true)
+    val showTitle = cleanTitle(titleSegment, stripEpisodeAfter = true, showTitle = true)
     if (showTitle.isBlank()) return null
     val episodeTitle = cleanTitle(restSegment, stripEpisodeAfter = false).takeIf { it.isNotBlank() }
     val name = buildString {
@@ -148,14 +155,14 @@ object EpisodeRenamePolicy {
       .replace(Regex("""\s+"""), " ")
       .trim(' ', '-', '–', '—')
 
-  private fun cleanTitle(segment: String, stripEpisodeAfter: Boolean): String {
+  private fun cleanTitle(segment: String, stripEpisodeAfter: Boolean, showTitle: Boolean = false): String {
     var text = segment
     if (stripEpisodeAfter) {
       // Drop a trailing season-only token like "S01" or "Season 1" left before the marker.
       text = text.replace(Regex("""(?i)(?:^|[\s\-–—])s\d{1,2}$"""), "")
       text = text.replace(Regex("""(?i)(?:^|[\s\-–—])season\s*\d{1,2}$"""), "")
     }
-    text = TITLE_JUNK.replace(text, " ")
+    text = (if (showTitle) SHOW_TITLE_JUNK else TITLE_JUNK).replace(text, " ")
     text = text.replace(Regex("""\s*[-–—]\s*$"""), "")
     text = text.replace(Regex("""^[\s\-–—]+|[\s\-–—]+$"""), "")
     text = text.replace(Regex("""\s+"""), " ").trim()

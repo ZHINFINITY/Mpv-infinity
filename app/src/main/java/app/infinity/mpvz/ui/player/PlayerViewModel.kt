@@ -408,6 +408,7 @@ class PlayerViewModel(
   private var introDbSegments: List<app.infinity.mpvz.repository.IntroDbSegment> = emptyList()
   private var extraProviderSegments: List<SkipSegment> = emptyList()
   private var extraSkipLookupJob: Job? = null
+  private var extraSkipLookupAttempted = false
   private var introDbSourceKey: String = IntroSegmentProvider.INTRO_DB.sourceKey
   private var introLookupJob: Job? = null
   private val introKeywordPatterns =
@@ -3046,6 +3047,7 @@ class PlayerViewModel(
     _preciseDuration.value = 0f
     chapterDerivedSegments = emptyList()
     introDbSegments = emptyList()
+    resetExtraSkipLookup()
     skipSegmentsSnapshot = emptyList()
     _skipSegments.value = emptyList()
     _currentSkippableSegment.value = null
@@ -3076,6 +3078,8 @@ class PlayerViewModel(
     applyEqualizerMpvFilters()
     loadLyricsForCurrentTrack()
     scheduleAutoCropAnalysis()
+    // Shared by both engines (including direct Native loads that skip setMediaTitle).
+    lookupExtraSkipSegments()
   }
 
   fun onVideoLoadFailed() {
@@ -4662,8 +4666,7 @@ class PlayerViewModel(
       nativeChapters.value = emptyList()
       chapterDerivedSegments = emptyList()
       introDbSegments = emptyList()
-      extraSkipLookupJob?.cancel()
-      extraProviderSegments = emptyList()
+      resetExtraSkipLookup()
       _skipSegments.value = emptyList()
       skipSegmentsSnapshot = emptyList()
       _currentSkippableSegment.value = null
@@ -4782,14 +4785,27 @@ class PlayerViewModel(
     _skipSegments.value = merged
   }
 
-  private fun lookupExtraSkipSegments() {
+  private fun resetExtraSkipLookup() {
     extraSkipLookupJob?.cancel()
+    extraSkipLookupJob = null
+    extraSkipLookupAttempted = false
+    extraProviderSegments = emptyList()
+  }
+
+  private fun lookupExtraSkipSegments() {
+    if (extraSkipLookupAttempted || extraSkipLookupJob?.isActive == true) return
+    if (!playerPreferences.enableIntroDb.get()) {
+      extraSkipLookupJob?.cancel()
+      extraProviderSegments = emptyList()
+      return
+    }
     val originalUrl = hostOrNull?.currentOriginalSourceUrl()?.takeIf { it.isNotBlank() }
     val playableUrl = hostOrNull?.currentMediaLookupHint()?.takeIf { it.isNotBlank() }
     val videoId = originalUrl?.let(ExtraSkipParsers::youtubeVideoId)
     val jellyfinUrl =
       listOfNotNull(originalUrl, playableUrl).firstOrNull { ExtraSkipParsers.jellyfinSkipTarget(it) != null }
     if (videoId == null && jellyfinUrl == null) return
+    extraSkipLookupAttempted = true
     extraSkipLookupJob =
       viewModelScope.launch {
         val fetched = buildList {
@@ -4801,6 +4817,7 @@ class PlayerViewModel(
           }
         }
         if (fetched.isEmpty()) return@launch
+        if (!playerPreferences.enableIntroDb.get()) return@launch
         extraProviderSegments = fetched
         mergeSkipSegments()
       }
@@ -4964,12 +4981,18 @@ class PlayerViewModel(
   }
 
   private fun checkPendingIntroLookup() {
-    val pendingTitle = pendingIntroLookupTitle ?: return
     val durationSec = currentDurationSeconds()
     if (durationSec <= 0) return
-    pendingIntroLookupTitle = null
-    lookupIntroSegments(pendingTitle)
-    if (extraProviderSegments.isEmpty()) lookupExtraSkipSegments() else mergeSkipSegments()
+    val pendingTitle = pendingIntroLookupTitle
+    if (pendingTitle != null) {
+      pendingIntroLookupTitle = null
+      lookupIntroSegments(pendingTitle)
+    }
+    if (!extraSkipLookupAttempted) {
+      lookupExtraSkipSegments()
+    } else if (extraProviderSegments.isNotEmpty()) {
+      mergeSkipSegments()
+    }
   }
 
   private fun buildIntroMarkerCacheKey(request: IntroDbLookupRequest): String =
