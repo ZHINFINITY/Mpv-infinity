@@ -2131,6 +2131,10 @@ class PlayerActivity :
                 expectedPlaylistUri = expectedPlaylistUri,
                 currentPlaylistUri = playlist.getOrNull(queueIndexAtCommit)?.normalizeScheme()?.toString(),
               )
+              captureActiveJellyfinPosition()
+              if (outgoingEngine == PlaybackEngineMode.NATIVE) {
+                reportJellyfinStop()
+              }
               activeEngineMode = PlaybackEngineMode.MPV
               viewModel.setNativeEngineActive(false)
               forceMpvAudioTrackAutoOnNextLoad = outgoingEngine == PlaybackEngineMode.NATIVE
@@ -2145,7 +2149,6 @@ class PlayerActivity :
               // unbindSurface() to set vid=no; audio then continues while video waits for a
               // later surface reattachment.
               showMpvSurfaceUnlessMusic(alpha = 0f)
-              captureActiveJellyfinPosition()
               nativeEngineOrNull()?.stop()
               // This is a renderer handoff, not a user-selected queue change. Avoid the normal
               // loader's outgoing-item stop/report path, which can race the new MPV load.
@@ -7879,13 +7882,13 @@ class PlayerActivity :
       itemIdentifier = itemIdentifier,
     )
 
-  private fun activePlaybackPositionMs(): Long =
+  private fun activePlaybackPositionMs(): Long? =
     if (activeEngineMode == PlaybackEngineMode.NATIVE) {
-      nativeEngineOrNull()?.snapshot?.value?.positionMs?.coerceAtLeast(0L)
-        ?: nativeEngineOrNull()?.positionForPersistenceMs()
-        ?: 0L
+      val engine = nativeEngineOrNull() ?: return null
+      if (engine.currentPlayer.currentMediaItem == null) return null
+      engine.snapshot.value.positionMs.coerceAtLeast(0L)
     } else {
-      (viewModel.pos ?: 0).toLong() * 1000L
+      viewModel.pos?.let { it.toLong() * 1000L }
     }
 
   private fun activePlaybackIsPaused(): Boolean =
@@ -7896,14 +7899,14 @@ class PlayerActivity :
     }
 
   private fun currentJellyfinPositionMs(): Long {
-    val positionMs = jellyfinStopPositionMs(activePlaybackPositionMs(), lastJellyfinPositionMs)
-    if (positionMs > 0L) lastJellyfinPositionMs = positionMs
-    return positionMs
+    val positionMs = activePlaybackPositionMs()
+    if (positionMs != null) lastJellyfinPositionMs = positionMs
+    return jellyfinStopPositionMs(positionMs, lastJellyfinPositionMs)
   }
 
   private fun captureActiveJellyfinPosition() {
     if (jellyfinSessionReporter == null) return
-    activePlaybackPositionMs().takeIf { it > 0L }?.let { lastJellyfinPositionMs = it }
+    activePlaybackPositionMs()?.let { lastJellyfinPositionMs = it }
   }
 
   private fun isLaunchIntentItem(item: PlaybackItem, sourceIntent: Intent = intent): Boolean {
@@ -9152,7 +9155,7 @@ class PlayerActivity :
           val launchIntentUri = extractUriFromIntent(sourceIntent)?.toString()
           val item =
             if (launchIntentUri != null &&
-              (resolvedOriginalUri == launchIntentUri || resolvedPlayableUri == launchIntentUri)
+              (builtItem.originalUri == launchIntentUri || builtItem.playableUri == launchIntentUri)
             ) {
               mergePlaybackLaunchMetadata(
                 item = builtItem,
@@ -9422,6 +9425,10 @@ class PlayerActivity :
         }
       }
       withContext(Dispatchers.Main) {
+        if (activeEngineMode == PlaybackEngineMode.NATIVE) {
+          captureActiveJellyfinPosition()
+          reportJellyfinStop()
+        }
         activeSaveMediaIdentifier = item.stableId
         activeEngineMode = PlaybackEngineMode.NATIVE
         viewModel.setNativeEngineActive(true)
@@ -9460,6 +9467,10 @@ class PlayerActivity :
     // If a web source cannot be resolved to a direct Media3 URL, retain the MPV fallback.
     withContext(Dispatchers.Main) {
       if (requiresYtdlp || selectedEngine != PlaybackEngineMode.NATIVE) {
+        if (activeEngineMode == PlaybackEngineMode.NATIVE) {
+          captureActiveJellyfinPosition()
+          reportJellyfinStop()
+        }
         activeEngineMode = PlaybackEngineMode.MPV
         viewModel.setNativeEngineActive(false)
         // Remove the ambient frame before MPV binds its SurfaceView. Re-enabling it is deferred

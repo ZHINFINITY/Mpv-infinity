@@ -39,6 +39,7 @@ import app.infinity.mpvz.ui.player.PlaybackItem
 import app.infinity.mpvz.utils.media.MediaUtils
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -1939,14 +1940,25 @@ class JellyfinViewModel(
             ).getOrNull()?.items?.firstOrNull()
           }
 
-        unplayedEpisode ?: withTimeoutOrNull(PLAYBACK_LOOKUP_BUDGET_MS) {
-          jellyfinRepository.getItems(
-            server = server,
-            parentId = item.id,
-            includeItemTypes = "Episode",
-            limit = 1,
-          ).getOrNull()?.items?.firstOrNull()
-        } ?: item
+        unplayedEpisode
+          ?: withTimeoutOrNull(PLAYBACK_LOOKUP_BUDGET_MS) {
+            jellyfinRepository.getItems(
+              server = server,
+              parentId = item.id,
+              includeItemTypes = "Episode",
+              limit = 1,
+            ).getOrNull()?.items?.firstOrNull()
+          }
+          ?: (_uiState.value.detailEpisodes + _uiState.value.currentItems)
+            .firstOrNull {
+              it.type == "Episode" && (it.seriesId == item.id || _uiState.value.detailItem?.id == item.id)
+            }
+          ?: run {
+            showDownloadToast(
+              getApplication<Application>().getString(app.infinity.mpvz.R.string.jellyfin_episode_lookup_failed),
+            )
+            return@launchPlayRequest
+          }
       } else {
         item
       }
@@ -2054,16 +2066,6 @@ class JellyfinViewModel(
             )
           playbackStateRepository.upsert(stateToSave)
         }
-      }
-
-      // Fire scrobble start non-blocking in background
-      launch {
-        jellyfinRepository.reportPlaybackStart(
-          serverUrl = server.serverUrl,
-          token = server.accessToken,
-          itemId = targetItem.id,
-          positionTicks = effectivePositionTicks,
-        )
       }
 
       val externalSubs =
@@ -2208,6 +2210,14 @@ class JellyfinViewModel(
           videoHeight = freshItem.videoHeightHint,
           isHdr = freshItem.isHdrHint,
         )
+        viewModelScope.launch(NonCancellable + Dispatchers.IO) {
+          jellyfinRepository.reportPlaybackStart(
+            serverUrl = server.serverUrl,
+            token = server.accessToken,
+            itemId = targetItem.id,
+            positionTicks = effectivePositionTicks,
+          )
+        }
       }
     }
   }
@@ -2288,15 +2298,6 @@ class JellyfinViewModel(
         }
       }
 
-      launch {
-        jellyfinRepository.reportPlaybackStart(
-          serverUrl = server.serverUrl,
-          token = server.accessToken,
-          itemId = firstItem.id,
-          positionTicks = effectivePositionTicks,
-        )
-      }
-
       val playlistArtworks = if (isAudio) playable.map { jellyfinRepository.getImageUrl(server, it) } else emptyList()
       ensureActive()
       withContext(Dispatchers.Main) {
@@ -2339,6 +2340,14 @@ class JellyfinViewModel(
           videoHeight = freshItem.videoHeightHint,
           isHdr = freshItem.isHdrHint,
         )
+        viewModelScope.launch(NonCancellable + Dispatchers.IO) {
+          jellyfinRepository.reportPlaybackStart(
+            serverUrl = server.serverUrl,
+            token = server.accessToken,
+            itemId = firstItem.id,
+            positionTicks = effectivePositionTicks,
+          )
+        }
       }
     }
   }

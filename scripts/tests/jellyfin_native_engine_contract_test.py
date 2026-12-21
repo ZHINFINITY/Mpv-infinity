@@ -34,7 +34,9 @@ class JellyfinNativeEngineContractTest(unittest.TestCase):
         play_selected = vm[vm.index("fun playSelected("):]
         for body in (play_item, play_selected):
             self.assertIn("launchPlayRequest {", body)
-            self.assertNotIn("viewModelScope.launch(Dispatchers.IO)", body)
+            launch_body = body[:body.index("MediaUtils.playFile(")]
+            self.assertNotIn("viewModelScope.launch", launch_body)
+            self.assertIn("NonCancellable + Dispatchers.IO", body[body.index("MediaUtils.playFile("):])
             self.assertIn("withTimeoutOrNull(PLAYBACK_", body)
             self.assertIn("ensureActive()", body)
         self.assertNotIn("subsDeferred.await()\n", play_item)
@@ -90,6 +92,39 @@ class JellyfinNativeEngineContractTest(unittest.TestCase):
         self.assertLess(body.index("startJellyfinReporting("), body.index("addSubtitlesFromExtras("))
         self.assertIn("activePlaybackPositionMs()", player)
         self.assertIn("activePlaybackIsPaused()", player)
+
+    def test_jellyfin_start_reports_follow_play_file_and_series_fallback_errors(self):
+        vm = JELLYFIN_VM.read_text()
+        play_item = vm[vm.index("fun playItem("):vm.index("fun playSelected(")]
+        play_selected = vm[vm.index("fun playSelected("):vm.index("fun togglePlayed(")]
+        for body in (play_item, play_selected):
+            self.assertNotIn("reportPlaybackStart(", body[:body.index("MediaUtils.playFile(")])
+            self.assertIn("NonCancellable + Dispatchers.IO", body[body.index("MediaUtils.playFile("):])
+        self.assertIn("it.type == \"Episode\" && (it.seriesId == item.id || _uiState.value.detailItem?.id == item.id)", vm)
+        self.assertIn("jellyfin_episode_lookup_failed", vm)
+
+    def test_native_engine_switches_stop_jellyfin_with_live_position(self):
+        player = PLAYER.read_text()
+        self.assertIn(
+            "builtItem.originalUri == launchIntentUri || builtItem.playableUri == launchIntentUri",
+            player,
+        )
+        handoff = player[player.index("captureActiveJellyfinPosition()\n              if (outgoingEngine == PlaybackEngineMode.NATIVE)"):]
+        self.assertLess(
+            handoff.index("reportJellyfinStop()"),
+            handoff.index("activeEngineMode = PlaybackEngineMode.MPV"),
+        )
+        native_block = player[player.index("if (canUseNative)"):player.index("// If a web source cannot be resolved")]
+        self.assertLess(
+            native_block.index("captureActiveJellyfinPosition()\n          reportJellyfinStop()\n        }\n        activeSaveMediaIdentifier"),
+            native_block.index("nativeEngine.play("),
+        )
+        fallback_start = player.index("// If a web source cannot be resolved")
+        fallback_block = player[fallback_start:player.index("PlaybackSession.loadWithBoundedProviderResolution(", fallback_start)]
+        self.assertLess(
+            fallback_block.index("reportJellyfinStop()"),
+            fallback_block.index("activeEngineMode = PlaybackEngineMode.MPV"),
+        )
 
 
 if __name__ == "__main__":
