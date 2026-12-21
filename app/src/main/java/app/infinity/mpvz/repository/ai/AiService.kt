@@ -52,6 +52,10 @@ class AiService(
      * the free Google endpoints from rate-limiting while cutting the wait to a fraction.
      */
     private const val TRANSLATION_CONCURRENCY = 4
+    private val NEWLINE_RUN_REGEX = Regex("[\\r\\n]+")
+    private val PARAGRAPH_SPLIT_REGEX = Regex("\n[ \\t]*\n(?:[ \\t]*\n)*")
+    private val INVALID_FILENAME_CHARS_REGEX = Regex("[\\u0000-\\u001F\\u007F/\\\\:*?\"<>|]")
+    private val WHITESPACE_RUN_REGEX = Regex("\\s+")
     private val THINK_BLOCK_REGEX = Regex("<think>.*?</think>", RegexOption.DOT_MATCHES_ALL)
     private val ASS_LEADING_TAGS_REGEX = Regex("^(\\{[^}]*\\})+")
   }
@@ -218,7 +222,7 @@ class AiService(
       val result = generateWithAi(fileTitle, AiTask.SUBTITLE_FORMAT)
       result.mapCatching {
         extractTaskValue(it, listOf("query", "title", "name", "output"))
-          .replace(Regex("[\\r\\n]+"), " ")
+          .replace(NEWLINE_RUN_REGEX, " ")
           .trim()
           .ifBlank { throw IllegalStateException("AI returned an empty search title") }
       }
@@ -327,26 +331,29 @@ class AiService(
           return@withContext translateAssContent(normalizedContent, targetLanguage, onProgress)
         }
 
+        val ttmlParagraphs =
+          if (fmt in setOf("ttml", "dfxp", "itt", "imsc")) {
+            TtmlDocumentPolicy.findParagraphs(normalizedContent)
+          } else {
+            null
+          }
         val chunks =
-          when (fmt) {
-            "srt", "vtt", "sbv", "srv1", "srv2", "srv3" ->
-              normalizedContent.split(Regex("\n{2,}")).map(String::trim).filter { it.isNotBlank() }
-            "ttml", "dfxp", "itt", "imsc" ->
-              Regex("<p\\b[^>]*>.*?</p>", RegexOption.DOT_MATCHES_ALL)
-                .findAll(normalizedContent)
-                .map { it.value }
-                .toList()
-            "lrc", "krc" ->
-              normalizedContent.lines().filter { it.isNotBlank() }
+          when {
+            ttmlParagraphs != null -> ttmlParagraphs.map { it.value }
+            fmt in setOf("srt", "vtt", "sbv", "srv1", "srv2", "srv3") ->
+              normalizedContent.split(PARAGRAPH_SPLIT_REGEX).map(String::trim).filter { it.isNotBlank() }
             else ->
               normalizedContent.lines().filter { it.isNotBlank() }
           }
 
         if (chunks.isEmpty()) return@withContext Result.success(content)
 
+        val ttmlDelimiter = TtmlDocumentPolicy.chooseDelimiter(chunks)
         val chunkSize = 15
         val totalChunks = (chunks.size + chunkSize - 1) / chunkSize
-        val cacheKey = translationCacheKey(normalizedContent, targetLanguage, fmt)
+        val cacheFormat =
+          if (ttmlParagraphs != null) "v2-${fmt.orEmpty()}-paragraphs" else "v2-${fmt.orEmpty()}"
+        val cacheKey = translationCacheKey(normalizedContent, targetLanguage, cacheFormat)
         val cacheFile = translationCacheFile(cacheKey)
         val cachedChunks = loadTranslationCache(cacheKey, totalChunks)
         val translatedChunks = MutableList<String?>(totalChunks) { index -> cachedChunks.getOrNull(index) }
@@ -368,12 +375,25 @@ class AiService(
           }
           val start = i * chunkSize
           val end = minOf(start + chunkSize, chunks.size)
-          val chunk = chunks.subList(start, end).joinToString("\n\n")
+          val chunk =
+            if (ttmlParagraphs != null) {
+              chunks.subList(start, end).joinToString(ttmlDelimiter)
+            } else {
+              chunks.subList(start, end).joinToString("\n\n")
+            }
 
           val extra =
             buildString {
               append("TARGET LANGUAGE: $targetLanguage\n")
-              append("OUTPUT FORMAT: keep the exact subtitle format and structure of the original file.")
+              if (ttmlParagraphs != null) {
+                append(
+                  "OUTPUT FORMAT: Return ONLY the translated paragraphs in the same order separated by '$ttmlDelimiter'. " +
+                    "Preserve ALL TTML tags such as <p>, <span> and <br/> with their attributes exactly. " +
+                    "Do NOT add or remove any '$ttmlDelimiter' separators.",
+                )
+              } else {
+                append("OUTPUT FORMAT: keep the exact subtitle format and structure of the original file.")
+              }
               subtitleFormat?.let { append("\nSOURCE FORMAT: .$it") }
             }
 
@@ -396,7 +416,23 @@ class AiService(
         }
 
         cacheFile.delete()
-        Result.success(translatedChunks.filterNotNull().joinToString("\n\n"))
+        if (ttmlParagraphs != null) {
+          Result.success(
+            TtmlDocumentPolicy.rebuild(
+              document = normalizedContent,
+              paragraphs = ttmlParagraphs,
+              replacements =
+                TtmlDocumentPolicy.paragraphReplacements(
+                  paragraphs = ttmlParagraphs,
+                  translatedChunks = translatedChunks,
+                  chunkSize = chunkSize,
+                  delimiter = ttmlDelimiter,
+                ),
+            ),
+          )
+        } else {
+          Result.success(translatedChunks.filterNotNull().joinToString("\n\n"))
+        }
       } catch (e: CancellationException) {
         throw e
       } catch (e: Exception) {
@@ -415,11 +451,31 @@ class AiService(
     try {
       if (fmt == "ass" || fmt == "ssa") {
         translateAssWithProvider(translator, content, targetLanguage, onProgress)
+      } else if (fmt in setOf("ttml", "dfxp", "itt", "imsc")) {
+        val paragraphs = TtmlDocumentPolicy.findParagraphs(content)
+        if (paragraphs.isEmpty()) {
+          Result.success(content)
+        } else {
+          val translated =
+            translateInParallel(paragraphs, onProgress) { paragraph ->
+              translateProviderText(translator, paragraph.value, targetLanguage)
+            }
+          Result.success(
+            TtmlDocumentPolicy.rebuild(
+              document = content,
+              paragraphs = paragraphs,
+              replacements =
+                translated.mapIndexed { index, text ->
+                  TtmlDocumentPolicy.replacementFor(paragraphs[index], text)
+                },
+            ),
+          )
+        }
       } else {
         val chunks =
           when (fmt) {
             "srt", "vtt", "sbv", "srv1", "srv2", "srv3" ->
-              content.split(Regex("\\n{2,}")).map(String::trim).filter { it.isNotBlank() }
+              content.split(PARAGRAPH_SPLIT_REGEX).map(String::trim).filter { it.isNotBlank() }
             else -> content.lines().filter { it.isNotBlank() }
           }
         if (chunks.isEmpty()) {
@@ -727,8 +783,8 @@ class AiService(
 
   private fun sanitizeFileName(value: String): String =
     value
-      .replace(Regex("[\\u0000-\\u001F\\u007F/\\\\:*?\"<>|]"), " ")
-      .replace(Regex("\\s+"), " ")
+      .replace(INVALID_FILENAME_CHARS_REGEX, " ")
+      .replace(WHITESPACE_RUN_REGEX, " ")
       .trim(' ', '.')
       .take(180)
       .trimEnd(' ', '.')
