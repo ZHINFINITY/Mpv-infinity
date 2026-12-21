@@ -2103,7 +2103,7 @@ class JellyfinViewModel(
               _uiState.value.currentItems.filter { it.type == "Episode" }
             }
 
-          if (episodesSource.size > 1) {
+          if (episodesSource.size > 1 && episodesSource.any { it.id == targetItem.id }) {
             val uris = ArrayList<Uri>(episodesSource.size)
             val titles = ArrayList<String>(episodesSource.size)
             var targetIdx = 0

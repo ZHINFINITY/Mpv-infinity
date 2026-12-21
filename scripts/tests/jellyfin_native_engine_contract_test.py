@@ -26,6 +26,29 @@ class JellyfinNativeEngineContractTest(unittest.TestCase):
             self.assertIn("isHdr = freshItem.isHdrHint", body)
             self.assertIn("preparedQueueItems = preparedQueueItems", body)
 
+    def test_episode_queue_only_built_when_target_episode_listed(self):
+        vm = JELLYFIN_VM.read_text()
+        self.assertIn("episodesSource.size > 1 && episodesSource.any { it.id == targetItem.id }", vm)
+
+    def test_launch_hints_and_subtitles_only_apply_to_launch_item(self):
+        player = PLAYER.read_text()
+        self.assertIn("launchIntentUri != null", player)
+        self.assertIn("isLaunchIntentItem(nativeItem, intent)", player)
+        body = player[player.index("if (isLaunchIntentItem(nativeItem, intent))"):]
+        self.assertLess(body.index("isLaunchIntentItem("), body.index("addSubtitlesFromExtras("))
+        self.assertIn("private fun isLaunchIntentItem(", player)
+
+    def test_jellyfin_stop_position_survives_native_teardown(self):
+        player = PLAYER.read_text()
+        self.assertIn("captureActiveJellyfinPosition()", player)
+        stop_body = player[player.index("private fun reportJellyfinStop()"):]
+        stop_body = stop_body[:stop_body.index("lastJellyfinPositionMs = 0L")]
+        self.assertIn("currentJellyfinPositionMs()", stop_body)
+        self.assertLess(
+            player.index("captureActiveJellyfinPosition()\n      nativeEngineOrNull()?.setPlaying(false)"),
+            player.index("nativeEngineOrNull()?.stop()", player.index("private fun silenceAudioOnClose")),
+        )
+
     def test_media_utils_puts_video_hints_into_player_intent(self):
         utils = MEDIA_UTILS.read_text()
         self.assertIn("PlayerActivity.EXTRA_VIDEO_WIDTH", utils)
