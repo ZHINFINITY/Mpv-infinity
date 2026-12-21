@@ -2330,6 +2330,7 @@ Veuillez redémarrer l’application pour appliquer toutes les modifications.</s
     <string name="delete_size_loading">Calcul…</string>
     <string name="delete_size_unknown">Taille inconnue</string>
     <string name="jellyfin_open_trailer_error">Aucune application disponible pour ouvrir les bandes-annonces.</string>
+    <string name="jellyfin_episode_lookup_failed">Impossible de charger les épisodes depuis ce serveur Jellyfin</string>
     <string name="playlist_add_failed">Impossible d\'ajouter des éléments à la liste de lecture</string>
     <string name="playlist_category">Catégorie</string>
     <string name="playlist_columns_landscape">Colonnes en paysage</string>

@@ -2333,6 +2333,7 @@
   <string name="delete_size_loading">Obliczanie…</string>
   <string name="delete_size_unknown">Nieznany rozmiar</string>
   <string name="jellyfin_open_trailer_error">Brak aplikacji do otwierania zwiastunów.</string>
+  <string name="jellyfin_episode_lookup_failed">Nie można wczytać odcinków z tego serwera Jellyfin</string>
   <string name="playlist_add_failed">Nie można dodać elementów do playlisty</string>
   <string name="playlist_columns_landscape">Kolumny w poziomie</string>
   <string name="playlist_columns_portrait">Kolumny w pionie</string>

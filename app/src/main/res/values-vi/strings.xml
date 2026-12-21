@@ -2321,6 +2321,7 @@
   <string name="delete_size_loading">Đang tính…</string>
   <string name="delete_size_unknown">Không rõ dung lượng</string>
   <string name="jellyfin_open_trailer_error">Không có ứng dụng nào để mở trailer.</string>
+  <string name="jellyfin_episode_lookup_failed">Không thể tải các tập từ máy chủ Jellyfin này</string>
   <string name="playlist_add_failed">Không thể thêm mục vào danh sách phát</string>
   <string name="playlist_columns_landscape">Số cột ngang</string>
   <string name="playlist_columns_portrait">Số cột dọc</string>

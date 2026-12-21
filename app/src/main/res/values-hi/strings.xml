@@ -2315,6 +2315,7 @@
     <string name="delete_size_loading">गणना हो रही है…</string>
     <string name="delete_size_unknown">आकार अज्ञात</string>
     <string name="jellyfin_open_trailer_error">ट्रेलर खोलने के लिए कोई ऐप उपलब्ध नहीं है।</string>
+    <string name="jellyfin_episode_lookup_failed">इस Jellyfin सर्वर से एपिसोड लोड नहीं किए जा सके</string>
     <string name="playlist_add_failed">प्लेलिस्ट में आइटम नहीं जोड़े जा सके</string>
     <string name="playlist_category">श्रेणी</string>
     <string name="playlist_columns_landscape">लैंडस्केप कॉलम</string>

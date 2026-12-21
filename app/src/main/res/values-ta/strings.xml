@@ -2321,6 +2321,7 @@
   <string name="delete_size_loading">கணக்கிடுகிறது…</string>
   <string name="delete_size_unknown">அளவு தெரியவில்லை</string>
   <string name="jellyfin_open_trailer_error">டிரெய்லர்களைத் திறக்க பயன்பாடு இல்லை.</string>
+  <string name="jellyfin_episode_lookup_failed">இந்த Jellyfin சேவையகத்திலிருந்து அத்தியாயங்களை ஏற்ற முடியவில்லை</string>
   <string name="playlist_add_failed">பிளேலிஸ்டில் உருப்படிகளைச் சேர்க்க முடியவில்லை</string>
   <string name="playlist_columns_landscape">கிடைமட்ட நெடுவரிசைகள்</string>
   <string name="playlist_columns_portrait">செங்குத்து நெடுவரிசைகள்</string>
