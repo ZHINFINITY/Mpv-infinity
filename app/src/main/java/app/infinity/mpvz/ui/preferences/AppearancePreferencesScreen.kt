@@ -15,6 +15,15 @@ import com.kyant.backdrop.effects.lens
 import androidx.compose.ui.platform.testTag
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
+import app.infinity.mpvz.ui.theme.BetterGlassProfile
+import app.infinity.mpvz.ui.theme.RuntimeShaderSupport
 import androidx.compose.foundation.layout.Spacer
 import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
@@ -1133,6 +1142,11 @@ internal fun GlassCustomizationPreference(
 @Composable
 internal fun GlassLivePreview(enabled: Boolean, opacity: Float, highlight: Float, modifier: Modifier = Modifier) {
   val lens = enabled && app.infinity.mpvz.ui.theme.lens.LocalLensGlassEnabled.current
+  val tuning = app.infinity.mpvz.ui.theme.LocalGlassCustomization.current
+  if (lens && tuning.betterOptics && BetterGlassProfile.active && RuntimeShaderSupport.available()) {
+    BetterGlassPreview(opacity, highlight, modifier)
+    return
+  }
   if (lens) {
     LensGlassPreview(opacity, highlight, modifier)
     return
@@ -1223,6 +1237,79 @@ private fun LensGlassPreview(opacity: Float, highlight: Float, modifier: Modifie
         ),
     ) {
       GlassPreviewContent(Modifier.fillMaxSize().padding(14.dp))
+    }
+  }
+}
+
+/**
+ * Better Glass preview: the checkerboard is refracted by the Snell browser lens shader (thickness,
+ * index of refraction and intensity from [BetterGlassProfile]), then the calibrated tint, film and
+ * hairline rim are drawn above it.
+ */
+@Composable
+private fun BetterGlassPreview(opacity: Float, highlight: Float, modifier: Modifier) {
+  val tuning = app.infinity.mpvz.ui.theme.LocalGlassCustomization.current
+  val density = LocalDensity.current.density
+  val shader = remember { RuntimeShaderSupport.browserLensShaderOrNull() }
+  val cardShape = RoundedCornerShape(GlassPreviewPolicy.CardRadiusDp.dp)
+  val surface = MaterialTheme.colorScheme.surface
+  val film = GlassPreviewPolicy.surfaceAlpha(GlassSurfacePolicy.opacity(opacity))
+  val glow = GlassSurfacePolicy.highlight(highlight)
+  val rimWidth = tuning.rimWidthDp.dp
+  Box(modifier.height(GlassPreviewPolicy.HeightDp.dp).clip(RoundedCornerShape(20.dp)).testTag("glass_preview_lens")) {
+    Box(
+      Modifier
+        .matchParentSize()
+        .padding(GlassPreviewPolicy.InsetDp.dp)
+        .graphicsLayer {
+          shape = cardShape
+          clip = true
+          val radius = GlassPreviewPolicy.CardRadiusDp.dp.toPx()
+            .coerceAtMost(size.height / 2f)
+            .coerceAtMost(size.width / 2f)
+          renderEffect = RuntimeShaderSupport.browserLensEffectOrNull(
+            shader = shader,
+            paneWidth = size.width.toFloat(),
+            paneHeight = size.height.toFloat(),
+            radius = radius,
+            bend = 5f * density * tuning.refraction,
+            motion = 0f,
+            frostPx = if (tuning.frost > 0f) 2f * density * tuning.frost else 0f,
+          )
+        },
+    ) {
+      GlassPreviewCheckerboard(Modifier.matchParentSize())
+    }
+    Box(
+      Modifier
+        .matchParentSize()
+        .padding(GlassPreviewPolicy.InsetDp.dp)
+        .drawBehind {
+          val radius = GlassPreviewPolicy.CardRadiusDp.dp.toPx()
+            .coerceAtMost(size.height / 2f)
+            .coerceAtMost(size.width / 2f)
+          drawRoundRect(surface.copy(alpha = film), cornerRadius = CornerRadius(radius))
+          drawRoundRect(
+            Brush.verticalGradient(listOf(
+              Color.White.copy(alpha = 0.06f + glow * 0.10f),
+              Color.Transparent,
+              Color.Black.copy(alpha = 0.08f),
+            )),
+            cornerRadius = CornerRadius(radius),
+          )
+          drawRoundRect(
+            Brush.linearGradient(listOf(
+              Color.White.copy(alpha = 0.20f + glow * 0.65f),
+              Color.White.copy(alpha = 0.03f),
+              Color.White.copy(alpha = 0.10f + glow * 0.35f),
+            )),
+            cornerRadius = CornerRadius(radius),
+            style = Stroke(rimWidth.toPx()),
+          )
+        },
+    )
+    Box(Modifier.matchParentSize().padding(GlassPreviewPolicy.InsetDp.dp + 14.dp)) {
+      GlassPreviewContent(Modifier.fillMaxSize())
     }
   }
 }

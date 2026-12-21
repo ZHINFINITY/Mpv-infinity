@@ -26,6 +26,14 @@ internal object AgslRuntimeShaders {
   fun browserLens(): RuntimeShader? =
     runCatching { RuntimeShader(BROWSER_LENS) }.getOrNull()
 
+  private fun betterPlayerOptics(): RuntimeShader? =
+    GlassShaderCache.shared(BetterGlassProfile.PLAYER_SNELL_SHADER) {
+      RuntimeShader(BetterGlassProfile.PLAYER_SNELL_SHADER)
+    }
+
+  private fun betterBrowserLens(): RuntimeShader? =
+    runCatching { RuntimeShader(BetterGlassProfile.BROWSER_SNELL_SHADER) }.getOrNull()
+
   fun browserLensEffect(
     shader: Any?,
     paneWidth: Float,
@@ -49,6 +57,18 @@ internal object AgslRuntimeShaders {
     motion: Float,
     frostPx: Float,
   ): androidx.compose.ui.graphics.RenderEffect? {
+    if (BetterGlassProfile.active) {
+      val betterShader = betterBrowserLens()
+      if (betterShader != null) {
+        val density = BetterGlassProfile.density
+        betterShader.setFloatUniform("pane", paneWidth, paneHeight)
+        betterShader.setFloatUniform("radius", radius)
+        betterShader.setFloatUniform("thickness", BetterGlassProfile.thicknessPx(paneWidth, paneHeight, density))
+        betterShader.setFloatUniform("ior", BetterGlassProfile.REFRACTIVE_INDEX)
+        betterShader.setFloatUniform("intensity", BetterGlassProfile.browserIntensity(bend, density, motion))
+        return createBrowserLensComposeEffect(betterShader, frostPx)
+      }
+    }
     shader.setFloatUniform("pane", paneWidth, paneHeight)
     shader.setFloatUniform("radius", radius)
     shader.setFloatUniform("bend", bend)
@@ -80,6 +100,9 @@ internal object AgslRuntimeShaders {
     bend: Float,
     frostPx: Float,
   ): BrowserLensEffectHandle? = runCatching {
+    if (BetterGlassProfile.active) {
+      betterBrowserLensHandle(paneWidth, paneHeight, radius, bend, frostPx)?.let { return@runCatching it }
+    }
     val shader = browserLens() ?: return@runCatching null
     shader.setFloatUniform("pane", paneWidth, paneHeight)
     shader.setFloatUniform("radius", radius)
@@ -117,6 +140,25 @@ internal object AgslRuntimeShaders {
     strength: Float,
   ): Boolean =
     runCatching {
+      if (BetterGlassProfile.active) {
+        val betterRuntime = betterPlayerOptics()
+        if (betterRuntime != null) {
+          val density = BetterGlassProfile.density
+          sourceShader.setLocalMatrix(null)
+          betterRuntime.setInputShader("scene", sourceShader)
+          betterRuntime.setFloatUniform("pane", paneWidth, paneHeight)
+          betterRuntime.setFloatUniform("origin", originX, originY)
+          betterRuntime.setFloatUniform("sceneOrigin", sceneLeft, sceneTop)
+          betterRuntime.setFloatUniform("sceneSize", sceneWidth, sceneHeight)
+          betterRuntime.setFloatUniform("imageSize", imageWidth, imageHeight)
+          betterRuntime.setFloatUniform("radius", radius)
+          betterRuntime.setFloatUniform("thickness", BetterGlassProfile.thicknessPx(paneWidth, paneHeight, density))
+          betterRuntime.setFloatUniform("ior", BetterGlassProfile.REFRACTIVE_INDEX)
+          betterRuntime.setFloatUniform("intensity", BetterGlassProfile.playerIntensity(strength, density))
+          paint.shader = betterRuntime
+          return@runCatching
+        }
+      }
       val runtime = shader as RuntimeShader
       sourceShader.setLocalMatrix(null)
       runtime.setInputShader("scene", sourceShader)
@@ -133,4 +175,27 @@ internal object AgslRuntimeShaders {
       runtime.setFloatUniform("strength", strength)
       paint.shader = runtime
     }.isSuccess
+
+  private fun betterBrowserLensHandle(
+    paneWidth: Float,
+    paneHeight: Float,
+    radius: Float,
+    bend: Float,
+    frostPx: Float,
+  ): BrowserLensEffectHandle? {
+    val betterShader = betterBrowserLens() ?: return null
+    val density = BetterGlassProfile.density
+    betterShader.setFloatUniform("pane", paneWidth, paneHeight)
+    betterShader.setFloatUniform("radius", radius)
+    betterShader.setFloatUniform("thickness", BetterGlassProfile.thicknessPx(paneWidth, paneHeight, density))
+    betterShader.setFloatUniform("ior", BetterGlassProfile.REFRACTIVE_INDEX)
+    betterShader.setFloatUniform("intensity", BetterGlassProfile.browserIntensity(bend, density, 0f))
+    val betterInitialEffect = createBrowserLensComposeEffect(betterShader, frostPx)
+    return BrowserLensEffectHandle(betterInitialEffect) { motion ->
+      runCatching {
+        betterShader.setFloatUniform("intensity", BetterGlassProfile.browserIntensity(bend, density, motion))
+        createBrowserLensComposeEffect(betterShader, frostPx)
+      }.getOrNull()
+    }
+  }
 }

@@ -459,11 +459,16 @@ fun BrowserGlassSurface(
             Color.Transparent,
             Color.Black.copy(alpha = if (selected) 0.10f else 0.08f),
           )), cornerRadius = CornerRadius(radius))
-          drawRoundRect(edge, cornerRadius = CornerRadius(radius), style = Stroke(1.dp.toPx()))
+          val rimPx = if (BetterGlassProfile.active) BetterGlassProfile.RIM_WIDTH_DP.dp.toPx() else 1.dp.toPx()
+          if (BetterGlassProfile.active) {
+            drawRoundRect(edge, cornerRadius = CornerRadius(radius), style = Stroke(rimPx))
+          } else {
+            drawRoundRect(edge, cornerRadius = CornerRadius(radius), style = Stroke(1.dp.toPx()))
+          }
           if (selected && size.height > 4.dp.toPx() && size.width > 4.dp.toPx()) {
-            drawRoundRect(Color.Black.copy(alpha = 0.10f), topLeft = Offset(1.dp.toPx(), 1.dp.toPx()),
-              size = androidx.compose.ui.geometry.Size(size.width - 2.dp.toPx(), size.height - 2.dp.toPx()),
-              cornerRadius = CornerRadius((radius - 1.dp.toPx()).coerceAtLeast(0f)), style = Stroke(1.dp.toPx()))
+            drawRoundRect(Color.Black.copy(alpha = 0.10f), topLeft = Offset(rimPx, rimPx),
+              size = androidx.compose.ui.geometry.Size(size.width - rimPx * 2, size.height - rimPx * 2),
+              cornerRadius = CornerRadius((radius - rimPx).coerceAtLeast(0f)), style = Stroke(rimPx))
           }
         }
       })
@@ -631,11 +636,12 @@ internal fun Modifier.browserGlassPane(
               Color.Black.copy(alpha = if (selected) 0.10f else 0.08f),
             )), cornerRadius = CornerRadius(radius))
           }
-          if (floating) drawRoundRect(edge, cornerRadius = CornerRadius(radius), style = Stroke(1.dp.toPx()))
+          val rimPx = if (BetterGlassProfile.active) BetterGlassProfile.RIM_WIDTH_DP.dp.toPx() else 1.dp.toPx()
+          if (floating) drawRoundRect(edge, cornerRadius = CornerRadius(radius), style = Stroke(rimPx))
           if (floating && selected && size.height > 4.dp.toPx() && size.width > 4.dp.toPx()) {
-            drawRoundRect(Color.Black.copy(alpha = 0.10f), topLeft = Offset(1.dp.toPx(), 1.dp.toPx()),
-              size = androidx.compose.ui.geometry.Size(size.width - 2.dp.toPx(), size.height - 2.dp.toPx()),
-              cornerRadius = CornerRadius((radius - 1.dp.toPx()).coerceAtLeast(0f)), style = Stroke(1.dp.toPx()))
+            drawRoundRect(Color.Black.copy(alpha = 0.10f), topLeft = Offset(rimPx, rimPx),
+              size = androidx.compose.ui.geometry.Size(size.width - rimPx * 2, size.height - rimPx * 2),
+              cornerRadius = CornerRadius((radius - rimPx).coerceAtLeast(0f)), style = Stroke(rimPx))
           }
         }
       } else Modifier)

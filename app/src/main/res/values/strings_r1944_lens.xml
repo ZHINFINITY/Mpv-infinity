@@ -5,4 +5,6 @@
     <string name="pref_glass_lens_depth_summary">Magnification thickness</string>
     <string name="pref_glass_colour_edge">Colour edge</string>
     <string name="pref_glass_colour_edge_summary">Show a subtle chromatic lens edge</string>
+    <string name="pref_glass_better_style">Better Liquid Glass</string>
+    <string name="pref_glass_better_style_summary">Snell\'s law optical lens (IOR 1.5, 11 dp bevel, hairline rim, no colour fringe)</string>
 </resources>

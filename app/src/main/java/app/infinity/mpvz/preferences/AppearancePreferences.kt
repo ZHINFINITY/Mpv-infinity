@@ -69,6 +69,7 @@ class AppearancePreferences(
   val lensRefraction = preferenceStore.getFloat("lens_refraction", 1f)
   val lensDepth = preferenceStore.getFloat("lens_depth", 1f)
   val colourEdge = preferenceStore.getBoolean("lens_colour_edge", true)
+  val betterLiquidGlass = preferenceStore.getBoolean("better_liquid_glass", false)
   val useSystemFont = preferenceStore.getBoolean("use_system_font", false)
   val animateInfinityLogo = preferenceStore.getBoolean("animate_infinity_logo", true)
   val unlimitedNameLines = preferenceStore.getBoolean("unlimited_name_lines", false)

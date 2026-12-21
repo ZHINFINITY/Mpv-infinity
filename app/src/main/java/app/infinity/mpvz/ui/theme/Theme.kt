@@ -61,6 +61,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
@@ -305,9 +306,15 @@ fun MpvInfinityTheme(
   val lensRefraction by preferences.lensRefraction.collectAsState()
   val lensDepth by preferences.lensDepth.collectAsState()
   val colourEdge by preferences.colourEdge.collectAsState()
+  val betterLiquidGlass by preferences.betterLiquidGlass.collectAsState()
+  BetterGlassProfile.updateRuntime(
+    active = glassEnabled && betterLiquidGlass,
+    density = LocalDensity.current.density,
+  )
   val glassCustomization = remember(
     glassFrost, glassRefraction, glassDepth, glassMotion, glassOpacity, glassHighlight,
     glassRimStrength, glassRimWidth, glassRimSoftness, lensRefraction, lensDepth, colourEdge,
+    betterLiquidGlass,
   ) {
     GlassCustomization(frost = GlassCustomizationPolicy.strength(glassFrost), refraction = GlassCustomizationPolicy.strength(glassRefraction),
       depth = GlassCustomizationPolicy.strength(glassDepth), motion = GlassCustomizationPolicy.motion(glassMotion),
@@ -317,7 +324,8 @@ fun MpvInfinityTheme(
       rimSoftness = GlassRimLightPolicy.softness(glassRimSoftness),
       lensRefraction = glassRefraction.coerceIn(0f, 2f) * lensRefraction.coerceIn(0f, 2f),
       lensDepth = glassDepth.coerceIn(0f, 2f) * lensDepth.coerceIn(0f, 2f),
-      colourEdge = colourEdge)
+      colourEdge = colourEdge,
+      betterOptics = betterLiquidGlass)
   }
   val lensContext = LocalContext.current
   val lensGlassEnabled = remember(glassEnabled) {
