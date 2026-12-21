@@ -2330,6 +2330,7 @@ Bitte starten Sie die App neu, damit alle Änderungen wirksam werden.</string>
     <string name="delete_size_loading">Wird berechnet…</string>
     <string name="delete_size_unknown">Größe unbekannt</string>
     <string name="jellyfin_open_trailer_error">Keine App zum Öffnen von Trailern verfügbar.</string>
+    <string name="jellyfin_episode_lookup_failed">Folgen konnten nicht von diesem Jellyfin-Server geladen werden</string>
     <string name="playlist_add_failed">Elemente konnten nicht zur Wiedergabeliste hinzugefügt werden</string>
     <string name="playlist_category">Kategorie</string>
     <string name="playlist_columns_landscape">Spalten im Querformat</string>

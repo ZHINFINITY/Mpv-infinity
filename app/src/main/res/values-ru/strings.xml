@@ -2330,6 +2330,7 @@
     <string name="delete_size_loading">Вычисление…</string>
     <string name="delete_size_unknown">Размер неизвестен</string>
     <string name="jellyfin_open_trailer_error">Нет приложения для открытия трейлеров.</string>
+    <string name="jellyfin_episode_lookup_failed">Не удалось загрузить эпизоды с этого сервера Jellyfin</string>
     <string name="playlist_add_failed">Не удалось добавить элементы в плейлист</string>
     <string name="playlist_category">Категория</string>
     <string name="playlist_columns_landscape">Столбцы в альбомной ориентации</string>

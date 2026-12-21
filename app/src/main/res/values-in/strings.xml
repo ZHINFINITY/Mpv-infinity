@@ -2321,6 +2321,7 @@
   <string name="delete_size_loading">Menghitung…</string>
   <string name="delete_size_unknown">Ukuran tidak diketahui</string>
   <string name="jellyfin_open_trailer_error">Tidak ada aplikasi untuk membuka trailer.</string>
+  <string name="jellyfin_episode_lookup_failed">Tidak dapat memuat episode dari server Jellyfin ini</string>
   <string name="playlist_add_failed">Tidak dapat menambahkan item ke daftar putar</string>
   <string name="playlist_columns_landscape">Kolom lanskap</string>
   <string name="playlist_columns_portrait">Kolom potret</string>

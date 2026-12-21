@@ -2330,6 +2330,7 @@
     <string name="delete_size_loading">جارٍ الحساب…</string>
     <string name="delete_size_unknown">الحجم غير معروف</string>
     <string name="jellyfin_open_trailer_error">لا يوجد تطبيق لفتح الإعلانات التشويقية.</string>
+    <string name="jellyfin_episode_lookup_failed">تعذر تحميل الحلقات من خادم Jellyfin هذا</string>
     <string name="playlist_add_failed">تعذّر إضافة عناصر إلى قائمة التشغيل</string>
     <string name="playlist_category">الفئة</string>
     <string name="playlist_columns_landscape">أعمدة الوضع الأفقي</string>

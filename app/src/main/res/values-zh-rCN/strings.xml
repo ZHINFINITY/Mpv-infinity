@@ -2330,6 +2330,7 @@
     <string name="delete_size_loading">正在计算…</string>
     <string name="delete_size_unknown">大小未知</string>
     <string name="jellyfin_open_trailer_error">没有可打开预告片的应用。</string>
+    <string name="jellyfin_episode_lookup_failed">无法从此 Jellyfin 服务器加载剧集</string>
     <string name="playlist_add_failed">无法将项目添加到播放列表</string>
     <string name="playlist_category">类别</string>
     <string name="playlist_columns_landscape">横屏列数</string>

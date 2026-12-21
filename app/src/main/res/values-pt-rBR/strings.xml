@@ -2330,6 +2330,7 @@ Reinicie o aplicativo para que todas as alterações entrem em vigor.</string>
     <string name="delete_size_loading">Calculando…</string>
     <string name="delete_size_unknown">Tamanho desconhecido</string>
     <string name="jellyfin_open_trailer_error">Nenhum app disponível para abrir trailers.</string>
+    <string name="jellyfin_episode_lookup_failed">Não foi possível carregar os episódios deste servidor Jellyfin</string>
     <string name="playlist_add_failed">Não foi possível adicionar itens à playlist</string>
     <string name="playlist_category">Categoria</string>
     <string name="playlist_columns_landscape">Colunas na horizontal</string>

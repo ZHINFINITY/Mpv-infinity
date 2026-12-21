@@ -2330,6 +2330,7 @@
     <string name="delete_size_loading">計算中…</string>
     <string name="delete_size_unknown">サイズ不明</string>
     <string name="jellyfin_open_trailer_error">予告編を開けるアプリがありません。</string>
+    <string name="jellyfin_episode_lookup_failed">この Jellyfin サーバーからエピソードを読み込めませんでした</string>
     <string name="playlist_add_failed">プレイリストに項目を追加できませんでした</string>
     <string name="playlist_category">カテゴリー</string>
     <string name="playlist_columns_landscape">横向きの列数</string>

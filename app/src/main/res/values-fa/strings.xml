@@ -2321,6 +2321,7 @@
   <string name="delete_size_loading">در حال محاسبه…</string>
   <string name="delete_size_unknown">اندازه نامشخص</string>
   <string name="jellyfin_open_trailer_error">برنامه‌ای برای باز کردن تریلر وجود ندارد.</string>
+  <string name="jellyfin_episode_lookup_failed">بارگذاری قسمت‌ها از این سرور Jellyfin ممکن نشد</string>
   <string name="playlist_add_failed">افزودن موارد به فهرست پخش ممکن نشد</string>
   <string name="playlist_columns_landscape">ستون‌های افقی</string>
   <string name="playlist_columns_portrait">ستون‌های عمودی</string>
