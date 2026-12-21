@@ -24,6 +24,7 @@ import android.graphics.Color
 import android.media.AudioAttributes
 import android.media.AudioFocusRequest
 import android.media.AudioManager
+import android.net.Uri
 import android.os.Binder
 import android.os.Build
 import android.os.IBinder
@@ -46,6 +47,7 @@ import app.infinity.mpvz.database.repository.PlaylistRepository
 import app.infinity.mpvz.domain.playbackstate.repository.PlaybackStateRepository
 import app.infinity.mpvz.domain.thumbnail.EmbeddedArtworkResolver
 import app.infinity.mpvz.domain.thumbnail.LocalEmbeddedArtwork
+import app.infinity.mpvz.domain.thumbnail.MusicArtworkPolicy
 import app.infinity.mpvz.domain.torrent.TorrentStreamingEngine
 import app.infinity.mpvz.preferences.AdvancedPreferences
 import app.infinity.mpvz.preferences.AudioPreferences
@@ -1663,23 +1665,69 @@ class MediaPlaybackService :
     }
   }
 
+  private fun sessionArtworkLocalKey(item: PlaybackItem): String? =
+    MusicArtworkPolicy.localEmbeddedArtworkKey(
+      originalUri = item.originalUri,
+      playableUri = item.playableUri,
+      favoritePath = item.favoritePath,
+    )
+
   private fun sessionArtworkKey(item: PlaybackItem): String? =
-    LocalEmbeddedArtwork.keyForItem(item.artworkUri, item.originalUri, item.playableUri)
+    MusicArtworkPolicy.sessionArtworkKey(
+      artworkUri = item.artworkUri,
+      originalUri = item.originalUri,
+      playableUri = item.playableUri,
+      favoritePath = item.favoritePath,
+    )
 
   private fun loadSessionArtwork(
     item: PlaybackItem,
     expectedGeneration: Long = mediaIdentityTracker.generation(),
   ) {
     val artworkKey = sessionArtworkKey(item) ?: return
+    val localArtworkKey = sessionArtworkLocalKey(item)
+    val artworkUri = item.artworkUri?.takeIf { it.isNotBlank() }
+    val sharedAlbumArt = MusicArtworkPolicy.isSharedMediaStoreAlbumArtUri(artworkUri)
+    val sourceStr =
+      if (artworkUri == null || sharedAlbumArt) {
+        MusicArtworkPolicy.selectDurableTrackSource(item.originalUri, item.favoritePath, item.playableUri).orEmpty()
+      } else {
+        ""
+      }
+    if (artworkUri == null && (sourceStr.isBlank() || MusicArtworkPolicy.isRemoteArtworkUrl(sourceStr))) {
+      return
+    }
     val identity = MediaSessionItemIdentity(item.stableId, item.originalUri)
     serviceScope.launch {
-      val artworkUri =
-        withContext(Dispatchers.IO) {
-          LocalEmbeddedArtwork.resolveKey(this@MediaPlaybackService, artworkKey)
-        } ?: return@launch
       val loaded =
         withContext(Dispatchers.IO) {
-          EmbeddedArtworkResolver.decodeArtworkUri(this@MediaPlaybackService, artworkUri)
+          if (artworkUri != null && !sharedAlbumArt) {
+            EmbeddedArtworkResolver.decodeArtworkUri(this@MediaPlaybackService, artworkUri)
+          } else {
+            val parsedSource = sourceStr.takeIf { it.isNotBlank() }?.let(Uri::parse)
+            val cleanPath =
+              item.favoritePath?.takeIf {
+                it.isNotBlank() &&
+                  !MusicArtworkPolicy.isEphemeralFdUri(it) &&
+                  !MusicArtworkPolicy.isRemoteArtworkUrl(it) &&
+                  !it.startsWith("content://", ignoreCase = true)
+              } ?: when (parsedSource?.scheme?.lowercase(Locale.ROOT)) {
+                null, "" -> sourceStr.takeIf { it.isNotBlank() }
+                "file" -> parsedSource.path ?: sourceStr
+                else -> null
+              }
+            EmbeddedArtworkResolver.decodeTrackArtwork(
+              context = this@MediaPlaybackService,
+              trackUri = parsedSource,
+              trackPath = cleanPath,
+              fallbackAlbumArtUri = artworkUri?.let(Uri::parse),
+              albumTitle = item.albumTitle,
+            ) ?: localArtworkKey?.let {
+              LocalEmbeddedArtwork.resolveKey(this@MediaPlaybackService, it)
+            }?.let {
+              EmbeddedArtworkResolver.decodeArtworkUri(this@MediaPlaybackService, it)
+            }
+          }
         } ?: return@launch
       if (!mediaIdentityTracker.isCurrent(identity, expectedGeneration) ||
         activeArtworkUri != artworkKey || radioPictureBlock != null

@@ -109,6 +109,11 @@ data class PlaybackItem(
    * match the library entry the liked-songs list shows.
    */
   val favoritePath: String? = null,
+  /**
+   * Album title known by the music library scanner. Shared MediaStore artwork classification
+   * must use the same evidence on playback consumers instead of re-reading only disk tags.
+   */
+  val albumTitle: String? = null,
 ) {
   /** True while this torrent episode still points at its magnet/torrent source instead of a live stream URL. */
   fun requiresTorrentResolution(): Boolean = torrentFileIndex != null && playableUri == originalUri
@@ -127,6 +132,7 @@ data class PlaybackItem(
       artworkUri: String? = null,
       durationSeconds: Int? = null,
       favoritePath: String? = null,
+      albumTitle: String? = null,
       audiobook: AudiobookPlaybackInfo? = null,
       videoWidth: Int? = null,
       videoHeight: Int? = null,
@@ -148,6 +154,7 @@ data class PlaybackItem(
         artworkUri = artworkUri,
         durationSeconds = durationSeconds,
         favoritePath = favoritePath,
+        albumTitle = albumTitle,
         audiobook = audiobook,
         videoWidth = videoWidth,
         videoHeight = videoHeight,
