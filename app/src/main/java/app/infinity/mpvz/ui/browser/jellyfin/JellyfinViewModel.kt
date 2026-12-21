@@ -35,8 +35,11 @@ import app.infinity.mpvz.preferences.AudioPreferences
 import app.infinity.mpvz.preferences.SubtitlesPreferences
 import app.infinity.mpvz.repository.JellyfinRepository
 import app.infinity.mpvz.ui.player.PlaybackIdentity
+import app.infinity.mpvz.ui.player.PlaybackItem
 import app.infinity.mpvz.utils.media.MediaUtils
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -49,8 +52,10 @@ import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
 
@@ -167,6 +172,7 @@ class JellyfinViewModel(
   private val downloadManager: AppDownloadManager by inject()
 
   private var loadDashboardJob: Job? = null
+  private var pendingPlayJob: Job? = null
   // Which server/mode the current state was built for. Re-entering a tab recomposes the pager
   // page, and without this guard every return reset the dashboard and refetched everything.
   private var enteredMode: Pair<Long, Boolean>? = null
@@ -1714,6 +1720,12 @@ class JellyfinViewModel(
   }
 
   /** Plays a completed local copy with its sidecar subtitles; true when handled. */
+  /** A new tap supersedes any pending launch so slow Jellyfin calls cannot start stale videos later. */
+  private fun launchPlayRequest(block: suspend CoroutineScope.() -> Unit) {
+    pendingPlayJob?.cancel()
+    pendingPlayJob = viewModelScope.launch(Dispatchers.IO, block = block)
+  }
+
   private fun playLocalCopyIfAvailable(
     context: Context,
     item: JellyfinItem,
@@ -1908,26 +1920,49 @@ class JellyfinViewModel(
     startFromBeginning: Boolean = false,
   ) {
     val server = _uiState.value.activeServer ?: return
-    viewModelScope.launch(Dispatchers.IO) {
+    launchPlayRequest {
       val targetItem = if (item.type == "MusicAlbum" || item.type == "MusicArtist" || (item.isFolder && item.collectionType == "music")) {
-        val tracksResult = jellyfinRepository.getItems(server = server, parentId = item.id, includeItemTypes = "Audio").getOrNull()
+        val tracksResult =
+          withTimeoutOrNull(PLAYBACK_LOOKUP_BUDGET_MS) {
+            jellyfinRepository.getItems(server = server, parentId = item.id, includeItemTypes = "Audio").getOrNull()
+          }
         tracksResult?.items?.firstOrNull() ?: item
       } else if (item.isSeries) {
-        val unplayedEpisode = jellyfinRepository.getItems(
-          server = server,
-          parentId = item.id,
-          includeItemTypes = "Episode",
-          sortBy = JellyfinSortBy.NAME,
-          isPlayed = false,
-          limit = 1,
-        ).getOrNull()?.items?.firstOrNull()
+        val unplayedEpisode =
+          withTimeoutOrNull(PLAYBACK_LOOKUP_BUDGET_MS) {
+            jellyfinRepository.getItems(
+              server = server,
+              parentId = item.id,
+              includeItemTypes = "Episode",
+              sortBy = JellyfinSortBy.NAME,
+              isPlayed = false,
+              limit = 1,
+            ).getOrNull()?.items?.firstOrNull()
+          }
 
-        unplayedEpisode ?: jellyfinRepository.getItems(
-          server = server,
-          parentId = item.id,
-          includeItemTypes = "Episode",
-          limit = 1,
-        ).getOrNull()?.items?.firstOrNull() ?: item
+        unplayedEpisode
+          ?: withTimeoutOrNull(PLAYBACK_LOOKUP_BUDGET_MS) {
+            jellyfinRepository.getItems(
+              server = server,
+              parentId = item.id,
+              includeItemTypes = "Episode",
+              limit = 1,
+            ).getOrNull()?.items?.firstOrNull()
+          }
+          ?: run {
+            val detailItem = _uiState.value.detailItem
+            _uiState.value.detailEpisodes.firstOrNull {
+              it.type == "Episode" && (it.seriesId == item.id || detailItem?.id == item.id)
+            } ?: _uiState.value.currentItems.firstOrNull {
+              it.type == "Episode" && it.seriesId == item.id
+            }
+          }
+          ?: run {
+            showDownloadToast(
+              getApplication<Application>().getString(app.infinity.mpvz.R.string.jellyfin_episode_lookup_failed),
+            )
+            return@launchPlayRequest
+          }
       } else {
         item
       }
@@ -1956,7 +1991,9 @@ class JellyfinViewModel(
               )
             }
           }
+          ensureActive()
           withContext(Dispatchers.Main) {
+            ensureActive()
             playLocalCopyIfAvailable(
               context = context,
               item = targetItem,
@@ -1965,7 +2002,7 @@ class JellyfinViewModel(
               backdropUrl = backdropUrl,
             )
           }
-          return@launch
+          return@launchPlayRequest
         }
       }
 
@@ -1996,7 +2033,12 @@ class JellyfinViewModel(
           }
         }
 
-      val freshItem = freshItemDeferred.await() ?: targetItem
+      val freshItem =
+        withTimeoutOrNull(PLAYBACK_METADATA_BUDGET_MS) { freshItemDeferred.await() }
+          ?: run {
+            freshItemDeferred.cancel()
+            targetItem
+          }
       val effectivePositionTicks =
         if (!startFromBeginning) {
           freshItem.playbackPositionTicks ?: targetItem.playbackPositionTicks ?: 0L
@@ -2030,19 +2072,16 @@ class JellyfinViewModel(
         }
       }
 
-      // Fire scrobble start non-blocking in background
-      launch {
-        jellyfinRepository.reportPlaybackStart(
-          serverUrl = server.serverUrl,
-          token = server.accessToken,
-          itemId = targetItem.id,
-          positionTicks = effectivePositionTicks,
-        )
-      }
-
-      val externalSubs = subsDeferred.await()
+      val externalSubs =
+        withTimeoutOrNull(PLAYBACK_SUBTITLE_BUDGET_MS) { subsDeferred.await() }
+          ?: run {
+            subsDeferred.cancel()
+            emptyList()
+          }
+      ensureActive()
 
       var playlistArtists: List<String> = emptyList()
+      var playlistVideoSources: List<JellyfinItem> = emptyList()
       val playlistData =
         if (isAudio) {
           val audioSource =
@@ -2101,7 +2140,7 @@ class JellyfinViewModel(
               _uiState.value.currentItems.filter { it.type == "Episode" }
             }
 
-          if (episodesSource.size > 1) {
+          if (episodesSource.size > 1 && episodesSource.any { it.id == targetItem.id }) {
             val uris = ArrayList<Uri>(episodesSource.size)
             val titles = ArrayList<String>(episodesSource.size)
             var targetIdx = 0
@@ -2116,6 +2155,7 @@ class JellyfinViewModel(
                 },
               )
             }
+            playlistVideoSources = episodesSource
             Triple(uris, titles, targetIdx) to emptyList<String>()
           } else {
             Triple(emptyList<Uri>(), emptyList<String>(), 0) to emptyList<String>()
@@ -2134,6 +2174,25 @@ class JellyfinViewModel(
         )
 
       withContext(Dispatchers.Main) {
+        ensureActive()
+        val preparedQueueItems =
+          if (!isAudio && playlistVideoSources.size == playlistUris.size && playlistVideoSources.isNotEmpty()) {
+            playlistVideoSources.mapIndexed { index, episode ->
+              val hintSource = if (index == playlistIndex) freshItem else episode
+              PlaybackItem.fromUri(
+                uri = playlistUris[index].toString(),
+                title = playlistTitles.getOrNull(index),
+                mimeType = "video/*",
+                headers = headers,
+                artworkUri = posterUrl?.takeIf { index == playlistIndex },
+                videoWidth = hintSource.videoWidthHint,
+                videoHeight = hintSource.videoHeightHint,
+                hdrMetadata = hintSource.isHdrHint,
+              )
+            }
+          } else {
+            emptyList()
+          }
         MediaUtils.playFile(
           source = streamUrl,
           context = context,
@@ -2150,7 +2209,19 @@ class JellyfinViewModel(
           playlistArtists = playlistArtists,
           playlistArtworkUrls = playlistArtworkUrls,
           isAudio = isAudio,
+          preparedQueueItems = preparedQueueItems,
+          videoWidth = freshItem.videoWidthHint,
+          videoHeight = freshItem.videoHeightHint,
+          isHdr = freshItem.isHdrHint,
         )
+        viewModelScope.launch(NonCancellable + Dispatchers.IO) {
+          jellyfinRepository.reportPlaybackStart(
+            serverUrl = server.serverUrl,
+            token = server.accessToken,
+            itemId = targetItem.id,
+            positionTicks = effectivePositionTicks,
+          )
+        }
       }
     }
   }
@@ -2198,8 +2269,11 @@ class JellyfinViewModel(
         "X-Emby-Authorization" to JellyfinClient.authHeader(server.accessToken),
       )
 
-    viewModelScope.launch(Dispatchers.IO) {
-      val freshItem = jellyfinRepository.getItem(server, firstItem.id).getOrNull() ?: firstItem
+    launchPlayRequest {
+      val freshItem =
+        withTimeoutOrNull(PLAYBACK_METADATA_BUDGET_MS) {
+          jellyfinRepository.getItem(server, firstItem.id).getOrNull()
+        } ?: firstItem
       val effectivePositionTicks = freshItem.playbackPositionTicks ?: firstItem.playbackPositionTicks ?: 0L
       val positionSeconds = (effectivePositionTicks / JellyfinClient.TICKS_PER_SECOND).toInt()
 
@@ -2228,17 +2302,28 @@ class JellyfinViewModel(
         }
       }
 
-      launch {
-        jellyfinRepository.reportPlaybackStart(
-          serverUrl = server.serverUrl,
-          token = server.accessToken,
-          itemId = firstItem.id,
-          positionTicks = effectivePositionTicks,
-        )
-      }
-
       val playlistArtworks = if (isAudio) playable.map { jellyfinRepository.getImageUrl(server, it) } else emptyList()
+      ensureActive()
       withContext(Dispatchers.Main) {
+        ensureActive()
+        val preparedQueueItems =
+          if (!isAudio && playable.size == playlistUris.size && playable.isNotEmpty()) {
+            playable.mapIndexed { index, video ->
+              val hintSource = if (index == 0) freshItem else video
+              PlaybackItem.fromUri(
+                uri = playlistUris[index].toString(),
+                title = playlistTitles.getOrNull(index),
+                mimeType = "video/*",
+                headers = headers,
+                artworkUri = posterUrl?.takeIf { index == 0 },
+                videoWidth = hintSource.videoWidthHint,
+                videoHeight = hintSource.videoHeightHint,
+                hdrMetadata = hintSource.isHdrHint,
+              )
+            }
+          } else {
+            emptyList()
+          }
         MediaUtils.playFile(
           source = streamUrl,
           context = context,
@@ -2254,7 +2339,19 @@ class JellyfinViewModel(
           playlistArtists = if (isAudio) playable.map { it.seriesName.orEmpty() } else emptyList(),
           playlistArtworkUrls = playlistArtworks,
           isAudio = isAudio,
+          preparedQueueItems = preparedQueueItems,
+          videoWidth = freshItem.videoWidthHint,
+          videoHeight = freshItem.videoHeightHint,
+          isHdr = freshItem.isHdrHint,
         )
+        viewModelScope.launch(NonCancellable + Dispatchers.IO) {
+          jellyfinRepository.reportPlaybackStart(
+            serverUrl = server.serverUrl,
+            token = server.accessToken,
+            itemId = firstItem.id,
+            positionTicks = effectivePositionTicks,
+          )
+        }
       }
     }
   }
@@ -2383,6 +2480,10 @@ class JellyfinViewModel(
   }
 
   companion object {
+    private const val PLAYBACK_LOOKUP_BUDGET_MS = 4_000L
+    private const val PLAYBACK_METADATA_BUDGET_MS = 3_000L
+    private const val PLAYBACK_SUBTITLE_BUDGET_MS = 2_000L
+
     fun factory(application: Application): ViewModelProvider.Factory =
       viewModelFactory {
         initializer {

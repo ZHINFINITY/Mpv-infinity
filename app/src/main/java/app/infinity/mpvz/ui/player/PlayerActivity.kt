@@ -692,6 +692,8 @@ class PlayerActivity :
     nativeEngineOrNull()?.setSpeed(speed, audioPreferences.audioPitchCorrection.get())
   }
 
+  override fun nativeAudioSessionId(): Int = nativeEngineOrNull()?.audioSessionId() ?: 0
+
   override fun nativeSetRepeatMode(repeatMode: RepeatMode) {
     nativeEngineOrNull()?.setRepeatMode(repeatMode)
   }
@@ -1406,6 +1408,7 @@ class PlayerActivity :
   private var wasPlayingBeforePause = false // Track if video was playing before pause
   private var resumeAfterUnlockJob: Job? = null
   private var jellyfinSessionReporter: JellyfinSessionReporter? = null
+  private var lastJellyfinPositionMs: Long = 0L
   private var jellyfinProgressJob: Job? = null
   private val screenUnlockPlaybackController = ScreenUnlockPlaybackController()
   private var backgroundServiceSyncJob: Job? = null
@@ -2088,6 +2091,7 @@ class PlayerActivity :
                   return@launch
                 }
                 if (!rendered) {
+                  captureActiveJellyfinPosition()
                   nativeEngineOrNull()?.stop()
                   if (PlaybackEngineHandoffPolicy.canRestoreMpvAfterNativeFailure(
                       currentRequestIdentity = isCurrentHandoffIdentity(),
@@ -2135,6 +2139,10 @@ class PlayerActivity :
                 expectedPlaylistUri = expectedPlaylistUri,
                 currentPlaylistUri = playlist.getOrNull(queueIndexAtCommit)?.normalizeScheme()?.toString(),
               )
+              captureActiveJellyfinPosition()
+              if (outgoingEngine == PlaybackEngineMode.NATIVE) {
+                reportJellyfinStop()
+              }
               activeEngineMode = PlaybackEngineMode.MPV
               viewModel.setNativeEngineActive(false)
               forceMpvAudioTrackAutoOnNextLoad = outgoingEngine == PlaybackEngineMode.NATIVE
@@ -3517,6 +3525,7 @@ class PlayerActivity :
         saveVideoPlaybackState(fileName, immediate = true)
       }
       if (!keepBackgroundPlaybackAlive && nativeWasActive) {
+        captureActiveJellyfinPosition()
         nativeEngineOrNull()?.setPlaying(false)
         nativeEngineOrNull()?.stop()
       }
@@ -3746,6 +3755,7 @@ class PlayerActivity :
       ) {
         saveVideoPlaybackState(fileName, immediate = true)
       }
+      captureActiveJellyfinPosition()
       nativeEngineOrNull()?.setPlaying(false)
       nativeEngineOrNull()?.stop()
     }
@@ -4079,8 +4089,10 @@ class PlayerActivity :
           nativeEngineOrNull()?.snapshot?.value?.isReady == true)
     if (handledPipDismissal || (!mpvInitialized && !nativePlaybackActive)) return false
     if (!ownsPlaybackSession()) {
+      captureActiveJellyfinPosition()
       nativeEngineOrNull()?.setPlaying(false)
       nativeEngineOrNull()?.stop()
+      reportJellyfinStop()
       handledPipDismissal = true
       return true
     }
@@ -6956,8 +6968,7 @@ class PlayerActivity :
     }.onFailure { /* Silently ignore PiP update failures */ }
 
     jellyfinSessionReporter?.let { reporter ->
-      val currentPosMs = (viewModel.pos ?: 0).toLong() * 1000L
-      reporter.reportPlaybackProgress(currentPosMs, isPaused)
+      reporter.reportPlaybackProgress(currentJellyfinPositionMs(), isPaused)
     }
   }
 
@@ -7335,14 +7346,7 @@ class PlayerActivity :
     val audioPlayback = isAudioPlaybackState(loadedMediaIdentifier)
     currentUri?.let { viewModel.calculateVideoHash(it) }
 
-    reportJellyfinStop()
-    currentUri?.toString()?.let { url ->
-      // Reporters outlive the Activity: the stop report runs during onDestroy, when lifecycleScope
-      // is already being cancelled and would drop the request.
-      jellyfinSessionReporter = JellyfinSessionReporter.create(url, JELLYFIN_REPORT_SCOPE, networkHttpClient)
-      jellyfinSessionReporter?.reportPlaybackStart((viewModel.pos ?: 0).toLong() * 1000L)
-      startJellyfinProgressLoop()
-    }
+    startJellyfinReporting(currentUri?.toString())
 
     // Reset AB loop values when video changes
     viewModel.clearABLoop()
@@ -7999,6 +8003,50 @@ class PlayerActivity :
       itemIdentifier = itemIdentifier,
     )
 
+  private fun activePlaybackPositionMs(): Long? =
+    if (activeEngineMode == PlaybackEngineMode.NATIVE) {
+      val engine = nativeEngineOrNull() ?: return null
+      if (engine.currentPlayer.currentMediaItem == null) return null
+      engine.snapshot.value.positionMs.coerceAtLeast(0L)
+    } else {
+      viewModel.pos?.let { it.toLong() * 1000L }
+    }
+
+  private fun activePlaybackIsPaused(): Boolean =
+    if (activeEngineMode == PlaybackEngineMode.NATIVE) {
+      nativeEngineOrNull()?.snapshot?.value?.isPlaying != true
+    } else {
+      viewModel.paused ?: false
+    }
+
+  private fun currentJellyfinPositionMs(): Long {
+    val positionMs = activePlaybackPositionMs()
+    if (positionMs != null) lastJellyfinPositionMs = positionMs
+    return jellyfinStopPositionMs(positionMs, lastJellyfinPositionMs)
+  }
+
+  private fun captureActiveJellyfinPosition() {
+    if (jellyfinSessionReporter == null) return
+    activePlaybackPositionMs()?.let { lastJellyfinPositionMs = it }
+  }
+
+  private fun isLaunchIntentItem(item: PlaybackItem, sourceIntent: Intent = intent): Boolean {
+    val launchUri = extractUriFromIntent(sourceIntent)?.toString() ?: return false
+    return item.originalUri == launchUri ||
+      item.playableUri == launchUri ||
+      item.stableId == PlaybackIdentity.forUri(launchUri)
+  }
+
+  private fun startJellyfinReporting(url: String?) {
+    // Reporters outlive the Activity: the stop report runs during onDestroy, when lifecycleScope
+    // is already being cancelled and would drop the request.
+    reportJellyfinStop()
+    if (url.isNullOrBlank()) return
+    jellyfinSessionReporter = JellyfinSessionReporter.create(url, JELLYFIN_REPORT_SCOPE, networkHttpClient)
+    jellyfinSessionReporter?.reportPlaybackStart(currentJellyfinPositionMs())
+    startJellyfinProgressLoop()
+  }
+
   private fun startJellyfinProgressLoop() {
     jellyfinProgressJob?.cancel()
     jellyfinProgressJob =
@@ -8006,9 +8054,7 @@ class PlayerActivity :
         while (isActive) {
           delay(10000) // Report progress every 10 seconds
           val reporter = jellyfinSessionReporter ?: continue
-          val currentPosMs = (viewModel.pos ?: 0).toLong() * 1000L
-          val isPaused = viewModel.paused ?: false
-          reporter.reportPlaybackProgress(currentPosMs, isPaused)
+          reporter.reportPlaybackProgress(currentJellyfinPositionMs(), activePlaybackIsPaused())
         }
       }
   }
@@ -8017,10 +8063,10 @@ class PlayerActivity :
     jellyfinProgressJob?.cancel()
     jellyfinProgressJob = null
     jellyfinSessionReporter?.let { reporter ->
-      val currentPosMs = (viewModel.pos ?: 0).toLong() * 1000L
-      reporter.reportPlaybackStop(currentPosMs)
+      reporter.reportPlaybackStop(jellyfinStopPositionMs(activePlaybackPositionMs(), lastJellyfinPositionMs))
       jellyfinSessionReporter = null
     }
+    lastJellyfinPositionMs = 0L
   }
 
   /**
@@ -9194,7 +9240,10 @@ class PlayerActivity :
       sourceIntent.getStringExtra("launch_source") == "network_stream" &&
         requestedQueueItem?.isTrustedNetworkVideoSource() == true &&
         !isKnownAudioLaunch(sourceIntent)
-    val streamVideoHint = streamTabVideoHint || networkStreamVideoHint
+    val jellyfinStreamVideoHint =
+      sourceIntent.getStringExtra("launch_source") == "jellyfin_stream" &&
+        !isKnownAudioLaunch(sourceIntent)
+    val streamVideoHint = streamTabVideoHint || networkStreamVideoHint || jellyfinStreamVideoHint
     val requestGeneration = mediaRequestGeneration
     val incomingSource = originalUri ?: extractUriFromIntent(sourceIntent)?.toString() ?: playableUri
     // The torrent engine exposes a temporary localhost URL to the player. During an engine
@@ -9366,26 +9415,41 @@ class PlayerActivity :
               .firstOrNull { mimeType ->
                 !audioLaunch || mimeType.startsWith("audio/") || mimeType.startsWith("video/")
               } ?: "audio/*".takeIf { audioLaunch }
+          val builtItem =
+            (
+              if (!isTorrentRequest) {
+                requestedQueueItem?.copy(
+                  playableUri = resolvedPlayableUri,
+                  headers = requestedHeaders,
+                  mimeType = itemMimeType,
+                )
+              } else {
+                null
+              }
+            ) ?: PlaybackItem(
+              stableId = resolvedMediaIdentifier.ifBlank { PlaybackIdentity.forUri(resolvedOriginalUri) },
+              originalUri = resolvedOriginalUri,
+              playableUri = resolvedPlayableUri,
+              title = resolvedFileName,
+              mimeType = itemMimeType,
+              headers = requestedHeaders,
+              networkSource = networkSource,
+              torrentFileIndex = torrentResult?.selectedFile?.index,
+            )
+          val launchIntentUri = extractUriFromIntent(sourceIntent)?.toString()
           val item =
-            if (!isTorrentRequest) {
-              requestedQueueItem?.copy(
-                playableUri = resolvedPlayableUri,
-                headers = requestedHeaders,
-                mimeType = itemMimeType,
+            if (launchIntentUri != null &&
+              (builtItem.originalUri == launchIntentUri || builtItem.playableUri == launchIntentUri)
+            ) {
+              mergePlaybackLaunchMetadata(
+                item = builtItem,
+                videoWidth = intentVideoDimension(sourceIntent, "width"),
+                videoHeight = intentVideoDimension(sourceIntent, "height"),
+                hdrMetadata = intentHdrMetadata(sourceIntent),
               )
             } else {
-              null
+              builtItem
             }
-              ?: PlaybackItem(
-                stableId = resolvedMediaIdentifier.ifBlank { PlaybackIdentity.forUri(resolvedOriginalUri) },
-                originalUri = resolvedOriginalUri,
-                playableUri = resolvedPlayableUri,
-                title = resolvedFileName,
-                mimeType = itemMimeType,
-                headers = requestedHeaders,
-                networkSource = networkSource,
-                torrentFileIndex = torrentResult?.selectedFile?.index,
-              )
           val cookieSource =
             sequenceOf(resolvedPlayableUri, resolvedOriginalUri)
               .firstOrNull { value -> value.startsWith("http://", true) || value.startsWith("https://", true) }
@@ -9636,7 +9700,19 @@ class PlayerActivity :
         "uri=${nativeItem.playableUri}",
     )
     if (canUseNative) {
+      if (activeEngineMode == PlaybackEngineMode.MPV && PlaybackSession.state.value.currentItem != null) {
+        captureActiveJellyfinPosition()
+        reportJellyfinStop()
+        PlaybackSession.stop(clearQueue = false)
+        if (!PlaybackSession.awaitStopCompletion()) {
+          throw IllegalStateException("Timed out waiting for previous playback to stop")
+        }
+      }
       withContext(Dispatchers.Main) {
+        if (activeEngineMode == PlaybackEngineMode.NATIVE) {
+          captureActiveJellyfinPosition()
+          reportJellyfinStop()
+        }
         activeSaveMediaIdentifier = item.stableId
         activeEngineMode = PlaybackEngineMode.NATIVE
         viewModel.setNativeEngineActive(true)
@@ -9663,7 +9739,11 @@ class PlayerActivity :
           sourceUri = nativeItem.originalUri.toUri(),
           mediaId = nativeItem.stableId,
         )
+        startJellyfinReporting(nativeItem.originalUri)
         applyNativePlaybackState(savedPlaybackState, requestGeneration)
+        if (isLaunchIntentItem(nativeItem, intent)) {
+          intent.extras?.let { addSubtitlesFromExtras(it) }
+        }
         viewModel.onVideoLoadCompleted()
       }
       return
@@ -9671,6 +9751,10 @@ class PlayerActivity :
     // If a web source cannot be resolved to a direct Media3 URL, retain the MPV fallback.
     withContext(Dispatchers.Main) {
       if (requiresYtdlp || selectedEngine != PlaybackEngineMode.NATIVE) {
+        if (activeEngineMode == PlaybackEngineMode.NATIVE) {
+          captureActiveJellyfinPosition()
+          reportJellyfinStop()
+        }
         activeEngineMode = PlaybackEngineMode.MPV
         viewModel.setNativeEngineActive(false)
         // Remove the ambient frame before MPV binds its SurfaceView. Re-enabling it is deferred
@@ -10758,6 +10842,7 @@ class PlayerActivity :
       } == true
       // Capture before stopping Native; the MPV-backed service must inherit this state.
       saveVideoPlaybackState(fileName, immediate = true)
+      captureActiveJellyfinPosition()
       nativeEngineOrNull()?.setPlaying(false)
       activeEngineMode = PlaybackEngineMode.MPV
       viewModel.setNativeEngineActive(false)
