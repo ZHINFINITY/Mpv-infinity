@@ -11,10 +11,14 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
+import app.infinity.mpvz.network.SharedHttpClient
 import app.infinity.mpvz.network.awaitResponse
+import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.InputStream
 import java.net.URLEncoder
 import java.security.MessageDigest
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
@@ -38,10 +42,31 @@ data class AudiobookOnlineMetadata(
 
 object AudiobookCoverFetcher {
 
+  internal const val MAX_COVER_BYTES = 16 * 1024 * 1024
+  private val NARRATOR_REGEX = Regex("""(?i)(?:narrated|read|narrator)\s+by\s+([A-Za-z\s,\.\-&]+?)(?:\.|\n|<|$)""")
   private val json = Json { ignoreUnknownKeys = true }
 
   private fun getClient(): OkHttpClient {
-    return runCatching { GlobalContext.get().get<OkHttpClient>() }.getOrNull() ?: OkHttpClient()
+    return runCatching { GlobalContext.get().get<OkHttpClient>() }.getOrNull() ?: SharedHttpClient.base
+  }
+
+  internal fun readBytesBounded(
+    input: InputStream,
+    maxBytes: Int = MAX_COVER_BYTES,
+  ): ByteArray? {
+    if (maxBytes <= 0) return null
+    val out = ByteArrayOutputStream()
+    val buffer = ByteArray(minOf(8192, maxBytes))
+    var total = 0
+    while (true) {
+      val read = input.read(buffer)
+      if (read < 0) break
+      if (read == 0) continue
+      if (read > maxBytes - total) return null
+      out.write(buffer, 0, read)
+      total += read
+    }
+    return if (total == 0) null else out.toByteArray()
   }
 
   suspend fun search(
@@ -79,10 +104,10 @@ object AudiobookCoverFetcher {
         .header("User-Agent", "MpvInfinity/AudiobookCoverFetcher")
         .build()
 
-      val response = client.newCall(request).awaitResponse()
-      if (!response.isSuccessful) return@withContext emptyList()
-
-      val bodyStr = response.body.string()
+      val bodyStr = client.newCall(request).awaitResponse().use { response ->
+        if (!response.isSuccessful) return@withContext emptyList()
+        response.body.string()
+      }
       val root = json.parseToJsonElement(bodyStr).jsonObject
       val results = root["results"]?.jsonArray ?: return@withContext emptyList()
 
@@ -114,6 +139,8 @@ object AudiobookCoverFetcher {
           provider = "Apple Books / iTunes",
         )
       }
+    } catch (e: CancellationException) {
+      throw e
     } catch (_: Exception) {
       emptyList()
     }
@@ -134,10 +161,10 @@ object AudiobookCoverFetcher {
         .header("User-Agent", "MpvInfinity/AudiobookCoverFetcher")
         .build()
 
-      val response = client.newCall(request).awaitResponse()
-      if (!response.isSuccessful) return@withContext emptyList()
-
-      val bodyStr = response.body.string()
+      val bodyStr = client.newCall(request).awaitResponse().use { response ->
+        if (!response.isSuccessful) return@withContext emptyList()
+        response.body.string()
+      }
       val root = json.parseToJsonElement(bodyStr).jsonObject
       val docs = root["docs"]?.jsonArray ?: return@withContext emptyList()
 
@@ -161,6 +188,8 @@ object AudiobookCoverFetcher {
           provider = "Open Library",
         )
       }
+    } catch (e: CancellationException) {
+      throw e
     } catch (_: Exception) {
       emptyList()
     }
@@ -178,14 +207,19 @@ object AudiobookCoverFetcher {
         .header("User-Agent", "MpvInfinity/AudiobookCoverFetcher")
         .build()
 
-      val response = client.newCall(request).awaitResponse()
-      if (!response.isSuccessful) return@withContext null
-
-      val bytes = response.body.bytes()
-      if (bytes.isEmpty() || bytes.size > 16 * 1024 * 1024) return@withContext null
+      val bytes = client.newCall(request).awaitResponse().use { response ->
+        if (!response.isSuccessful) return@withContext null
+        val body = response.body
+        val declaredLength = body.contentLength()
+        if (declaredLength > MAX_COVER_BYTES.toLong()) return@withContext null
+        body.byteStream().use { stream ->
+          readBytesBounded(stream, MAX_COVER_BYTES)
+        }
+      } ?: return@withContext null
 
       val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
       BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+      if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return@withContext null
       val options = BitmapFactory.Options().apply {
         inSampleSize = 1
         while (maxOf(bounds.outWidth, bounds.outHeight) / inSampleSize > 1200) inSampleSize *= 2
@@ -200,14 +234,15 @@ object AudiobookCoverFetcher {
       } finally {
         bitmap.recycle()
       }
+    } catch (e: CancellationException) {
+      throw e
     } catch (_: Exception) {
       null
     }
   }
 
   private fun extractNarrator(description: String): String? {
-    val regex = Regex("""(?i)(?:narrated|read|narrator)\s+by\s+([A-Za-z\s,\.\-&]+?)(?:\.|\n|<|$)""")
-    val match = regex.find(description)
+    val match = NARRATOR_REGEX.find(description)
     return match?.groupValues?.getOrNull(1)?.trim()?.takeIf(String::isNotBlank)
   }
 
