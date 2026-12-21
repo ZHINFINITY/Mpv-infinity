@@ -26,5 +26,7 @@ data class GlassCustomization(
   val lensDepth: Float = 1f,
   /** Thin rainbow (chromatic) edge on lens surfaces. */
   val colourEdge: Boolean = true,
+  /** Clean-room Snell's law circular-bevel lens mode for Better Liquid Glass. */
+  val betterOptics: Boolean = false,
 )
 val LocalGlassCustomization = staticCompositionLocalOf { GlassCustomization() }
