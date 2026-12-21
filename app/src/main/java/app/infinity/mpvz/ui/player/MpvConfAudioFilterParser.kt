@@ -55,6 +55,7 @@ internal class CustomMpvAfCache {
       val path = confFile.path
       val lastModified = confFile.lastModified()
       val length = confFile.length()
+      var validatedText: String? = null
       if (
         existing != null &&
         existing.fromFile &&
@@ -62,21 +63,28 @@ internal class CustomMpvAfCache {
         existing.lastModified == lastModified &&
         existing.length == length
       ) {
-        // Same length and millisecond mtime can hide an edit; confirm the bytes still match
-        // before serving the cached parse so same-size rewrites are never stale.
-        val current = runCatching { confFile.readText() }.getOrNull()
-        if (current != null && current == existing.content) {
+        // Same length and millisecond mtime can hide an edit; confirm the bytes through the
+        // injected reader before serving the cached parse so same-size rewrites are never stale.
+        val current =
+          try {
+            readFileText(confFile)
+          } catch (_: Exception) {
+            return ""
+          }
+        if (current == existing.content) {
           return existing.parsedAf
         }
+        validatedText = current
       }
       val text =
-        try {
-          readFileText(confFile)
-        } catch (_: Exception) {
-          // Do not cache transient I/O errors as valid empty configuration;
-          // retry reading on the next lookup once file access recovers.
-          return ""
-        }
+        validatedText
+          ?: try {
+            readFileText(confFile)
+          } catch (_: Exception) {
+            // Do not cache transient I/O errors as valid empty configuration;
+            // retry reading on the next lookup once file access recovers.
+            return ""
+          }
       val parsed = MpvConfAudioFilterParser.extractCustomAfFromMpvConf(text)
       cached =
         Entry(

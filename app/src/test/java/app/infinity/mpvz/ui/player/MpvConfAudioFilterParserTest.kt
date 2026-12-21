@@ -61,18 +61,57 @@ class MpvConfAudioFilterParserTest {
       assertEquals("loudnorm", recovered)
       assertEquals(2, reads)
 
-      // Subsequent lookup with unchanged metadata hits the cache without re-reading disk.
+      // Subsequent lookup with unchanged metadata validates content through the injected reader
+      // and reuses the parsed result without a second read.
       val cachedHit =
         cache.get(
           confFile = confFile,
           readPrefText = { "af=pref" },
-          readFileText = {
+          readFileText = { file ->
             reads++
-            error("Should not re-read unchanged mpv.conf")
+            file.readText()
           },
         )
       assertEquals("loudnorm", cachedHit)
-      assertEquals(2, reads)
+      assertEquals(3, reads)
+
+      // Same metadata (mtime/length untouched) but content validated as changed forces a re-parse.
+      var simulatedContent = "af=aecho=1\n"
+      val sameMetaFile = File(tempDir, "same-meta.conf").apply { writeText(simulatedContent) }
+      val sameMetaCache = CustomMpvAfCache()
+      var sameMetaReads = 0
+      assertEquals(
+        "aecho=1",
+        sameMetaCache.get(
+          confFile = sameMetaFile,
+          readPrefText = { "af=pref" },
+          readFileText = {
+            sameMetaReads++
+            simulatedContent
+          },
+        ),
+      )
+      simulatedContent = "af=aecho=2\n"
+      assertEquals(
+        "aecho=2",
+        sameMetaCache.get(
+          confFile = sameMetaFile,
+          readPrefText = { "af=pref" },
+          readFileText = {
+            sameMetaReads++
+            simulatedContent
+          },
+        ),
+      )
+      assertEquals("aecho=2", sameMetaCache.get(
+        confFile = sameMetaFile,
+        readPrefText = { "af=pref" },
+        readFileText = {
+          sameMetaReads++
+          simulatedContent
+        },
+      ))
+      assertEquals(3, sameMetaReads)
 
       // A successfully read empty file IS cached.
       val emptyConf = File(tempDir, "empty.conf").apply { writeText("") }
@@ -94,13 +133,13 @@ class MpvConfAudioFilterParserTest {
         emptyCache.get(
           confFile = emptyConf,
           readPrefText = { "af=pref" },
-          readFileText = {
+          readFileText = { file ->
             emptyReads++
-            error("Should cache successfully read empty mpv.conf")
+            file.readText()
           },
         ),
       )
-      assertEquals(1, emptyReads)
+      assertEquals(2, emptyReads)
     } finally {
       tempDir.deleteRecursively()
     }
