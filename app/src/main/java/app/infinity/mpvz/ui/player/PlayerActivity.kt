@@ -162,6 +162,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collect
@@ -335,7 +336,12 @@ class PlayerActivity :
     }
   @Volatile private var nativeVideoHintMediaId: String? = null
   private var manualOrientationOverride = false
-  private val engineSelectionRequests = MutableSharedFlow<PlaybackEngineMode>(extraBufferCapacity = 1)
+  private val engineSelectionRequests =
+    MutableSharedFlow<PlaybackEngineMode>(
+      extraBufferCapacity = 1,
+      onBufferOverflow = BufferOverflow.DROP_OLDEST,
+    )
+  private var pendingResetOverride: Pair<String, PlaybackEngineMode>? = null
 
   /**
    * Observer for MPV events.
@@ -2102,7 +2108,10 @@ class PlayerActivity :
           // AUTO is a preference, not a renderer. Resolve it before comparing with the active
           // renderer; otherwise selecting AUTO while MPV is already active unnecessarily enters
           // the handoff path and can stop an active torrent proxy.
-          if (effectiveEngine == activeEngineMode) return@collect
+          if (effectiveEngine == activeEngineMode) {
+            pendingResetOverride = null
+            return@collect
+          }
           // Finish the one authorized reconfiguration before an unrelated engine handoff.
           if (!isCurrentHandoffRequest()) return@collect
           mpvInterpolationRestartJob?.join()
@@ -2200,6 +2209,7 @@ class PlayerActivity :
               // Select Native immediately. The first-frame job only confirms readiness; it must
               // not leave controls and engine state on MPV while Media3 is opening the source.
               activeEngineMode = PlaybackEngineMode.NATIVE
+              pendingResetOverride = null
               viewModel.setNativeEngineActive(true)
               prepareNativeVideoSurfaceForHandoff()
               viewModel.clearNativeExternalSubtitles()
@@ -2290,6 +2300,7 @@ class PlayerActivity :
                 reportJellyfinStop()
               }
               activeEngineMode = PlaybackEngineMode.MPV
+              pendingResetOverride = null
               viewModel.setNativeEngineActive(false)
               forceMpvAudioTrackAutoOnNextLoad = outgoingEngine == PlaybackEngineMode.NATIVE
               // Remove the Native ambient frame/presentation before MPV owns the surface.
@@ -2937,6 +2948,7 @@ class PlayerActivity :
     }
     val mediaId = if (isNativeEngineActive()) activeSaveMediaIdentifier
       else PlaybackSession.queue.value.currentItem?.stableId ?: activeSaveMediaIdentifier
+    pendingResetOverride = null
     if (mediaId.isNotBlank()) manualEngineOverride = mediaId to engine
     engineSelectionRequests.tryEmit(engine)
   }
@@ -2965,11 +2977,21 @@ class PlayerActivity :
 
   fun hasManualEngineOverrideForCurrentVideo(): Boolean {
     val mediaId = engineOverrideMediaId()
-    return mediaId.isNotBlank() && manualEngineOverride?.first == mediaId
+    if (mediaId.isBlank()) return false
+    return manualEngineOverride?.first == mediaId || pendingResetOverride?.first == mediaId
   }
 
   fun resetEngineOverrideForCurrentVideo() {
+    val previous = manualEngineOverride
     manualEngineOverride = null
+    if (previous != null) {
+      pendingResetOverride = previous
+    } else {
+      val mediaId = engineOverrideMediaId()
+      if (mediaId.isNotBlank() && pendingResetOverride?.first != mediaId) {
+        pendingResetOverride = mediaId to decoderPreferences.playbackEngine.get()
+      }
+    }
     engineSelectionRequests.tryEmit(decoderPreferences.playbackEngine.get())
   }
 
