@@ -707,8 +707,13 @@ class PlayerViewModel(
   private var nativeAudioToggleListener: ((Int) -> Unit)? = null
   fun setNativeEngineActive(active: Boolean) {
     activePlaybackEngine.value = if (active) PlaybackEngineMode.NATIVE else PlaybackEngineMode.MPV
-    if (active) nativeChapters.value = emptyList()
+    // Carry over chapters already read by mpv (e.g. engine switched mid-file) so local skip
+    // markers keep working on Native until Media3 publishes its own chapter list.
+    if (active && nativeChapters.value.isEmpty()) {
+      nativeChapters.value = mpvChapters.value
+    }
     syncHardwareAudioFx()
+    refreshChapterDerivedSegments(chapters.value)
   }
 
   fun setNativeTracks(snapshot: NativePlaybackSnapshot) {
@@ -4654,6 +4659,7 @@ class PlayerViewModel(
       syncplayManager.updateFileInfo(currentSyncplayFileInfo())
 
       skippedSegments.clear()
+      nativeChapters.value = emptyList()
       chapterDerivedSegments = emptyList()
       introDbSegments = emptyList()
       extraSkipLookupJob?.cancel()
@@ -4696,9 +4702,9 @@ class PlayerViewModel(
           segment !in skippedSegments
       }
 
-    val showChip =
-      activeSegment != null &&
-        (positionSeconds - activeSegment.startSeconds) < AUTO_SHOW_SKIP_CHIP_DURATION
+    // Keep the pill available for the whole segment when controls are hidden; the 10 s window
+    // previously hid it for anyone who joined the intro a little late or missed the first seconds.
+    val showChip = activeSegment != null
     if (_currentSkippableSegment.value != activeSegment) {
       _currentSkippableSegment.value = activeSegment
     }
@@ -4706,7 +4712,16 @@ class PlayerViewModel(
       _showSkipChipAuto.value = showChip
     }
 
-    if (paused == true || activeSegment == null) return
+    val attachedHost = hostOrNull
+    val isPaused =
+      if (attachedHost?.isNativeEngineActive() == true) {
+        // MPV's "pause" property can stay stale (often true) while Native Media3 is playing,
+        // which blocked auto-skip entirely in Native playback.
+        !attachedHost.isNativePlaying()
+      } else {
+        paused == true
+      }
+    if (isPaused || activeSegment == null) return
     val autoSkipEnabled =
       when (activeSegment.type) {
         SkipSegmentType.INTRO -> playerPreferences.autoSkipIntro.get()
