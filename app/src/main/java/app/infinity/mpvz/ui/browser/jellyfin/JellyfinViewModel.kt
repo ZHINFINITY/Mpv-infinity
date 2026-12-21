@@ -35,6 +35,7 @@ import app.infinity.mpvz.preferences.AudioPreferences
 import app.infinity.mpvz.preferences.SubtitlesPreferences
 import app.infinity.mpvz.repository.JellyfinRepository
 import app.infinity.mpvz.ui.player.PlaybackIdentity
+import app.infinity.mpvz.ui.player.PlaybackItem
 import app.infinity.mpvz.utils.media.MediaUtils
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -2043,6 +2044,7 @@ class JellyfinViewModel(
       val externalSubs = subsDeferred.await()
 
       var playlistArtists: List<String> = emptyList()
+      var playlistVideoSources: List<JellyfinItem> = emptyList()
       val playlistData =
         if (isAudio) {
           val audioSource =
@@ -2116,6 +2118,7 @@ class JellyfinViewModel(
                 },
               )
             }
+            playlistVideoSources = episodesSource
             Triple(uris, titles, targetIdx) to emptyList<String>()
           } else {
             Triple(emptyList<Uri>(), emptyList<String>(), 0) to emptyList<String>()
@@ -2134,6 +2137,22 @@ class JellyfinViewModel(
         )
 
       withContext(Dispatchers.Main) {
+        val preparedQueueItems =
+          if (!isAudio && playlistVideoSources.size == playlistUris.size && playlistVideoSources.isNotEmpty()) {
+            playlistVideoSources.mapIndexed { index, episode ->
+              PlaybackItem.fromUri(
+                uri = playlistUris[index].toString(),
+                title = playlistTitles.getOrNull(index),
+                mimeType = "video/*",
+                headers = headers,
+                videoWidth = episode.videoWidthHint,
+                videoHeight = episode.videoHeightHint,
+                hdrMetadata = episode.isHdrHint,
+              )
+            }
+          } else {
+            emptyList()
+          }
         MediaUtils.playFile(
           source = streamUrl,
           context = context,
@@ -2150,6 +2169,10 @@ class JellyfinViewModel(
           playlistArtists = playlistArtists,
           playlistArtworkUrls = playlistArtworkUrls,
           isAudio = isAudio,
+          preparedQueueItems = preparedQueueItems,
+          videoWidth = freshItem.videoWidthHint,
+          videoHeight = freshItem.videoHeightHint,
+          isHdr = freshItem.isHdrHint,
         )
       }
     }
@@ -2239,6 +2262,22 @@ class JellyfinViewModel(
 
       val playlistArtworks = if (isAudio) playable.map { jellyfinRepository.getImageUrl(server, it) } else emptyList()
       withContext(Dispatchers.Main) {
+        val preparedQueueItems =
+          if (!isAudio && playable.size == playlistUris.size && playable.isNotEmpty()) {
+            playable.mapIndexed { index, video ->
+              PlaybackItem.fromUri(
+                uri = playlistUris[index].toString(),
+                title = playlistTitles.getOrNull(index),
+                mimeType = "video/*",
+                headers = headers,
+                videoWidth = video.videoWidthHint,
+                videoHeight = video.videoHeightHint,
+                hdrMetadata = video.isHdrHint,
+              )
+            }
+          } else {
+            emptyList()
+          }
         MediaUtils.playFile(
           source = streamUrl,
           context = context,
@@ -2254,6 +2293,10 @@ class JellyfinViewModel(
           playlistArtists = if (isAudio) playable.map { it.seriesName.orEmpty() } else emptyList(),
           playlistArtworkUrls = playlistArtworks,
           isAudio = isAudio,
+          preparedQueueItems = preparedQueueItems,
+          videoWidth = freshItem.videoWidthHint,
+          videoHeight = freshItem.videoHeightHint,
+          isHdr = freshItem.isHdrHint,
         )
       }
     }

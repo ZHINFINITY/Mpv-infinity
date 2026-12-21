@@ -8912,7 +8912,10 @@ class PlayerActivity :
       sourceIntent.getStringExtra("launch_source") == "network_stream" &&
         requestedQueueItem?.isTrustedNetworkVideoSource() == true &&
         !isKnownAudioLaunch(sourceIntent)
-    val streamVideoHint = streamTabVideoHint || networkStreamVideoHint
+    val jellyfinStreamVideoHint =
+      sourceIntent.getStringExtra("launch_source") == "jellyfin_stream" &&
+        !isKnownAudioLaunch(sourceIntent)
+    val streamVideoHint = streamTabVideoHint || networkStreamVideoHint || jellyfinStreamVideoHint
     val requestGeneration = mediaRequestGeneration
     val incomingSource = originalUri ?: extractUriFromIntent(sourceIntent)?.toString() ?: playableUri
     // The torrent engine exposes a temporary localhost URL to the player. During an engine
