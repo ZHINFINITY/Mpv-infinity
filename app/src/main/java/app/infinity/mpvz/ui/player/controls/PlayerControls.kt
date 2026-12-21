@@ -435,7 +435,6 @@ fun PlayerControls(
   val isTorrentConnecting = torrentState is TorrentStreamingState.Connecting
   val isTorrentStreaming = torrentState is TorrentStreamingState.Streaming
   val activity = LocalActivity.current as? PlayerActivity
-  val streamPlaybackHidesQuality = activity?.isStreamTabPlayback == true
   val nativeSnapshot by activity?.nativePlaybackSnapshot?.collectAsState()
     ?: remember { mutableStateOf(NativePlaybackSnapshot()) }
   val nativeEngineActive = activity?.isNativeEngineActive() == true

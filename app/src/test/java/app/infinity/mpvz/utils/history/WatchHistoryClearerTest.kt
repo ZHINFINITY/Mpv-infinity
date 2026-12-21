@@ -9,55 +9,46 @@ import org.junit.Test
 
 class WatchHistoryClearerTest {
   @Test
-  fun backfillsThenClearsOnlyMediaAndStreamHistory() = runBlocking {
+  fun backfillsThenClearsMediaHistory() = runBlocking {
     val events = mutableListOf<String>()
     var mediaHistoryCleared = false
-    var streamHistoryCleared = false
 
     clearWatchHistory(
       backfillWatchStatistics = { events += "backfill" },
       clearMediaHistory = { events += "media"; mediaHistoryCleared = true },
-      clearStreamHistory = { events += "stream"; streamHistoryCleared = true },
     )
 
-    assertEquals(listOf("backfill", "media", "stream"), events)
+    assertEquals(listOf("backfill", "media"), events)
     assertTrue(mediaHistoryCleared)
-    assertTrue(streamHistoryCleared)
   }
 
   @Test
   fun doesNotClearSourceRowsWhenStatisticsBackfillFails() = runBlocking {
     val failure = IllegalStateException("statistics persistence failed")
     var mediaCleared = false
-    var streamCleared = false
 
     val thrown = runCatching {
       clearWatchHistory(
         backfillWatchStatistics = { throw failure },
         clearMediaHistory = { mediaCleared = true },
-        clearStreamHistory = { streamCleared = true },
       )
     }.exceptionOrNull()
 
     assertSame(failure, thrown)
     assertFalse(mediaCleared)
-    assertFalse(streamCleared)
   }
 
   @Test
-  fun attemptsBothHistoryStoresWhenOneClearFails() = runBlocking {
+  fun propagatesMediaHistoryClearFailure() = runBlocking {
     val failure = IllegalStateException("media history clear failed")
-    var streamClearAttempted = false
 
     val thrown = runCatching {
       clearWatchHistory(
         backfillWatchStatistics = {},
         clearMediaHistory = { throw failure },
-        clearStreamHistory = { streamClearAttempted = true },
       )
     }.exceptionOrNull()
 
     assertSame(failure, thrown)
-    assertTrue(streamClearAttempted)
   }
 }

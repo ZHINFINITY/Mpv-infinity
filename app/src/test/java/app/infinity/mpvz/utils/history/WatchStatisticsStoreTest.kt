@@ -37,25 +37,12 @@ class WatchStatisticsStoreTest {
   }
 
   @Test
-  fun streamHistoryKeysAreDeduplicatedAndHashedBeforePersistence() {
-    val streamKey = "opaque-test-stream-key"
-    val state = WatchStatisticsState.fromHistory(emptyList()).reconcileStreamIdentities(listOf(streamKey, streamKey))
-
-    assertEquals(1, state.count)
-    assertFalse(state.aliasDigests.contains(streamKey))
-    assertEquals(64, state.aliasDigests.single().length)
-  }
-
-  @Test
-  fun backfillAliasesConnectRecentAndStreamIdentitiesWithoutDoubleCounting() {
+  fun backfillAliasesConnectRecentIdentitiesWithoutDoubleCounting() {
     val historyPath = "/test/media-stream"
-    val streamKey = "opaque-test-stream-key"
+    val aliasKey = "opaque-test-key"
     val history = listOf(historyPath)
-    val aliases = mapOf(historyPath to listOf(streamKey))
-    val state =
-      WatchStatisticsState.fromHistory(history)
-        .reconcile(history, aliases)
-        .reconcileStreamIdentities(listOf(streamKey))
+    val aliases = mapOf(historyPath to listOf(aliasKey))
+    val state = WatchStatisticsState.fromHistory(history).reconcile(history, aliases)
 
     assertEquals(1, state.count)
     assertEquals(1, state.itemKeyDigests.size)
@@ -64,25 +51,21 @@ class WatchStatisticsStoreTest {
       WatchStatisticsState.fromHistory(emptyList())
         .record(historyPath)
         .reconcile(history, aliases)
-        .reconcileStreamIdentities(listOf(streamKey))
     assertEquals(1, existingSnapshot.count)
   }
 
   @Test
-  fun repeatedStreamAliasesDoNotEvictPrimaryItemsFromTheHistoryLimit() {
+  fun repeatedAliasesDoNotEvictPrimaryItemsFromTheHistoryLimit() {
     val historyPaths = (0 until 180).map { "/test/media-$it" }
     var state = WatchStatisticsState.fromHistory(historyPaths)
-    var retainedStreamKeys = emptyList<String>()
 
     repeat(30) { index ->
       val historyPath = historyPaths[index]
-      val streamKey = "opaque-test-stream-key-$index"
-      retainedStreamKeys = (retainedStreamKeys + streamKey).takeLast(30)
+      val aliasKey = "opaque-test-key-$index"
       state =
         state
-          .reconcile(historyPaths, mapOf(historyPath to listOf(streamKey)))
-          .reconcileStreamIdentities(retainedStreamKeys)
-          .record(historyPath, listOf(streamKey))
+          .reconcile(historyPaths, mapOf(historyPath to listOf(aliasKey)))
+          .record(historyPath, listOf(aliasKey))
     }
 
     val replayed = state.reconcile(historyPaths)

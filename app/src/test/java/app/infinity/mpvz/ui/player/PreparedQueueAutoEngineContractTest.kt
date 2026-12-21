@@ -80,13 +80,12 @@ class PreparedQueueAutoEngineContractTest {
     val activity = playerActivitySource()
     assertTrue(activity.contains("val currentNativeVideoHint = currentQueueItem?.stableId == nativeVideoHintMediaId"))
     assertTrue(activity.contains("currentQueueItem != null -> resolvePlaybackEngineMode(engine, currentQueueItem, videoHint = currentNativeVideoHint)"))
-    assertTrue(activity.contains("sourceIntent.getBooleanExtra(\"stream_direct_media\", false)"))
 
     val load =
       activity.substringAfter("val selectedEngine =")
         .substringBefore("val nativeResolvedUri =")
     assertTrue(load.contains("resolvePlaybackEngineMode(configuredEngine, playbackItem, videoHint = nativeVideoHint)"))
-    assertTrue(load.contains("playbackItem.requiresWebPageResolutionBeforeNative(videoHint = nativeVideoHint)"))
+    assertFalse(load.contains("isStreamTabPlayback"))
     val nativeEligibility = activity.substringAfter("val canUseNative =").substringBefore("Log.i(")
     assertTrue(nativeEligibility.contains("nativeItem.declaredMediaKind(videoHint = nativeVideoHint) == DeclaredPlaybackMediaKind.VIDEO"))
   }
@@ -104,6 +103,8 @@ class PreparedQueueAutoEngineContractTest {
     assertFalse(streamScreenFiles.any(File::exists))
     assertFalse(mainScreen.contains("MainTab.STREAMS"))
     assertFalse(mainScreen.contains("StreamScreen"))
+    assertFalse(activity.contains("stream_tab_playback"))
+    assertFalse(activity.contains("stream_direct_media"))
     assertTrue(activity.contains("YtdlpManager.requiresYtdlp"))
     assertTrue(activity.contains("YtdlpManager.resolveDirectMediaUrl"))
   }

@@ -76,20 +76,6 @@ internal data class WatchStatisticsState(
       state.record(filePath, aliasesByFilePath[filePath].orEmpty())
     }
 
-  fun reconcileStreamIdentities(streamKeys: List<String>): WatchStatisticsState =
-    streamKeys.take(MAX_ITEMS).fold(this) { state, streamKey -> state.recordStreamIdentity(streamKey) }
-
-  private fun recordStreamIdentity(streamKey: String): WatchStatisticsState {
-    if (streamKey.isBlank()) return this
-    val digest = digestHistoryIdentity(streamKey)
-    val alreadyCounted = digest in itemKeyDigests || digest in aliasDigests
-    return copy(
-      count = if (alreadyCounted) count else (count + 1).coerceAtMost(MAX_ITEMS),
-      itemKeyDigests = itemKeyDigests.filterNot { it == digest },
-      aliasDigests = (listOf(digest) + aliasDigests.filterNot { it == digest }).take(MAX_ITEMS),
-    )
-  }
-
   companion object {
     const val MAX_ITEMS = 200
 
@@ -141,20 +127,15 @@ internal object WatchStatisticsStore {
   fun backfillIfNeeded(
     context: Context,
     history: List<RecentlyPlayedEntity>,
-    streamHistoryKeys: List<String> = emptyList(),
     historyAliases: Map<String, List<String>> = emptyMap(),
   ) {
     val historyPaths = history.map { it.filePath }
     synchronized(lock) {
       val preferences = preferences(context)
       val current = if (preferences.getBoolean(INITIALIZED_KEY, false)) {
-        read(preferences)
-          .reconcile(historyPaths, historyAliases)
-          .reconcileStreamIdentities(streamHistoryKeys)
+        read(preferences).reconcile(historyPaths, historyAliases)
       } else {
-        WatchStatisticsState.fromHistory(historyPaths)
-          .reconcile(historyPaths, historyAliases)
-          .reconcileStreamIdentities(streamHistoryKeys)
+        WatchStatisticsState.fromHistory(historyPaths).reconcile(historyPaths, historyAliases)
       }
       persist(preferences, current)
     }

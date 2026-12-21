@@ -82,7 +82,6 @@ import androidx.media3.exoplayer.ExoPlaybackException
 import androidx.lifecycle.repeatOnLifecycle
 import app.infinity.mpvz.BuildConfig
 import app.infinity.mpvz.R
-import app.infinity.mpvz.catalog.StreamWatchHistory
 import app.infinity.mpvz.ui.widget.MusicPlayerWidgetProvider
 import app.infinity.mpvz.database.entities.PlaybackStateEntity
 import app.infinity.mpvz.database.entities.PlaylistEntity
@@ -449,8 +448,6 @@ class PlayerActivity :
    * `intent` isn't safely readable this early (before `onCreate`/`attach`).
    */
   private var isSecureFolderLaunch = false
-  var isStreamTabPlayback: Boolean = false
-    private set
 
   // ==================== Dependency Injection ====================
 
@@ -1842,7 +1839,6 @@ class PlayerActivity :
     }
     // Read from the actual launch intent now that it's safe to (see isSecureFolderLaunch kdoc).
     isSecureFolderLaunch = intent.getStringExtra("launch_source") == "secure_folder"
-    isStreamTabPlayback = intent.getBooleanExtra("stream_tab_playback", false)
     if (shouldAttemptExternalM3uPreflight()) {
       val launchIntent = intent
       val preflightGeneration = ++m3uPreflightGeneration
@@ -8024,11 +8020,6 @@ class PlayerActivity :
     val directAudiobook = PlaybackSession.queue.value.items
       .firstOrNull { item -> item.stableId == snapshot.mediaIdentifier }
       ?.directAudiobook
-    val streamHistoryKey =
-      intent.takeIf { it.getBooleanExtra("stream_tab_playback", false) }
-        ?.getStringExtra("stream_history_key")
-        ?.takeIf { it.isNotBlank() }
-        ?: currentStreamHistoryAliases(snapshot.mediaIdentifier).firstOrNull()
 
     // Cancel any previous pending save operation
     savePlaybackStateJob?.cancel()
@@ -8070,7 +8061,6 @@ class PlayerActivity :
           }
           PlaybackStateEvents.notifyChanged(snapshot.mediaIdentifier)
           directAudiobook?.let { DirectAudiobookResumeStore.recordPlaying(appContext, it) }
-          persistStreamHistoryProgress(appContext, snapshot, streamHistoryKey)
         }
       }.onFailure { e ->
         Log.e(TAG, "Error saving playback state", e)
@@ -8187,13 +8177,6 @@ class PlayerActivity :
         }
     }
   }
-
-  private fun currentStreamHistoryAliases(itemIdentifier: String = mediaIdentifier): List<String> =
-    StreamWatchHistory.aliasesForItem(
-      enabled = intent.getBooleanExtra("stream_tab_playback", false),
-      launchKey = intent.getStringExtra("stream_history_key"),
-      itemIdentifier = itemIdentifier,
-    )
 
   private fun activePlaybackPositionMs(): Long? =
     if (activeEngineMode == PlaybackEngineMode.NATIVE) {
@@ -9014,7 +8997,6 @@ class PlayerActivity :
         width = width,
         height = height,
         launchSource = launchSource,
-        aliases = currentStreamHistoryAliases(),
       )
 
       Log.d(TAG, "Saved recently played: $filePath")
@@ -9079,7 +9061,6 @@ class PlayerActivity :
         audioPlaybackSessionAttachableAtLaunch = false
       }
       isSecureFolderLaunch = intent.getStringExtra("launch_source") == "secure_folder"
-      isStreamTabPlayback = intent.getBooleanExtra("stream_tab_playback", false)
       if (shouldAttemptExternalM3uPreflight(intent)) {
         val launchIntent = intent
         m3uPreflightJob = lifecycleScope.launch {
@@ -9429,10 +9410,6 @@ class PlayerActivity :
     val sourceIntent = Intent(intent)
     val sourceMimeType =
       resolvePlaybackMimeType(sourceIntent.type, sourceIntent.getStringExtra("mime_type"))
-    val streamTabVideoHint =
-      sourceIntent.getBooleanExtra("stream_tab_playback", false) &&
-        sourceIntent.getBooleanExtra("stream_direct_media", false) &&
-        !sourceIntent.getBooleanExtra("is_audio", false)
     val requestedFileName = fileName
     val isWebDavPlayback =
       sourceIntent.getStringExtra("network_file_path")?.isNotBlank() == true &&
@@ -9448,7 +9425,7 @@ class PlayerActivity :
     val jellyfinStreamVideoHint =
       sourceIntent.getStringExtra("launch_source") == "jellyfin_stream" &&
         !isKnownAudioLaunch(sourceIntent)
-    val streamVideoHint = streamTabVideoHint || networkStreamVideoHint || jellyfinStreamVideoHint
+    val streamVideoHint = networkStreamVideoHint || jellyfinStreamVideoHint
     val requestGeneration = mediaRequestGeneration
     val incomingSource = originalUri ?: extractUriFromIntent(sourceIntent)?.toString() ?: playableUri
     // The torrent engine exposes a temporary localhost URL to the player. During an engine
@@ -9874,10 +9851,6 @@ class PlayerActivity :
     val selectedEngine =
       when {
         playbackItem.isDefinitelyAudioOnly() -> PlaybackEngineMode.MPV
-        isStreamTabPlayback &&
-          !requiresYtdlp &&
-          playbackItem.declaredMediaKind(videoHint = nativeVideoHint) == DeclaredPlaybackMediaKind.VIDEO &&
-          !playbackItem.requiresWebPageResolutionBeforeNative(videoHint = nativeVideoHint) -> PlaybackEngineMode.NATIVE
         else -> resolvePlaybackEngineMode(configuredEngine, playbackItem, videoHint = nativeVideoHint)
       }
     val nativeResolvedUri =
@@ -12007,7 +11980,6 @@ class PlayerActivity :
         height = height,
         launchSource = "playlist",
         playlistId = historyPlaylistId,
-        aliases = currentStreamHistoryAliases(),
       )
 
       if (HttpUtils.isNetworkStream(uri) && !isJellyfinLaunchSource(intent)) {
@@ -12863,38 +12835,4 @@ class PlayerActivity :
       audioPreferences.backgroundPlayback.get()
     }
   }
-}
-
-private fun persistStreamHistoryProgress(
-  context: Context,
-  snapshot: PlaybackStateSnapshot,
-  key: String?,
-) {
-  if (key == null) return
-  val progress = if (snapshot.duration > 0) {
-    (snapshot.currentPosition.toFloat() / snapshot.duration.toFloat()).coerceIn(0f, 1f)
-  } else 0f
-  context.getSharedPreferences(StreamWatchHistory.PROGRESS_PREFERENCES_NAME, Context.MODE_PRIVATE)
-    .edit()
-    .putFloat(key, progress)
-    .apply()
-
-  // Resume progress is independent of Recently Played, so keep saving it when history is disabled.
-  // Do not add the poster when the source is merely selected; this method is reached only after
-  // playback state has been captured.
-  val history = context.getSharedPreferences(StreamWatchHistory.PREFERENCES_NAME, Context.MODE_PRIVATE)
-  val ordered =
-    StreamWatchHistory.orderAfterPlayback(
-      enabled = RecentlyPlayedOps.isRecentlyPlayedEnabled(),
-      currentOrder = history.getString(StreamWatchHistory.ORDER_KEY, "").orEmpty(),
-      key = key,
-    ) ?: return
-  history.edit()
-    .putString(StreamWatchHistory.ORDER_KEY, ordered.joinToString("|"))
-    .putStringSet(
-      StreamWatchHistory.KEYS_KEY,
-      StreamWatchHistory.fallbackKeysAfterPlayback(ordered),
-    )
-    .putInt("schema_version", 3)
-    .apply()
 }
