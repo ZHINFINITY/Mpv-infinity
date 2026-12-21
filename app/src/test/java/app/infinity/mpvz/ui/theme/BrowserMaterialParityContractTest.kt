@@ -91,8 +91,8 @@ class BrowserMaterialParityContractTest {
   @Test fun fallbackLensRefractionUsesTheActualPaneCornerRadius() {
     val liquid = source("LiquidGlassBackdrop")
     assertTrue(liquid.contains("cornerRadius.toPx().coerceAtMost(size.minDimension / 2f)"))
-    assertTrue(liquid.contains("LensGlassPolicy.refractionHeightPx(14.dp.toPx(), minCornerRadiusPx, tuning.lensDepth)"))
-    assertTrue(liquid.contains("LensGlassPolicy.refractionAmountPx(10.dp.toPx(), size.minDimension, tuning.lensRefraction)"))
+    assertTrue(liquid.contains("LensGlassPolicy.refractionHeightPx(24.dp.toPx(), minCornerRadiusPx, tuning.lensDepth)"))
+    assertTrue(liquid.contains("LensGlassPolicy.refractionAmountPx(16.dp.toPx(), size.minDimension, tuning.lensRefraction)"))
     assertEquals(16f, LensGlassPolicy.refractionHeightPx(24f, 16f, 1f), 0.001f)
     assertEquals(16f, LensGlassPolicy.refractionAmountPx(16f, 100f, 1f), 0.001f)
     assertEquals(10f, LensGlassPolicy.refractionAmountPx(16f, 10f, 1f), 0.001f)
