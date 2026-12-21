@@ -15,6 +15,7 @@ import app.infinity.mpvz.network.AndroidCookieJar
 import app.infinity.mpvz.network.SharedHttpClient
 import app.infinity.mpvz.preferences.AiPreferences
 import app.infinity.mpvz.repository.IntroDbRepository
+import app.infinity.mpvz.repository.SkipSourceRepository
 import app.infinity.mpvz.repository.ai.AiClient
 import app.infinity.mpvz.repository.ai.AiService
 import app.infinity.mpvz.repository.ai.AnthropicClient
@@ -58,6 +59,7 @@ val domainModule =
     single { MpvInfinitySubtitleHubRepository(get(), get(), get(), get()) }
     single { OnlineSubtitleOrchestrator(get<WyzieSearchRepository>(), get<MpvInfinitySubtitleHubRepository>()) }
     single { IntroDbRepository(get(), get()) }
+    single { SkipSourceRepository(get()) }
     single { OpenCodeClient(get(), get()) }
     single { GroqClient(get(), get()) }
     single { OpenAiClient(get(), get(), get()) }

@@ -182,6 +182,7 @@ object NetworkStreamingScreen : Screen {
     var showAddMediaDialog by remember { mutableStateOf(false) }
     var editingConnection by remember { mutableStateOf<NetworkConnection?>(null) }
     var showTorrentPicker by remember { mutableStateOf(false) }
+    var showEpisodeRename by remember { mutableStateOf(false) }
     val navigationBarHeight =
       app.infinity.mpvz.ui.browser.LocalNavigationBarHeight.current
         .takeIf { it > 0.dp }
@@ -427,6 +428,19 @@ object NetworkStreamingScreen : Screen {
                 onInvertSelection = null,
                 onDeselectAll = null,
                 additionalActions = {
+                  if (pagerState.currentPage == NetworkTab.MEDIA.ordinal) {
+                    IconButton(
+                      onClick = { showEpisodeRename = true },
+                      modifier = Modifier.padding(horizontal = 2.dp),
+                    ) {
+                      Icon(
+                        imageVector = Icons.RoundedFilled.DriveFileRenameOutline,
+                        contentDescription = "Rename episodes",
+                        modifier = Modifier.size(24.dp),
+                        tint = MaterialTheme.colorScheme.onSurface,
+                      )
+                    }
+                  }
                   IconButton(
                     onClick = { backstack.add(app.infinity.mpvz.ui.downloads.DownloadsScreen) },
                     modifier = Modifier.padding(horizontal = 2.dp),
@@ -758,7 +772,13 @@ object NetworkStreamingScreen : Screen {
           },
           onRetry = torrentPickerViewModel::retry,
           onSelect = torrentPickerViewModel::select,
+          isDownloadable = { false },
+          onDownload = {},
         )
+      }
+
+      if (showEpisodeRename) {
+        EpisodeRenameDialog(onDismiss = { showEpisodeRename = false })
       }
     }
   }

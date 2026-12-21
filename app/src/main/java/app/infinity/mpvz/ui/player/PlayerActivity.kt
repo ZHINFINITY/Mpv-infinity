@@ -3641,6 +3641,10 @@ class PlayerActivity :
 
   override fun currentMediaLookupHint(): String? = currentPlayableUri ?: intent?.dataString
 
+  override fun currentOriginalSourceUrl(): String? =
+    PlaybackSession.queue.value.currentItem?.originalUri?.takeIf { it.isNotBlank() }
+      ?: currentMediaLookupHint()
+
   override fun currentPlayerLookupHints(): PlayerLookupHints =
     PlayerLookupHints(
       canonicalTitle = intent?.getStringExtra("introdb_title"),
@@ -9806,7 +9810,7 @@ class PlayerActivity :
     // callback change visibility or playback state after this load has started.
     engineHandoffJob?.cancel()
     engineHandoffJob = null
-    val restoreSavedPosition = playerPreferences.savePositionOnQuit.get()
+    val savePositionOnQuit = playerPreferences.savePositionOnQuit.get()
     val looksLikeWebSource = sequenceOf(item.originalUri, item.playableUri).any(YtdlpManager::requiresYtdlp)
     val shouldProbeRadio =
       (PlaybackSession.queue.value.isM3u || isM3uPlaylist ||
@@ -9891,6 +9895,12 @@ class PlayerActivity :
       }
     val (savedPlaybackState, radioMimeType, ytdlpReady) = preflight
     if (!ytdlpReady) throw IllegalStateException("yt-dlp could not be prepared for web playback")
+    // Only hold the load paused for a position restore when there is an actual saved position to
+    // restore. A first-time torrent (or any first-time open) has nothing to restore, so MPV must
+    // start unpaused and begin buffering immediately instead of waiting for a manual play tap.
+    val restoreSavedPosition =
+      positionRestoreOverride != null ||
+        (playerPreferences.savePositionOnQuit.get() && (savedPlaybackState?.lastPosition ?: 0L) != 0L)
     // Give mpv the resume point as a load-local option so the demuxer starts there instead of
     // decoding at zero and visibly seeking only after FILE_LOADED.
     val candidateInitialPositionSeconds =

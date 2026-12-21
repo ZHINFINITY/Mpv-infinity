@@ -108,7 +108,7 @@ private fun TorrentReadyScreen(
 
   Surface(
     modifier = Modifier.fillMaxSize(),
-    color = MaterialTheme.colorScheme.surface,
+    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
   ) {
     Box(modifier = Modifier.fillMaxSize()) {
       val backdropUrl = artwork.backdropUrl
@@ -629,7 +629,7 @@ fun TorrentLoadingScreen(onBack: () -> Unit) {
   BackHandler { onBack() }
   Surface(
     modifier = Modifier.fillMaxSize(),
-    color = MaterialTheme.colorScheme.surface,
+    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
   ) {
     Column(
       modifier =
@@ -670,7 +670,7 @@ private fun TorrentErrorScreen(
   BackHandler { onBack() }
   Surface(
     modifier = Modifier.fillMaxSize(),
-    color = MaterialTheme.colorScheme.surface,
+    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
   ) {
     Column(
       modifier =

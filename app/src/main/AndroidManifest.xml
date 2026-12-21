@@ -395,7 +395,7 @@
             android:name=".ui.torrent.TorrentSelectionActivity"
             android:exported="true"
             android:grantUriPermissions="true"
-            android:theme="@style/Theme.mpvinfinity">
+            android:theme="@style/Theme.mpvinfinity.QuickDownload">
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
 

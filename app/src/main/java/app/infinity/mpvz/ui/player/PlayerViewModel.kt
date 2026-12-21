@@ -59,6 +59,7 @@ import app.infinity.mpvz.preferences.SubtitlesPreferences
 import app.infinity.mpvz.repository.IntroDbLookupOutcome
 import app.infinity.mpvz.repository.IntroDbLookupRequest
 import app.infinity.mpvz.repository.IntroDbRepository
+import app.infinity.mpvz.repository.SkipSourceRepository
 import app.infinity.mpvz.repository.ai.EmbeddedSubtitleTranslator
 import app.infinity.mpvz.repository.ai.SubtitleGenerationService
 import app.infinity.mpvz.repository.ai.SubtitleTranslator
@@ -273,6 +274,7 @@ class PlayerViewModel(
   private val wyzieRepository: WyzieSearchRepository by inject()
   private val onlineSubtitleOrchestrator: OnlineSubtitleOrchestrator by inject()
   private val introDbRepository: IntroDbRepository by inject()
+  private val skipSourceRepository: SkipSourceRepository by inject()
   val syncplayManager: app.infinity.mpvz.domain.syncplay.SyncplayManager by inject()
   private val lyricsRepository: app.infinity.mpvz.repository.lyrics.LyricsRepository by inject()
   private val lyricsTranslationService: app.infinity.mpvz.data.lyrics.LyricsTranslationService by inject()
@@ -404,6 +406,8 @@ class PlayerViewModel(
   private val skippedSegments = mutableSetOf<SkipSegment>()
   private var chapterDerivedSegments: List<SkipSegment> = emptyList()
   private var introDbSegments: List<app.infinity.mpvz.repository.IntroDbSegment> = emptyList()
+  private var extraProviderSegments: List<SkipSegment> = emptyList()
+  private var extraSkipLookupJob: Job? = null
   private var introDbSourceKey: String = IntroSegmentProvider.INTRO_DB.sourceKey
   private var introLookupJob: Job? = null
   private val introKeywordPatterns =
@@ -4652,6 +4656,8 @@ class PlayerViewModel(
       skippedSegments.clear()
       chapterDerivedSegments = emptyList()
       introDbSegments = emptyList()
+      extraSkipLookupJob?.cancel()
+      extraProviderSegments = emptyList()
       _skipSegments.value = emptyList()
       skipSegmentsSnapshot = emptyList()
       _currentSkippableSegment.value = null
@@ -4666,6 +4672,7 @@ class PlayerViewModel(
           )
         }
       lookupIntroSegments(mediaTitle)
+      lookupExtraSkipSegments()
       refreshChapterDerivedSegments(chapters.value)
 
       // Reset Video Pan
@@ -4707,6 +4714,7 @@ class PlayerViewModel(
         SkipSegmentType.OUTRO -> playerPreferences.autoSkipOutro.get()
         SkipSegmentType.CREDITS -> playerPreferences.autoSkipOutro.get()
         SkipSegmentType.PREVIEW -> playerPreferences.autoSkipOutro.get()
+        SkipSegmentType.SPONSOR -> playerPreferences.autoSkipIntro.get()
       }
     if (!autoSkipEnabled) return
 
@@ -4744,9 +4752,43 @@ class PlayerViewModel(
   }
 
   private fun mergeSkipSegments() {
-    val merged = SkipMarkerResolver.merge(resolveIntroDbSegments() + chapterDerivedSegments)
+    val durationSec = currentDurationSeconds()
+    val extraResolved =
+      if (durationSec > 0) {
+        extraProviderSegments.mapNotNull { segment ->
+          val end = minOf(segment.endSeconds, durationSec)
+          if (end > segment.startSeconds) segment.copy(endSeconds = end) else null
+        }
+      } else {
+        extraProviderSegments
+      }
+    val merged = SkipMarkerResolver.merge(resolveIntroDbSegments() + extraResolved + chapterDerivedSegments)
     skipSegmentsSnapshot = merged
     _skipSegments.value = merged
+  }
+
+  private fun lookupExtraSkipSegments() {
+    extraSkipLookupJob?.cancel()
+    val originalUrl = hostOrNull?.currentOriginalSourceUrl()?.takeIf { it.isNotBlank() }
+    val playableUrl = hostOrNull?.currentMediaLookupHint()?.takeIf { it.isNotBlank() }
+    val videoId = originalUrl?.let(ExtraSkipParsers::youtubeVideoId)
+    val jellyfinUrl =
+      listOfNotNull(originalUrl, playableUrl).firstOrNull { ExtraSkipParsers.jellyfinSkipTarget(it) != null }
+    if (videoId == null && jellyfinUrl == null) return
+    extraSkipLookupJob =
+      viewModelScope.launch {
+        val fetched = buildList {
+          if (videoId != null) {
+            addAll(runCatching { skipSourceRepository.fetchSponsorBlock(videoId) }.getOrDefault(emptyList()))
+          }
+          if (jellyfinUrl != null) {
+            addAll(runCatching { skipSourceRepository.fetchJellyfinIntroSkipper(jellyfinUrl) }.getOrDefault(emptyList()))
+          }
+        }
+        if (fetched.isEmpty()) return@launch
+        extraProviderSegments = fetched
+        mergeSkipSegments()
+      }
   }
 
   private fun currentDurationSeconds(): Double =
@@ -4912,6 +4954,7 @@ class PlayerViewModel(
     if (durationSec <= 0) return
     pendingIntroLookupTitle = null
     lookupIntroSegments(pendingTitle)
+    if (extraProviderSegments.isEmpty()) lookupExtraSkipSegments() else mergeSkipSegments()
   }
 
   private fun buildIntroMarkerCacheKey(request: IntroDbLookupRequest): String =
@@ -7564,6 +7607,12 @@ class PlayerViewModel(
     // Skip M3U/M3U8 files
     val uriString = resolvedUri.toString().lowercase()
     if (uriString.contains(".m3u8") || uriString.contains(".m3u")) {
+      return "" to ""
+    }
+
+    // Magnet and raw torrent sources have no retrievable metadata; probing them blocks for the
+    // metadata timeout before failing ("could not access magnet:...").
+    if (scheme == "magnet" || uriString.startsWith("magnet:") || uriString.endsWith(".torrent")) {
       return "" to ""
     }
 
