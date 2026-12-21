@@ -74,8 +74,6 @@
   <string name="pref_nav_playlists_summary">إظهار أو إخفاء قوائم التشغيل في شريط التنقل السفلي</string>
   <string name="pref_nav_network_title">إظهار علامة تبويب الشبكة</string>
   <string name="pref_nav_network_summary">إظهار أو إخفاء الشبكة في شريط التنقل السفلي</string>
-  <string name="pref_nav_streams_title">إظهار تبويب البثوث</string>
-  <string name="pref_nav_streams_summary">إظهار البثوث أو إخفاؤها في شريط التنقل السفلي</string>
   <string name="pref_nav_jellyfin_title">إظهار علامة تبويب Jellyfin</string>
   <string name="pref_nav_jellyfin_summary">إظهار أو إخفاء Jellyfin في شريط التنقل السفلي</string>
   <string name="pref_nav_jellyfin_auto_title">إظهار تبويب Jellyfin تلقائيًا بعد الاتصال</string>
@@ -1336,7 +1334,6 @@
   <string name="ui_recents">الأخيرة</string>
   <string name="ui_playlists">قوائم التشغيل</string>
   <string name="ui_network">الشبكة</string>
-  <string name="ui_streams">البثوث</string>
   <string name="ui_pinned_folder">مجلد مثبّت</string>
   <string name="ui_folder">مجلد</string>
   <string name="ui_connect_automatically_on_app_launch">الاتصال تلقائيًا عند تشغيل التطبيق</string>

@@ -74,8 +74,6 @@
   <string name="pref_nav_playlists_summary">नीचे की नेविगेशन बार में प्लेलिस्ट दिखाएं या छुपाएं</string>
   <string name="pref_nav_network_title">नेटवर्क टैब दिखाएं</string>
   <string name="pref_nav_network_summary">नीचे की नेविगेशन बार में नेटवर्क दिखाएं या छुपाएं</string>
-  <string name="pref_nav_streams_title">Streams टैब दिखाएँ</string>
-  <string name="pref_nav_streams_summary">नीचे के नेविगेशन बार में Streams दिखाएँ या छिपाएँ</string>
   <string name="pref_nav_jellyfin_title">Jellyfin टैब दिखाएं</string>
   <string name="pref_nav_jellyfin_summary">निचले नेविगेशन बार में Jellyfin दिखाएं या छुपाएं</string>
   <string name="pref_nav_jellyfin_auto_title">कनेक्ट होने के बाद Jellyfin टैब अपने-आप दिखाएँ</string>
@@ -1324,7 +1322,6 @@
   <string name="ui_recents">रीसेंट्स</string>
   <string name="ui_playlists">प्लेलिस्ट</string>
   <string name="ui_network">नेटवर्क</string>
-  <string name="ui_streams">Streams</string>
   <string name="ui_pinned_folder">पिन किया फोल्डर</string>
   <string name="ui_folder">फोल्डर</string>
   <string name="ui_connect_automatically_on_app_launch">ऐप शुरू होने पर अपने आप कनेक्ट करें</string>

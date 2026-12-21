@@ -74,8 +74,6 @@
   <string name="pref_nav_playlists_summary">Tampilkan atau sembunyikan Daftar Putar di bilah navigasi bawah</string>
   <string name="pref_nav_network_title">Tampilkan tab Jaringan</string>
   <string name="pref_nav_network_summary">Tampilkan atau sembunyikan Jaringan di bilah navigasi bawah</string>
-  <string name="pref_nav_streams_title">Tampilkan tab Streams</string>
-  <string name="pref_nav_streams_summary">Tampilkan atau sembunyikan Streams di bilah navigasi bawah</string>
   <string name="pref_nav_jellyfin_title">Tampilkan tab Jellyfin</string>
   <string name="pref_nav_jellyfin_summary">Tampilkan atau sembunyikan Jellyfin di bilah navigasi bawah</string>
   <string name="pref_nav_jellyfin_auto_title">Tampilkan tab Jellyfin secara otomatis setelah terhubung</string>
@@ -1324,7 +1322,6 @@
   <string name="ui_recents">Terbaru</string>
   <string name="ui_playlists">Daftar Putar</string>
   <string name="ui_network">Jaringan</string>
-  <string name="ui_streams">Streams</string>
   <string name="ui_pinned_folder">Folder yang disematkan</string>
   <string name="ui_folder">Map</string>
   <string name="ui_connect_automatically_on_app_launch">Terhubung secara otomatis saat peluncuran aplikasi</string>

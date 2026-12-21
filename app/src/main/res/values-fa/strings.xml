@@ -74,8 +74,6 @@
   <string name="pref_nav_playlists_summary">نمایش یا پنهان کردن پلی‌لیست‌ها در نوار ناوبری پایین</string>
   <string name="pref_nav_network_title">نمایش برگه شبکه</string>
   <string name="pref_nav_network_summary">نمایش یا پنهان کردن شبکه در نوار ناوبری پایین</string>
-  <string name="pref_nav_streams_title">Show Streams tab</string>
-  <string name="pref_nav_streams_summary">نمایش یا پنهان کردن جریان در نوار ناوبری پایین</string>
   <string name="pref_nav_jellyfin_title">نمایش ShowJellyfintab</string>
   <string name="pref_nav_jellyfin_summary">نمایش یا پنهان کردنJellyfinدر نوار ناوبری پایین</string>
   <string name="pref_nav_jellyfin_auto_title">نمایش خودکارJellyfinتب بعد از اتصال</string>
@@ -1324,7 +1322,6 @@
   <string name="ui_recents">اخیر</string>
   <string name="ui_playlists">پلی‌لیست‌ها</string>
   <string name="ui_network">شبکه</string>
-  <string name="ui_streams">جریان ها</string>
   <string name="ui_pinned_folder">پوشه سنجاق‌شده</string>
   <string name="ui_folder">پوشه</string>
   <string name="ui_connect_automatically_on_app_launch">اتصال به طور خودکار در راه اندازی برنامه</string>
