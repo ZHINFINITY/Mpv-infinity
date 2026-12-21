@@ -82,6 +82,8 @@ interface PlayerHost {
 
   fun nativePlaybackSpeed(): Float = 1f
 
+  fun nativeAudioSessionId(): Int = 0
+
   fun nativePauseUnpause() {}
 
   fun nativePause() {}
