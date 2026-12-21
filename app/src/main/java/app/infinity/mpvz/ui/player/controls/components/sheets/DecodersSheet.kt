@@ -11,9 +11,12 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.ScrollableTabRow
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -36,6 +39,8 @@ fun DecodersSheet(
   selectedEngine: PlaybackEngineMode = PlaybackEngineMode.MPV,
   activeEngine: PlaybackEngineMode = selectedEngine,
   onSelectEngine: (PlaybackEngineMode) -> Unit = {},
+  engineOverrideActive: Boolean = false,
+  onResetEngine: () -> Unit = {},
   onDismissRequest: () -> Unit,
 ) {
   val gpuApi by PlaybackSession.propString["gpu-api"].collectAsState()
@@ -65,6 +70,14 @@ fun DecodersSheet(
             onClick = { onSelectEngine(engine) },
             text = { Text(engine.title) },
           )
+        }
+      }
+      if (engineOverrideActive) {
+        TextButton(
+          onClick = onResetEngine,
+          modifier = Modifier.align(Alignment.End),
+        ) {
+          Text(stringResource(R.string.generic_reset))
         }
       }
       LazyColumn {

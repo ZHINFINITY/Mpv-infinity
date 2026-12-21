@@ -2959,9 +2959,22 @@ class PlayerActivity :
     return if (LocalHdrProbe.isHdr(this, uri)) item.copy(hdrMetadata = true) else item
   }
 
+  private fun engineOverrideMediaId(): String =
+    if (isNativeEngineActive()) activeSaveMediaIdentifier
+    else PlaybackSession.queue.value.currentItem?.stableId ?: activeSaveMediaIdentifier
+
+  fun hasManualEngineOverrideForCurrentVideo(): Boolean {
+    val mediaId = engineOverrideMediaId()
+    return mediaId.isNotBlank() && manualEngineOverride?.first == mediaId
+  }
+
+  fun resetEngineOverrideForCurrentVideo() {
+    manualEngineOverride = null
+    engineSelectionRequests.tryEmit(decoderPreferences.playbackEngine.get())
+  }
+
   fun currentEngineSelectionForControls(): PlaybackEngineMode {
-    val mediaId = if (isNativeEngineActive()) activeSaveMediaIdentifier
-      else PlaybackSession.queue.value.currentItem?.stableId ?: activeSaveMediaIdentifier
+    val mediaId = engineOverrideMediaId()
     return manualEngineOverride
       ?.takeIf { it.first == mediaId }
       ?.second
