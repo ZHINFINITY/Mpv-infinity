@@ -1874,9 +1874,12 @@ class NativeMedia3Engine internal constructor(
     scannedChaptersPath = null
     // Media3 does not expose Matroska `Chapters`; scan the source directly so the Native engine gets
     // the same chapter-based intro/outro markers MPV derives from `chapter-list`. Local files are
-    // scanned by offset; content URIs (MediaStore/document provider) get a bounded prefix read.
-    if (uri.scheme == "file" || uri.scheme == "content") {
-      val cacheKey = uri.toString()
+    // scanned by offset; content URIs use a seekable descriptor when available and otherwise fall
+    // back to a bounded prefix read.
+    // Use the normalized mediaUri: a bare filesystem path has no scheme on `uri`, so checking
+    // `uri.scheme` silently skipped scanning every local file opened by path.
+    if (mediaUri.scheme == "file" || mediaUri.scheme == "content") {
+      val cacheKey = mediaUri.toString()
       // Monotonic token so a scan started for an older source can never publish after a reset or
       // a newer play (the swap path also clears scannedChapters without touching preparationUri).
       val scanGeneration = ++chapterScanGeneration
@@ -1884,24 +1887,13 @@ class NativeMedia3Engine internal constructor(
       val scanThread =
         Thread({
         val entries =
-          when (uri.scheme) {
+          when (mediaUri.scheme) {
             "file" ->
               if (Thread.currentThread().isInterrupted || scanGeneration != chapterScanGeneration) null
               else mediaUri.path?.takeIf { it.isNotBlank() }?.let { MkvChapterIndex.scan(it) }
             "content" ->
-              runCatching {
-                appContext.contentResolver.openInputStream(uri)?.use { input ->
-                  val buffer = ByteArray(MkvChapterIndex.CONTENT_SCAN_LIMIT.toInt())
-                  var filled = 0
-                  while (filled < buffer.size) {
-                    if (Thread.currentThread().isInterrupted || scanGeneration != chapterScanGeneration) return@Thread
-                    val n = input.read(buffer, filled, buffer.size - filled)
-                    if (n <= 0) break
-                    filled += n
-                  }
-                  MkvChapterIndex.scanContent(buffer.copyOf(filled))
-                }
-              }.getOrNull()
+              if (Thread.currentThread().isInterrupted || scanGeneration != chapterScanGeneration) null
+              else scanContentChapters(mediaUri, scanGeneration)
             else -> null
           }
         if (Thread.currentThread().isInterrupted || scanGeneration != chapterScanGeneration) return@Thread
@@ -2465,6 +2457,30 @@ class NativeMedia3Engine internal constructor(
 
   private fun isPreparedSourceLocal(): Boolean =
     preparationUri?.toString()?.let { shouldBypassNativeReadCache(it) } == true
+
+  private fun scanContentChapters(uri: Uri, scanGeneration: Int): List<MkvChapterEntry>? {
+    val seekable =
+      runCatching {
+        appContext.contentResolver.openFileDescriptor(uri, "r")?.use { descriptor ->
+          MkvChapterIndex.scan(descriptor.fileDescriptor)
+        }
+      }.getOrNull()
+    if (seekable != null) return seekable
+    if (Thread.currentThread().isInterrupted || scanGeneration != chapterScanGeneration) return null
+    return runCatching {
+      appContext.contentResolver.openInputStream(uri)?.use { input ->
+        val buffer = ByteArray(MkvChapterIndex.CONTENT_SCAN_LIMIT.toInt())
+        var filled = 0
+        while (filled < buffer.size) {
+          if (Thread.currentThread().isInterrupted || scanGeneration != chapterScanGeneration) return null
+          val n = input.read(buffer, filled, buffer.size - filled)
+          if (n <= 0) break
+          filled += n
+        }
+        MkvChapterIndex.scanContent(buffer.copyOf(filled))
+      }
+    }.getOrNull()
+  }
 
   private fun publishSnapshot() {
     val groups = player.currentTracks.groups

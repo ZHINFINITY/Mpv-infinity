@@ -30,6 +30,7 @@ class EpisodeRenamePolicyTest {
     assertEquals("Show Name - S01E03.mkv", EpisodeRenamePolicy.parse("Show Name Season 1 Episode 3.mkv"))
     assertEquals("Show Name - S01E12.mkv", EpisodeRenamePolicy.parse("Show.Name.EP12.1080p.mkv"))
     assertEquals("Show Name - S01E01-E02.mkv", EpisodeRenamePolicy.parse("[Group] Show Name - S01E01-E02 [1080p].mkv"))
+    assertEquals("Show Name - S01E03.mkv", EpisodeRenamePolicy.parse("{Dual Audio} [Group] Show Name - S01E03.mkv"))
   }
 
   @Test

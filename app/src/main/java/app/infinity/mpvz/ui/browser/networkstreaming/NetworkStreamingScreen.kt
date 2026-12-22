@@ -24,6 +24,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
@@ -87,6 +89,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -512,11 +515,16 @@ object NetworkStreamingScreen : Screen {
         }
       },
     ) { padding ->
+      val layoutDirection = LocalLayoutDirection.current
       Box(
         modifier =
           Modifier
             .fillMaxSize()
-            .padding(padding),
+            .padding(
+              start = padding.calculateStartPadding(layoutDirection),
+              top = padding.calculateTopPadding(),
+              end = padding.calculateEndPadding(layoutDirection),
+            ),
       ) {
         HorizontalPager(
           state = pagerState,

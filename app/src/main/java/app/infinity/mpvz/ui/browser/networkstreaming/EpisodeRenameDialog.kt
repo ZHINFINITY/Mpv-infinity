@@ -9,7 +9,6 @@ package app.infinity.mpvz.ui.browser.networkstreaming
 import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -33,6 +32,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.documentfile.provider.DocumentFile
+import app.infinity.mpvz.utils.media.OpenDocumentTreeContract
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
@@ -162,10 +162,12 @@ fun EpisodeRenameDialog(
   }
 
   val folderPicker =
-    rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+    rememberLauncherForActivityResult(OpenDocumentTreeContract()) { uri ->
       if (uri != null) {
         selectedUri = uri
         scan(uri)
+      } else {
+        status = "No folder selected"
       }
     }
 

@@ -7,6 +7,7 @@
 
 package app.infinity.mpvz.utils.media
 
+import android.app.Activity
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
@@ -1116,5 +1117,5 @@ class OpenDocumentTreeContract : ActivityResultContract<Uri?, Uri?>() {
   override fun parseResult(
     resultCode: Int,
     intent: Intent?,
-  ): Uri? = intent?.data
+  ): Uri? = if (resultCode == Activity.RESULT_OK) intent?.data else null
 }

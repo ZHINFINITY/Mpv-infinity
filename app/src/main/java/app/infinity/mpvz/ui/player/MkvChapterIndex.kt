@@ -7,7 +7,10 @@
 package app.infinity.mpvz.ui.player
 
 import java.io.File
+import java.io.FileDescriptor
+import java.io.FileInputStream
 import java.io.RandomAccessFile
+import java.nio.ByteBuffer
 import java.util.concurrent.ConcurrentHashMap
 
 internal data class MkvChapterEntry(val title: String, val startSeconds: Float)
@@ -282,6 +285,36 @@ internal object MkvChapterIndex {
   }
 
   fun scanContent(prefix: ByteArray): List<MkvChapterEntry> = MkvChapterParser.parse(BufferSource(prefix))
+
+  /**
+   * Scans a seekable content file descriptor so chapters after the first clusters are still found.
+   * Returns null when the descriptor cannot seek (for example a pipe-backed document provider) so
+   * callers can fall back to [scanContent] with a bounded prefix.
+   */
+  fun scan(descriptor: FileDescriptor): List<MkvChapterEntry>? {
+    val channel = FileInputStream(descriptor).channel
+    val length = runCatching { channel.size() }.getOrNull()?.takeIf { it > 0L } ?: return null
+    runCatching { channel.read(ByteBuffer.allocate(1), 0L) }.getOrElse { return null }
+    val source =
+      object : MkvByteSource {
+        override val length: Long = length
+
+        override fun read(offset: Long, size: Int): ByteArray {
+          if (offset < 0 || offset >= length || size <= 0) return ByteArray(0)
+          val count = minOf(size.toLong(), length - offset).toInt()
+          val buffer = ByteArray(count)
+          val target = ByteBuffer.wrap(buffer)
+          var total = 0
+          while (target.hasRemaining()) {
+            val chunk = synchronized(channel) { channel.read(target, offset + total) }
+            if (chunk <= 0) break
+            total += chunk
+          }
+          return if (total == count) buffer else buffer.copyOf(total)
+        }
+      }
+    return runCatching { MkvChapterParser.parse(source) }.getOrNull()
+  }
 
   fun scan(path: String): List<MkvChapterEntry> {
     val file = File(path)
