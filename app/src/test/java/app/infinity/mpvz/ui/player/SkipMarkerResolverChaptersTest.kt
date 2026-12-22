@@ -142,6 +142,57 @@ class SkipMarkerResolverChaptersTest {
   }
 
   @Test
+  fun gatesApiFallbackChaptersEvenWhenEmbeddedChaptersAppear() {
+    val api = listOf(ChapterSkipMarker("Intro", 10.0), ChapterSkipMarker("Outro", 1300.0))
+    val sources =
+      SkipMarkerResolver.selectChapterSources(
+        embeddedChapters = listOf(ChapterSkipMarker("Chapter 1", 0.0)),
+        displayedChapters = api,
+        apiChapters = api,
+        apiMarkersAllowed = false,
+      )
+    assertEquals(emptyList<List<ChapterSkipMarker>>(), sources)
+  }
+
+  @Test
+  fun resolvesEachChapterSourceAgainstItsOwnBoundaries() {
+    val embedded =
+      listOf(
+        ChapterSkipMarker("Chapter 1", 0.0),
+        ChapterSkipMarker("Intro", 10.0),
+        ChapterSkipMarker("Chapter 2", 60.0),
+      )
+    val api =
+      listOf(
+        ChapterSkipMarker("Chapter 1", 0.0),
+        ChapterSkipMarker("Intro", 10.0),
+        ChapterSkipMarker("Chapter A", 40.0),
+        ChapterSkipMarker("Chapter 2", 60.0),
+      )
+    val sources =
+      SkipMarkerResolver.selectChapterSources(
+        embeddedChapters = embedded,
+        displayedChapters = embedded,
+        apiChapters = api,
+        apiMarkersAllowed = true,
+      )
+    assertEquals(2, sources.size)
+    val derived =
+      SkipMarkerResolver.mergeChapterSources(
+        sources.flatMap { source ->
+          SkipMarkerResolver.resolveChapters(
+            chapters = source,
+            durationSeconds = 200.0,
+            classify = { title -> if (title == "Intro") SkipSegmentType.INTRO else null },
+          )
+        },
+      )
+    assertEquals(1, derived.size)
+    assertEquals(10.0, derived.single().startSeconds, 0.001)
+    assertEquals(60.0, derived.single().endSeconds, 0.001)
+  }
+
+  @Test
   fun keepsNonOverlappingChapterMarkerOfSameType() {
     val provider = listOf(SkipSegment(SkipSegmentType.INTRO, 10.0, 80.0, "intro-skipper"))
     val chapters = listOf(SkipSegment(SkipSegmentType.INTRO, 90.0, 120.0, "chapter"))

@@ -5310,24 +5310,28 @@ class PlayerViewModel(
       }
     fun List<dev.vivvvek.seeker.Segment>.toMarkers(): List<ChapterSkipMarker> =
       map { ChapterSkipMarker(it.name, it.start.toDouble()) }
-    val combinedChapters =
-      SkipMarkerResolver.selectChapterMarkers(
+    val chapterSources =
+      SkipMarkerResolver.selectChapterSources(
         embeddedChapters = embeddedChapters.toMarkers(),
         displayedChapters = chapters.toMarkers(),
         apiChapters = jellyfinChapters.value.toMarkers(),
         apiMarkersAllowed = apiChapterMarkersAllowed,
       )
-    if (durationSec <= 0.0 || combinedChapters.isEmpty()) {
+    if (durationSec <= 0.0 || chapterSources.isEmpty()) {
       chapterDerivedSegments = emptyList()
       mergeSkipSegments()
       return
     }
 
     val derived =
-      SkipMarkerResolver.resolveChapters(
-        chapters = combinedChapters,
-        durationSeconds = durationSec,
-        classify = ::chapterTitleToType,
+      SkipMarkerResolver.mergeChapterSources(
+        chapterSources.flatMap { source ->
+          SkipMarkerResolver.resolveChapters(
+            chapters = source,
+            durationSeconds = durationSec,
+            classify = ::chapterTitleToType,
+          )
+        },
       )
 
     chapterDerivedSegments = derived
@@ -6136,10 +6140,14 @@ class PlayerViewModel(
       return
     }
     viewModelScope.launch(Dispatchers.IO) {
+      val fractionalDuration =
+        _preciseDuration.value.toDouble().takeIf { it.isFinite() && it > 0.0 }
+          ?: PlaybackSession.getPropertyDouble("duration")?.takeIf { it.isFinite() && it > 0.0 }
       val maxDuration =
-        (PlaybackSession.getPropertyInt("duration")?.toDouble()
+        (fractionalDuration
+          ?: PlaybackSession.getPropertyInt("duration")?.toDouble()
           ?: duration?.toDouble()
-          ?: _preciseDuration.value.toDouble())
+          ?: 0.0)
           .coerceAtLeast(0.0)
       var clampedPosition =
         if (maxDuration > 0.0) position.coerceIn(0.0, maxDuration) else position.coerceAtLeast(0.0)

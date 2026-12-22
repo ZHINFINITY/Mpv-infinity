@@ -187,15 +187,30 @@ internal object SkipMarkerResolver {
     displayedChapters: List<ChapterSkipMarker>,
     apiChapters: List<ChapterSkipMarker>,
     apiMarkersAllowed: Boolean,
-  ): List<ChapterSkipMarker> {
+  ): List<ChapterSkipMarker> =
+    selectChapterSources(embeddedChapters, displayedChapters, apiChapters, apiMarkersAllowed).flatten().distinct()
+
+  /**
+   * Returns chapter sources that must be resolved separately, so each source's chapters bound its
+   * own skip intervals instead of another source's chapter start cutting an interval short.
+   */
+  fun selectChapterSources(
+    embeddedChapters: List<ChapterSkipMarker>,
+    displayedChapters: List<ChapterSkipMarker>,
+    apiChapters: List<ChapterSkipMarker>,
+    apiMarkersAllowed: Boolean,
+  ): List<List<ChapterSkipMarker>> {
     val activeApiChapters = if (apiMarkersAllowed) apiChapters else emptyList()
-    val selected =
+    val displayedActive =
+      if (apiMarkersAllowed || displayedChapters != apiChapters) displayedChapters else emptyList()
+    val displaySource =
       when {
-        embeddedChapters.isNotEmpty() -> displayedChapters + activeApiChapters
-        displayedChapters.isNotEmpty() && displayedChapters != apiChapters -> displayedChapters + activeApiChapters
-        else -> activeApiChapters
+        embeddedChapters.isNotEmpty() -> displayedActive.distinct()
+        displayedChapters.isNotEmpty() && displayedChapters != apiChapters -> displayedChapters.distinct()
+        else -> emptyList()
       }
-    return selected.distinct()
+    val apiSource = activeApiChapters.distinct().takeIf { it != displaySource }.orEmpty()
+    return listOf(displaySource, apiSource).filter { it.isNotEmpty() }
   }
 
   fun preferProviderOverChapters(
@@ -232,6 +247,34 @@ internal object SkipMarkerResolver {
         if (!duplicate) merged += candidate
       }
     return merged
+  }
+
+  /** Coalesces overlapping same-type segments produced by separate chapter sources. */
+  fun mergeChapterSources(segments: Iterable<SkipSegment>): List<SkipSegment> {
+    val result = mutableListOf<SkipSegment>()
+    for (segment in merge(segments)) {
+      val overlappingIndex =
+        result.indexOfFirst { existing ->
+          existing.type == segment.type &&
+            existing.startSeconds < segment.endSeconds &&
+            segment.startSeconds < existing.endSeconds
+        }
+      if (overlappingIndex >= 0) {
+        val existing = result[overlappingIndex]
+        result[overlappingIndex] =
+          existing.copy(
+            startSeconds = minOf(existing.startSeconds, segment.startSeconds),
+            endSeconds = maxOf(existing.endSeconds, segment.endSeconds),
+          )
+      } else {
+        result += segment
+      }
+    }
+    return result.sortedWith(
+      compareBy<SkipSegment>(SkipSegment::startSeconds)
+        .thenBy(SkipSegment::endSeconds)
+        .thenBy { it.type.ordinal },
+    )
   }
 
   /** Avoids seeking to mpv's exact EOF while still allowing a final marker to be skipped. */
