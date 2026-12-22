@@ -7,6 +7,7 @@
 
 package app.infinity.mpvz.ui.player
 
+import android.os.Build
 import androidx.media3.common.Effect
 import androidx.media3.effect.Brightness
 import androidx.media3.effect.Contrast
@@ -95,6 +96,26 @@ object NativeVideoFilterPolicy {
     if (config.isIdentity()) return effectsPipelineInitialized
     return effectsPipelineInitialized || playerIsIdle
   }
+
+  /**
+   * Returns true when a confirmed SDR stream on Android API < 31 (where View `RenderEffect`
+   * fallback is unavailable) needs a one-shot `stop() -> setVideoEffects() -> prepare()` cycle to
+   * initialize Media3's GL effects pipeline without ever touching it on unknown or HDR streams.
+   */
+  fun shouldReinitializeForLegacySdrEffects(
+    config: NativeVideoFilterConfig,
+    hasFlowSink: Boolean,
+    requiresHdrPassthrough: Boolean,
+    effectsPipelineInitialized: Boolean,
+    playerIsIdle: Boolean,
+    sdkInt: Int = Build.VERSION.SDK_INT,
+  ): Boolean =
+    sdkInt < Build.VERSION_CODES.S &&
+      !hasFlowSink &&
+      !requiresHdrPassthrough &&
+      !config.isIdentity() &&
+      !effectsPipelineInitialized &&
+      !playerIsIdle
 
   /**
    * Builds the ordered list of Media3 [Effect]s for [config]. Returns an empty list for the
