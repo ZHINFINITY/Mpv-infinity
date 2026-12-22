@@ -18,6 +18,7 @@ import java.util.Locale
  */
 object BatchRenamePolicy {
   const val PLACEHOLDER_BASE = "[New Base Name]"
+  private const val MAX_STEM_ATTEMPTS = 10_000
 
   enum class Kind { VIDEO, SUBTITLE }
 
@@ -131,13 +132,23 @@ object BatchRenamePolicy {
       val number = index + 1
       val numberedStem = "${pad(number, width)} - $base"
       val videoExt = extension(video.fileName)
-      val matchedSubtitles = subtitlesByVideoKey[video.key].orEmpty()
+      // Distinct suffix+extension pairs keep every target in the group unique for any stem.
+      // Ambiguous sidecars whose normalized target duplicates another (or the video itself) are
+      // excluded instead of retrying the shared stem endlessly.
+      val seenTargetSuffixes = mutableSetOf(extensionPart(videoExt).lowercase(Locale.ROOT))
+      val matchedSubtitles =
+        subtitlesByVideoKey[video.key].orEmpty().filter { (subtitle, suffix) ->
+          val normalized =
+            (suffix + extensionPart(extension(subtitle.fileName))).lowercase(Locale.ROOT)
+          normalized.isNotEmpty() && seenTargetSuffixes.add(normalized)
+        }
       val originals = listOf(video.fileName) + matchedSubtitles.map { it.first.fileName }
       val dirReserved = reserved(video.directory)
 
       var stem = numberedStem
       var counter = 1
-      while (true) {
+      var allocated = false
+      while (counter <= MAX_STEM_ATTEMPTS) {
         stem = if (counter == 1) numberedStem else "$numberedStem ($counter)"
         val candidates =
           listOf(stem + extensionPart(videoExt)) +
@@ -154,10 +165,12 @@ object BatchRenamePolicy {
           }
         if (!hasDuplicates && !hasConflict) {
           lowerKeys.forEach { dirReserved.add(it) }
+          allocated = true
           break
         }
         counter++
       }
+      if (!allocated) return@forEachIndexed
 
       val videoNewName = stem + extensionPart(videoExt)
       videoRows.add(

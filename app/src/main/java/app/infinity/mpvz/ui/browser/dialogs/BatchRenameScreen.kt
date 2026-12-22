@@ -61,6 +61,8 @@ import app.infinity.mpvz.ui.theme.GlassDropdownMenu
 import app.infinity.mpvz.utils.media.SubtitleOps
 import app.infinity.mpvz.utils.permission.PermissionUtils.StorageOps
 import java.io.File
+import java.io.RandomAccessFile
+import java.security.MessageDigest
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -102,16 +104,55 @@ private suspend fun scanSiblingFiles(directories: Set<String>): SiblingScan =
     SiblingScan(sources, existing, paths)
   }
 
-private suspend fun wasMoved(
+private const val FINGERPRINT_SAMPLE_BYTES = 64 * 1024
+
+private fun fingerprintOf(file: File): String? {
+  if (!file.isFile) return null
+  return try {
+    val size = file.length()
+    val digest = MessageDigest.getInstance("SHA-256")
+    digest.update(size.toString().toByteArray())
+    digest.update(file.lastModified().toString().toByteArray())
+    val buffer = ByteArray(FINGERPRINT_SAMPLE_BYTES)
+    file.inputStream().use { input ->
+      var read = 0
+      while (read < buffer.size) {
+        val count = input.read(buffer, read, buffer.size - read)
+        if (count < 0) break
+        read += count
+      }
+      digest.update(buffer, 0, read)
+    }
+    if (size > FINGERPRINT_SAMPLE_BYTES * 2L) {
+      RandomAccessFile(file, "r").use { raf ->
+        raf.seek(size - FINGERPRINT_SAMPLE_BYTES)
+        raf.readFully(buffer)
+        digest.update(buffer)
+      }
+    }
+    digest.digest().joinToString("") { byte -> "%02x".format(byte.toInt() and 0xff) }
+  } catch (e: Exception) {
+    null
+  }
+}
+
+/**
+ * A failed/throw rename is only treated as success when the target exists, the source is gone and
+ * the target's fingerprint matches the original source captured before the operation.
+ */
+private suspend fun wasMovedWithEvidence(
   sourcePath: String,
   directory: String,
   newName: String,
+  sourceFingerprint: String?,
 ): Boolean =
   withContext(Dispatchers.IO) {
-    if (directory.isBlank()) return@withContext false
+    if (directory.isBlank() || sourceFingerprint == null) return@withContext false
     val source = File(sourcePath)
     val target = File(directory, newName)
-    target.exists() && (source.absolutePath == target.absolutePath || !source.exists())
+    if (!target.isFile) return@withContext false
+    if (source.absolutePath != target.absolutePath && source.exists()) return@withContext false
+    fingerprintOf(target) == sourceFingerprint
   }
 
 private suspend fun renameVideoSafely(
@@ -119,19 +160,24 @@ private suspend fun renameVideoSafely(
   newName: String,
   onRenameVideo: suspend (Video, String) -> Result<Unit>,
 ): Result<Unit> {
+  val directory = directoryOf(video)
+  val fingerprint = withContext(Dispatchers.IO) { fingerprintOf(File(video.path)) }
   try {
     val result = onRenameVideo(video, newName)
-    if (result.isSuccess || wasMoved(video.path, directoryOf(video), newName)) {
-      return if (result.isSuccess) result else Result.success(Unit)
+    if (result.isSuccess) return result
+    return if (wasMovedWithEvidence(video.path, directory, newName, fingerprint)) {
+      Result.success(Unit)
+    } else {
+      result
     }
-    return result
   } catch (c: CancellationException) {
     throw c
   } catch (e: Exception) {
-    if (wasMoved(video.path, directoryOf(video), newName)) {
-      return Result.success(Unit)
+    return if (wasMovedWithEvidence(video.path, directory, newName, fingerprint)) {
+      Result.success(Unit)
+    } else {
+      Result.failure(e)
     }
-    return Result.failure(e)
   }
 }
 
@@ -140,21 +186,24 @@ private suspend fun renameSubtitleSafely(
   path: String,
   newName: String,
 ): Result<Unit> {
+  val directory = File(path).parentFile?.absolutePath.orEmpty()
+  val fingerprint = withContext(Dispatchers.IO) { fingerprintOf(File(path)) }
   try {
     val result = StorageOps.renameSidecarFile(context, path, newName)
-    val directory = File(path).parentFile?.absolutePath.orEmpty()
-    if (result.isSuccess || wasMoved(path, directory, newName)) {
-      return if (result.isSuccess) result else Result.success(Unit)
+    if (result.isSuccess) return result
+    return if (wasMovedWithEvidence(path, directory, newName, fingerprint)) {
+      Result.success(Unit)
+    } else {
+      result
     }
-    return result
   } catch (c: CancellationException) {
     throw c
   } catch (e: Exception) {
-    val directory = File(path).parentFile?.absolutePath.orEmpty()
-    if (wasMoved(path, directory, newName)) {
-      return Result.success(Unit)
+    return if (wasMovedWithEvidence(path, directory, newName, fingerprint)) {
+      Result.success(Unit)
+    } else {
+      Result.failure(e)
     }
-    return Result.failure(e)
   }
 }
 

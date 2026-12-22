@@ -74,9 +74,13 @@ abstract class BaseBrowserViewModel(
     val oldPath = video.path
     val result = StorageOps.renameVideo(getApplication(), video, newDisplayName)
 
-    // Invalidate cache for old path (new path will be re-cached on next access)
+    // Invalidate cache for old path (new path will be re-cached on next access).
+    // A cache failure must not turn a successful file rename into a reported failure.
     result.onSuccess {
-      metadataCache.invalidateVideo(oldPath)
+      runCatching { metadataCache.invalidateVideo(oldPath) }
+        .onFailure { e ->
+          android.util.Log.w("BaseBrowserViewModel", "Failed to invalidate metadata cache after rename", e)
+        }
     }
 
     return result

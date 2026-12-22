@@ -167,6 +167,19 @@ class BatchRenamePolicyTest {
   }
 
   @Test
+  fun excludesDuplicateNormalizedSubtitleTargets() {
+    val plan =
+      BatchRenamePolicy.buildPlan(
+        videos = listOf(video("a.mkv")),
+        subtitles = listOf(subtitle("a.srt"), subtitle("a .srt")),
+        baseName = "Show",
+      )
+    assertEquals("01 - Show.mkv", plan.videos.single().newName)
+    assertEquals(1, plan.subtitles.size)
+    assertEquals("01 - Show.srt", plan.subtitles.single().newName)
+  }
+
+  @Test
   fun validatesBaseName() {
     assertEquals("Enter a base name", BatchRenamePolicy.validateBaseName("   "))
     assertEquals("Invalid base name", BatchRenamePolicy.validateBaseName(".."))

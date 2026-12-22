@@ -428,14 +428,16 @@ object PermissionUtils {
           }
 
           if (oldFile.exists() && oldFile.renameTo(newFile)) {
-            // Update history
-            RecentlyPlayedOps.onVideoRenamed(context, oldFile.absolutePath, newFile.absolutePath)
-            PlaybackStateOps.onVideoRenamed(oldFile.absolutePath, newFile.absolutePath)
-
-            // Notify that media library has changed
-            MediaLibraryEvents.notifyChanged()
-
-            Log.d(TAG, "✓ Renamed: ${video.displayName} -> $newDisplayName")
+            // The file has been moved; post-move bookkeeping failures must not report the
+            // rename itself as failed.
+            try {
+              RecentlyPlayedOps.onVideoRenamed(context, oldFile.absolutePath, newFile.absolutePath)
+              PlaybackStateOps.onVideoRenamed(oldFile.absolutePath, newFile.absolutePath)
+              MediaLibraryEvents.notifyChanged()
+              Log.d(TAG, "✓ Renamed: ${video.displayName} -> $newDisplayName")
+            } catch (e: Exception) {
+              Log.w(TAG, "Post-rename bookkeeping failed for $newDisplayName: ${e.message}")
+            }
             try {
               android.media.MediaScannerConnection.scanFile(
                 context,
@@ -489,8 +491,14 @@ object PermissionUtils {
           if (!source.renameTo(destination)) {
             return@withContext Result.failure(IllegalStateException("Rename operation failed"))
           }
-          scanChangedPaths(context, listOf(source.absolutePath, destination.absolutePath))
-          MediaLibraryEvents.notifyChanged()
+          try {
+            scanChangedPaths(context, listOf(source.absolutePath, destination.absolutePath))
+            MediaLibraryEvents.notifyChanged()
+          } catch (c: CancellationException) {
+            throw c
+          } catch (e: Exception) {
+            Log.w(TAG, "Post-rename bookkeeping failed for $newDisplayName: ${e.message}")
+          }
           Result.success(Unit)
         } catch (c: CancellationException) {
           throw c
@@ -589,11 +597,16 @@ object PermissionUtils {
             val parent = File(oldPath).parentFile
             val newPath = parent?.let { File(it, newDisplayName).absolutePath } ?: oldPath
 
-            RecentlyPlayedOps.onVideoRenamed(context, oldPath, newPath)
-            PlaybackStateOps.onVideoRenamed(oldPath, newPath)
-            MediaLibraryEvents.notifyChanged()
-
-            Log.d(TAG, "✓ Renamed (scoped): ${video.displayName} -> $newDisplayName")
+            // The MediaStore row has been updated; post-move bookkeeping failures must not
+            // report the rename itself as failed.
+            try {
+              RecentlyPlayedOps.onVideoRenamed(context, oldPath, newPath)
+              PlaybackStateOps.onVideoRenamed(oldPath, newPath)
+              MediaLibraryEvents.notifyChanged()
+              Log.d(TAG, "✓ Renamed (scoped): ${video.displayName} -> $newDisplayName")
+            } catch (e: Exception) {
+              Log.w(TAG, "Post-rename bookkeeping failed (scoped) for $newDisplayName: ${e.message}")
+            }
             Result.success(Unit)
           } else {
             Log.w(TAG, "✗ Rename failed (scoped): ${video.displayName}")
