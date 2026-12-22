@@ -86,5 +86,8 @@ class Media3FlowOutputSurfaceReleaseContractTest {
     assertTrue(onDisabled.contains("destroyWindowSurface { releaseFence.countDown() }"))
     assertTrue(onDisabled.contains("releaseFence.await(GL_INIT_TIMEOUT_MS, TimeUnit.MILLISECONDS)"))
     assertTrue(sink.contains("rendererActive = rendererActive"))
+    assertTrue(
+      sink.contains("fun isPreflightAvailable(): Boolean = preflightAvailable && !disposed && !outputSurfaceReleaseFailed"),
+    )
   }
 }

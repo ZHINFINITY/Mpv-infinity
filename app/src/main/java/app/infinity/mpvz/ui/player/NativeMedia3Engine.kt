@@ -418,6 +418,7 @@ class NativeMedia3Engine internal constructor(
   private var videoPanY = 0f
   private var currentFilterConfig = NativeVideoFilterConfig.NONE
   private var media3EffectsPipelineInitialized = false
+  private var legacySdrEffectsInitAttempted = false
   private val videoAspect = Media3AspectModeState()
   private var customAspectRatio: Float? = null
   private var subtitleOverlay: LibassSubtitleSurfaceView? = null
@@ -1310,10 +1311,66 @@ class NativeMedia3Engine internal constructor(
       applyViewColorFilterFallback(config)
       return
     }
+    if (
+      !legacySdrEffectsInitAttempted &&
+      NativeVideoFilterPolicy.shouldReinitializeForLegacySdrEffects(
+        config = config,
+        hasFlowSink = media3FlowSink != null,
+        requiresHdrPassthrough = requiresHdrPassthrough,
+        effectsPipelineInitialized = media3EffectsPipelineInitialized,
+        playerIsIdle = player.playbackState == Player.STATE_IDLE,
+        sdkInt = Build.VERSION.SDK_INT,
+      )
+    ) {
+      legacySdrEffectsInitAttempted = true
+      if (reinitializePlayerForLegacySdrEffects(config)) return
+    }
     if (media3FlowSink == null && shouldInvokeMedia3) {
       runCatching { player.setVideoEffects(emptyList()) }
     }
     applyViewColorFilterFallback(config)
+  }
+
+  private fun reinitializePlayerForLegacySdrEffects(config: NativeVideoFilterConfig): Boolean {
+    val currentItem = player.currentMediaItem ?: return false
+    val mediaUri = currentItem.localConfiguration?.uri ?: return false
+    val resumeMs = NativeSeekBoundsPolicy.clampRecoveryResumePositionMs(
+      positionForPersistenceMs() ?: player.currentPosition.coerceAtLeast(0L),
+      knownDurationMs(),
+    )
+    val targetPlayWhenReady = player.playWhenReady
+    val trackSelectionParameters = player.trackSelectionParameters
+    val playbackParameters = player.playbackParameters
+    val volume = player.volume
+    val effects = NativeVideoFilterPolicy.buildMedia3Effects(config)
+
+    endedUri = null
+    pendingSeekDisplayPositionMs = resumeMs
+    player.stop()
+    val applied = runCatching {
+      player.setVideoEffects(effects)
+      true
+    }.getOrElse { error ->
+      Log.w(logTag, "Unable to initialize legacy Media3 SDR video effects", error)
+      false
+    }
+    if (applied) {
+      media3EffectsPipelineInitialized = true
+    }
+    val taggedItem = tagMediaItemForNextPlayback(currentItem)
+    if (shouldBypassNativeReadCache(mediaUri.toString())) {
+      player.setMediaSource(localMediaSourceFactory.createMediaSource(taggedItem), resumeMs)
+    } else {
+      player.setMediaItem(taggedItem, resumeMs)
+    }
+    player.trackSelectionParameters = trackSelectionParameters
+    player.playbackParameters = playbackParameters
+    player.volume = volume
+    player.prepare()
+    player.playWhenReady = targetPlayWhenReady
+    if (targetPlayWhenReady) player.play()
+    publishPlaybackSnapshot()
+    return applied
   }
 
   private fun applyViewColorFilterFallback(config: NativeVideoFilterConfig) {

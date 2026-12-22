@@ -608,7 +608,7 @@ class Media3FlowVideoSink(
     }.getOrNull() ?: "unknown"
   }
 
-  fun isPreflightAvailable(): Boolean = preflightAvailable && !disposed
+  fun isPreflightAvailable(): Boolean = preflightAvailable && !disposed && !outputSurfaceReleaseFailed
 
   /** The effective flag used by the live output callback, not the startup preference snapshot. */
   fun isInterpolationEnabled(): Boolean = interpolationEnabled
@@ -1202,7 +1202,10 @@ class Media3FlowVideoSink(
       Log.e(logTag, "event=renderer_disabled_surface_release state=gl_thread_post_failure generation=$generation", failure)
       false
     }
-    if (!posted) return
+    if (!posted) {
+      outputSurfaceReleaseFailed = true
+      return
+    }
     val completed = try {
       releaseFence.await(GL_INIT_TIMEOUT_MS, TimeUnit.MILLISECONDS)
     } catch (interrupted: InterruptedException) {
