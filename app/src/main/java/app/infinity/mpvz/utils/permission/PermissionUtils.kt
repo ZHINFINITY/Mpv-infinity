@@ -483,13 +483,9 @@ object PermissionUtils {
           if (!source.exists()) {
             return@withContext Result.failure(IllegalStateException("Source file does not exist"))
           }
-          if (destination.exists()) {
-            return@withContext Result.failure(
-              FileAlreadyExistsException(destination, null, "Target file already exists"),
-            )
-          }
-          if (!source.renameTo(destination)) {
-            return@withContext Result.failure(IllegalStateException("Rename operation failed"))
+          val moved = moveSidecarNoReplace(source, destination)
+          if (moved.isFailure) {
+            return@withContext moved
           }
           try {
             scanChangedPaths(context, listOf(source.absolutePath, destination.absolutePath))
@@ -507,6 +503,51 @@ object PermissionUtils {
           Result.failure(e)
         }
       }
+
+    private fun moveSidecarNoReplace(source: File, destination: File): Result<Unit> {
+      val sourcePath = source.toPath()
+      val destinationPath = destination.toPath()
+      return try {
+        // link(2) fails atomically when the destination appears; rename(2) would replace it.
+        java.nio.file.Files.createLink(destinationPath, sourcePath)
+        try {
+          java.nio.file.Files.delete(sourcePath)
+        } catch (e: Exception) {
+          runCatching { java.nio.file.Files.deleteIfExists(destinationPath) }
+          throw e
+        }
+        Result.success(Unit)
+      } catch (e: java.nio.file.FileAlreadyExistsException) {
+        Result.failure(FileAlreadyExistsException(destination, null, "Target file already exists"))
+      } catch (e: UnsupportedOperationException) {
+        moveSidecarByReservation(source, destination)
+      } catch (e: java.nio.file.FileSystemException) {
+        if (destination.exists()) {
+          Result.failure(FileAlreadyExistsException(destination, null, "Target file already exists"))
+        } else {
+          moveSidecarByReservation(source, destination)
+        }
+      } catch (e: Exception) {
+        Result.failure(e)
+      }
+    }
+
+    private fun moveSidecarByReservation(source: File, destination: File): Result<Unit> {
+      val reserved =
+        try {
+          destination.createNewFile()
+        } catch (e: Exception) {
+          return Result.failure(e)
+        }
+      if (!reserved) {
+        return Result.failure(FileAlreadyExistsException(destination, null, "Target file already exists"))
+      }
+      if (!source.renameTo(destination)) {
+        runCatching { destination.delete() }
+        return Result.failure(IllegalStateException("Rename operation failed"))
+      }
+      return Result.success(Unit)
+    }
 
     suspend fun renameFolder(
       context: Context,

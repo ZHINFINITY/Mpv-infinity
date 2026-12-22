@@ -60,6 +60,7 @@ import app.infinity.mpvz.ui.icons.Icons
 import app.infinity.mpvz.ui.theme.GlassDropdownMenu
 import app.infinity.mpvz.utils.media.SubtitleOps
 import app.infinity.mpvz.utils.permission.PermissionUtils.StorageOps
+import app.infinity.mpvz.utils.storage.FileTypeUtils
 import java.io.File
 import java.io.RandomAccessFile
 import java.security.MessageDigest
@@ -68,10 +69,20 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+private data class PendingSubtitleMove(
+  val key: String,
+  val path: String,
+  val newName: String,
+  val expectedFingerprint: String?,
+  val pairedVideoKey: String?,
+)
+
 private data class SiblingScan(
   val subtitleSources: List<BatchRenamePolicy.SourceFile> = emptyList(),
   val existingNamesByDirectory: Map<String, Set<String>> = emptyMap(),
   val subtitlePathByKey: Map<String, String> = emptyMap(),
+  val subtitleFingerprintByKey: Map<String, String?> = emptyMap(),
+  val siblingVideoNamesByDirectory: Map<String, Set<String>> = emptyMap(),
 )
 
 private fun videoKey(video: Video): String = "video:${video.id}"
@@ -84,9 +95,16 @@ private suspend fun scanSiblingFiles(directories: Set<String>): SiblingScan =
     val existing = mutableMapOf<String, Set<String>>()
     val sources = mutableListOf<BatchRenamePolicy.SourceFile>()
     val paths = mutableMapOf<String, String>()
+    val fingerprints = mutableMapOf<String, String?>()
+    val siblingVideos = mutableMapOf<String, Set<String>>()
     directories.filter { it.isNotBlank() }.forEach { directory ->
       val files = File(directory).listFiles()?.filter { it.isFile }.orEmpty()
       existing[directory] = files.map { it.name }.toSet()
+      siblingVideos[directory] =
+        files
+          .filter { FileTypeUtils.VIDEO_EXTENSIONS.contains(it.extension.lowercase()) }
+          .map { it.name }
+          .toSet()
       files.forEach { file ->
         if (SubtitleOps.isSubtitleFile(file.name)) {
           val key = file.absolutePath
@@ -98,10 +116,11 @@ private suspend fun scanSiblingFiles(directories: Set<String>): SiblingScan =
             ),
           )
           paths[key] = file.absolutePath
+          fingerprints[key] = fingerprintOf(file)
         }
       }
     }
-    SiblingScan(sources, existing, paths)
+    SiblingScan(sources, existing, paths, fingerprints, siblingVideos)
   }
 
 private const val FINGERPRINT_SAMPLE_BYTES = 64 * 1024
@@ -185,12 +204,22 @@ private suspend fun renameSubtitleSafely(
   context: Context,
   path: String,
   newName: String,
+  expectedFingerprint: String?,
 ): Result<Unit> {
   val directory = File(path).parentFile?.absolutePath.orEmpty()
   val fingerprint = withContext(Dispatchers.IO) { fingerprintOf(File(path)) }
+  if (expectedFingerprint == null || fingerprint != expectedFingerprint) {
+    return Result.failure(IllegalStateException("Subtitle changed since preview"))
+  }
   try {
     val result = StorageOps.renameSidecarFile(context, path, newName)
-    if (result.isSuccess) return result
+    if (result.isSuccess) {
+      return if (wasMovedWithEvidence(path, directory, newName, fingerprint)) {
+        Result.success(Unit)
+      } else {
+        Result.failure(IllegalStateException("Subtitle rename could not be verified"))
+      }
+    }
     return if (wasMovedWithEvidence(path, directory, newName, fingerprint)) {
       Result.success(Unit)
     } else {
@@ -245,6 +274,13 @@ fun BatchRenameScreen(
   var sortAscending by remember { mutableStateOf(true) }
   var settingsMenuOpen by remember { mutableStateOf(false) }
   var isRenaming by remember { mutableStateOf(false) }
+  var anyMutation by remember { mutableStateOf(false) }
+  var succeededCount by remember { mutableIntStateOf(0) }
+  var reachedVideoKeys by remember { mutableStateOf(setOf<String>()) }
+  var pendingVideoRows by remember { mutableStateOf(listOf<BatchRenamePolicy.Row>()) }
+  var pendingSubtitles by remember { mutableStateOf(listOf<PendingSubtitleMove>()) }
+  val hasPendingRetry = pendingVideoRows.isNotEmpty() || pendingSubtitles.isNotEmpty()
+  val pendingCount = pendingVideoRows.size + pendingSubtitles.size
 
   val plan =
     remember(videoSources, scan, baseName) {
@@ -253,6 +289,7 @@ fun BatchRenameScreen(
         subtitles = scan.subtitleSources,
         baseName = baseName,
         existingNamesByDirectory = scan.existingNamesByDirectory,
+        siblingVideoNamesByDirectory = scan.siblingVideoNamesByDirectory,
       )
     }
   val validationError = BatchRenamePolicy.validateBaseName(baseName)
@@ -265,6 +302,7 @@ fun BatchRenameScreen(
       !videoRow.needsRename || videoRow.key !in excludedKeys
     }
   val renameCount = checkedVideos.size + checkedSubtitles.size
+  val includedConflicts = plan.conflicts.filter { it.key !in excludedKeys }
 
   val activeRows = if (selectedTab == 0) plan.videos else plan.subtitles
   val query = searchQuery.trim()
@@ -305,67 +343,116 @@ fun BatchRenameScreen(
     }
   }
 
-  fun startRename() {
-    if (isRenaming || validationError != null || renameCount == 0) return
-    val videosToRename = checkedVideos.toList()
-    val subtitlesToRename = checkedSubtitles.toList()
-    // Videos already at their planned target name count as reached without a rename.
-    val reachedVideoKeys = plan.videos.filter { !it.needsRename }.map { it.key }.toMutableSet()
-    isRenaming = true
-    scope.launch {
-      var succeeded = 0
-      var failed = 0
-      var skippedSubtitles = 0
-      try {
-        videosToRename.forEach { row ->
-          val video = videoByKey[row.key]
-          val result =
-            if (video == null) {
-              Result.failure<Unit>(IllegalStateException("Video not found"))
-            } else {
-              renameVideoSafely(video, row.newName, onRenameVideo)
-            }
-          if (result.isSuccess) {
-            succeeded++
-            reachedVideoKeys.add(row.key)
+  fun closeScreen() {
+    if (isRenaming) return
+    if (anyMutation) onComplete() else onDismiss()
+  }
+
+  suspend fun runPending(
+    videosToRename: List<BatchRenamePolicy.Row>,
+    subtitlesToRename: List<PendingSubtitleMove>,
+  ) {
+    var succeeded = succeededCount
+    var failedOperations = 0
+    var skippedSubtitles = 0
+    val reached = reachedVideoKeys.toMutableSet()
+    val failedVideos = mutableListOf<BatchRenamePolicy.Row>()
+    val failedSubtitles = mutableListOf<PendingSubtitleMove>()
+    try {
+      videosToRename.forEach { row ->
+        val video = videoByKey[row.key]
+        val result =
+          if (video == null) {
+            Result.failure<Unit>(IllegalStateException("Video not found"))
           } else {
-            failed++
+            renameVideoSafely(video, row.newName, onRenameVideo)
           }
+        if (result.isSuccess) {
+          succeeded++
+          anyMutation = true
+          reached.add(row.key)
+        } else {
+          failedOperations++
+          failedVideos.add(row)
         }
-        subtitlesToRename.forEach { row ->
-          val pairedKey = row.pairedVideoKey
-          if (pairedKey != null && pairedKey !in reachedVideoKeys) {
-            skippedSubtitles++
-            return@forEach
-          }
-          val path = scan.subtitlePathByKey[row.key] ?: row.key
-          val result = renameSubtitleSafely(context, path, row.newName)
-          if (result.isSuccess) succeeded++ else failed++
-        }
-      } finally {
-        isRenaming = false
       }
-      val conflictCount = plan.conflicts.size
-      val suffixText = if (skippedSubtitles == 1) "subtitle" else "subtitles"
-      val message =
-        when {
-          failed == 0 && skippedSubtitles == 0 && conflictCount == 0 ->
-            "Renamed $succeeded file" + if (succeeded == 1) "" else "s"
-          succeeded == 0 && failed == 0 && conflictCount == 0 ->
-            "Skipped $skippedSubtitles $suffixText"
-          else -> buildString {
-            append("Renamed $succeeded, failed $failed")
-            if (skippedSubtitles > 0) append(", skipped $skippedSubtitles $suffixText")
-            if (conflictCount > 0) append(", $conflictCount skipped (no free name)")
-          }
+      subtitlesToRename.forEach { pending ->
+        val pairedKey = pending.pairedVideoKey
+        if (pairedKey != null && pairedKey !in reached) {
+          skippedSubtitles++
+          failedSubtitles.add(pending)
+          return@forEach
         }
-      Toast.makeText(context, message, Toast.LENGTH_LONG).show()
+        val result =
+          renameSubtitleSafely(context, pending.path, pending.newName, pending.expectedFingerprint)
+        if (result.isSuccess) {
+          succeeded++
+          anyMutation = true
+        } else {
+          failedOperations++
+          failedSubtitles.add(pending)
+        }
+      }
+    } finally {
+      isRenaming = false
+    }
+    succeededCount = succeeded
+    reachedVideoKeys = reached
+    pendingVideoRows = failedVideos
+    pendingSubtitles = failedSubtitles
+    val conflictCount = includedConflicts.size
+    val suffixText = if (skippedSubtitles == 1) "subtitle" else "subtitles"
+    val incomplete = failedVideos.size + failedSubtitles.size
+    val message =
+      when {
+        incomplete == 0 && conflictCount == 0 ->
+          "Renamed $succeeded file" + if (succeeded == 1) "" else "s"
+        succeeded == 0 && failedOperations == 0 && conflictCount == 0 ->
+          "Skipped $skippedSubtitles $suffixText"
+        else -> buildString {
+          append("Renamed $succeeded, failed $failedOperations")
+          if (skippedSubtitles > 0) append(", skipped $skippedSubtitles $suffixText")
+          if (conflictCount > 0) append(", $conflictCount skipped (no free name)")
+          if (incomplete > 0) append("; $incomplete still need retry")
+        }
+      }
+    Toast.makeText(context, message, Toast.LENGTH_LONG).show()
+    if (incomplete == 0) {
       onComplete()
     }
   }
 
+  fun startRename() {
+    if (isRenaming || !scanned) return
+    val videosToRun: List<BatchRenamePolicy.Row>
+    val subtitlesToRun: List<PendingSubtitleMove>
+    if (hasPendingRetry) {
+      videosToRun = pendingVideoRows
+      subtitlesToRun = pendingSubtitles
+    } else {
+      if (validationError != null || renameCount == 0) return
+      videosToRun = checkedVideos.toList()
+      subtitlesToRun =
+        checkedSubtitles.map { row ->
+          PendingSubtitleMove(
+            key = row.key,
+            path = scan.subtitlePathByKey[row.key] ?: row.key,
+            newName = row.newName,
+            expectedFingerprint = scan.subtitleFingerprintByKey[row.key],
+            pairedVideoKey = row.pairedVideoKey,
+          )
+        }
+      // Videos already at their planned target name count as reached without a rename.
+      reachedVideoKeys = plan.videos.filter { !it.needsRename }.map { it.key }.toSet()
+      pendingVideoRows = emptyList()
+      pendingSubtitles = emptyList()
+    }
+    isRenaming = true
+    scope.launch { runPending(videosToRun, subtitlesToRun) }
+  }
+
   Dialog(
-    onDismissRequest = { if (!isRenaming) onDismiss() },
+    onDismissRequest = { closeScreen() },
     properties =
       DialogProperties(
         usePlatformDefaultWidth = false,
@@ -373,7 +460,7 @@ fun BatchRenameScreen(
         dismissOnBackPress = true,
       ),
   ) {
-    BackHandler(enabled = !isRenaming) { onDismiss() }
+    BackHandler(enabled = !isRenaming) { closeScreen() }
     Surface(
       modifier = Modifier.fillMaxSize(),
       color = MaterialTheme.colorScheme.background,
@@ -388,7 +475,7 @@ fun BatchRenameScreen(
           modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
           verticalAlignment = Alignment.CenterVertically,
         ) {
-          IconButton(onClick = { if (!isRenaming) onDismiss() }, enabled = !isRenaming) {
+          IconButton(onClick = { closeScreen() }, enabled = !isRenaming) {
             Icon(Icons.RoundedFilled.ArrowBack, contentDescription = "Back")
           }
           Text(
@@ -483,12 +570,15 @@ fun BatchRenameScreen(
                 onValueChange = { baseName = it },
                 placeholder = { Text("Enter new base name…") },
                 singleLine = true,
-                enabled = !isRenaming,
+                enabled = !isRenaming && !hasPendingRetry,
                 modifier = Modifier.weight(1f),
               )
               Button(
                 onClick = { startRename() },
-                enabled = scanned && !isRenaming && validationError == null && renameCount > 0,
+                enabled =
+                  scanned &&
+                    !isRenaming &&
+                    (hasPendingRetry || (validationError == null && renameCount > 0)),
               ) {
                 Icon(
                   imageVector = Icons.RoundedFilled.Check,
@@ -497,7 +587,12 @@ fun BatchRenameScreen(
                 )
                 Spacer(Modifier.width(4.dp))
                 Text(
-                  text = if (isRenaming) "Renaming…" else "Rename $renameCount files",
+                  text =
+                    when {
+                      isRenaming -> "Renaming…"
+                      hasPendingRetry -> "Retry $pendingCount files"
+                      else -> "Rename $renameCount files"
+                    },
                   maxLines = 1,
                   overflow = TextOverflow.Ellipsis,
                 )
@@ -517,12 +612,30 @@ fun BatchRenameScreen(
                 color = MaterialTheme.colorScheme.error,
               )
             }
-            plan.conflicts.forEach { conflict ->
+            if (includedConflicts.isNotEmpty()) {
               Spacer(Modifier.height(4.dp))
+              val conflictText =
+                if (includedConflicts.size == 1) {
+                  includedConflicts.first().message
+                } else {
+                  "${includedConflicts.first().message} (+${includedConflicts.size - 1} more)"
+                }
               Text(
-                text = conflict.message,
+                text = conflictText,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.error,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+              )
+            }
+            if (hasPendingRetry) {
+              Spacer(Modifier.height(4.dp))
+              Text(
+                text = "$pendingCount files still need attention. Retry, or go back to refresh the list.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
               )
             }
           }
@@ -627,6 +740,9 @@ private fun BatchRenameListItem(
         text = row.newName,
         style = MaterialTheme.typography.titleMedium,
         fontWeight = FontWeight.Bold,
+        color =
+          if (row.conflict != null) MaterialTheme.colorScheme.error
+          else MaterialTheme.colorScheme.onSurface,
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
       )
@@ -637,6 +753,16 @@ private fun BatchRenameListItem(
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
       )
+      val conflict = row.conflict
+      if (conflict != null) {
+        Text(
+          text = conflict,
+          style = MaterialTheme.typography.bodySmall,
+          color = MaterialTheme.colorScheme.error,
+          maxLines = 2,
+          overflow = TextOverflow.Ellipsis,
+        )
+      }
     }
     Spacer(Modifier.width(8.dp))
     BatchRenameCheckMark(checked = checked)

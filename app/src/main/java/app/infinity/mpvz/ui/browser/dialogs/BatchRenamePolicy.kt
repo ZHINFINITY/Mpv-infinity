@@ -36,9 +36,10 @@ object BatchRenamePolicy {
     val number: Int,
     val directory: String,
     val pairedVideoKey: String? = null,
+    val conflict: String? = null,
   ) {
     val needsRename: Boolean
-      get() = originalName != newName
+      get() = conflict == null && originalName != newName
   }
 
   data class Conflict(
@@ -65,7 +66,9 @@ object BatchRenamePolicy {
     val trimmed = baseName.trim()
     if (trimmed.isEmpty()) return "Enter a base name"
     if (trimmed == "." || trimmed == "..") return "Invalid base name"
-    if (trimmed.endsWith(".")) return "Base name cannot end with a dot"
+    // Playback's local subtitle matcher strips a dot suffix from the video base name,
+    // so an internal dot would hide paired sidecars from discovery.
+    if ('.' in trimmed) return "Base name cannot contain dots"
     if (trimmed.any { it == '/' || it == '\\' || it == '\u0000' || it.code < 32 }) {
       return "Base name contains invalid characters"
     }
@@ -77,6 +80,7 @@ object BatchRenamePolicy {
     subtitles: List<SourceFile>,
     baseName: String,
     existingNamesByDirectory: Map<String, Set<String>> = emptyMap(),
+    siblingVideoNamesByDirectory: Map<String, Set<String>> = emptyMap(),
   ): Plan {
     if (videos.isEmpty()) return Plan(emptyList(), emptyList())
 
@@ -98,6 +102,8 @@ object BatchRenamePolicy {
     }
     (videos + subtitles).forEach { reserved(it.directory).add(it.fileName.lowercase(Locale.ROOT)) }
 
+    val conflicts = mutableListOf<Conflict>()
+
     // Pair each subtitle sidecar with the most specific matching video in the same folder.
     val subtitlesByVideoKey = mutableMapOf<String, MutableList<Pair<SourceFile, String>>>()
     subtitles
@@ -109,6 +115,26 @@ object BatchRenamePolicy {
         },
       )
       .forEach { subtitle ->
+        val externalVideos =
+          siblingVideoNamesByDirectory[subtitle.directory].orEmpty()
+            .filter { sibling ->
+              sortedVideos.none { it.fileName.equals(sibling, ignoreCase = true) } &&
+                SubtitleFilenameMatcher.matches(subtitle.fileName, sibling)
+            }
+            .sortedWith { a, b -> naturalCompare(a, b) }
+        if (externalVideos.isNotEmpty()) {
+          conflicts.add(
+            Conflict(
+              key = subtitle.key,
+              originalName = subtitle.fileName,
+              directory = subtitle.directory,
+              message =
+                "Left ${subtitle.fileName} unchanged: it also matches " +
+                  "${externalVideos.joinToString(", ")} outside this selection",
+            ),
+          )
+          return@forEach
+        }
         val matches =
           sortedVideos.filter { video ->
             video.directory == subtitle.directory &&
@@ -135,7 +161,6 @@ object BatchRenamePolicy {
 
     val videoRows = mutableListOf<Row>()
     val subtitleRows = mutableListOf<Row>()
-    val conflicts = mutableListOf<Conflict>()
 
     sortedVideos.forEachIndexed { index, video ->
       val number = index + 1
@@ -180,13 +205,25 @@ object BatchRenamePolicy {
         counter++
       }
       if (!allocated) {
+        val message =
+          "No free name for ${video.fileName} after $MAX_STEM_ATTEMPTS attempts; change the base name"
         conflicts.add(
           Conflict(
             key = video.key,
             originalName = video.fileName,
             directory = video.directory,
-            message =
-              "No free name for ${video.fileName} after $MAX_STEM_ATTEMPTS attempts; change the base name",
+            message = message,
+          ),
+        )
+        videoRows.add(
+          Row(
+            key = video.key,
+            kind = Kind.VIDEO,
+            originalName = video.fileName,
+            newName = video.fileName,
+            number = number,
+            directory = video.directory,
+            conflict = message,
           ),
         )
         return@forEachIndexed

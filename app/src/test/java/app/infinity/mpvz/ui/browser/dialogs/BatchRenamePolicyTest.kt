@@ -193,16 +193,51 @@ class BatchRenamePolicyTest {
         baseName = "Show",
         existingNamesByDirectory = mapOf("/tv/show" to taken),
       )
-    assertTrue(plan.videos.isEmpty())
+    val conflictRow = plan.videos.single()
+    assertEquals("a.mkv", conflictRow.originalName)
+    assertEquals("a.mkv", conflictRow.newName)
+    assertEquals(false, conflictRow.needsRename)
+    assertTrue(conflictRow.conflict?.contains("a.mkv") == true)
     assertEquals(1, plan.conflicts.size)
     assertEquals("a.mkv", plan.conflicts.single().originalName)
     assertTrue(plan.conflicts.single().message.contains("a.mkv"))
   }
 
   @Test
+  fun leavesSubtitleSharedWithUnselectedSiblingVideoUnchanged() {
+    val plan =
+      BatchRenamePolicy.buildPlan(
+        videos = listOf(video("ep01.mkv")),
+        subtitles = listOf(subtitle("ep01.en.srt"), subtitle("ep01.fr.srt")),
+        baseName = "Show",
+        siblingVideoNamesByDirectory = mapOf("/tv/show" to setOf("ep01.mkv", "ep01.en.mkv")),
+      )
+    assertEquals(listOf("01 - Show.fr.srt"), plan.subtitles.map { it.newName })
+    val conflict = plan.conflicts.single()
+    assertEquals("ep01.en.srt", conflict.originalName)
+    assertTrue(conflict.message.contains("ep01.en.mkv"))
+  }
+
+  @Test
+  fun subtitleWithUnselectedSameStemVideoIsNotRenamed() {
+    val plan =
+      BatchRenamePolicy.buildPlan(
+        videos = listOf(video("a.mkv")),
+        subtitles = listOf(subtitle("a.srt")),
+        baseName = "Show",
+        siblingVideoNamesByDirectory = mapOf("/tv/show" to setOf("a.mkv", "a.mp4")),
+      )
+    assertTrue(plan.subtitles.isEmpty())
+    assertEquals(1, plan.conflicts.size)
+    assertTrue(plan.conflicts.single().message.contains("a.mp4"))
+  }
+
+  @Test
   fun validatesBaseName() {
     assertEquals("Enter a base name", BatchRenamePolicy.validateBaseName("   "))
     assertEquals("Invalid base name", BatchRenamePolicy.validateBaseName(".."))
+    assertEquals("Base name cannot contain dots", BatchRenamePolicy.validateBaseName("Show.Part"))
+    assertEquals("Base name cannot contain dots", BatchRenamePolicy.validateBaseName("Show."))
     assertEquals("Base name contains invalid characters", BatchRenamePolicy.validateBaseName("a/b"))
     assertNull(BatchRenamePolicy.validateBaseName("Show: Season 1"))
   }
