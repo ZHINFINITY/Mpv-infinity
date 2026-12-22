@@ -33,12 +33,13 @@ internal object AgslRuntimeShaders {
 
   private val betterBrowserLensCache = java.util.WeakHashMap<RuntimeShader, RuntimeShader>()
 
+  private fun betterBrowserLens(): RuntimeShader? =
+    runCatching { RuntimeShader(BetterGlassProfile.BROWSER_SNELL_SHADER) }.getOrNull()
+
   private fun betterBrowserLensFor(owner: RuntimeShader): RuntimeShader? =
     synchronized(betterBrowserLensCache) {
       betterBrowserLensCache[owner]
-        ?: runCatching { RuntimeShader(BetterGlassProfile.BROWSER_SNELL_SHADER) }
-          .getOrNull()
-          ?.also { betterBrowserLensCache[owner] = it }
+        ?: betterBrowserLens()?.also { betterBrowserLensCache[owner] = it }
     }
 
   fun browserLensEffect(
