@@ -2308,6 +2308,39 @@ class PlayerActivity :
                 restoreMpvAfterFailedNativeHandoff(outgoingPositionMs, outgoingPlaying)
                 return@collect
               }
+              val queuedItem = currentQueueItem
+              val currentItem =
+                queuedItem?.takeUnless { it.requiresTorrentResolution() }
+                  ?: queuedItem?.copy(playableUri = currentUri)
+              val nativeUri =
+                currentItem?.let {
+                  PlaybackSession.resolvePlayableUriForNative(
+                    it,
+                    retainPreviousStream = outgoingEngine == PlaybackEngineMode.MPV,
+                  )
+                }?.toUri()
+                  ?: Uri.parse(currentUri)
+              // Select Native immediately. The first-frame job only confirms readiness; it must
+              // not leave controls and engine state on MPV while Media3 is opening the source.
+              activeEngineMode = PlaybackEngineMode.NATIVE
+              pendingResetOverride = null
+              viewModel.setNativeEngineActive(true)
+              viewModel.clearNativeExternalSubtitles()
+              configureNativeEngineIfNeeded(force = true)
+              prepareNativeVideoSurfaceForHandoff()
+              nativeEngine.clearPreviousSubtitleTracks()
+              nativeEngine.setHorizontalFlip(viewModel.transformState.value.isMirrored)
+              nativeEngine.setVerticalFlip(viewModel.transformState.value.isVerticalFlipped)
+              nativeEngine.play(
+                nativeUri,
+                outgoingPositionMs,
+                outgoingPlaying,
+                headers = currentItem?.headers.orEmpty(),
+                mimeType = currentItem?.mimeType,
+                sourceUri = currentItem?.originalUri?.toUri(),
+                mediaId = currentItem?.stableId ?: handoffMediaIdentifier,
+              )
+              applyNativePlaybackState(handoffState, handoffRequestGeneration)
               engineHandoffJob = lifecycleScope.launch {
                 // Some Android 13 devices need longer than 15 seconds to decode a local
                 // MediaStore/content URI before producing the first frame. Falling back while

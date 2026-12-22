@@ -44,4 +44,24 @@ class Media3FlowOutputSurfacePolicyTest {
       ),
     )
   }
+
+  @Test
+  fun disabledFlowRendererDoesNotReclaimPlayerSurfaceAfterPriorSdrPlayback() {
+    assertFalse(
+      Media3FlowOutputSurfacePolicy.shouldCreateEglWindowSurface(
+        sinkInitialized = true,
+        outputSurfaceValid = true,
+        disposed = false,
+        rendererActive = false,
+      ),
+    )
+    assertTrue(
+      Media3FlowOutputSurfacePolicy.shouldCreateEglWindowSurface(
+        sinkInitialized = true,
+        outputSurfaceValid = true,
+        disposed = false,
+        rendererActive = true,
+      ),
+    )
+  }
 }
