@@ -11,6 +11,8 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -46,6 +48,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -279,7 +282,12 @@ data class NetworkBrowserScreen(
         onVideoClick = { video ->
           viewModel.openMedia(video)
         },
-        modifier = Modifier.padding(padding),
+        modifier =
+          Modifier.padding(
+            start = padding.calculateStartPadding(LocalLayoutDirection.current),
+            top = padding.calculateTopPadding(),
+            end = padding.calculateEndPadding(LocalLayoutDirection.current),
+          ),
       )
 
       NetworkSortDialog(
@@ -432,10 +440,7 @@ private fun NetworkBrowserContent(
           }
         val navigationBarHeight = app.infinity.mpvz.ui.browser.LocalNavigationBarHeight.current
         Box(
-          modifier =
-            Modifier
-              .fillMaxSize()
-              .padding(bottom = navigationBarHeight),
+          modifier = Modifier.fillMaxSize(),
         ) {
           if (isGrid) {
             LazyVerticalGrid(

@@ -408,7 +408,6 @@ class PlayerViewModel(
   private var seekBarVisibleForPolling = false
   private val skippedSegments = mutableSetOf<SkipSegment>()
   private var chapterDerivedSegments: List<SkipSegment> = emptyList()
-  private var jellyfinChapterMarkers: List<ChapterSkipMarker> = emptyList()
   private var introDbSegments: List<app.infinity.mpvz.repository.IntroDbSegment> = emptyList()
   private var extraProviderSegments: List<SkipSegment> = emptyList()
   private var extraSkipLookupJob: Job? = null
@@ -707,6 +706,7 @@ class PlayerViewModel(
   private val nativeAudioTracks = MutableStateFlow<List<TrackNode>>(emptyList())
   private val activePlaybackEngine = MutableStateFlow(PlaybackEngineMode.MPV)
   private val nativeChapters = MutableStateFlow<List<Segment>>(emptyList())
+  private val jellyfinChapters = MutableStateFlow<List<Segment>>(emptyList())
   @Volatile private var nativeDurationMs: Long = 0L
   private var nativeSubtitleToggleListener: ((Int) -> Unit)? = null
   private var nativeExternalSubtitleToggleListener: ((Int) -> Unit)? = null
@@ -1074,14 +1074,14 @@ class PlayerViewModel(
       }.stateIn(viewModelScope, SharingStarted.Eagerly, persistentListOf())
 
   val chapters: StateFlow<List<dev.vivvvek.seeker.Segment>> =
-    combine(mpvChapters, nativeChapters, activePlaybackEngine, AudiobookPlayback.chapters) { mpv, native, activeEngine, audiobookChapters ->
+    combine(mpvChapters, nativeChapters, jellyfinChapters, activePlaybackEngine, AudiobookPlayback.chapters) { mpv, native, jellyfin, activeEngine, audiobookChapters ->
       when {
         PlaybackSession.state.value.currentItem?.audiobook != null && audiobookChapters.isNotEmpty() ->
           audiobookChapters.map { chapter ->
             Segment(chapter.title, chapter.bookStartMs / 1000f)
           }
-        activeEngine == PlaybackEngineMode.NATIVE -> native
-        else -> mpv
+        activeEngine == PlaybackEngineMode.NATIVE -> native.ifEmpty { jellyfin }
+        else -> mpv.ifEmpty { jellyfin }
       }
     }.stateIn(viewModelScope, SharingStarted.Eagerly, persistentListOf())
 
@@ -4815,47 +4815,49 @@ class PlayerViewModel(
     extraSkipLookupJob = null
     extraSkipLookupAttempted = false
     extraProviderSegments = emptyList()
-    jellyfinChapterMarkers = emptyList()
+    jellyfinChapters.value = emptyList()
   }
 
   private fun lookupExtraSkipSegments() {
     if (extraSkipLookupAttempted || extraSkipLookupJob?.isActive == true) return
-    if (!playerPreferences.enableIntroDb.get()) {
-      extraSkipLookupJob?.cancel()
-      extraProviderSegments = emptyList()
-      return
-    }
+    val onlineMarkersEnabled = playerPreferences.enableIntroDb.get()
     val expectedGeneration = PlaybackSession.state.value.generation
     val originalUrl = hostOrNull?.currentOriginalSourceUrl()?.takeIf { it.isNotBlank() }
     val playableUrl = hostOrNull?.currentMediaLookupHint()?.takeIf { it.isNotBlank() }
-    val videoId = originalUrl?.let(ExtraSkipParsers::youtubeVideoId)
+    val videoId = originalUrl?.let(ExtraSkipParsers::youtubeVideoId)?.takeIf { onlineMarkersEnabled }
     val jellyfinUrl =
       listOfNotNull(originalUrl, playableUrl).firstOrNull { ExtraSkipParsers.jellyfinSkipTarget(it) != null }
-    if (videoId == null && jellyfinUrl == null) return
+    if (videoId == null && jellyfinUrl == null) {
+      if (!onlineMarkersEnabled) {
+        extraSkipLookupJob?.cancel()
+        extraProviderSegments = emptyList()
+      }
+      return
+    }
     extraSkipLookupAttempted = true
     extraSkipLookupJob =
       viewModelScope.launch {
+        val jellyfinTarget = jellyfinUrl?.let(ExtraSkipParsers::jellyfinSkipTarget)
+        if (jellyfinTarget != null) {
+          // Jellyfin item chapters feed the chapter list and chapter-based skip markers on both
+          // engines, independent of online skip-marker sources.
+          val chapterEntries =
+            runCatching { skipSourceRepository.fetchJellyfinChapters(jellyfinTarget) }.getOrDefault(emptyList())
+          if (PlaybackSession.state.value.generation != expectedGeneration) return@launch
+          jellyfinChapters.value =
+            chapterEntries.map { (name, startSeconds) ->
+              Segment(name.ifBlank { "Chapter" }, startSeconds.toFloat())
+            }
+        }
+        if (videoId == null || !onlineMarkersEnabled) return@launch
         val fetched = buildList {
           if (videoId != null) {
             addAll(runCatching { skipSourceRepository.fetchSponsorBlock(videoId) }.getOrDefault(emptyList()))
           }
           if (jellyfinUrl != null) {
-            val segments = runCatching { skipSourceRepository.fetchJellyfinIntroSkipper(jellyfinUrl) }.getOrDefault(emptyList())
-            if (segments.isNotEmpty()) {
-              addAll(segments)
-            } else {
-              // Intro Skipper plugin absent: derive intro/outro from the item's own chapters.
-              val target = ExtraSkipParsers.jellyfinSkipTarget(jellyfinUrl)
-              val chapters =
-                target?.let { runCatching { skipSourceRepository.fetchJellyfinChapters(it) }.getOrDefault(emptyList()) }
-                  .orEmpty()
-              if (PlaybackSession.state.value.generation != expectedGeneration) return@launch
-              jellyfinChapterMarkers =
-                chapters.map { (name, startSeconds) -> ChapterSkipMarker(name, startSeconds) }
-            }
+            addAll(runCatching { skipSourceRepository.fetchJellyfinIntroSkipper(jellyfinUrl) }.getOrDefault(emptyList()))
           }
         }
-        if (jellyfinChapterMarkers.isNotEmpty()) refreshChapterDerivedSegments(chapters.value)
         if (fetched.isEmpty()) return@launch
         if (PlaybackSession.state.value.generation != expectedGeneration) return@launch
         if (!playerPreferences.enableIntroDb.get()) return@launch
@@ -5257,8 +5259,7 @@ class PlayerViewModel(
       return
     }
     val durationSec = currentDurationSeconds()
-    val combinedChapters =
-      chapters.map { ChapterSkipMarker(it.name, it.start.toDouble()) } + jellyfinChapterMarkers
+    val combinedChapters = chapters.map { ChapterSkipMarker(it.name, it.start.toDouble()) }
     if (durationSec <= 0.0 || combinedChapters.isEmpty()) {
       chapterDerivedSegments = emptyList()
       mergeSkipSegments()
