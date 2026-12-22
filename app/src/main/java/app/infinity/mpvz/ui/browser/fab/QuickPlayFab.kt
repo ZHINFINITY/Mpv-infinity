@@ -80,6 +80,17 @@ fun quickPlayFabContainerColor(): (Float) -> Color {
   return if (glass) { _: Float -> Color.Transparent } else original
 }
 
+/** Contrasting icon color for glass Toggle FABs (black in light mode, white in dark mode). */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+fun quickPlayFabIconColor(): (Float) -> Color {
+  val appearance = koinInject<AppearancePreferences>()
+  val glass by appearance.liquidGlassSurfaces.collectAsState()
+  val original = ToggleFloatingActionButtonDefaults.iconColor()
+  val glassTint = MaterialTheme.colorScheme.onSurface
+  return if (glass) { _: Float -> glassTint } else original
+}
+
 /** The native Toggle FAB exposes corner-radius progress, not a shape parameter. */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -172,7 +183,7 @@ fun QuickPlayFab(
           scaleY = scale
         },
       containerColor = settingsGlassContainerColor(MaterialTheme.colorScheme.primaryContainer),
-      contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+      contentColor = if (glass) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onPrimaryContainer,
       elevation = FloatingActionButtonDefaults.elevation(
         defaultElevation = if (glass) 0.dp else 6.dp,
         pressedElevation = if (glass) 0.dp else 12.dp,

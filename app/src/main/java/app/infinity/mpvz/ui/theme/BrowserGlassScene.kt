@@ -112,7 +112,7 @@ fun BrowserGlassSceneHost(
 ) {
   val context = LocalContext.current
   val hostView = LocalView.current
-  val power = remember(context) { context.getSystemService(PowerManager::class.java) }
+  val power = remember(context) { context.applicationContext.getSystemService(PowerManager::class.java) }
   val lowRam = remember(context) { context.getSystemService(ActivityManager::class.java)?.isLowRamDevice == true }
   var powerSave by remember { mutableStateOf(power?.isPowerSaveMode == true) }
   var thermal by remember { mutableStateOf(if (Build.VERSION.SDK_INT >= 29) power?.currentThermalStatus ?: 0 else 0) }

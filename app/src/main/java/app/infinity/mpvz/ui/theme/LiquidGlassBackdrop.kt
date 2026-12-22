@@ -123,7 +123,7 @@ fun LiquidGlassBackdropHost(
   val lowRam = remember(context) {
     context.getSystemService(ActivityManager::class.java)?.isLowRamDevice == true
   }
-  val power = remember(context) { context.getSystemService(PowerManager::class.java) }
+  val power = remember(context) { context.applicationContext.getSystemService(PowerManager::class.java) }
   var thermal by remember { mutableStateOf(0) }
   DisposableEffect(enabled, power) {
     if (enabled && power != null && Build.VERSION.SDK_INT >= 29) {

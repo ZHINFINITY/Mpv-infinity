@@ -712,10 +712,13 @@ private fun ExpressivePillNavigationBar(
           }
           val tabWidth = tabWidths.getOrElse(index) { inactiveTabWidth }
 
+          val selectedContentColor =
+            if (liquidGlassSurfaces) MaterialTheme.colorScheme.onSurface
+            else MaterialTheme.colorScheme.onPrimaryContainer
           val contentColor =
             androidx.compose.ui.graphics.lerp(
               MaterialTheme.colorScheme.onSurfaceVariant,
-              MaterialTheme.colorScheme.onPrimaryContainer,
+              selectedContentColor,
               tabFraction,
             )
 
