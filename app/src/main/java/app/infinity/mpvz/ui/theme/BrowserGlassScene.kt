@@ -48,12 +48,14 @@ import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
@@ -68,6 +70,8 @@ private class BrowserScene(val layer: GraphicsLayer, val contentLens: Boolean = 
   // A GraphicsLayer retains its last display list when the source is measured at
   // zero or leaves composition. Never let a lens consume that detached list.
   var hasValidDisplayList = false
+  /** Scale at which [layer] was recorded (1f = full res, 0.5f = shared downscaled frosted blur). */
+  var captureScale: Float = 1f
 
   fun invalidate() {
     hasValidDisplayList = false
@@ -78,6 +82,28 @@ private class BrowserScene(val layer: GraphicsLayer, val contentLens: Boolean = 
   var popupConsumers by mutableStateOf(0)
   /** Observable once-per-session flag so a popup window redraws after the first recording. */
   var popupReady by mutableStateOf(false)
+}
+
+@Composable
+private fun rememberSharedFrostedBlurEffect(
+  enabled: Boolean,
+  frostStrength: Float,
+): androidx.compose.ui.graphics.RenderEffect? {
+  val density = LocalDensity.current.density
+  return remember(enabled, frostStrength, density) {
+    if (!enabled || Build.VERSION.SDK_INT < 31) {
+      null
+    } else {
+      val blurPx = CleanFrostedGlassPolicy.sharedBlurDp(frostStrength) * density
+      if (blurPx > 0f) {
+        runCatching {
+          RenderEffect.createBlurEffect(blurPx, blurPx, Shader.TileMode.CLAMP).asComposeRenderEffect()
+        }.getOrNull()
+      } else {
+        null
+      }
+    }
+  }
 }
 
 private data class BrowserGlassCapabilities(val capture: Boolean, val refraction: Boolean, val motion: Boolean)
@@ -158,6 +184,9 @@ fun BrowserGlassSceneHost(
   val inheritedScene = LocalBrowserScene.current
   val ownsScene = inheritedScene == null
   val scene = inheritedScene ?: remember(layer) { BrowserScene(layer) }
+  val hostTuning = LocalGlassCustomization.current
+  val hostFrostedFast = hostTuning.frostedFast
+  val hostSharedBlur = rememberSharedFrostedBlurEffect(enabled && allowed && hostFrostedFast, hostTuning.frost)
   val amoledBackdrop = MaterialTheme.colorScheme.background == Color.Black
   val producerTop = if (amoledBackdrop) Color.Transparent else MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
   val producerBottom = if (amoledBackdrop) Color.Transparent else MaterialTheme.colorScheme.secondary.copy(alpha = 0.06f)
@@ -195,15 +224,30 @@ fun BrowserGlassSceneHost(
               scene.invalidate()
               scene.isRecording = true
               try {
-                scene.layer.record(size = IntSize(size.width.toInt(), size.height.toInt())) {
-                  // This draws the isolated BACKGROUND sibling, never content().
-                  this@drawWithContent.drawContent()
+                if (hostFrostedFast) {
+                  val downscale = CleanFrostedGlassPolicy.DownscaleFactor
+                  val capW = CleanFrostedGlassPolicy.scaledCaptureDimension(size.width.toInt())
+                  val capH = CleanFrostedGlassPolicy.scaledCaptureDimension(size.height.toInt())
+                  scene.captureScale = downscale
+                  if (scene.layer.renderEffect !== hostSharedBlur) scene.layer.renderEffect = hostSharedBlur
+                  scene.layer.record(size = IntSize(capW, capH)) {
+                    scale(downscale, downscale, pivot = Offset.Zero) {
+                      this@drawWithContent.drawContent()
+                    }
+                  }
+                } else {
+                  scene.captureScale = 1f
+                  if (scene.layer.renderEffect != null) scene.layer.renderEffect = null
+                  scene.layer.record(size = IntSize(size.width.toInt(), size.height.toInt())) {
+                    // This draws the isolated BACKGROUND sibling, never content().
+                    this@drawWithContent.drawContent()
+                  }
                 }
                 scene.hasValidDisplayList = true
               } finally {
                 scene.isRecording = false
               }
-              drawLayer(scene.layer)
+              if (hostFrostedFast) drawContent() else drawLayer(scene.layer)
             }
           }) {
             if (background != null) background()
@@ -235,6 +279,9 @@ fun BrowserGlassPopupSceneHost(
   val popupScene = remember(popupLayer) { BrowserScene(popupLayer, contentLens = true) }
   popupScene.ownerView = hostView
   val canCapture = enabled && rootCapabilities.capture
+  val popupTuning = LocalGlassCustomization.current
+  val popupFrostedFast = popupTuning.frostedFast
+  val popupSharedBlur = rememberSharedFrostedBlurEffect(canCapture && popupFrostedFast, popupTuning.frost)
   DisposableEffect(popupScene) { onDispose { popupScene.invalidate() } }
   CompositionLocalProvider(LocalBrowserPopupScene provides popupScene) {
     Box(
@@ -257,8 +304,23 @@ fun BrowserGlassPopupSceneHost(
           ) {
             popupScene.isRecording = true
             try {
-              popupLayer.record(size = IntSize(size.width.toInt(), size.height.toInt())) {
-                this@drawWithContent.drawContent()
+              if (popupFrostedFast) {
+                val downscale = CleanFrostedGlassPolicy.DownscaleFactor
+                val capW = CleanFrostedGlassPolicy.scaledCaptureDimension(size.width.toInt())
+                val capH = CleanFrostedGlassPolicy.scaledCaptureDimension(size.height.toInt())
+                popupScene.captureScale = downscale
+                if (popupLayer.renderEffect !== popupSharedBlur) popupLayer.renderEffect = popupSharedBlur
+                popupLayer.record(size = IntSize(capW, capH)) {
+                  scale(downscale, downscale, pivot = Offset.Zero) {
+                    this@drawWithContent.drawContent()
+                  }
+                }
+              } else {
+                popupScene.captureScale = 1f
+                if (popupLayer.renderEffect != null) popupLayer.renderEffect = null
+                popupLayer.record(size = IntSize(size.width.toInt(), size.height.toInt())) {
+                  this@drawWithContent.drawContent()
+                }
               }
               popupScene.hasValidDisplayList = true
               if (!popupScene.popupReady) popupScene.popupReady = true
@@ -295,6 +357,9 @@ fun BrowserGlassRouteContentHost(
   val popupScene = remember(popupLayer) { BrowserScene(popupLayer, contentLens = true) }
   popupScene.ownerView = hostView
   val canCapture = enabled && rootCapabilities.capture
+  val routeTuning = LocalGlassCustomization.current
+  val routeFrostedFast = routeTuning.frostedFast
+  val routeSharedBlur = rememberSharedFrostedBlurEffect(canCapture && routeFrostedFast, routeTuning.frost)
   DisposableEffect(navContentScene, canCapture) {
     onDispose {
       navContentScene.invalidate()
@@ -333,8 +398,23 @@ fun BrowserGlassRouteContentHost(
               if (popupsOpen && !popupScene.isRecording) {
                 popupScene.isRecording = true
                 try {
-                  popupLayer.record(size = IntSize(size.width.toInt(), size.height.toInt())) {
-                    this@drawWithContent.drawContent()
+                  if (routeFrostedFast) {
+                    val downscale = CleanFrostedGlassPolicy.DownscaleFactor
+                    val capW = CleanFrostedGlassPolicy.scaledCaptureDimension(size.width.toInt())
+                    val capH = CleanFrostedGlassPolicy.scaledCaptureDimension(size.height.toInt())
+                    popupScene.captureScale = downscale
+                    if (popupLayer.renderEffect !== routeSharedBlur) popupLayer.renderEffect = routeSharedBlur
+                    popupLayer.record(size = IntSize(capW, capH)) {
+                      scale(downscale, downscale, pivot = Offset.Zero) {
+                        this@drawWithContent.drawContent()
+                      }
+                    }
+                  } else {
+                    popupScene.captureScale = 1f
+                    if (popupLayer.renderEffect != null) popupLayer.renderEffect = null
+                    popupLayer.record(size = IntSize(size.width.toInt(), size.height.toInt())) {
+                      this@drawWithContent.drawContent()
+                    }
                   }
                   popupScene.hasValidDisplayList = true
                   if (!popupScene.popupReady) popupScene.popupReady = true
@@ -348,9 +428,26 @@ fun BrowserGlassRouteContentHost(
                 // its producer separate from every navigation glass consumer.
                 val stripHeight = size.height.toInt().coerceAtMost(BrowserGlassStripHeight)
                 val stripTop = size.height - stripHeight
-                navLayer.record(size = IntSize(size.width.toInt(), stripHeight)) {
-                  clipRect {
-                    translate(top = -stripTop) { this@drawWithContent.drawContent() }
+                if (routeFrostedFast) {
+                  val downscale = CleanFrostedGlassPolicy.DownscaleFactor
+                  val capW = CleanFrostedGlassPolicy.scaledCaptureDimension(size.width.toInt())
+                  val capH = CleanFrostedGlassPolicy.scaledCaptureDimension(stripHeight)
+                  navContentScene.captureScale = downscale
+                  if (navLayer.renderEffect !== routeSharedBlur) navLayer.renderEffect = routeSharedBlur
+                  navLayer.record(size = IntSize(capW, capH)) {
+                    clipRect {
+                      scale(downscale, downscale, pivot = Offset.Zero) {
+                        translate(top = -stripTop) { this@drawWithContent.drawContent() }
+                      }
+                    }
+                  }
+                } else {
+                  navContentScene.captureScale = 1f
+                  if (navLayer.renderEffect != null) navLayer.renderEffect = null
+                  navLayer.record(size = IntSize(size.width.toInt(), stripHeight)) {
+                    clipRect {
+                      translate(top = -stripTop) { this@drawWithContent.drawContent() }
+                    }
                   }
                 }
                 navContentScene.hasValidDisplayList = true
@@ -407,6 +504,8 @@ fun BrowserGlassSurface(
     if (refractionEnabled) RuntimeShaderSupport.browserLensShaderOrNull() else null
   }
   val tuning = LocalGlassCustomization.current
+  val frostedFast = tuning.frostedFast
+  val darkTheme = GlassSurfacePolicy.srgbLuma(MaterialTheme.colorScheme.surface) < 0.5f
   val hostView = LocalView.current
   val shape = remember(cornerRadius) { RoundedCornerShape(cornerRadius) }
   val tint = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh
@@ -415,7 +514,7 @@ fun BrowserGlassSurface(
   var paneOrigin by remember { mutableStateOf(Offset.Zero) }
   val lens = rememberGraphicsLayer()
   Box(modifier
-    .shadow(if (enabled) (if (selected) 7.dp else 12.dp) * tuning.depth else 0.dp, shape, clip = false)
+    .shadow(if (enabled && !frostedFast) (if (selected) 7.dp else 12.dp) * tuning.depth else if (enabled) 4.dp else 0.dp, shape, clip = false)
     .onGloballyPositioned { if (it.isAttached) paneOrigin = it.localToWindow(Offset.Zero) + windowScreenOffset(hostView) }
     .clip(shape)
     .then(if (!enabled) Modifier.background(tint, shape) else Modifier)) {
@@ -443,10 +542,41 @@ fun BrowserGlassSurface(
           Color.White.copy(alpha = 0.03f),
           Color.White.copy(alpha = 0.10f + glow * 0.35f),
         ))
+        val fastScrimColor = if (frostedFast) CleanFrostedGlassPolicy.scrimColor(darkTheme, selected, tint) else Color.Transparent
+        val fastRimTop = if (frostedFast) CleanFrostedGlassPolicy.rimTopAlpha(darkTheme, selected, glow, tuning.rimStrength) else 0f
+        val fastRimBottom = if (frostedFast) CleanFrostedGlassPolicy.rimBottomAlpha(darkTheme, tuning.rimStrength) else 0f
+        val fastHairlinePx = if (frostedFast) CleanFrostedGlassPolicy.rimWidthDp(tuning.rimWidthDp).dp.toPx() else 0f
+        val fastEdge = if (frostedFast) Brush.linearGradient(listOf(
+          Color.White.copy(alpha = fastRimTop),
+          Color.Transparent,
+          Color.White.copy(alpha = fastRimBottom),
+        )) else edge
         onDrawBehind {
           val bounds = scene?.stripBounds
           val hasScene = scene != null && bounds != null && bounds.width > 0f && bounds.height > 0f &&
             GlassScenePolicy.canDrawRecordedScene(scene.isRecording, scene.hasValidDisplayList)
+          if (frostedFast) {
+            if (hasScene) {
+              clipRect {
+                translate(left = bounds!!.left - paneOrigin.x, top = bounds.top - paneOrigin.y) {
+                  val invScale = 1f / scene!!.captureScale.coerceAtLeast(0.1f)
+                  if (invScale != 1f) {
+                    scale(invScale, invScale, pivot = Offset.Zero) { drawLayer(scene.layer) }
+                  } else {
+                    drawLayer(scene.layer)
+                  }
+                }
+              }
+            }
+            val fastAlpha = CleanFrostedGlassPolicy.scrimAlpha(
+              darkTheme = darkTheme, selected = selected, hasScene = hasScene, regular = false, opacity = film,
+            )
+            drawRoundRect(fastScrimColor.copy(alpha = fastAlpha), cornerRadius = CornerRadius(radius))
+            if (fastRimTop > 0.002f || fastRimBottom > 0.002f) {
+              drawRoundRect(fastEdge, cornerRadius = CornerRadius(radius), style = Stroke(fastHairlinePx))
+            }
+            return@onDrawBehind
+          }
           if (hasScene) {
             lens.record {
               clipRect { translate(left = bounds!!.left - paneOrigin.x, top = bounds.top - paneOrigin.y) { drawLayer(scene!!.layer) } }
@@ -520,6 +650,8 @@ internal fun Modifier.browserGlassPane(
   val scene = if (popupWindow) popupScene else routeScene
   val capabilities = LocalBrowserCapabilities.current
   val tuning = LocalGlassCustomization.current
+  val frostedFast = tuning.frostedFast
+  val darkTheme = GlassSurfacePolicy.srgbLuma(MaterialTheme.colorScheme.surface) < 0.5f
   val shape = remember(cornerRadius) { RoundedCornerShape(cornerRadius) }
   val regular = materialRole == GlassSurfacePolicy.MaterialRole.Regular
   // Edge-to-edge chrome (top bars, selection bar) has no floating outline: no rim,
@@ -555,7 +687,7 @@ internal fun Modifier.browserGlassPane(
     .then(if (!enabled) Modifier.background(tint, shape) else Modifier)
     .then(if (enabled) Modifier.drawWithCache {
         val radius = cornerRadius.toPx().coerceAtMost(size.height / 2f).coerceAtMost(size.width / 2f)
-        val refraction = enabled && !edgeBar && capabilities.refraction && RuntimeShaderSupport.available()
+        val refraction = !frostedFast && enabled && !edgeBar && capabilities.refraction && RuntimeShaderSupport.available()
         val lensHandle = if (refraction) RuntimeShaderSupport.browserLensHandleOrNull(
           paneWidth = size.width,
           paneHeight = size.height,
@@ -577,6 +709,15 @@ internal fun Modifier.browserGlassPane(
           Color.White.copy(alpha = 0.03f),
           Color.White.copy(alpha = 0.10f + glow * 0.35f),
         ))
+        val fastScrimColor = if (frostedFast) CleanFrostedGlassPolicy.scrimColor(darkTheme, selected, tint) else Color.Transparent
+        val fastRimTop = if (frostedFast) CleanFrostedGlassPolicy.rimTopAlpha(darkTheme, selected, glow, tuning.rimStrength) else 0f
+        val fastRimBottom = if (frostedFast) CleanFrostedGlassPolicy.rimBottomAlpha(darkTheme, tuning.rimStrength) else 0f
+        val fastHairlinePx = if (frostedFast) CleanFrostedGlassPolicy.rimWidthDp(tuning.rimWidthDp).dp.toPx() else 0f
+        val fastEdge = if (frostedFast) Brush.linearGradient(listOf(
+          Color.White.copy(alpha = fastRimTop),
+          Color.Transparent,
+          Color.White.copy(alpha = fastRimBottom),
+        )) else edge
         onDrawBehind {
           if (size.width < 1f || size.height < 1f) return@onDrawBehind
           // Observed state: the popup window redraws once the route window records its first frame.
@@ -596,6 +737,35 @@ internal fun Modifier.browserGlassPane(
                 "recording=${scene?.isRecording} displayList=${scene?.hasValidDisplayList} " +
                 "capture=${capabilities.capture} enabled=$enabled",
             )
+          }
+          if (frostedFast) {
+            if (hasScene) {
+              clipRect {
+                translate(left = bounds!!.left - paneOrigin.x, top = bounds.top - paneOrigin.y) {
+                  val invScale = 1f / frostScene!!.captureScale.coerceAtLeast(0.1f)
+                  if (invScale != 1f) {
+                    scale(invScale, invScale, pivot = Offset.Zero) { drawLayer(frostScene.layer) }
+                  } else {
+                    drawLayer(frostScene.layer)
+                  }
+                }
+              }
+            }
+            if (edgeBar) {
+              drawRoundRect(
+                tint.copy(alpha = if (hasScene) 0.78f else GlassSurfacePolicy.EdgeChromeNoSceneFilmAlpha),
+                cornerRadius = CornerRadius(radius),
+              )
+              return@onDrawBehind
+            }
+            val fastAlpha = CleanFrostedGlassPolicy.scrimAlpha(
+              darkTheme = darkTheme, selected = selected, hasScene = hasScene, regular = regular, opacity = film,
+            )
+            drawRoundRect(fastScrimColor.copy(alpha = fastAlpha), cornerRadius = CornerRadius(radius))
+            if (floating && (fastRimTop > 0.002f || fastRimBottom > 0.002f)) {
+              drawRoundRect(fastEdge, cornerRadius = CornerRadius(radius), style = Stroke(fastHairlinePx))
+            }
+            return@onDrawBehind
           }
           if (hasScene) {
             val motion = deformation.takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: 0f
@@ -645,7 +815,7 @@ internal fun Modifier.browserGlassPane(
           }
         }
       } else Modifier)
-    .glassRimLight(shape = shape, enabled = floating, highContrast = false)
+    .glassRimLight(shape = shape, enabled = floating && !frostedFast, highContrast = false)
 }
 
 private fun windowScreenOffset(view: android.view.View): Offset {
