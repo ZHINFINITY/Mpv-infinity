@@ -213,6 +213,86 @@ private suspend fun frostGlassFrame(bitmap: Bitmap, strength: Float): Bitmap? = 
       "  val power = remember(context) { context.applicationContext.getSystemService(PowerManager::class.java) }",
       "  val power = remember(context) { context.getSystemService(PowerManager::class.java) }",
     )
+    // Frosted (Fast) mode: normalize the opt-in Telegram-style fast path before checking the
+    // baseline LiquidGlassBackdrop fingerprint so the default path remains bit-exact.
+    val frostedFast = listOf(
+      """  val tint = MaterialTheme.colorScheme.surfaceContainerHigh
+  val frostedFast = tuning.frostedFast
+  val darkTheme = GlassSurfacePolicy.srgbLuma(MaterialTheme.colorScheme.surface) < 0.5f""" to
+        """  val tint = MaterialTheme.colorScheme.surfaceContainerHigh""",
+      """        if (drawRim && !frostedFast && optics.shadowAlpha > 0f) {""" to
+        """        if (drawRim && optics.shadowAlpha > 0f) {""",
+      """      val depthBottom = Brush.verticalGradient(
+        listOf(Color.Transparent, Color.Black.copy(alpha = if (thickSurface) optics.bodyShade * 0.72f else 0f)),
+        startY = (size.height - 12.dp.toPx()).coerceAtLeast(0f), endY = size.height)
+      val fastScrimColor = if (frostedFast) CleanFrostedGlassPolicy.scrimColor(darkTheme, selected = false, accentTint = tint) else Color.Transparent
+      val fastRimTop = if (frostedFast) CleanFrostedGlassPolicy.rimTopAlpha(darkTheme, selected = false, highlight = glow, rimStrength = tuning.rimStrength) else 0f
+      val fastRimBottom = if (frostedFast) CleanFrostedGlassPolicy.rimBottomAlpha(darkTheme, tuning.rimStrength) else 0f
+      val fastHairlinePx = if (frostedFast) CleanFrostedGlassPolicy.rimWidthDp(tuning.rimWidthDp).dp.toPx() else 0f
+      val fastEdge = if (frostedFast) Brush.linearGradient(listOf(
+        Color.White.copy(alpha = fastRimTop),
+        Color.Transparent,
+        Color.White.copy(alpha = fastRimBottom),
+      )) else null""" to
+        """      val depthBottom = Brush.verticalGradient(
+        listOf(Color.Transparent, Color.Black.copy(alpha = if (thickSurface) optics.bodyShade * 0.72f else 0f)),
+        startY = (size.height - 12.dp.toPx()).coerceAtLeast(0f), endY = size.height)""",
+      """            val mapped = if (frostedFast) false else RuntimeShaderSupport.bindGlassOpticsOrNull(""" to
+        """            val mapped = RuntimeShaderSupport.bindGlassOpticsOrNull(""",
+      """        if (frostedFast) {
+          if (scene != null || backdrop == null) {
+            val fastAlpha = GlassSurfacePolicy.filmAlpha(
+              CleanFrostedGlassPolicy.scrimAlpha(
+                darkTheme = darkTheme,
+                selected = false,
+                hasScene = scene != null,
+                regular = materialRole == GlassSurfacePolicy.MaterialRole.Regular,
+                opacity = alpha,
+              ),
+              highContrast,
+            )
+            drawRoundRect(fastScrimColor.copy(alpha = fastAlpha), cornerRadius = CornerRadius(radius))
+          }
+          if (drawRim && fastEdge != null && (fastRimTop > 0.002f || fastRimBottom > 0.002f)) {
+            drawRoundRect(fastEdge, cornerRadius = CornerRadius(radius), style = Stroke(fastHairlinePx))
+          }
+        } else {
+          if (scene != null || backdrop == null) {
+            // Player hosts adopt the ambient glow colour (read here, in draw) instead of the
+            // theme's dark surface, so sheets and the chapter pill follow the ambience.
+            drawRoundRect(filmColor.copy(alpha = filmAlpha),
+              cornerRadius = CornerRadius(radius))
+          }
+          drawRoundRect(Brush.verticalGradient(listOf(
+            Color.White.copy(alpha = optics.bodyHighlight),
+            Color.Transparent,
+            Color.Black.copy(alpha = optics.bodyShade))), cornerRadius = CornerRadius(radius))
+          if (thickSurface) {
+            drawRoundRect(depthTop, cornerRadius = CornerRadius(radius))
+            drawRoundRect(depthBottom, cornerRadius = CornerRadius(radius))
+          }
+        }""" to
+        """        if (scene != null || backdrop == null) {
+          // Player hosts adopt the ambient glow colour (read here, in draw) instead of the
+          // theme's dark surface, so sheets and the chapter pill follow the ambience.
+          drawRoundRect(filmColor.copy(alpha = filmAlpha),
+            cornerRadius = CornerRadius(radius))
+        }
+        drawRoundRect(Brush.verticalGradient(listOf(
+          Color.White.copy(alpha = optics.bodyHighlight),
+          Color.Transparent,
+          Color.Black.copy(alpha = optics.bodyShade))), cornerRadius = CornerRadius(radius))
+        if (thickSurface) {
+          drawRoundRect(depthTop, cornerRadius = CornerRadius(radius))
+          drawRoundRect(depthBottom, cornerRadius = CornerRadius(radius))
+        }""",
+      """    .glassRimLight(shape = shape, enabled = drawRim && !frostedFast, ambient = if (backdrop != null) ({ PlayerAmbientTint.color }) else null,""" to
+        """    .glassRimLight(shape = shape, enabled = drawRim, ambient = if (backdrop != null) ({ PlayerAmbientTint.color }) else null,""",
+    )
+    frostedFast.forEach { (now, before) ->
+      assertEquals(now, 1, film.split(now).size - 1)
+      film = film.replace(now, before)
+    }
     // Capture reuses mutable scratch buffers and now runs on a worker dispatcher. Normalize the
     // sample callsite so older film/cadence contracts remain focused on their own changes.
     val smoothness = listOf(
