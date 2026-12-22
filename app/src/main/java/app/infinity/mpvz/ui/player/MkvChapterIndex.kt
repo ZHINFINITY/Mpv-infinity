@@ -306,8 +306,7 @@ internal object MkvChapterIndex {
           val target = ByteBuffer.wrap(buffer)
           var total = 0
           while (target.hasRemaining()) {
-            val chunk =
-              runCatching { synchronized(channel) { channel.read(target, offset + total) } }.getOrNull() ?: break
+            val chunk = synchronized(channel) { channel.read(target, offset + total) }
             if (chunk <= 0) break
             total += chunk
           }

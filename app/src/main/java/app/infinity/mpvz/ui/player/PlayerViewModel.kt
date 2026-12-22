@@ -788,7 +788,11 @@ class PlayerViewModel(
     }
     if (nativeDurationMs > 0L && nativeDurationMs != previousDurationMs) {
       refreshChapterDerivedSegments(
-        if (activePlaybackEngine.value == PlaybackEngineMode.NATIVE) nativeChapters.value else chapters.value,
+        if (activePlaybackEngine.value == PlaybackEngineMode.NATIVE) {
+          nativeChapters.value.ifEmpty { jellyfinChapters.value }
+        } else {
+          chapters.value
+        },
       )
       checkPendingIntroLookup()
     }
@@ -4849,7 +4853,7 @@ class PlayerViewModel(
               Segment(name.ifBlank { "Chapter" }, startSeconds.toFloat())
             }
         }
-        if (videoId == null || !onlineMarkersEnabled) return@launch
+        if (!onlineMarkersEnabled) return@launch
         val fetched = buildList {
           if (videoId != null) {
             addAll(runCatching { skipSourceRepository.fetchSponsorBlock(videoId) }.getOrDefault(emptyList()))
@@ -5954,9 +5958,14 @@ class PlayerViewModel(
     }
   }
 
+  fun hasMpvChapters(): Boolean = mpvChapters.value.isNotEmpty()
+
   fun seekToPlaybackChapter(chapter: Segment) {
     if (PlaybackSession.state.value.currentItem?.audiobook != null) {
       AudiobookPlayback.seekInBook((chapter.start * 1000f).toLong())
+    } else if (mpvChapters.value.isEmpty()) {
+      seekTo(chapter.start.toInt(), fast = false)
+      unpause()
     } else {
       PlaybackSession.setPropertyInt("chapter", chapters.value.indexOf(chapter).coerceAtLeast(0))
       unpause()

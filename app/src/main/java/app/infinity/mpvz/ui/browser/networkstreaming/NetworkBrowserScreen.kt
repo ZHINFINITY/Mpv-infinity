@@ -575,7 +575,7 @@ private fun NetworkBrowserContent(
               modifier =
                 Modifier
                   .align(Alignment.CenterEnd)
-                  .padding(end = 4.dp)
+                  .padding(end = 4.dp, bottom = navigationBarHeight)
                   .graphicsLayer { alpha = scrollbarAlpha },
             )
           }
