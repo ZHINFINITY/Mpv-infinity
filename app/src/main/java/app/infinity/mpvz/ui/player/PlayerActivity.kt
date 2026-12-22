@@ -2211,9 +2211,9 @@ class PlayerActivity :
               activeEngineMode = PlaybackEngineMode.NATIVE
               pendingResetOverride = null
               viewModel.setNativeEngineActive(true)
-              prepareNativeVideoSurfaceForHandoff()
               viewModel.clearNativeExternalSubtitles()
               configureNativeEngineIfNeeded(force = true)
+              prepareNativeVideoSurfaceForHandoff()
               nativeEngine.clearPreviousSubtitleTracks()
               nativeEngine.setHorizontalFlip(viewModel.transformState.value.isMirrored)
               nativeEngine.setVerticalFlip(viewModel.transformState.value.isVerticalFlipped)
