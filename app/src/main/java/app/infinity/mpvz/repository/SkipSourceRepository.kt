@@ -59,10 +59,11 @@ class SkipSourceRepository(
       emptyList()
     }
 
-  /** Chapter name/start pairs from the item's PlaybackInfo (works without the Intro Skipper plugin). */
+  /** Chapter name/start pairs from the item response (works without the Intro Skipper plugin). */
   suspend fun fetchJellyfinChapters(target: JellyfinSkipTarget): List<Pair<String, Double>> =
     withContext(Dispatchers.IO) {
-      val url = "${target.baseUrl}/Items/${target.itemId}/PlaybackInfo?api_key=${URLEncoder.encode(target.token, "UTF-8")}"
+      val url =
+        "${target.baseUrl}/Items/${target.itemId}?Fields=Chapters&api_key=${URLEncoder.encode(target.token, "UTF-8")}"
       val body = getText(url, target.token) ?: return@withContext emptyList()
       runCatching {
         val root = Json.parseToJsonElement(body) as? JsonObject ?: return@withContext emptyList()
@@ -70,7 +71,7 @@ class SkipSourceRepository(
         chapters.mapNotNull { entry ->
           val map = entry as? JsonObject ?: return@mapNotNull null
           val name = (map["Name"] as? JsonPrimitive)?.takeIf { it.isString }?.content.orEmpty()
-          val ticks = (map["StartTimePositionTicks"] as? JsonPrimitive)?.doubleOrNull ?: return@mapNotNull null
+          val ticks = (map["StartPositionTicks"] as? JsonPrimitive)?.doubleOrNull ?: return@mapNotNull null
           name to ticks / 10_000_000.0
         }
       }.getOrDefault(emptyList())

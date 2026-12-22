@@ -213,6 +213,24 @@ internal object MkvChapterParser {
 
 internal object MkvChapterIndex {
   private val cache = ConcurrentHashMap<String, List<MkvChapterEntry>>()
+  /** Prefix read from content streams (no random access); chapters live before clusters in practice. */
+  internal const val CONTENT_SCAN_LIMIT = 24L * 1024 * 1024
+
+  private class BufferSource(private val buffer: ByteArray) : MkvByteSource {
+    override val length: Long = buffer.size.toLong() + Int.MAX_VALUE
+
+    override fun read(offset: Long, size: Int): ByteArray {
+      if (offset < 0 || size <= 0) return ByteArray(0)
+      val start = offset.toInt()
+      if (start >= buffer.size) return ByteArray(size)
+      val count = minOf(size, buffer.size - start)
+      val out = ByteArray(size)
+      System.arraycopy(buffer, start, out, 0, count)
+      return out
+    }
+  }
+
+  fun scanContent(prefix: ByteArray): List<MkvChapterEntry> = MkvChapterParser.parse(BufferSource(prefix))
 
   fun scan(path: String): List<MkvChapterEntry> {
     cache[path]?.let { return it }

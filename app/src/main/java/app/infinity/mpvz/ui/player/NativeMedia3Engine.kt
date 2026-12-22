@@ -1870,18 +1870,38 @@ class NativeMedia3Engine internal constructor(
     metadataChapters = emptyList()
     scannedChapters = emptyList()
     scannedChaptersPath = null
-    // Media3 does not expose Matroska `Chapters`; scan the file directly so the Native engine gets
-    // the same chapter-based intro/outro markers MPV derives from `chapter-list`.
-    mediaUri.path?.takeIf { uri.scheme == "file" && it.isNotBlank() }?.let { path ->
+    // Media3 does not expose Matroska `Chapters`; scan the source directly so the Native engine gets
+    // the same chapter-based intro/outro markers MPV derives from `chapter-list`. Local files are
+    // scanned by offset; content URIs (MediaStore/document provider) get a bounded prefix read.
+    if (uri.scheme == "file" || uri.scheme == "content") {
+      val cacheKey = uri.toString()
       Thread {
-        val entries = MkvChapterIndex.scan(path)
-        if (entries.isNotEmpty() && preparationUri == mediaUri) {
+        val entries =
+          when (uri.scheme) {
+            "file" -> mediaUri.path?.takeIf { it.isNotBlank() }?.let { MkvChapterIndex.scan(it) }
+            "content" ->
+              runCatching {
+                appContext.contentResolver.openInputStream(uri)?.use { input ->
+                  val buffer = ByteArray(MkvChapterIndex.CONTENT_SCAN_LIMIT.toInt())
+                  var filled = 0
+                  while (filled < buffer.size) {
+                    val n = input.read(buffer, filled, buffer.size - filled)
+                    if (n <= 0) break
+                    filled += n
+                  }
+                  MkvChapterIndex.scanContent(buffer.copyOf(filled))
+                }
+              }.getOrNull()
+            else -> null
+          }
+        val found = entries.orEmpty()
+        if (found.isNotEmpty() && preparationUri == mediaUri) {
           val chapters =
-            entries.map { entry -> NativeChapter(entry.title.ifBlank { "Chapter" }, entry.startSeconds) }
+            found.map { entry -> NativeChapter(entry.title.ifBlank { "Chapter" }, entry.startSeconds) }
           loopHandler.post {
             if (preparationUri == mediaUri) {
               scannedChapters = chapters
-              scannedChaptersPath = path
+              scannedChaptersPath = cacheKey
               publishSnapshot()
             }
           }
