@@ -18,6 +18,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
@@ -1143,6 +1144,10 @@ internal fun GlassCustomizationPreference(
 internal fun GlassLivePreview(enabled: Boolean, opacity: Float, highlight: Float, modifier: Modifier = Modifier) {
   val lens = enabled && app.infinity.mpvz.ui.theme.lens.LocalLensGlassEnabled.current
   val tuning = app.infinity.mpvz.ui.theme.LocalGlassCustomization.current
+  if (enabled && tuning.frostedFast) {
+    CleanFrostedGlassPreview(opacity, highlight, modifier)
+    return
+  }
   if (lens && tuning.betterOptics && BetterGlassProfile.active && RuntimeShaderSupport.available()) {
     BetterGlassPreview(opacity, highlight, modifier)
     return
@@ -1313,6 +1318,97 @@ private fun BetterGlassPreview(opacity: Float, highlight: Float, modifier: Modif
     }
   }
 }
+
+/**
+ * Clean Frosted (Fast) preview: shows the Telegram-style smooth frosted blur, balanced neutral
+ * scrim (with no milky body wash), and single directional specular hairline rim.
+ */
+@Composable
+private fun CleanFrostedGlassPreview(opacity: Float, highlight: Float, modifier: Modifier) {
+  val tuning = app.infinity.mpvz.ui.theme.LocalGlassCustomization.current
+  val density = LocalDensity.current.density
+  val cardShape = RoundedCornerShape(GlassPreviewPolicy.CardRadiusDp.dp)
+  val darkTheme = GlassSurfacePolicy.srgbLuma(MaterialTheme.colorScheme.surface) < 0.5f
+  val scrimColor = app.infinity.mpvz.ui.theme.CleanFrostedGlassPolicy.scrimColor(
+    darkTheme = darkTheme,
+    selected = false,
+    accentTint = MaterialTheme.colorScheme.surfaceContainerHigh,
+  )
+  val hasBlur = android.os.Build.VERSION.SDK_INT >= 31
+  val scrimAlpha = app.infinity.mpvz.ui.theme.CleanFrostedGlassPolicy.scrimAlpha(
+    darkTheme = darkTheme,
+    selected = false,
+    hasScene = hasBlur,
+    regular = false,
+    opacity = opacity,
+  )
+  val rimTop = app.infinity.mpvz.ui.theme.CleanFrostedGlassPolicy.rimTopAlpha(
+    darkTheme = darkTheme,
+    selected = false,
+    highlight = highlight,
+    rimStrength = tuning.rimStrength,
+  )
+  val rimBottom = app.infinity.mpvz.ui.theme.CleanFrostedGlassPolicy.rimBottomAlpha(
+    darkTheme = darkTheme,
+    rimStrength = tuning.rimStrength,
+  )
+  val hairlineDp = app.infinity.mpvz.ui.theme.CleanFrostedGlassPolicy.rimWidthDp(tuning.rimWidthDp)
+  val blurEffect = remember(tuning.frost, density) {
+    if (android.os.Build.VERSION.SDK_INT >= 31) {
+      val blurPx = app.infinity.mpvz.ui.theme.CleanFrostedGlassPolicy.sharedBlurDp(tuning.frost) * density * 2f
+      if (blurPx > 0f) {
+        runCatching {
+          android.graphics.RenderEffect.createBlurEffect(
+            blurPx,
+            blurPx,
+            android.graphics.Shader.TileMode.CLAMP,
+          ).asComposeRenderEffect()
+        }.getOrNull()
+      } else null
+    } else null
+  }
+  Box(modifier.height(GlassPreviewPolicy.HeightDp.dp).clip(RoundedCornerShape(20.dp)).testTag("glass_preview_frosted_fast")) {
+    GlassPreviewCheckerboard(Modifier.matchParentSize())
+    Box(
+      Modifier
+        .matchParentSize()
+        .padding(GlassPreviewPolicy.InsetDp.dp)
+        .graphicsLayer {
+          shape = cardShape
+          clip = true
+          renderEffect = blurEffect
+        },
+    ) {
+      GlassPreviewCheckerboard(Modifier.matchParentSize())
+    }
+    Box(
+      Modifier
+        .matchParentSize()
+        .padding(GlassPreviewPolicy.InsetDp.dp)
+        .drawBehind {
+          val radius = GlassPreviewPolicy.CardRadiusDp.dp.toPx()
+            .coerceAtMost(size.height / 2f)
+            .coerceAtMost(size.width / 2f)
+          drawRoundRect(scrimColor.copy(alpha = scrimAlpha), cornerRadius = CornerRadius(radius))
+          if (rimTop > 0.002f || rimBottom > 0.002f) {
+            drawRoundRect(
+              Brush.linearGradient(listOf(
+                Color.White.copy(alpha = rimTop),
+                Color.Transparent,
+                Color.White.copy(alpha = rimBottom),
+              )),
+              cornerRadius = CornerRadius(radius),
+              style = Stroke(hairlineDp.dp.toPx()),
+            )
+          }
+        },
+    )
+    Box(Modifier.matchParentSize().padding(GlassPreviewPolicy.InsetDp.dp + 14.dp)) {
+      GlassPreviewContent(Modifier.fillMaxSize())
+    }
+  }
+}
+
 
 /** Pure numbers for the live preview (unit-tested). */
 internal object GlassPreviewPolicy {

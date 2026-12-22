@@ -479,6 +479,8 @@ fun Modifier.liquidGlassPane(
     return this.background(MaterialTheme.colorScheme.background.copy(alpha = GlassSurfacePolicy.EdgeChromeNoSceneFilmAlpha))
   }
   val tint = MaterialTheme.colorScheme.surfaceContainerHigh
+  val frostedFast = tuning.frostedFast
+  val darkTheme = GlassSurfacePolicy.srgbLuma(MaterialTheme.colorScheme.surface) < 0.5f
   val themedTint = if (materialRole == GlassSurfacePolicy.MaterialRole.Regular)
     GlassSurfacePolicy.regularTintColor(tint, MaterialTheme.colorScheme.onSurface) else tint
   val alpha = GlassSurfacePolicy.opacity(if (tuning.overrideMaterial) tuning.opacity else opacity)
@@ -534,7 +536,7 @@ fun Modifier.liquidGlassPane(
         ))
       }
       onDrawBehind {
-        if (drawRim && optics.shadowAlpha > 0f) {
+        if (drawRim && !frostedFast && optics.shadowAlpha > 0f) {
           clipPath(outline, ClipOp.Difference) {
             // Three bounded feather bands approximate a soft, lower-right
             // contact shadow without a bitmap blur or another native elevation.
@@ -577,6 +579,15 @@ fun Modifier.liquidGlassPane(
       val depthBottom = Brush.verticalGradient(
         listOf(Color.Transparent, Color.Black.copy(alpha = if (thickSurface) optics.bodyShade * 0.72f else 0f)),
         startY = (size.height - 12.dp.toPx()).coerceAtLeast(0f), endY = size.height)
+      val fastScrimColor = if (frostedFast) CleanFrostedGlassPolicy.scrimColor(darkTheme, selected = false, accentTint = tint) else Color.Transparent
+      val fastRimTop = if (frostedFast) CleanFrostedGlassPolicy.rimTopAlpha(darkTheme, selected = false, highlight = glow, rimStrength = tuning.rimStrength) else 0f
+      val fastRimBottom = if (frostedFast) CleanFrostedGlassPolicy.rimBottomAlpha(darkTheme, tuning.rimStrength) else 0f
+      val fastHairlinePx = if (frostedFast) CleanFrostedGlassPolicy.rimWidthDp(tuning.rimWidthDp).dp.toPx() else 0f
+      val fastEdge = if (frostedFast) Brush.linearGradient(listOf(
+        Color.White.copy(alpha = fastRimTop),
+        Color.Transparent,
+        Color.White.copy(alpha = fastRimBottom),
+      )) else null
       onDrawBehind {
         clipPath(panePath) {
         val scene = backdrop?.value
@@ -599,7 +610,7 @@ fun Modifier.liquidGlassPane(
             val lensAllowed = scene.refractionEnabled &&
               if (materialRole == GlassSurfacePolicy.MaterialRole.Regular) size.maxDimension <= 1024.dp.toPx()
               else size.minDimension <= 128.dp.toPx() && size.maxDimension <= 512.dp.toPx()
-            val mapped = RuntimeShaderSupport.bindGlassOpticsOrNull(
+            val mapped = if (frostedFast) false else RuntimeShaderSupport.bindGlassOpticsOrNull(
               shader = shader,
               sourceShader = sourceShader,
               paint = paint,
@@ -659,19 +670,38 @@ fun Modifier.liquidGlassPane(
         // through. A sampled scene still receives the normal glass film.
         // Only player backdrop hosts provide LocalLiquidGlassBackdrop; browser/settings fallbacks
         // (backdrop == null) keep their legibility film.
-        if (scene != null || backdrop == null) {
-          // Player hosts adopt the ambient glow colour (read here, in draw) instead of the
-          // theme's dark surface, so sheets and the chapter pill follow the ambience.
-          drawRoundRect(filmColor.copy(alpha = filmAlpha),
-            cornerRadius = CornerRadius(radius))
-        }
-        drawRoundRect(Brush.verticalGradient(listOf(
-          Color.White.copy(alpha = optics.bodyHighlight),
-          Color.Transparent,
-          Color.Black.copy(alpha = optics.bodyShade))), cornerRadius = CornerRadius(radius))
-        if (thickSurface) {
-          drawRoundRect(depthTop, cornerRadius = CornerRadius(radius))
-          drawRoundRect(depthBottom, cornerRadius = CornerRadius(radius))
+        if (frostedFast) {
+          if (scene != null || backdrop == null) {
+            val fastAlpha = GlassSurfacePolicy.filmAlpha(
+              CleanFrostedGlassPolicy.scrimAlpha(
+                darkTheme = darkTheme,
+                selected = false,
+                hasScene = scene != null,
+                regular = materialRole == GlassSurfacePolicy.MaterialRole.Regular,
+                opacity = alpha,
+              ),
+              highContrast,
+            )
+            drawRoundRect(fastScrimColor.copy(alpha = fastAlpha), cornerRadius = CornerRadius(radius))
+          }
+          if (drawRim && fastEdge != null && (fastRimTop > 0.002f || fastRimBottom > 0.002f)) {
+            drawRoundRect(fastEdge, cornerRadius = CornerRadius(radius), style = Stroke(fastHairlinePx))
+          }
+        } else {
+          if (scene != null || backdrop == null) {
+            // Player hosts adopt the ambient glow colour (read here, in draw) instead of the
+            // theme's dark surface, so sheets and the chapter pill follow the ambience.
+            drawRoundRect(filmColor.copy(alpha = filmAlpha),
+              cornerRadius = CornerRadius(radius))
+          }
+          drawRoundRect(Brush.verticalGradient(listOf(
+            Color.White.copy(alpha = optics.bodyHighlight),
+            Color.Transparent,
+            Color.Black.copy(alpha = optics.bodyShade))), cornerRadius = CornerRadius(radius))
+          if (thickSurface) {
+            drawRoundRect(depthTop, cornerRadius = CornerRadius(radius))
+            drawRoundRect(depthBottom, cornerRadius = CornerRadius(radius))
+          }
         }
         }
       }
@@ -704,7 +734,7 @@ fun Modifier.liquidGlassPane(
         onDrawSurface = { drawRoundRect(Color.Transparent, cornerRadius = CornerRadius(24.dp.toPx())) },
       )
     } else Modifier)
-    .glassRimLight(shape = shape, enabled = drawRim, ambient = if (backdrop != null) ({ PlayerAmbientTint.color }) else null,
+    .glassRimLight(shape = shape, enabled = drawRim && !frostedFast, ambient = if (backdrop != null) ({ PlayerAmbientTint.color }) else null,
       highContrast = highContrast)
 }
 
