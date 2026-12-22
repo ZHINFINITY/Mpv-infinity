@@ -48,8 +48,11 @@ import app.infinity.mpvz.R
 import app.infinity.mpvz.domain.media.model.Video
 import app.infinity.mpvz.preferences.AiPreferences
 import app.infinity.mpvz.repository.ai.AiService
+import app.infinity.mpvz.ui.browser.networkstreaming.EpisodeRenamePolicy
 import app.infinity.mpvz.ui.icons.Icon
 import app.infinity.mpvz.ui.icons.Icons
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
@@ -97,41 +100,64 @@ fun BulkAiRenameDialog(
       checkedState.clear()
       editedNames.clear()
 
-      val semaphore = Semaphore(3)
-
-      val results = mutableListOf<PreviewItem>()
+      val aiResults = mutableListOf<PreviewItem>()
       var failCount = 0
-
-      val deferred =
-        selectedVideos.map { video ->
-          scope.launch(kotlinx.coroutines.Dispatchers.IO) {
-            try {
-              semaphore.withPermit {
-                val base = video.displayName.substringBeforeLast('.')
-                val ext = video.displayName.substringAfterLast('.', "").let { if (it.isNotEmpty()) ".$it" else null }
-                aiService
-                  .renameWithAi(base, ext)
-                  .onSuccess { name ->
-                    synchronized(results) {
-                      results.add(PreviewItem(video, name.removeSuffix(ext ?: ""), ext))
-                    }
-                  }.onFailure { synchronized(results) { failCount++ } }
+      if (canUseAi) {
+        val semaphore = Semaphore(3)
+        val deferred =
+          selectedVideos.map { video ->
+            scope.launch(Dispatchers.IO) {
+              try {
+                semaphore.withPermit {
+                  val base = video.displayName.substringBeforeLast('.')
+                  val ext = video.displayName.substringAfterLast('.', "").let { if (it.isNotEmpty()) ".$it" else null }
+                  aiService
+                    .renameWithAi(base, ext)
+                    .onSuccess { name ->
+                      synchronized(aiResults) {
+                        aiResults.add(PreviewItem(video, name.removeSuffix(ext ?: ""), ext))
+                      }
+                    }.onFailure { synchronized(aiResults) { failCount++ } }
+                }
+              } catch (e: CancellationException) {
+                throw e
+              } catch (e: Exception) {
+                synchronized(aiResults) { failCount++ }
               }
-            } catch (e: Exception) {
-              synchronized(results) { failCount++ }
             }
           }
-        }
-      deferred.forEach { it.join() }
+        deferred.forEach { it.join() }
+      }
 
-      if (results.isEmpty()) {
-        errorMessage = "AI rename failed for all $failCount items. Check your model/API key."
+      // On-device naming parses season/episode markers from the file names themselves. It fills in
+      // any rows AI did not produce (and is the only path when AI is off or failed partially).
+      val aiByVideo = aiResults.associateBy { it.video }
+      val local =
+        EpisodeRenamePolicy
+          .propose(selectedVideos.map { it.displayName })
+          .associateBy { it.originalName }
+      val ordered =
+        selectedVideos.mapNotNull { video ->
+          aiByVideo[video] ?: local[video.displayName]?.let { rename ->
+            val ext = video.displayName.substringAfterLast('.', "").let { if (it.isNotEmpty()) ".$it" else null }
+            val suggested = rename.proposedName.removeSuffix(ext ?: "")
+            PreviewItem(video, suggested, ext)
+          }
+        }
+      if (ordered.isEmpty()) {
+        errorMessage =
+          when {
+            canUseAi && failCount > 0 ->
+              "AI rename failed for all $failCount items and no on-device SxxEyy patterns were found in the selected files."
+            canUseAi -> "AI rename produced no suggestions and no on-device SxxEyy patterns were found."
+            else -> "No SxxEyy/1x02/EP02 patterns found in the selected file names."
+          }
         phase = RenamePhase.IDLE
         return@launch
       }
-
-      // Sort preview in same order as input
-      val ordered = selectedVideos.mapNotNull { v -> results.find { it.video == v } }
+      if (failCount > 0) {
+        errorMessage = "AI failed for $failCount file(s); used on-device naming where possible."
+      }
       ordered.forEach { item ->
         checkedState[item.video.id.toString()] = true
         editedNames[item.video.id.toString()] = item.suggestedName
@@ -172,23 +198,20 @@ fun BulkAiRenameDialog(
     },
     text = {
       Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        when {
-          !canUseAi ->
+        when (phase) {
+          RenamePhase.IDLE ->
             Text(
-              androidx.compose.ui.res.stringResource(
-                app.infinity.mpvz.R.string.ui_ai_rename_is_disabled_enable_it_in_settings_ai_integration,
-              ),
-              color = MaterialTheme.colorScheme.error,
-            )
-
-          phase == RenamePhase.IDLE ->
-            Text(
-              "AI will suggest new names for ${selectedVideos.size} selected file(s). " +
-                "You can review and edit each name before confirming.",
+              if (canUseAi) {
+                "AI will suggest new names for ${selectedVideos.size} selected file(s). " +
+                  "You can review and edit each name before confirming."
+              } else {
+                "On-device rename will parse SxxEyy, 1x02 or EP02 markers from the names of " +
+                  "${selectedVideos.size} selected file(s). You can review and edit each name before confirming."
+              },
               style = MaterialTheme.typography.bodyMedium,
             )
 
-          phase == RenamePhase.GENERATING ->
+          RenamePhase.GENERATING ->
             Column(
               horizontalAlignment = Alignment.CenterHorizontally,
               modifier = Modifier.fillMaxWidth(),
@@ -200,9 +223,9 @@ fun BulkAiRenameDialog(
               )
             }
 
-          phase == RenamePhase.PREVIEW -> {
+          RenamePhase.PREVIEW -> {
             if (errorMessage.isNotBlank()) {
-              Text(errorMessage, color = MaterialTheme.colorScheme.error)
+              Text(errorMessage, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
             }
 
             val checkedCount = checkedState.values.count { it }
@@ -281,7 +304,7 @@ fun BulkAiRenameDialog(
         RenamePhase.IDLE ->
           Button(
             onClick = { generatePreviews() },
-            enabled = canUseAi && selectedVideos.isNotEmpty(),
+            enabled = selectedVideos.isNotEmpty(),
             colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
             shape = MaterialTheme.shapes.extraLarge,
           ) {

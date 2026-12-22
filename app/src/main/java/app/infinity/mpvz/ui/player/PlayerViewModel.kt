@@ -18,6 +18,7 @@ import android.media.AudioManager
 import android.net.Uri
 import android.os.BatteryManager
 import android.os.Build
+import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import `is`.xyz.mpv.MPVNode
@@ -174,6 +175,8 @@ class PlayerViewModel(
   private var hostReference = WeakReference<PlayerHost>(null)
   private val hostOrNull: PlayerHost?
     get() = hostReference.get()
+
+  private val mainHandler: Handler by lazy { Handler(Looper.getMainLooper()) }
 
   fun minimizeToMiniPlayer(): Boolean = hostOrNull?.minimizeToMiniPlayer() == true
 
@@ -405,6 +408,7 @@ class PlayerViewModel(
   private var seekBarVisibleForPolling = false
   private val skippedSegments = mutableSetOf<SkipSegment>()
   private var chapterDerivedSegments: List<SkipSegment> = emptyList()
+  private var jellyfinChapterMarkers: List<ChapterSkipMarker> = emptyList()
   private var introDbSegments: List<app.infinity.mpvz.repository.IntroDbSegment> = emptyList()
   private var extraProviderSegments: List<SkipSegment> = emptyList()
   private var extraSkipLookupJob: Job? = null
@@ -2571,7 +2575,10 @@ class PlayerViewModel(
       while (isActive) {
         val playbackPhase = PlaybackSession.state.value.phase
         val hasActiveTimeline = playbackPhase == PlaybackPhase.READY || playbackPhase == PlaybackPhase.BACKGROUND
-        if (!_isMpvCoreReady.value || !hasActiveTimeline) {
+        val nativeEngineActive = hostOrNull?.isNativeEngineActive() == true
+        // Native as default engine never initializes the MPV core, so gating on it kept the skip
+        // pill hidden until the user manually switched from MPV. Auto-skip needs the tick either way.
+        if ((!_isMpvCoreReady.value && !nativeEngineActive) || !hasActiveTimeline) {
           delay(250L)
           continue
         }
@@ -4757,7 +4764,14 @@ class PlayerViewModel(
     if (attachedHost?.isNativeEngineActive() == true) {
       // Skip markers were previously always written to MPV's time-pos. When Native Media3 was
       // active that changed an inactive renderer, so the chip appeared but playback did not move.
-      attachedHost.nativeSeekTo((seekTarget * 1000.0).toLong().coerceAtLeast(0L))
+      // Native seek touches ExoPlayer, which enforces the application (main) thread; the polling
+      // tick that drives auto-skip runs on Dispatchers.Default, so hop to main here.
+      val targetMs = (seekTarget * 1000.0).toLong().coerceAtLeast(0L)
+      if (Looper.myLooper() == Looper.getMainLooper()) {
+        attachedHost.nativeSeekTo(targetMs)
+      } else {
+        mainHandler.post { if (attachedHost.isNativeEngineActive()) attachedHost.nativeSeekTo(targetMs) }
+      }
     } else {
       PlaybackSession.setPropertyDouble("time-pos", seekTarget)
       syncplayManager.updatePlayerState(
@@ -4790,6 +4804,7 @@ class PlayerViewModel(
     extraSkipLookupJob = null
     extraSkipLookupAttempted = false
     extraProviderSegments = emptyList()
+    jellyfinChapterMarkers = emptyList()
   }
 
   private fun lookupExtraSkipSegments() {
@@ -4814,9 +4829,22 @@ class PlayerViewModel(
             addAll(runCatching { skipSourceRepository.fetchSponsorBlock(videoId) }.getOrDefault(emptyList()))
           }
           if (jellyfinUrl != null) {
-            addAll(runCatching { skipSourceRepository.fetchJellyfinIntroSkipper(jellyfinUrl) }.getOrDefault(emptyList()))
+            val segments = runCatching { skipSourceRepository.fetchJellyfinIntroSkipper(jellyfinUrl) }.getOrDefault(emptyList())
+            if (segments.isNotEmpty()) {
+              addAll(segments)
+            } else {
+              // Intro Skipper plugin absent: derive intro/outro from the item's own chapters.
+              val target = ExtraSkipParsers.jellyfinSkipTarget(jellyfinUrl)
+              val chapters =
+                target?.let { runCatching { skipSourceRepository.fetchJellyfinChapters(it) }.getOrDefault(emptyList()) }
+                  .orEmpty()
+              if (PlaybackSession.state.value.generation != expectedGeneration) return@launch
+              jellyfinChapterMarkers =
+                chapters.map { (name, startSeconds) -> ChapterSkipMarker(name, startSeconds) }
+            }
           }
         }
+        if (jellyfinChapterMarkers.isNotEmpty()) refreshChapterDerivedSegments(chapters.value)
         if (fetched.isEmpty()) return@launch
         if (PlaybackSession.state.value.generation != expectedGeneration) return@launch
         if (!playerPreferences.enableIntroDb.get()) return@launch
@@ -5212,7 +5240,9 @@ class PlayerViewModel(
       return
     }
     val durationSec = currentDurationSeconds()
-    if (durationSec <= 0.0 || chapters.isEmpty()) {
+    val combinedChapters =
+      chapters.map { ChapterSkipMarker(it.name, it.start.toDouble()) } + jellyfinChapterMarkers
+    if (durationSec <= 0.0 || combinedChapters.isEmpty()) {
       chapterDerivedSegments = emptyList()
       mergeSkipSegments()
       return
@@ -5220,7 +5250,7 @@ class PlayerViewModel(
 
     val derived =
       SkipMarkerResolver.resolveChapters(
-        chapters = chapters.map { ChapterSkipMarker(it.name, it.start.toDouble()) },
+        chapters = combinedChapters,
         durationSeconds = durationSec,
         classify = ::chapterTitleToType,
       )

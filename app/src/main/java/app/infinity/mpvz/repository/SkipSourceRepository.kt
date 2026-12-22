@@ -7,10 +7,16 @@
 package app.infinity.mpvz.repository
 
 import app.infinity.mpvz.ui.player.ExtraSkipParsers
+import app.infinity.mpvz.ui.player.JellyfinSkipTarget
 import app.infinity.mpvz.ui.player.SkipSegment
 import java.net.URLEncoder
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.doubleOrNull
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -48,7 +54,27 @@ class SkipSourceRepository(
         val segments = ExtraSkipParsers.parseIntroSkipper(body)
         if (segments.isNotEmpty()) return@withContext segments
       }
+      // No segments here: the caller falls back to fetchJellyfinChapters and the local
+      // chapter-derived intro/outro heuristic (works without the Intro Skipper plugin).
       emptyList()
+    }
+
+  /** Chapter name/start pairs from the item response (works without the Intro Skipper plugin). */
+  suspend fun fetchJellyfinChapters(target: JellyfinSkipTarget): List<Pair<String, Double>> =
+    withContext(Dispatchers.IO) {
+      val url =
+        "${target.baseUrl}/Items/${target.itemId}?Fields=Chapters&api_key=${URLEncoder.encode(target.token, "UTF-8")}"
+      val body = getText(url, target.token) ?: return@withContext emptyList()
+      runCatching {
+        val root = Json.parseToJsonElement(body) as? JsonObject ?: return@withContext emptyList()
+        val chapters = root["Chapters"] as? JsonArray ?: return@withContext emptyList()
+        chapters.mapNotNull { entry ->
+          val map = entry as? JsonObject ?: return@mapNotNull null
+          val name = (map["Name"] as? JsonPrimitive)?.takeIf { it.isString }?.content.orEmpty()
+          val ticks = (map["StartPositionTicks"] as? JsonPrimitive)?.doubleOrNull ?: return@mapNotNull null
+          name to ticks / 10_000_000.0
+        }
+      }.getOrDefault(emptyList())
     }
 
   private fun getText(url: String, token: String?): String? {

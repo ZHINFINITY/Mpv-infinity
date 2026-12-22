@@ -388,7 +388,13 @@ fun FileSystemBrowserScreen(path: String? = null) {
         try {
           val mainScreenObj = app.infinity.mpvz.ui.browser.MainScreen
           // Restore bottom navigation when leaving the screen
+          selectionManager.clear()
           mainScreenObj.updateBottomBarVisibility(true)
+          mainScreenObj.updateSelectionState(
+            isInSelectionMode = false,
+            isOnlyVideosSelected = true,
+            selectionManager = null,
+          )
         } catch (e: Exception) {
           Log.e("FileSystemBrowserScreen", "Failed to restore MainScreen bottom bar visibility", e)
         }
