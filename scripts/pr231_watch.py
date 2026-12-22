@@ -39,22 +39,31 @@ def all_runs_for(head_sha):
 
 
 def open_review_threads():
-    q = {
-        "query": (
-            '{ repository(owner: "ZHINFINITY", name: "Mpv-infinity") { pullRequest(number: %d) '
-            "{ reviewThreads(first: 60) { nodes { id isResolved path line "
-            "comments(first: 2) { nodes { body } } } } } } }"
+    out = []
+    cursor = None
+    while True:
+        q = {
+            "query": (
+                'query($cursor: String) { repository(owner: "ZHINFINITY", name: "Mpv-infinity") { '
+                "pullRequest(number: %d) { reviewThreads(first: 60, after: $cursor) { "
+                "pageInfo { hasNextPage endCursor } nodes { id isResolved path line "
+                "comments(first: 2) { nodes { body } } } } } } }"
+            )
+            % PR,
+            "variables": {"cursor": cursor},
+        }
+        req = urllib.request.Request(
+            "https://api.github.com/graphql",
+            data=json.dumps(q).encode(),
+            headers={**H, "Content-Type": "application/json"},
         )
-        % PR
-    }
-    req = urllib.request.Request(
-        "https://api.github.com/graphql",
-        data=json.dumps(q).encode(),
-        headers={**H, "Content-Type": "application/json"},
-    )
-    with urllib.request.urlopen(req, timeout=30) as r:
-        nodes = json.load(r)["data"]["repository"]["pullRequest"]["reviewThreads"]["nodes"]
-    return [n for n in nodes if not n["isResolved"]]
+        with urllib.request.urlopen(req, timeout=30) as r:
+            data = json.load(r)
+        conn = data["data"]["repository"]["pullRequest"]["reviewThreads"]
+        out.extend(n for n in conn["nodes"] if not n["isResolved"])
+        if not conn["pageInfo"]["hasNextPage"]:
+            return out
+        cursor = conn["pageInfo"]["endCursor"]
 
 
 def snapshot():

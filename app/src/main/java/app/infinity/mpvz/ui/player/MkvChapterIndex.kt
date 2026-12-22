@@ -29,7 +29,7 @@ internal object MkvChapterParser {
   private const val SEGMENT_ID = 0x18538067L
   private const val CHAPTERS_ID = 0x1043A770L
   private const val EDITION_ENTRY_ID = 0x45B9L
-  private const val EDITION_FLAGS_ID = 0x45BDL
+  private const val EDITION_FLAG_DEFAULT_ID = 0x45DBL
   private const val CHAPTER_ATOM_ID = 0xB6L
   private const val CHAPTER_TIME_START_ID = 0x91L
   private const val CHAPTER_DISPLAY_ID = 0x80L
@@ -121,7 +121,7 @@ internal object MkvChapterParser {
       val bodyEnd = minOf(bodyStart + size, end)
       when (id) {
         CHAPTER_ATOM_ID -> parseAtom(cursor, bodyStart, bodyEnd, entries)
-        EDITION_FLAGS_ID -> isDefault = (cursor.readUnsigned(bodyStart, bodyEnd) ?: 0L) and 1L == 1L
+        EDITION_FLAG_DEFAULT_ID -> isDefault = (cursor.readUnsigned(bodyStart, bodyEnd) ?: 0L) and 1L == 1L
         else -> Unit
       }
       cursor.pos = bodyEnd

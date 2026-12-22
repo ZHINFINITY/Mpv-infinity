@@ -39,7 +39,10 @@ object EpisodeRenamePolicy {
     )
   private val NULL_WORDS = Regex("""(?i)^(?:null|none|undefined|na)$""")
 
-  fun propose(fileNames: List<String>): List<EpisodeRename> {
+  fun propose(
+    fileNames: List<String>,
+    reservedNames: Collection<String> = emptyList(),
+  ): List<EpisodeRename> {
     val parsed =
       fileNames.mapNotNull { name ->
         val parsedName = parse(name) ?: return@mapNotNull null
@@ -48,7 +51,7 @@ object EpisodeRenamePolicy {
     if (parsed.isEmpty()) return emptyList()
     // Reserve every existing name up front; each pending original is only freed when its own
     // entry is allocated, so a rename can never claim a name another pending file still holds.
-    val reserved = fileNames.map { it.lowercase() }.toMutableSet()
+    val reserved = (fileNames + reservedNames).map { it.lowercase() }.toMutableSet()
     val allocated =
       parsed.map { rename ->
         reserved.remove(rename.originalName.lowercase())

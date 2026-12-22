@@ -707,6 +707,7 @@ class PlayerViewModel(
   private val nativeAudioTracks = MutableStateFlow<List<TrackNode>>(emptyList())
   private val activePlaybackEngine = MutableStateFlow(PlaybackEngineMode.MPV)
   private val nativeChapters = MutableStateFlow<List<Segment>>(emptyList())
+  @Volatile private var nativeDurationMs: Long = 0L
   private var nativeSubtitleToggleListener: ((Int) -> Unit)? = null
   private var nativeExternalSubtitleToggleListener: ((Int) -> Unit)? = null
   private var nativeAudioToggleListener: ((Int) -> Unit)? = null
@@ -778,6 +779,7 @@ class PlayerViewModel(
     }
     // Media3 does not expose Matroska Chapters for every extractor/source. Do not erase a chapter
     // list already obtained from mpv while the native engine is still preparing its tracks.
+    if (snapshot.durationMs > 0L) nativeDurationMs = snapshot.durationMs
     if (snapshot.chaptersKnown) {
       nativeChapters.value = snapshot.chapters.map { chapter ->
         Segment(chapter.title, chapter.startSeconds)
@@ -2823,6 +2825,7 @@ class PlayerViewModel(
     _volumeBoostCap.value = null
     _precisePosition.value = 0f
     _preciseDuration.value = 0f
+    nativeDurationMs = 0L
   }
 
   /**
@@ -4853,8 +4856,10 @@ class PlayerViewModel(
       }
   }
 
-  private fun currentDurationSeconds(): Double =
-    (_preciseDuration.value.takeIf { it > 0f } ?: (duration ?: 0).toFloat()).toDouble()
+  private fun currentDurationSeconds(): Double {
+    val mpv = (_preciseDuration.value.takeIf { it > 0f } ?: (duration ?: 0).toFloat()).toDouble()
+    return if (mpv > 0.0) mpv else nativeDurationMs / 1000.0
+  }
 
   private fun resolveIntroDbSegments(): List<SkipSegment> {
     val durationSec = currentDurationSeconds()
