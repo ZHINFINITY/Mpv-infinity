@@ -18,6 +18,7 @@ import android.media.AudioManager
 import android.net.Uri
 import android.os.BatteryManager
 import android.os.Build
+import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import `is`.xyz.mpv.MPVNode
@@ -174,6 +175,8 @@ class PlayerViewModel(
   private var hostReference = WeakReference<PlayerHost>(null)
   private val hostOrNull: PlayerHost?
     get() = hostReference.get()
+
+  private val mainHandler: Handler by lazy { Handler(Looper.getMainLooper()) }
 
   fun minimizeToMiniPlayer(): Boolean = hostOrNull?.minimizeToMiniPlayer() == true
 
@@ -4761,7 +4764,14 @@ class PlayerViewModel(
     if (attachedHost?.isNativeEngineActive() == true) {
       // Skip markers were previously always written to MPV's time-pos. When Native Media3 was
       // active that changed an inactive renderer, so the chip appeared but playback did not move.
-      attachedHost.nativeSeekTo((seekTarget * 1000.0).toLong().coerceAtLeast(0L))
+      // Native seek touches ExoPlayer, which enforces the application (main) thread; the polling
+      // tick that drives auto-skip runs on Dispatchers.Default, so hop to main here.
+      val targetMs = (seekTarget * 1000.0).toLong().coerceAtLeast(0L)
+      if (Looper.myLooper() == Looper.getMainLooper()) {
+        attachedHost.nativeSeekTo(targetMs)
+      } else {
+        mainHandler.post { if (attachedHost.isNativeEngineActive()) attachedHost.nativeSeekTo(targetMs) }
+      }
     } else {
       PlaybackSession.setPropertyDouble("time-pos", seekTarget)
       syncplayManager.updatePlayerState(
@@ -5230,7 +5240,9 @@ class PlayerViewModel(
       return
     }
     val durationSec = currentDurationSeconds()
-    if (durationSec <= 0.0 || chapters.isEmpty()) {
+    val combinedChapters =
+      chapters.map { ChapterSkipMarker(it.name, it.start.toDouble()) } + jellyfinChapterMarkers
+    if (durationSec <= 0.0 || combinedChapters.isEmpty()) {
       chapterDerivedSegments = emptyList()
       mergeSkipSegments()
       return
@@ -5238,7 +5250,7 @@ class PlayerViewModel(
 
     val derived =
       SkipMarkerResolver.resolveChapters(
-        chapters = chapters.map { ChapterSkipMarker(it.name, it.start.toDouble()) } + jellyfinChapterMarkers,
+        chapters = combinedChapters,
         durationSeconds = durationSec,
         classify = ::chapterTitleToType,
       )

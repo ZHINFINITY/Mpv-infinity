@@ -6,6 +6,7 @@
 
 package app.infinity.mpvz.ui.player
 
+import java.io.File
 import java.io.RandomAccessFile
 import java.util.concurrent.ConcurrentHashMap
 
@@ -14,6 +15,7 @@ internal data class MkvChapterEntry(val title: String, val startSeconds: Float)
 internal interface MkvByteSource {
   val length: Long
 
+  /** Returns only the bytes actually available at [offset]; never pads with zeros. */
   fun read(offset: Long, size: Int): ByteArray
 }
 
@@ -27,6 +29,7 @@ internal object MkvChapterParser {
   private const val SEGMENT_ID = 0x18538067L
   private const val CHAPTERS_ID = 0x1043A770L
   private const val EDITION_ENTRY_ID = 0x45B9L
+  private const val EDITION_FLAGS_ID = 0x45BDL
   private const val CHAPTER_ATOM_ID = 0xB6L
   private const val CHAPTER_TIME_START_ID = 0x91L
   private const val CHAPTER_DISPLAY_ID = 0x80L
@@ -72,12 +75,18 @@ internal object MkvChapterParser {
     return emptyList()
   }
 
+  /**
+   * Editions are mutually exclusive views of the same timeline, so only one is published: the
+   * edition whose flags mark it default, else the first (deterministic) edition.
+   */
   private fun collectChapters(
     cursor: Cursor,
     start: Long,
     end: Long,
     out: MutableList<MkvChapterEntry>,
   ) {
+    var defaultEdition: List<MkvChapterEntry>? = null
+    var firstEdition: List<MkvChapterEntry>? = null
     cursor.pos = start
     while (cursor.pos < end) {
       val id = cursor.readId() ?: break
@@ -86,19 +95,38 @@ internal object MkvChapterParser {
       val bodyStart = cursor.pos
       val bodyEnd = minOf(bodyStart + size, end)
       if (id == EDITION_ENTRY_ID) {
-        cursor.pos = bodyStart
-        while (cursor.pos < bodyEnd) {
-          val atomId = cursor.readId() ?: break
-          val atomSize = cursor.readSize() ?: break
-          if (atomSize == UNKNOWN_SIZE) break
-          val atomStart = cursor.pos
-          val atomEnd = minOf(atomStart + atomSize, bodyEnd)
-          if (atomId == CHAPTER_ATOM_ID) parseAtom(cursor, atomStart, atomEnd, out)
-          cursor.pos = atomEnd
-        }
+        val edition = parseEdition(cursor, bodyStart, bodyEnd)
+        if (firstEdition == null) firstEdition = edition.first
+        if (defaultEdition == null && edition.second) defaultEdition = edition.first
       }
       cursor.pos = bodyEnd
     }
+    out += (defaultEdition ?: firstEdition).orEmpty()
+  }
+
+  /** Returns the edition's chapters and whether its flags mark it as the default edition. */
+  private fun parseEdition(
+    cursor: Cursor,
+    start: Long,
+    end: Long,
+  ): Pair<List<MkvChapterEntry>, Boolean> {
+    val entries = ArrayList<MkvChapterEntry>()
+    var isDefault = false
+    cursor.pos = start
+    while (cursor.pos < end) {
+      val id = cursor.readId() ?: break
+      val size = cursor.readSize() ?: break
+      if (size == UNKNOWN_SIZE) break
+      val bodyStart = cursor.pos
+      val bodyEnd = minOf(bodyStart + size, end)
+      when (id) {
+        CHAPTER_ATOM_ID -> parseAtom(cursor, bodyStart, bodyEnd, entries)
+        EDITION_FLAGS_ID -> isDefault = (cursor.readUnsigned(bodyStart, bodyEnd) ?: 0L) and 1L == 1L
+        else -> Unit
+      }
+      cursor.pos = bodyEnd
+    }
+    return entries to isDefault
   }
 
   private fun parseAtom(
@@ -128,8 +156,10 @@ internal object MkvChapterParser {
       }
       cursor.pos = bodyEnd
     }
+    // A truncated ChapterTimeStart (payload past the readable buffer) yields no chapter at all
+    // rather than a zero-second entry.
     if (startNs != null && out.size < MAX_CHAPTERS) {
-      out += MkvChapterEntry(title.trim(), (startNs!! / 1_000_000_000.0).toFloat())
+      out += MkvChapterEntry(title.trim(), (startNs / 1_000_000_000.0).toFloat())
     }
     for ((nestedStart, nestedEnd) in nested) parseAtom(cursor, nestedStart, nestedEnd, out)
   }
@@ -181,9 +211,12 @@ internal object MkvChapterParser {
       return if (unknown) UNKNOWN_SIZE else value
     }
 
-    fun readUnsigned(start: Long, end: Long): Long {
-      val count = (end - start).coerceIn(0L, 8L).toInt()
+    /** Rejects incomplete numeric payloads instead of decoding the clipped bytes as a value. */
+    fun readUnsigned(start: Long, end: Long): Long? {
+      if (start < 0 || end > source.length || end - start > 8) return null
+      val count = (end - start).toInt()
       val bytes = source.read(start, count)
+      if (bytes.size < count) return null
       var value = 0L
       for (b in bytes) value = (value shl 8) or (b.toLong() and 0xFF)
       return value
@@ -195,7 +228,10 @@ internal object MkvChapterParser {
       return String(bytes, Charsets.UTF_8).trimEnd('\u0000', ' ', '\n', '\r')
     }
 
-    private fun readByte(offset: Long): Byte? = source.read(offset, 1).firstOrNull()
+    private fun readByte(offset: Long): Byte? {
+      val bytes = source.read(offset, 1)
+      return bytes.firstOrNull()
+    }
 
     private fun elementLength(firstByte: Byte): Int {
       val b = firstByte.toInt() and 0xFF
@@ -212,43 +248,50 @@ internal object MkvChapterParser {
 }
 
 internal object MkvChapterIndex {
-  private val cache = ConcurrentHashMap<String, List<MkvChapterEntry>>()
   /** Prefix read from content streams (no random access); chapters live before clusters in practice. */
   internal const val CONTENT_SCAN_LIMIT = 24L * 1024 * 1024
 
+  private data class CacheKey(val path: String, val lastModified: Long, val length: Long)
+
+  private val cache = ConcurrentHashMap<CacheKey, List<MkvChapterEntry>>()
+
   private class BufferSource(private val buffer: ByteArray) : MkvByteSource {
-    override val length: Long = buffer.size.toLong() + Int.MAX_VALUE
+    override val length: Long = buffer.size.toLong()
 
     override fun read(offset: Long, size: Int): ByteArray {
-      if (offset < 0 || size <= 0) return ByteArray(0)
+      if (offset < 0 || size <= 0 || offset >= buffer.size) return ByteArray(0)
       val start = offset.toInt()
-      if (start >= buffer.size) return ByteArray(size)
       val count = minOf(size, buffer.size - start)
-      val out = ByteArray(size)
-      System.arraycopy(buffer, start, out, 0, count)
-      return out
+      return buffer.copyOfRange(start, start + count)
     }
   }
 
   fun scanContent(prefix: ByteArray): List<MkvChapterEntry> = MkvChapterParser.parse(BufferSource(prefix))
 
   fun scan(path: String): List<MkvChapterEntry> {
-    cache[path]?.let { return it }
-    val entries =
+    val file = File(path)
+    val key =
+      CacheKey(
+        path,
+        runCatching { file.lastModified() }.getOrDefault(0L),
+        runCatching { file.length() }.getOrDefault(0L),
+      )
+    cache[key]?.let { return it }
+    val result =
       runCatching {
-        RandomAccessFile(path, "r").use { file ->
+        RandomAccessFile(path, "r").use { randomAccess ->
           val source =
             object : MkvByteSource {
-              override val length: Long = file.length()
+              override val length: Long = randomAccess.length()
 
               override fun read(offset: Long, size: Int): ByteArray {
                 if (offset < 0 || offset >= length || size <= 0) return ByteArray(0)
                 val count = minOf(size.toLong(), length - offset).toInt()
                 val buffer = ByteArray(count)
-                file.seek(offset)
+                randomAccess.seek(offset)
                 var read = 0
                 while (read < count) {
-                  val chunk = file.read(buffer, read, count - read)
+                  val chunk = randomAccess.read(buffer, read, count - read)
                   if (chunk <= 0) break
                   read += chunk
                 }
@@ -257,8 +300,14 @@ internal object MkvChapterIndex {
             }
           MkvChapterParser.parse(source)
         }
-      }.getOrDefault(emptyList())
-    cache[path] = entries
-    return entries
+      }
+    // Failures stay uncached so a transient read error is retryable; a successful (possibly
+    // empty) parse is cached under the file's identity, so replacing the file invalidates it.
+    if (result.isSuccess) {
+      val entries = result.getOrDefault(emptyList())
+      cache[key] = entries
+      return entries
+    }
+    return emptyList()
   }
 }
