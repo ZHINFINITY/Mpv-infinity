@@ -72,4 +72,24 @@ class SkipMarkerResolverChaptersTest {
     assertEquals(120.0, segments[1].startSeconds, 1e-6)
     assertEquals(210.0, segments[1].endSeconds, 1e-6)
   }
+
+  @Test
+  fun dropsChapterFallbackOverlappingProviderMarkerAndKeepsOthers() {
+    val provider = listOf(SkipSegment(SkipSegmentType.INTRO, 10.0, 80.0, "intro-skipper"))
+    val chapters =
+      listOf(
+        SkipSegment(SkipSegmentType.INTRO, 10.0, 100.0, "chapter"),
+        SkipSegment(SkipSegmentType.OUTRO, 1300.0, 1400.0, "chapter"),
+      )
+    val result = SkipMarkerResolver.preferProviderOverChapters(provider, chapters)
+    assertEquals(listOf(1300.0), result.map { it.startSeconds })
+    assertEquals(chapters, SkipMarkerResolver.preferProviderOverChapters(emptyList(), chapters))
+  }
+
+  @Test
+  fun keepsNonOverlappingChapterMarkerOfSameType() {
+    val provider = listOf(SkipSegment(SkipSegmentType.INTRO, 10.0, 80.0, "intro-skipper"))
+    val chapters = listOf(SkipSegment(SkipSegmentType.INTRO, 90.0, 120.0, "chapter"))
+    assertEquals(chapters, SkipMarkerResolver.preferProviderOverChapters(provider, chapters))
+  }
 }

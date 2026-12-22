@@ -182,6 +182,18 @@ internal object SkipMarkerResolver {
     }
   }
 
+  fun preferProviderOverChapters(
+    providerSegments: List<SkipSegment>,
+    chapterSegments: List<SkipSegment>,
+  ): List<SkipSegment> {
+    if (providerSegments.isEmpty()) return chapterSegments
+    return chapterSegments.filterNot { chapter ->
+      providerSegments.any { provider ->
+        provider.startSeconds < chapter.endSeconds && chapter.startSeconds < provider.endSeconds
+      }
+    }
+  }
+
   fun merge(segments: Iterable<SkipSegment>): List<SkipSegment> {
     val merged = mutableListOf<SkipSegment>()
     segments
