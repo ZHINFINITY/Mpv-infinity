@@ -141,12 +141,8 @@ object GlassPreferencesScreen : Screen {
                   value = liquidGlassSurfaces && !glassVerdict.hard,
                   onValueChange = { on ->
                     // Switching it back on after a recorded glass crash is the user's retry.
-                    if (on) {
-                      GlassDeviceSupport.clearCrashRecord(glassContext)
-                      BetterGlassProfile.applyPreset(preferences)
-                    } else {
-                      preferences.liquidGlassSurfaces.set(false)
-                    }
+                    if (on) GlassDeviceSupport.clearCrashRecord(glassContext)
+                    preferences.liquidGlassSurfaces.set(on)
                   },
                   title = { Text(stringResource(R.string.settings_appearance_liquid_glass)) },
                   summary = {
