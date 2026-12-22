@@ -37,6 +37,7 @@ import com.google.accompanist.permissions.ExperimentalPermissionsApi
 import com.google.accompanist.permissions.PermissionState
 import com.google.accompanist.permissions.PermissionStatus
 import com.google.accompanist.permissions.rememberPermissionState
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
@@ -491,6 +492,8 @@ object PermissionUtils {
           scanChangedPaths(context, listOf(source.absolutePath, destination.absolutePath))
           MediaLibraryEvents.notifyChanged()
           Result.success(Unit)
+        } catch (c: CancellationException) {
+          throw c
         } catch (e: Exception) {
           Log.e(TAG, "✗ Error renaming sidecar $sourcePath", e)
           Result.failure(e)

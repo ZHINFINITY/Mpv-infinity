@@ -131,6 +131,42 @@ class BatchRenamePolicyTest {
   }
 
   @Test
+  fun trimsBasesWhenExtractingLanguageSuffix() {
+    val plan =
+      BatchRenamePolicy.buildPlan(
+        videos = listOf(video("Movie .mkv")),
+        subtitles = listOf(subtitle("Movie.eng.srt")),
+        baseName = "Show",
+      )
+    assertEquals("01 - Show.mkv", plan.videos.single().newName)
+    assertEquals("01 - Show.eng.srt", plan.subtitles.single().newName)
+  }
+
+  @Test
+  fun subtitleCollisionMovesWholeGroupWithoutBreakingPairing() {
+    val plan =
+      BatchRenamePolicy.buildPlan(
+        videos = listOf(video("a.mkv")),
+        subtitles = listOf(subtitle("a.en.srt"), subtitle("a.fr.srt")),
+        baseName = "Show",
+        existingNamesByDirectory = mapOf("/tv/show" to setOf("01 - Show.en.srt")),
+      )
+    assertEquals("01 - Show (2).mkv", plan.videos.single().newName)
+    assertEquals(
+      listOf("01 - Show (2).en.srt", "01 - Show (2).fr.srt"),
+      plan.subtitles.map { it.newName },
+    )
+    plan.subtitles.forEach { subtitle ->
+      assertTrue(
+        app.infinity.mpvz.utils.media.SubtitleFilenameMatcher.matches(
+          subtitle.newName,
+          plan.videos.single().newName,
+        ),
+      )
+    }
+  }
+
+  @Test
   fun validatesBaseName() {
     assertEquals("Enter a base name", BatchRenamePolicy.validateBaseName("   "))
     assertEquals("Invalid base name", BatchRenamePolicy.validateBaseName(".."))

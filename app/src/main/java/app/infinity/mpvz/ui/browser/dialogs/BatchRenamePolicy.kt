@@ -48,6 +48,10 @@ object BatchRenamePolicy {
       get() = videos + subtitles
   }
 
+  /**
+   * Validation messages are shown verbatim in the rename screen.
+   * Returns null when the base name can be used.
+   */
   fun validateBaseName(baseName: String): String? {
     val trimmed = baseName.trim()
     if (trimmed.isEmpty()) return "Enter a base name"
@@ -85,24 +89,8 @@ object BatchRenamePolicy {
     }
     (videos + subtitles).forEach { reserved(it.directory).add(it.fileName.lowercase(Locale.ROOT)) }
 
-    val videoRows =
-      sortedVideos.mapIndexed { index, video ->
-        val number = index + 1
-        val ext = extension(video.fileName)
-        val tentative = "${pad(number, width)} - $base" + extensionPart(ext)
-        val target = allocateUnique(tentative, ext, video.fileName, reserved(video.directory))
-        Row(
-          key = video.key,
-          kind = Kind.VIDEO,
-          originalName = video.fileName,
-          newName = target,
-          number = number,
-          directory = video.directory,
-        )
-      }
-
-    val rowsByKey = videoRows.associateBy { it.key }
-    val assigned = mutableListOf<Pair<SourceFile, SourceFile>>()
+    // Pair each subtitle sidecar with the most specific matching video in the same folder.
+    val subtitlesByVideoKey = mutableMapOf<String, MutableList<Pair<SourceFile, String>>>()
     subtitles
       .filter { it.fileName.isNotBlank() }
       .sortedWith(
@@ -121,84 +109,99 @@ object BatchRenamePolicy {
           matches.maxWithOrNull(
             Comparator { a, b ->
               val lengthCmp =
-                baseNameOf(a.fileName).length.compareTo(baseNameOf(b.fileName).length)
+                baseNameOf(a.fileName).trim().length.compareTo(baseNameOf(b.fileName).trim().length)
               if (lengthCmp != 0) lengthCmp else naturalCompare(b.fileName, a.fileName)
             },
           ) ?: return@forEach
-        assigned.add(subtitle to video)
+        val videoBase = baseNameOf(video.fileName).trim()
+        val subtitleBase = baseNameOf(subtitle.fileName).trim()
+        val suffix =
+          if (subtitleBase.startsWith(videoBase, ignoreCase = true)) {
+            subtitleBase.substring(videoBase.length)
+          } else {
+            ""
+          }
+        subtitlesByVideoKey.getOrPut(video.key) { mutableListOf() }.add(subtitle to suffix)
       }
 
-    val subtitleRows =
-      assigned
-        .map { (subtitle, video) ->
-          val videoRow = rowsByKey.getValue(video.key)
-          val videoBase = baseNameOf(video.fileName)
-          val subtitleBase = baseNameOf(subtitle.fileName)
-          val suffix =
-            if (subtitleBase.startsWith(videoBase, ignoreCase = true)) {
-              subtitleBase.substring(videoBase.length)
-            } else {
-              ""
+    val videoRows = mutableListOf<Row>()
+    val subtitleRows = mutableListOf<Row>()
+
+    sortedVideos.forEachIndexed { index, video ->
+      val number = index + 1
+      val numberedStem = "${pad(number, width)} - $base"
+      val videoExt = extension(video.fileName)
+      val matchedSubtitles = subtitlesByVideoKey[video.key].orEmpty()
+      val originals = listOf(video.fileName) + matchedSubtitles.map { it.first.fileName }
+      val dirReserved = reserved(video.directory)
+
+      var stem = numberedStem
+      var counter = 1
+      while (true) {
+        stem = if (counter == 1) numberedStem else "$numberedStem ($counter)"
+        val candidates =
+          listOf(stem + extensionPart(videoExt)) +
+            matchedSubtitles.map { (subtitle, suffix) ->
+              stem + suffix + extensionPart(extension(subtitle.fileName))
             }
-          val subExt = extension(subtitle.fileName)
-          val newVideoBase = baseNameOf(videoRow.newName)
-          val tentative = newVideoBase + suffix + extensionPart(subExt)
-          val target = allocateUnique(tentative, subExt, subtitle.fileName, reserved(subtitle.directory))
+        val lowerKeys = candidates.map { it.lowercase(Locale.ROOT) }
+        val hasDuplicates = lowerKeys.size != lowerKeys.toSet().size
+        val hasConflict =
+          candidates.indices.any { i ->
+            val candidate = candidates[i]
+            val original = originals[i]
+            !candidate.equals(original, ignoreCase = true) && lowerKeys[i] in dirReserved
+          }
+        if (!hasDuplicates && !hasConflict) {
+          lowerKeys.forEach { dirReserved.add(it) }
+          break
+        }
+        counter++
+      }
+
+      val videoNewName = stem + extensionPart(videoExt)
+      videoRows.add(
+        Row(
+          key = video.key,
+          kind = Kind.VIDEO,
+          originalName = video.fileName,
+          newName = videoNewName,
+          number = number,
+          directory = video.directory,
+        ),
+      )
+      matchedSubtitles.forEach { (subtitle, suffix) ->
+        subtitleRows.add(
           Row(
             key = subtitle.key,
             kind = Kind.SUBTITLE,
             originalName = subtitle.fileName,
-            newName = target,
-            number = videoRow.number,
+            newName = stem + suffix + extensionPart(extension(subtitle.fileName)),
+            number = number,
             directory = subtitle.directory,
             pairedVideoKey = video.key,
-          )
-        }.sortedWith(
-          Comparator { a, b ->
-            val numberCmp = a.number.compareTo(b.number)
-            if (numberCmp != 0) {
-              numberCmp
-            } else {
-              val pairCmp = (a.pairedVideoKey ?: "").compareTo(b.pairedVideoKey ?: "")
-              if (pairCmp != 0) {
-                pairCmp
-              } else {
-                naturalCompare(a.originalName, b.originalName)
-              }
-            }
-          },
+          ),
         )
+      }
+    }
+
+    subtitleRows.sortWith(
+      Comparator { a, b ->
+        val numberCmp = a.number.compareTo(b.number)
+        if (numberCmp != 0) {
+          numberCmp
+        } else {
+          val pairCmp = (a.pairedVideoKey ?: "").compareTo(b.pairedVideoKey ?: "")
+          if (pairCmp != 0) {
+            pairCmp
+          } else {
+            naturalCompare(a.originalName, b.originalName)
+          }
+        }
+      },
+    )
 
     return Plan(videoRows, subtitleRows)
-  }
-
-  private fun allocateUnique(
-    tentative: String,
-    ext: String,
-    originalName: String,
-    reserved: MutableSet<String>,
-  ): String {
-    val tentativeKey = tentative.lowercase(Locale.ROOT)
-    val originalKey = originalName.lowercase(Locale.ROOT)
-    if (tentative == originalName || tentativeKey == originalKey) {
-      reserved.add(tentativeKey)
-      return tentative
-    }
-    if (tentativeKey !in reserved) {
-      reserved.add(tentativeKey)
-      return tentative
-    }
-    val stem = tentative.removeSuffix(extensionPart(ext))
-    var counter = 2
-    while (true) {
-      val candidate = "$stem ($counter)" + extensionPart(ext)
-      val candidateKey = candidate.lowercase(Locale.ROOT)
-      if (candidateKey !in reserved) {
-        reserved.add(candidateKey)
-        return candidate
-      }
-      counter++
-    }
   }
 
   private fun baseNameOf(fileName: String): String = fileName.substringBeforeLast('.', fileName)

@@ -7,6 +7,7 @@
 
 package app.infinity.mpvz.ui.browser.dialogs
 
+import android.content.Context
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
@@ -60,6 +61,7 @@ import app.infinity.mpvz.ui.theme.GlassDropdownMenu
 import app.infinity.mpvz.utils.media.SubtitleOps
 import app.infinity.mpvz.utils.permission.PermissionUtils.StorageOps
 import java.io.File
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -99,6 +101,62 @@ private suspend fun scanSiblingFiles(directories: Set<String>): SiblingScan =
     }
     SiblingScan(sources, existing, paths)
   }
+
+private suspend fun wasMoved(
+  sourcePath: String,
+  directory: String,
+  newName: String,
+): Boolean =
+  withContext(Dispatchers.IO) {
+    if (directory.isBlank()) return@withContext false
+    val source = File(sourcePath)
+    val target = File(directory, newName)
+    target.exists() && (source.absolutePath == target.absolutePath || !source.exists())
+  }
+
+private suspend fun renameVideoSafely(
+  video: Video,
+  newName: String,
+  onRenameVideo: suspend (Video, String) -> Result<Unit>,
+): Result<Unit> {
+  try {
+    val result = onRenameVideo(video, newName)
+    if (result.isSuccess || wasMoved(video.path, directoryOf(video), newName)) {
+      return if (result.isSuccess) result else Result.success(Unit)
+    }
+    return result
+  } catch (c: CancellationException) {
+    throw c
+  } catch (e: Exception) {
+    if (wasMoved(video.path, directoryOf(video), newName)) {
+      return Result.success(Unit)
+    }
+    return Result.failure(e)
+  }
+}
+
+private suspend fun renameSubtitleSafely(
+  context: Context,
+  path: String,
+  newName: String,
+): Result<Unit> {
+  try {
+    val result = StorageOps.renameSidecarFile(context, path, newName)
+    val directory = File(path).parentFile?.absolutePath.orEmpty()
+    if (result.isSuccess || wasMoved(path, directory, newName)) {
+      return if (result.isSuccess) result else Result.success(Unit)
+    }
+    return result
+  } catch (c: CancellationException) {
+    throw c
+  } catch (e: Exception) {
+    val directory = File(path).parentFile?.absolutePath.orEmpty()
+    if (wasMoved(path, directory, newName)) {
+      return Result.success(Unit)
+    }
+    return Result.failure(e)
+  }
+}
 
 @Composable
 fun BatchRenameScreen(
@@ -149,8 +207,14 @@ fun BatchRenameScreen(
       )
     }
   val validationError = BatchRenamePolicy.validateBaseName(baseName)
+  val videoRowsByKey = plan.videos.associateBy { it.key }
   val checkedVideos = plan.videos.filter { it.key !in excludedKeys && it.needsRename }
-  val checkedSubtitles = plan.subtitles.filter { it.key !in excludedKeys && it.needsRename }
+  val checkedSubtitles =
+    plan.subtitles.filter { row ->
+      if (row.key in excludedKeys || !row.needsRename) return@filter false
+      val videoRow = row.pairedVideoKey?.let { videoRowsByKey[it] } ?: return@filter true
+      !videoRow.needsRename || videoRow.key !in excludedKeys
+    }
   val renameCount = checkedVideos.size + checkedSubtitles.size
 
   val activeRows = if (selectedTab == 0) plan.videos else plan.subtitles
@@ -174,44 +238,74 @@ fun BatchRenameScreen(
 
   fun toggleRow(row: BatchRenamePolicy.Row) {
     if (isRenaming) return
-    val keys =
-      if (row.kind == BatchRenamePolicy.Kind.VIDEO) {
-        setOf(row.key) + pairedSubtitleKeys(row.key)
-      } else {
-        setOf(row.key)
+    when (row.kind) {
+      BatchRenamePolicy.Kind.VIDEO -> {
+        val keys = setOf(row.key) + pairedSubtitleKeys(row.key)
+        excludedKeys =
+          if (row.key in excludedKeys) excludedKeys - keys else excludedKeys + keys
       }
-    excludedKeys = if (excludedKeys.containsAll(keys)) excludedKeys - keys else excludedKeys + keys
+      BatchRenamePolicy.Kind.SUBTITLE -> {
+        if (row.key in excludedKeys) {
+          val pairedKey = row.pairedVideoKey
+          excludedKeys =
+            excludedKeys - setOf(row.key) - (if (pairedKey != null) setOf(pairedKey) else emptySet())
+        } else {
+          excludedKeys = excludedKeys + row.key
+        }
+      }
+    }
   }
 
   fun startRename() {
     if (isRenaming || validationError != null || renameCount == 0) return
     val videosToRename = checkedVideos.toList()
     val subtitlesToRename = checkedSubtitles.toList()
+    // Videos already at their planned target name count as reached without a rename.
+    val reachedVideoKeys = plan.videos.filter { !it.needsRename }.map { it.key }.toMutableSet()
     isRenaming = true
     scope.launch {
       var succeeded = 0
       var failed = 0
-      videosToRename.forEach { row ->
-        val video = videoByKey[row.key]
-        val result =
-          if (video == null) {
-            Result.failure<Unit>(IllegalStateException("Video not found"))
+      var skippedSubtitles = 0
+      try {
+        videosToRename.forEach { row ->
+          val video = videoByKey[row.key]
+          val result =
+            if (video == null) {
+              Result.failure<Unit>(IllegalStateException("Video not found"))
+            } else {
+              renameVideoSafely(video, row.newName, onRenameVideo)
+            }
+          if (result.isSuccess) {
+            succeeded++
+            reachedVideoKeys.add(row.key)
           } else {
-            onRenameVideo(video, row.newName)
+            failed++
           }
-        if (result.isSuccess) succeeded++ else failed++
+        }
+        subtitlesToRename.forEach { row ->
+          val pairedKey = row.pairedVideoKey
+          if (pairedKey != null && pairedKey !in reachedVideoKeys) {
+            skippedSubtitles++
+            return@forEach
+          }
+          val path = scan.subtitlePathByKey[row.key] ?: row.key
+          val result = renameSubtitleSafely(context, path, row.newName)
+          if (result.isSuccess) succeeded++ else failed++
+        }
+      } finally {
+        isRenaming = false
       }
-      subtitlesToRename.forEach { row ->
-        val path = scan.subtitlePathByKey[row.key] ?: row.key
-        val result = StorageOps.renameSidecarFile(context, path, row.newName)
-        if (result.isSuccess) succeeded++ else failed++
-      }
-      isRenaming = false
+      val suffixText = if (skippedSubtitles == 1) "subtitle" else "subtitles"
       val message =
         when {
-          failed == 0 -> "Renamed $succeeded file" + if (succeeded == 1) "" else "s"
-          succeeded == 0 -> "Failed to rename $failed file" + if (failed == 1) "" else "s"
-          else -> "Renamed $succeeded, failed $failed"
+          failed == 0 && skippedSubtitles == 0 ->
+            "Renamed $succeeded file" + if (succeeded == 1) "" else "s"
+          succeeded == 0 && failed == 0 ->
+            "Skipped $skippedSubtitles $suffixText"
+          else ->
+            "Renamed $succeeded, failed $failed" +
+              if (skippedSubtitles > 0) ", skipped $skippedSubtitles $suffixText" else ""
         }
       Toast.makeText(context, message, Toast.LENGTH_LONG).show()
       onComplete()
