@@ -456,6 +456,47 @@ object PermissionUtils {
         }
       }
 
+    /**
+     * Rename a sidecar file (e.g. a subtitle) on disk. Sidecars are plain files, not MediaStore
+     * entries, so this renames directly and triggers a media scan for the affected paths.
+     */
+    suspend fun renameSidecarFile(
+      context: Context,
+      sourcePath: String,
+      newDisplayName: String,
+    ): Result<Unit> =
+      withContext(Dispatchers.IO) {
+        try {
+          if (!isValidFileName(newDisplayName)) {
+            return@withContext Result.failure(IllegalArgumentException("Invalid file name"))
+          }
+          val source = File(sourcePath)
+          val parent = source.parentFile
+            ?: return@withContext Result.failure(IllegalStateException("No parent directory"))
+          val destination = File(parent, newDisplayName)
+          if (source.absolutePath == destination.absolutePath) {
+            return@withContext Result.success(Unit)
+          }
+          if (!source.exists()) {
+            return@withContext Result.failure(IllegalStateException("Source file does not exist"))
+          }
+          if (destination.exists()) {
+            return@withContext Result.failure(
+              FileAlreadyExistsException(destination, null, "Target file already exists"),
+            )
+          }
+          if (!source.renameTo(destination)) {
+            return@withContext Result.failure(IllegalStateException("Rename operation failed"))
+          }
+          scanChangedPaths(context, listOf(source.absolutePath, destination.absolutePath))
+          MediaLibraryEvents.notifyChanged()
+          Result.success(Unit)
+        } catch (e: Exception) {
+          Log.e(TAG, "✗ Error renaming sidecar $sourcePath", e)
+          Result.failure(e)
+        }
+      }
+
     suspend fun renameFolder(
       context: Context,
       sourcePath: String,

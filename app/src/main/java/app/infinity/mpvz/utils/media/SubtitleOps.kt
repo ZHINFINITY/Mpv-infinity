@@ -258,7 +258,7 @@ object SubtitleOps : KoinComponent {
     }
   }
 
-  private fun isSubtitleFile(fileName: String): Boolean {
+  fun isSubtitleFile(fileName: String): Boolean {
     val extension = fileName.substringAfterLast('.', "").lowercase(Locale.getDefault())
     return extension in
       setOf(
