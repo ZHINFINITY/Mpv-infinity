@@ -33,6 +33,7 @@ internal object MkvChapterParser {
   private const val CHAPTER_ATOM_ID = 0xB6L
   private const val CHAPTER_TIME_START_ID = 0x91L
   private const val CHAPTER_DISPLAY_ID = 0x80L
+  private const val CHAPTER_SEGMENT_UUID_ID = 0x6E67L
   private const val CHAP_STRING_ID = 0x85L
   private const val UNKNOWN_SIZE = -1L
   private const val MAX_CHAPTERS = 1000
@@ -96,22 +97,30 @@ internal object MkvChapterParser {
       val bodyEnd = minOf(bodyStart + size, end)
       if (id == EDITION_ENTRY_ID) {
         val edition = parseEdition(cursor, bodyStart, bodyEnd)
-        if (firstEdition == null) firstEdition = edition.first
-        if (defaultEdition == null && edition.second) defaultEdition = edition.first
+        // Ordered editions link to chapters in another segment; publishing their linked
+        // timestamps as chapters of this file would point at the wrong positions.
+        if (!edition.third) {
+          if (firstEdition == null) firstEdition = edition.first
+          if (defaultEdition == null && edition.second) defaultEdition = edition.first
+        }
       }
       cursor.pos = bodyEnd
     }
     out += (defaultEdition ?: firstEdition).orEmpty()
   }
 
-  /** Returns the edition's chapters and whether its flags mark it as the default edition. */
+  /**
+   * Returns the edition's chapters, whether its flags mark it as the default edition, and whether
+   * any of its chapters are linked to another segment (ordered chapters).
+   */
   private fun parseEdition(
     cursor: Cursor,
     start: Long,
     end: Long,
-  ): Pair<List<MkvChapterEntry>, Boolean> {
+  ): Triple<List<MkvChapterEntry>, Boolean, Boolean> {
     val entries = ArrayList<MkvChapterEntry>()
     var isDefault = false
+    var linked = false
     cursor.pos = start
     while (cursor.pos < end) {
       val id = cursor.readId() ?: break
@@ -120,24 +129,26 @@ internal object MkvChapterParser {
       val bodyStart = cursor.pos
       val bodyEnd = minOf(bodyStart + size, end)
       when (id) {
-        CHAPTER_ATOM_ID -> parseAtom(cursor, bodyStart, bodyEnd, entries)
+        CHAPTER_ATOM_ID -> if (parseAtom(cursor, bodyStart, bodyEnd, entries)) linked = true
         EDITION_FLAG_DEFAULT_ID -> isDefault = (cursor.readUnsigned(bodyStart, bodyEnd) ?: 0L) and 1L == 1L
         else -> Unit
       }
       cursor.pos = bodyEnd
     }
-    return entries to isDefault
+    return Triple(entries, isDefault, linked)
   }
 
+  /** Returns true when this chapter or any nested chapter links to another segment. */
   private fun parseAtom(
     cursor: Cursor,
     start: Long,
     end: Long,
     out: MutableList<MkvChapterEntry>,
-  ) {
+  ): Boolean {
     cursor.pos = start
     var title = ""
     var startNs: Long? = null
+    var linked = false
     val nested = ArrayList<Pair<Long, Long>>()
     while (cursor.pos < end) {
       val id = cursor.readId() ?: break
@@ -151,6 +162,7 @@ internal object MkvChapterParser {
           val text = readDisplayString(cursor, bodyStart, bodyEnd)
           if (title.isBlank() && text.isNotBlank()) title = text
         }
+        CHAPTER_SEGMENT_UUID_ID -> linked = true
         CHAPTER_ATOM_ID -> nested += bodyStart to bodyEnd
         else -> Unit
       }
@@ -161,7 +173,10 @@ internal object MkvChapterParser {
     if (startNs != null && out.size < MAX_CHAPTERS) {
       out += MkvChapterEntry(title.trim(), (startNs / 1_000_000_000.0).toFloat())
     }
-    for ((nestedStart, nestedEnd) in nested) parseAtom(cursor, nestedStart, nestedEnd, out)
+    for ((nestedStart, nestedEnd) in nested) {
+      if (parseAtom(cursor, nestedStart, nestedEnd, out)) linked = true
+    }
+    return linked
   }
 
   private fun readDisplayString(cursor: Cursor, start: Long, end: Long): String {
