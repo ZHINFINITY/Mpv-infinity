@@ -615,17 +615,37 @@ class PlayerActivity :
   }
 
   private fun configureNativeEngineIfNeeded(force: Boolean = false) {
-    val isAudioLaunch =
-      isKnownAudioLaunch(intent) ||
-        viewModel.isAudioOnly.value ||
-        isCurrentMediaKnownAudio()
+    val knownAudioLaunch = isKnownAudioLaunch(intent)
+    startupPhaseTiming?.mark("probe_known_audio_launch")
+    val audioOnly =
+      if (knownAudioLaunch) {
+        false
+      } else {
+        val value = viewModel.isAudioOnly.value
+        startupPhaseTiming?.mark("probe_viewModel_init")
+        value
+      }
+    val currentMediaKnownAudio =
+      if (knownAudioLaunch || audioOnly) {
+        false
+      } else {
+        val value = isCurrentMediaKnownAudio()
+        startupPhaseTiming?.mark("probe_current_media_known_audio")
+        value
+      }
+    val isAudioLaunch = knownAudioLaunch || audioOnly || currentMediaKnownAudio
     if (!force && !PlayerLifecyclePolicy.shouldInitializeNativeMedia3Engine(isAudioLaunch)) {
+      startupPhaseTiming?.mark("engine_skipped_audio_launch")
       return
     }
     if (!nativeEngineConfigured) {
-      nativeEngine.attach(binding.media3Player)
+      val engine = nativeEngine
+      startupPhaseTiming?.mark("nativeEngine_lazy_init")
+      engine.attach(binding.media3Player)
+      startupPhaseTiming?.mark("nativeEngine_attach")
       configureNativeVideoSurfaceCallback()
-      nativeEngine.setSubtitleStyle(
+      startupPhaseTiming?.mark("native_surface_callback")
+      engine.setSubtitleStyle(
         textColor = subtitlesPreferences.textColor.get(),
         backgroundColor = assBackColourOverride(subtitlesPreferences) ?: 0,
         borderColor = subtitlesPreferences.borderColor.get(),
@@ -636,13 +656,16 @@ class PlayerActivity :
         italic = subtitlesPreferences.italic.get(),
         fieldMask = subtitleStyleFieldMask(subtitlesPreferences),
       )
-      nativeEngine.setSubtitleScale(subtitlesPreferences.subScale.get())
-      nativeEngine.setSubtitlePosition(subtitlesPreferences.subPos.get())
-      nativeEngine.setHorizontalFlip(viewModel.transformState.value.isMirrored)
-      nativeEngine.setVerticalFlip(viewModel.transformState.value.isVerticalFlipped)
+      startupPhaseTiming?.mark("nativeEngine_subtitle_style")
+      engine.setSubtitleScale(subtitlesPreferences.subScale.get())
+      engine.setSubtitlePosition(subtitlesPreferences.subPos.get())
+      engine.setHorizontalFlip(viewModel.transformState.value.isMirrored)
+      engine.setVerticalFlip(viewModel.transformState.value.isVerticalFlipped)
+      startupPhaseTiming?.mark("nativeEngine_subtitle_scale_position_flip")
     }
     // Always re-apply current filter preferences on activation (e.g. after switching Native -> MPV -> Native).
     nativeEngine.setVideoFilterConfig(NativeVideoFilterConfig.fromPreferences(decoderPreferences))
+    startupPhaseTiming?.mark("nativeEngine_video_filter_config")
   }
 
 
@@ -1785,6 +1808,7 @@ class PlayerActivity :
   private var m3uPreflightGeneration = 0L
   private var playerInitializationStarted = false
   private var playerInitializationComplete = false
+  private var startupPhaseTiming: StartupTiming? = null
   private data class PendingMpvAssetPreferenceUpdates(
     var mpvConf: String? = null,
     var inputConf: String? = null,
@@ -1802,8 +1826,11 @@ class PlayerActivity :
   private var mpvCorePreparationJob: Deferred<String?>? = null
 
   override fun onCreate(savedInstanceState: Bundle?) {
+    val startupTiming = StartupTiming("PlayerActivity")
+    startupPhaseTiming = startupTiming
     enableEdgeToEdge()
     super.onCreate(savedInstanceState)
+    startupTiming.mark("super_onCreate")
     activeNativeCloseActivity = WeakReference(this)
     startWatchStatsTicker()
     requestAudioOpenFromMini(intent)
@@ -1822,7 +1849,9 @@ class PlayerActivity :
         buildFingerprint = Build.FINGERPRINT,
       ),
     )
+    startupTiming.mark("early_hooks")
     restoreAudioPlaybackSessionIfNeeded()
+    startupTiming.mark("restore_audio_session")
     pendingWidgetMediaAction =
       intent?.getStringExtra(MusicPlayerWidgetProvider.EXTRA_WIDGET_MEDIA_ACTION)
     if (redirectUnselectedTorrentToPicker(intent, finishCurrent = true)) return
@@ -1850,6 +1879,7 @@ class PlayerActivity :
       finish()
       return
     }
+    startupTiming.mark("accept_launch_and_begin_request")
     // Read from the actual launch intent now that it's safe to (see isSecureFolderLaunch kdoc).
     isSecureFolderLaunch = intent.getStringExtra("launch_source") == "secure_folder"
     if (shouldAttemptExternalM3uPreflight()) {
@@ -1859,9 +1889,12 @@ class PlayerActivity :
         preflightExternalM3u(launchIntent, preflightGeneration)
       }
     }
+    startupTiming.mark("m3u_preflight_schedule")
     // M3U classification is shared with the load path, but must not keep player
     // surface/engine initialization behind a remote provider or SAF read.
     continuePlayerInitialization()
+    startupTiming.mark("onCreate_end")
+    startupPhaseTiming = null
   }
 
   private fun shouldAttemptExternalM3uPreflight(sourceIntent: Intent = intent): Boolean {
@@ -1980,7 +2013,9 @@ class PlayerActivity :
     if (playerInitializationStarted || playerInitializationComplete || isFinishing || isDestroyed || !ownsPlaybackSession()) return
     playerInitializationStarted = true
     applyInitialVideoOrientation(intent)
+    startupPhaseTiming?.mark("initial_orientation")
     setContentView(binding.root)
+    startupPhaseTiming?.mark("binding_inflate_and_setContentView")
     val snapshotSurfaceView = binding.media3Player.videoSurfaceView as? android.view.SurfaceView
     if (snapshotSurfaceView != null) {
       // WeakReference so the static holder can never pin a destroyed PlayerActivity (LeakCanary: the
@@ -1994,9 +2029,12 @@ class PlayerActivity :
     }
     val libassOverlayRef = java.lang.ref.WeakReference<android.view.TextureView>(binding.media3SubtitleOverlay)
     app.infinity.mpvz.ui.player.screenshot.ScreenshotSaver.nativeLibassOverlayProvider = { libassOverlayRef.get() }
+    startupPhaseTiming?.mark("screenshot_providers")
     startMpvAssetPreparation()
+    startupPhaseTiming?.mark("mpv_asset_prep_schedule")
     configureNativeEngineIfNeeded()
     releaseDetachedBackgroundPlaybackBeforeFreshLaunch()
+    startupPhaseTiming?.mark("release_detached_background")
     startMpvCorePreparation()
     lifecycleScope.launch {
       repeatOnLifecycle(Lifecycle.State.STARTED) {
@@ -2520,8 +2558,11 @@ class PlayerActivity :
         }
       }
     }
+    startupPhaseTiming?.mark("collectors_schedule")
     setupSystemBarsAutoHide()
+    startupPhaseTiming?.mark("system_bars_auto_hide")
     setupPipHelper()
+    startupPhaseTiming?.mark("pip_helper")
 
     lifecycleScope.launch {
       repeatOnLifecycle(Lifecycle.State.STARTED) {
@@ -2542,6 +2583,7 @@ class PlayerActivity :
       if (!ownsPlaybackSession() || isFinishing || isDestroyed) return@launch
       completePlayerCreation(initError)
     }
+    startupPhaseTiming?.mark("continue_end")
   }
 
   private fun completePlayerCreation(initError: String?) {
@@ -5174,9 +5216,11 @@ class PlayerActivity :
   /** Runs after owner handoff is decided and the display-rate inputs have been captured on Main. */
   private fun startMpvCorePreparation() {
     configureMpvSurfaceCallback()
+    startupPhaseTiming?.mark("mpv_surface_callback")
     // Flow's target FPS still uses the exact Main-thread display snapshot; no interpolation option,
     // preference, default, or package setting is changed by moving MPVLib.init off Main.
     player.snapshotDisplayRefreshRateOnMain()
+    startupPhaseTiming?.mark("mpv_display_rate_snapshot")
     mpvCorePreparationJob?.cancel()
     val preparationStartedAt = android.os.SystemClock.elapsedRealtime()
     mpvCorePreparationJob = lifecycleScope.async(Dispatchers.IO) {
@@ -5194,6 +5238,7 @@ class PlayerActivity :
         Log.d(TAG, "MPV core startup stage completed in ${android.os.SystemClock.elapsedRealtime() - preparationStartedAt} ms")
       }
     }
+    startupPhaseTiming?.mark("mpv_core_async_schedule")
   }
 
   private suspend fun initializeMpvCoreWithOwnerGuard(): String? {
@@ -12915,5 +12960,27 @@ class PlayerActivity :
     } else {
       audioPreferences.backgroundPlayback.get()
     }
+  }
+}
+
+private class StartupTiming(private val scope: String) {
+  private val startedAtNanos = android.os.SystemClock.elapsedRealtimeNanos()
+  private var lastMarkNanos = startedAtNanos
+
+  fun mark(phase: String) {
+    val nowNanos = android.os.SystemClock.elapsedRealtimeNanos()
+    val phaseMs = (nowNanos - lastMarkNanos) / 1_000_000.0
+    val totalMs = (nowNanos - startedAtNanos) / 1_000_000.0
+    Log.i(
+      STARTUP_TIMING_TAG,
+      "$scope phase=$phase phase_ms=${formatMs(phaseMs)} total_ms=${formatMs(totalMs)}",
+    )
+    lastMarkNanos = nowNanos
+  }
+
+  private fun formatMs(value: Double): String = String.format(Locale.US, "%.2f", value)
+
+  companion object {
+    private const val STARTUP_TIMING_TAG = "Mpv∞-StartupTiming"
   }
 }
