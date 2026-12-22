@@ -605,6 +605,8 @@ class NativeMedia3Engine internal constructor(
   internal var onPlaybackError: ((PlaybackException, NativePlaybackErrorToken) -> Unit)? = null
   private var endedUri: Uri? = null
   private var metadataChapters: List<NativeChapter> = emptyList()
+  @Volatile private var scannedChapters: List<NativeChapter> = emptyList()
+  private var scannedChaptersPath: String? = null
   private val _currentPlaybackErrorToken = MutableStateFlow<NativePlaybackErrorToken?>(null)
   private var preparationStartedAtMs: Long = 0L
   private var preparationUri: Uri? = null
@@ -1866,6 +1868,26 @@ class NativeMedia3Engine internal constructor(
       }.apply { name = "native-media-size"; isDaemon = true }.start()
     }
     metadataChapters = emptyList()
+    scannedChapters = emptyList()
+    scannedChaptersPath = null
+    // Media3 does not expose Matroska `Chapters`; scan the file directly so the Native engine gets
+    // the same chapter-based intro/outro markers MPV derives from `chapter-list`.
+    mediaUri.path?.takeIf { uri.scheme == "file" && it.isNotBlank() }?.let { path ->
+      Thread {
+        val entries = MkvChapterIndex.scan(path)
+        if (entries.isNotEmpty() && preparationUri == mediaUri) {
+          val chapters =
+            entries.map { entry -> NativeChapter(entry.title.ifBlank { "Chapter" }, entry.startSeconds) }
+          loopHandler.post {
+            if (preparationUri == mediaUri) {
+              scannedChapters = chapters
+              scannedChaptersPath = path
+              publishSnapshot()
+            }
+          }
+        }
+      }.apply { name = "native-mkv-chapters"; isDaemon = true }.start()
+    }
     Log.d(logTag, "prepare begin uri=$preparationUri")
     val taggedMediaItem = tagMediaItemForNextPlayback(mediaItem)
     if (shouldBypassNativeReadCache(mediaUri.toString())) {
@@ -2411,9 +2433,11 @@ class NativeMedia3Engine internal constructor(
         group.getTrackFormat(index).metadata?.let(::metadataEntriesToChapters).orEmpty()
       }
     }
-    val chapters = (metadataChapters + trackChapters)
-      .distinctBy { it.startSeconds to it.title }
-      .sortedBy { it.startSeconds }
+    val chapterCandidates = (scannedChapters + metadataChapters + trackChapters).sortedBy { it.startSeconds }
+    val chapters =
+      chapterCandidates.filterIndexed { index, chapter ->
+        index == 0 || chapter.startSeconds - chapterCandidates[index - 1].startSeconds > 0.05f
+      }
     fun tracksOfType(type: Int, fallback: String): List<NativeTrack> =
       groups.mapIndexedNotNull { groupIndex, group ->
         if (group.type != type) return@mapIndexedNotNull null

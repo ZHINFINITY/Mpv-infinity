@@ -8,6 +8,7 @@ package app.infinity.mpvz.domain.torrent
 
 import android.content.Context
 import android.net.Uri
+import android.os.SystemClock
 import android.util.Log
 import app.infinity.mpvz.utils.media.MediaInfoParser
 import kotlinx.coroutines.CancellationException
@@ -62,6 +63,7 @@ class TorrentStreamingEngine(
     private const val MAX_METADATA_BYTES = 16L * 1024L * 1024L
     private const val MAX_TORRENT_FILES = 100_000
     private const val STATUS_INTERVAL_MS = 1_000L
+    private const val PEER_REANNOUNCE_INTERVAL_MS = 8_000L
 
     private val playableMimeTypes =
       mapOf(
@@ -337,6 +339,13 @@ class TorrentStreamingEngine(
           setMaxMetadataSize(MAX_METADATA_BYTES.toInt())
           setEnableDht(true)
           setEnableLsd(true)
+          // Public routers so DHT works on a fresh install with an empty routing table.
+          setDhtBootstrapNodes("dht.libtorrent.org:25401,router.bittorrent.com:6881,dht.transmissionbt.com:6881,router.silotis.us:6881")
+          // Make the session reachable behind NAT; without a listen port many seeders stay silent.
+          listenInterfaces("0.0.0.0:6881,[::]:6881")
+          // UPnP/NAT-PMP port mapping so remote peers can connect back to us.
+          setBoolean(settings_pack.bool_types.enable_upnp.swigValue(), true)
+          setBoolean(settings_pack.bool_types.enable_natpmp.swigValue(), true)
           // Streaming tuning: keep enough peer slots and connections open that the time-critical
           // piece deadlines always have a fast peer to request from.
           connectionsLimit(300)
@@ -667,6 +676,7 @@ class TorrentStreamingEngine(
     result: TorrentStreamResult,
   ): Job =
     scope.launch {
+      var lastPeerActivityAtMs = SystemClock.elapsedRealtime()
       while (isActive && generation.get() == startGeneration && handle.isValid) {
         try {
           val status = handle.status()
@@ -691,6 +701,22 @@ class TorrentStreamingEngine(
               totalProgress = status.progress().coerceIn(0f, 1f),
               downloadedBytes = downloaded,
             )
+          // Peer watchdog: with zero peers the stream stalls forever, so keep pushing the
+          // torrent back out to trackers and DHT while we still have no one to download from.
+          if (status.numPeers() == 0 && status.numSeeds() == 0) {
+            val idleMs = SystemClock.elapsedRealtime() - lastPeerActivityAtMs
+            if (idleMs >= PEER_REANNOUNCE_INTERVAL_MS) {
+              lastPeerActivityAtMs = SystemClock.elapsedRealtime()
+              runCatching {
+                handle.forceReannounce()
+                handle.forceDHTAnnounce()
+                handle.forceLSDAnnounce()
+              }
+              Log.d(TAG, "No torrent peers after ${idleMs}ms — forced re-announce")
+            }
+          } else {
+            lastPeerActivityAtMs = SystemClock.elapsedRealtime()
+          }
         } catch (error: Exception) {
           Log.w(TAG, "Unable to read torrent status (${error::class.java.simpleName})")
         }

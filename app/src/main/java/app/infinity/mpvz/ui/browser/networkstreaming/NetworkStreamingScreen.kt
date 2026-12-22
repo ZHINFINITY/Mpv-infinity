@@ -548,12 +548,18 @@ object NetworkStreamingScreen : Screen {
                 },
                 onPlayRecent = { entry ->
                   viewModel.recordExistingLinkPlayed(entry.stableKey)
-                  MediaUtils.playFile(
-                    source = entry.canonicalSourceUri,
-                    context = context,
-                    launchSource = "network_recent",
-                    title = entry.fileName,
-                  )
+                  val playableSource = normalizeTorrentSource(entry.canonicalSourceUri) ?: entry.canonicalSourceUri.trim()
+                  if (isTorrentSource(playableSource) && entry.fileIndex == null) {
+                    showTorrentPicker = true
+                    torrentPickerViewModel.open(TorrentSelectionInput(source = playableSource))
+                  } else {
+                    MediaUtils.playFile(
+                      source = entry.canonicalSourceUri,
+                      context = context,
+                      launchSource = "network_recent",
+                      title = entry.fileName,
+                    )
+                  }
                 },
                 onSaveToMedia = { entry ->
                   val playableSource = normalizeTorrentSource(entry.canonicalSourceUri) ?: entry.canonicalSourceUri.trim()
@@ -612,7 +618,10 @@ object NetworkStreamingScreen : Screen {
                 searchQuery = searchQuery,
                 onPlayMedia = { entry ->
                   val playableSource = normalizeTorrentSource(entry.canonicalSourceUri) ?: entry.canonicalSourceUri.trim()
-                  if (isTorrentSource(playableSource)) {
+                  if (isTorrentSource(playableSource) && entry.fileIndex == null) {
+                    showTorrentPicker = true
+                    torrentPickerViewModel.open(TorrentSelectionInput(source = playableSource))
+                  } else if (isTorrentSource(playableSource)) {
                     MediaUtils.playFile(
                       source = entry.canonicalSourceUri,
                       context = context,

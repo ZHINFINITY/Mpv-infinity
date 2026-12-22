@@ -81,8 +81,6 @@ fun PlayerSheets(
   onUpdateDecoder: (Decoder) -> Unit,
   selectedEngine: PlaybackEngineMode = PlaybackEngineMode.MPV,
   onSelectEngine: (PlaybackEngineMode) -> Unit = {},
-  engineOverrideActive: Boolean = false,
-  onResetEngine: () -> Unit = {},
   // Speed sheet
   speed: Float,
   speedPresets: List<Float>,
@@ -405,8 +403,6 @@ fun PlayerSheets(
         selectedEngine = selectedEngine,
         activeEngine = activeEngine,
         onSelectEngine = onSelectEngine,
-        engineOverrideActive = engineOverrideActive,
-        onResetEngine = onResetEngine,
         onDismissRequest,
       )
     }

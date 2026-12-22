@@ -405,6 +405,7 @@ class PlayerViewModel(
   private var seekBarVisibleForPolling = false
   private val skippedSegments = mutableSetOf<SkipSegment>()
   private var chapterDerivedSegments: List<SkipSegment> = emptyList()
+  private var jellyfinChapterMarkers: List<ChapterSkipMarker> = emptyList()
   private var introDbSegments: List<app.infinity.mpvz.repository.IntroDbSegment> = emptyList()
   private var extraProviderSegments: List<SkipSegment> = emptyList()
   private var extraSkipLookupJob: Job? = null
@@ -2571,7 +2572,10 @@ class PlayerViewModel(
       while (isActive) {
         val playbackPhase = PlaybackSession.state.value.phase
         val hasActiveTimeline = playbackPhase == PlaybackPhase.READY || playbackPhase == PlaybackPhase.BACKGROUND
-        if (!_isMpvCoreReady.value || !hasActiveTimeline) {
+        val nativeEngineActive = hostOrNull?.isNativeEngineActive() == true
+        // Native as default engine never initializes the MPV core, so gating on it kept the skip
+        // pill hidden until the user manually switched from MPV. Auto-skip needs the tick either way.
+        if ((!_isMpvCoreReady.value && !nativeEngineActive) || !hasActiveTimeline) {
           delay(250L)
           continue
         }
@@ -4790,6 +4794,7 @@ class PlayerViewModel(
     extraSkipLookupJob = null
     extraSkipLookupAttempted = false
     extraProviderSegments = emptyList()
+    jellyfinChapterMarkers = emptyList()
   }
 
   private fun lookupExtraSkipSegments() {
@@ -4814,9 +4819,22 @@ class PlayerViewModel(
             addAll(runCatching { skipSourceRepository.fetchSponsorBlock(videoId) }.getOrDefault(emptyList()))
           }
           if (jellyfinUrl != null) {
-            addAll(runCatching { skipSourceRepository.fetchJellyfinIntroSkipper(jellyfinUrl) }.getOrDefault(emptyList()))
+            val segments = runCatching { skipSourceRepository.fetchJellyfinIntroSkipper(jellyfinUrl) }.getOrDefault(emptyList())
+            if (segments.isNotEmpty()) {
+              addAll(segments)
+            } else {
+              // Intro Skipper plugin absent: derive intro/outro from the item's own chapters.
+              val target = ExtraSkipParsers.jellyfinSkipTarget(jellyfinUrl)
+              val chapters =
+                target?.let { runCatching { skipSourceRepository.fetchJellyfinChapters(it) }.getOrDefault(emptyList()) }
+                  .orEmpty()
+              if (PlaybackSession.state.value.generation != expectedGeneration) return@launch
+              jellyfinChapterMarkers =
+                chapters.map { (name, startSeconds) -> ChapterSkipMarker(name, startSeconds) }
+            }
           }
         }
+        if (jellyfinChapterMarkers.isNotEmpty()) refreshChapterDerivedSegments(chapters.value)
         if (fetched.isEmpty()) return@launch
         if (PlaybackSession.state.value.generation != expectedGeneration) return@launch
         if (!playerPreferences.enableIntroDb.get()) return@launch
@@ -5220,7 +5238,7 @@ class PlayerViewModel(
 
     val derived =
       SkipMarkerResolver.resolveChapters(
-        chapters = chapters.map { ChapterSkipMarker(it.name, it.start.toDouble()) },
+        chapters = chapters.map { ChapterSkipMarker(it.name, it.start.toDouble()) } + jellyfinChapterMarkers,
         durationSeconds = durationSec,
         classify = ::chapterTitleToType,
       )

@@ -48,6 +48,7 @@ import app.infinity.mpvz.R
 import app.infinity.mpvz.domain.media.model.Video
 import app.infinity.mpvz.preferences.AiPreferences
 import app.infinity.mpvz.repository.ai.AiService
+import app.infinity.mpvz.ui.browser.networkstreaming.EpisodeRenamePolicy
 import app.infinity.mpvz.ui.icons.Icon
 import app.infinity.mpvz.ui.icons.Icons
 import kotlinx.coroutines.launch
@@ -97,41 +98,80 @@ fun BulkAiRenameDialog(
       checkedState.clear()
       editedNames.clear()
 
-      val semaphore = Semaphore(3)
+      if (canUseAi) {
+        val semaphore = Semaphore(3)
 
-      val results = mutableListOf<PreviewItem>()
-      var failCount = 0
+        val results = mutableListOf<PreviewItem>()
+        var failCount = 0
 
-      val deferred =
-        selectedVideos.map { video ->
-          scope.launch(kotlinx.coroutines.Dispatchers.IO) {
-            try {
-              semaphore.withPermit {
-                val base = video.displayName.substringBeforeLast('.')
-                val ext = video.displayName.substringAfterLast('.', "").let { if (it.isNotEmpty()) ".$it" else null }
-                aiService
-                  .renameWithAi(base, ext)
-                  .onSuccess { name ->
-                    synchronized(results) {
-                      results.add(PreviewItem(video, name.removeSuffix(ext ?: ""), ext))
-                    }
-                  }.onFailure { synchronized(results) { failCount++ } }
+        val deferred =
+          selectedVideos.map { video ->
+            scope.launch(kotlinx.coroutines.Dispatchers.IO) {
+              try {
+                semaphore.withPermit {
+                  val base = video.displayName.substringBeforeLast('.')
+                  val ext = video.displayName.substringAfterLast('.', "").let { if (it.isNotEmpty()) ".$it" else null }
+                  aiService
+                    .renameWithAi(base, ext)
+                    .onSuccess { name ->
+                      synchronized(results) {
+                        results.add(PreviewItem(video, name.removeSuffix(ext ?: ""), ext))
+                      }
+                    }.onFailure { synchronized(results) { failCount++ } }
+                }
+              } catch (e: Exception) {
+                synchronized(results) { failCount++ }
               }
-            } catch (e: Exception) {
-              synchronized(results) { failCount++ }
             }
           }
-        }
-      deferred.forEach { it.join() }
+        deferred.forEach { it.join() }
 
-      if (results.isEmpty()) {
-        errorMessage = "AI rename failed for all $failCount items. Check your model/API key."
+        if (results.isNotEmpty()) {
+          // Sort preview in same order as input
+          val ordered = selectedVideos.mapNotNull { v -> results.find { it.video == v } }
+          ordered.forEach { item ->
+            checkedState[item.video.id.toString()] = true
+            editedNames[item.video.id.toString()] = item.suggestedName
+          }
+          previewItems = ordered
+          phase = RenamePhase.PREVIEW
+          return@launch
+        }
+        if (failCount >= selectedVideos.size) {
+          errorMessage = "AI rename failed for all $failCount items. Check your model/API key."
+          phase = RenamePhase.IDLE
+          return@launch
+        }
+      }
+
+      // On-device fallback (no AI): parse season/episode markers from the file names themselves.
+      val local =
+        EpisodeRenamePolicy
+          .propose(selectedVideos.map { it.displayName })
+          .associateBy { it.originalName }
+      if (local.isEmpty()) {
+        errorMessage =
+          if (canUseAi) {
+            "AI rename failed and no on-device SxxEyy patterns were found in the selected files."
+          } else {
+            "No SxxEyy/1x02/EP02 patterns found in the selected file names."
+          }
         phase = RenamePhase.IDLE
         return@launch
       }
-
-      // Sort preview in same order as input
-      val ordered = selectedVideos.mapNotNull { v -> results.find { it.video == v } }
+      val ordered =
+        selectedVideos.mapNotNull { video ->
+          local[video.displayName]?.let { rename ->
+            val ext = video.displayName.substringAfterLast('.', "").let { if (it.isNotEmpty()) ".$it" else null }
+            val suggested = rename.proposedName.removeSuffix(ext ?: "")
+            PreviewItem(video, suggested, ext)
+          }
+        }
+      if (ordered.isEmpty()) {
+        errorMessage = "On-device rename found nothing to change (names already clean)."
+        phase = RenamePhase.IDLE
+        return@launch
+      }
       ordered.forEach { item ->
         checkedState[item.video.id.toString()] = true
         editedNames[item.video.id.toString()] = item.suggestedName

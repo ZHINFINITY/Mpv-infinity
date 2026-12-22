@@ -319,8 +319,6 @@ internal fun AudioPlayerScreen(
       selectedEngine = activity?.currentEngineSelectionForControls()
         ?: decoderPreferences.playbackEngine.get(),
       onSelectEngine = onSelectEngine ?: { decoderPreferences.playbackEngine.set(it) },
-      engineOverrideActive = activity?.hasManualEngineOverrideForCurrentVideo() == true,
-      onResetEngine = { activity?.resetEngineOverrideForCurrentVideo() },
       speed = playbackSpeed ?: playerPreferences.defaultSpeed.get(),
       onSpeedChange = {
         val speed = it.toFixed(2)
@@ -2347,8 +2345,6 @@ fun PlayerControls(
       selectedEngine = activity?.currentEngineSelectionForControls()
         ?: decoderPreferences.playbackEngine.get(),
       onSelectEngine = onSelectEngine ?: { decoderPreferences.playbackEngine.set(it) },
-      engineOverrideActive = activity?.hasManualEngineOverrideForCurrentVideo() == true,
-      onResetEngine = { activity?.resetEngineOverrideForCurrentVideo() },
       speed = playbackSpeed ?: playerPreferences.defaultSpeed.get(),
       onSpeedChange = {
         val speed = it.toFixed(2)
