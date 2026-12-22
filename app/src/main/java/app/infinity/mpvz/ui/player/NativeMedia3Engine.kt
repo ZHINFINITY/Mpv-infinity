@@ -1322,7 +1322,6 @@ class NativeMedia3Engine internal constructor(
         sdkInt = Build.VERSION.SDK_INT,
       )
     ) {
-      legacySdrEffectsInitAttempted = true
       if (reinitializePlayerForLegacySdrEffects(config)) return
     }
     if (media3FlowSink == null && shouldInvokeMedia3) {
@@ -1334,10 +1333,10 @@ class NativeMedia3Engine internal constructor(
   private fun reinitializePlayerForLegacySdrEffects(config: NativeVideoFilterConfig): Boolean {
     val currentItem = player.currentMediaItem ?: return false
     val mediaUri = currentItem.localConfiguration?.uri ?: return false
-    val resumeMs = NativeSeekBoundsPolicy.clampRecoveryResumePositionMs(
-      positionForPersistenceMs() ?: player.currentPosition.coerceAtLeast(0L),
-      knownDurationMs(),
-    )
+    legacySdrEffectsInitAttempted = true
+    val rawResumeMs = (positionForPersistenceMs() ?: player.currentPosition).coerceAtLeast(0L)
+    val durationMs = knownDurationMs()
+    val resumeMs = if (durationMs > 0L) rawResumeMs.coerceIn(0L, durationMs) else rawResumeMs
     val targetPlayWhenReady = player.playWhenReady
     val trackSelectionParameters = player.trackSelectionParameters
     val playbackParameters = player.playbackParameters
