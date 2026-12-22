@@ -73,7 +73,6 @@ object GlassPreferencesScreen : Screen {
     val backstack = LocalBackStack.current
     val glassContext = LocalContext.current
     val liquidGlassSurfaces by preferences.liquidGlassSurfaces.collectAsState()
-    val betterLiquidGlass by preferences.betterLiquidGlass.collectAsState()
     val glassOpacity by preferences.glassSurfaceOpacity.collectAsState()
     val glassHighlight by preferences.glassSurfaceHighlight.collectAsState()
     // Values a slider is currently dragging, so the preview follows the thumb before release.
@@ -142,8 +141,12 @@ object GlassPreferencesScreen : Screen {
                   value = liquidGlassSurfaces && !glassVerdict.hard,
                   onValueChange = { on ->
                     // Switching it back on after a recorded glass crash is the user's retry.
-                    if (on) GlassDeviceSupport.clearCrashRecord(glassContext)
-                    preferences.liquidGlassSurfaces.set(on)
+                    if (on) {
+                      GlassDeviceSupport.clearCrashRecord(glassContext)
+                      BetterGlassProfile.applyPreset(preferences)
+                    } else {
+                      preferences.liquidGlassSurfaces.set(false)
+                    }
                   },
                   title = { Text(stringResource(R.string.settings_appearance_liquid_glass)) },
                   summary = {
@@ -157,21 +160,6 @@ object GlassPreferencesScreen : Screen {
                       }
                     Text(engineText)
                   },
-                  enabled = !glassVerdict.hard,
-                )
-                PreferenceDivider()
-                SwitchPreference(
-                  value = betterLiquidGlass && liquidGlassSurfaces && !glassVerdict.hard,
-                  onValueChange = { on ->
-                    if (on) {
-                      GlassDeviceSupport.clearCrashRecord(glassContext)
-                      BetterGlassProfile.applyPreset(preferences)
-                    } else {
-                      preferences.betterLiquidGlass.set(false)
-                    }
-                  },
-                  title = { Text(stringResource(R.string.pref_glass_better_style)) },
-                  summary = { Text(stringResource(R.string.pref_glass_better_style_summary)) },
                   enabled = !glassVerdict.hard,
                 )
                 PreferenceDivider()
@@ -283,10 +271,9 @@ object GlassPreferencesScreen : Screen {
     val lensRefraction by preferences.lensRefraction.collectAsState()
     val lensDepth by preferences.lensDepth.collectAsState()
     val colourEdge by preferences.colourEdge.collectAsState()
-    val betterLiquidGlass by preferences.betterLiquidGlass.collectAsState()
     val liquidGlassSurfaces by preferences.liquidGlassSurfaces.collectAsState()
     BetterGlassProfile.updateRuntime(
-      active = liquidGlassSurfaces && betterLiquidGlass,
+      active = liquidGlassSurfaces,
       density = LocalDensity.current.density,
     )
     val opacity by preferences.glassSurfaceOpacity.collectAsState()
@@ -306,7 +293,7 @@ object GlassPreferencesScreen : Screen {
       lensRefraction = glassRefraction.coerceIn(0f, 2f) * (drags["lens_refraction"] ?: lensRefraction).coerceIn(0f, 2f),
       lensDepth = glassDepth.coerceIn(0f, 2f) * (drags["lens_depth"] ?: lensDepth).coerceIn(0f, 2f),
       colourEdge = colourEdge,
-      betterOptics = betterLiquidGlass,
+      betterOptics = liquidGlassSurfaces,
     )
   }
 }

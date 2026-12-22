@@ -209,7 +209,10 @@ private suspend fun frostGlassFrame(bitmap: Bitmap, strength: Float): Bitmap? = 
       """RuntimeShaderSupport.glassOpticsOrNull()""" to
         """runCatching { RuntimeShader(GLASS_OPTICS) }.getOrNull()""",
     )
-    var film = current
+    var film = current.replace(
+      "  val power = remember(context) { context.applicationContext.getSystemService(PowerManager::class.java) }",
+      "  val power = remember(context) { context.getSystemService(PowerManager::class.java) }",
+    )
     // Capture reuses mutable scratch buffers and now runs on a worker dispatcher. Normalize the
     // sample callsite so older film/cadence contracts remain focused on their own changes.
     val smoothness = listOf(
@@ -671,7 +674,8 @@ half4 main(float2 p) {
     assertTrue(!navBody.contains("retainedFinalDrag"))
     // Owner-requested removal of the legacy streaming screen changes this navigation-only fingerprint.
     // mpvRx Profile tab: a fifth navigation entry joins the pill, changing the fingerprint again.
-    assertEquals("225baa94124977d96063a0f9c4ffcc6640e78bb5cdb4f632def7dbef16af31e9", sha(navBody))
+    // Glass nav contrast fix: use onSurface on the translucent glass pill (black in light, white in dark).
+    assertEquals("e6eed8a2b4c5383122fb66fb8c6bb9dbd58b79d1cb100773f87df83e51e99ffa", sha(navBody))
     val scene = read("app/src/main/java/app/infinity/mpvz/ui/theme/BrowserGlassScene.kt")
     val lensStart = scene.indexOf("internal const val BROWSER_LENS")
     val q = scene.indexOf("\"\"\"", lensStart)

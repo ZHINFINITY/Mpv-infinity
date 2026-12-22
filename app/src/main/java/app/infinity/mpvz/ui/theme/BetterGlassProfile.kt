@@ -111,7 +111,6 @@ internal object BetterGlassProfile {
   /** Applies the full Better Liquid Glass preset to [AppearancePreferences] in one tap. */
   fun applyPreset(preferences: AppearancePreferences) {
     preferences.liquidGlassSurfaces.set(true)
-    preferences.betterLiquidGlass.set(true)
     preferences.glassSurfaceOpacity.set(TINT_ALPHA)
     preferences.glassSurfaceHighlight.set(HIGHLIGHT_STRENGTH)
     // The Better Glass shaders already apply REFRACTION_INTENSITY as their baseline, so the
