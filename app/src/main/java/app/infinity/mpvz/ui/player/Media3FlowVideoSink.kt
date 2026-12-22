@@ -521,12 +521,14 @@ class Media3FlowVideoSink(
     }
   }
 
-  /** Runs on the GL thread; creates the Vulkan flow context and validates shared buffers. */
+  /** Runs on the GL thread; creates or reuses the Vulkan flow context and validates shared buffers. */
   private fun runVulkanFlowPreflight(): String? {
     if (!deviceSupportsVulkanFlow(appContext)) return "vulkan_compute_unavailable"
-    flowVulkanContext =
-      Media3FlowVulkanNative.nativeCreateContext(maxDimension, requestedComputeApi.nativeValue, searchRadius)
-    if (flowVulkanContext == 0L) return "vulkan_context_or_compute_setup_failed"
+    if (flowVulkanContext == 0L) {
+      flowVulkanContext =
+        Media3FlowVulkanNative.nativeCreateContext(maxDimension, requestedComputeApi.nativeValue, searchRadius)
+      if (flowVulkanContext == 0L) return "vulkan_context_or_compute_setup_failed"
+    }
     inputRequiredHardwareBufferUsage =
       Media3FlowVulkanNative.nativeGetRequiredHardwareBufferUsage(flowVulkanContext, output = false, storage = true)
     outputRequiredHardwareBufferUsage =
@@ -546,6 +548,7 @@ class Media3FlowVideoSink(
 
   /** Runs on the GL thread when interpolation is first enabled after deferred initialization. */
   private fun runDeferredVulkanPreflightOnGlThread() {
+    val createdContext = flowVulkanContext == 0L
     val reason = runCatching { runVulkanFlowPreflight() }.getOrElse { error ->
       logFlowRecordOnce(
         "preflight-initialization-exception",
@@ -555,7 +558,7 @@ class Media3FlowVideoSink(
       )
       "preflight_exception"
     }
-    if (reason != null && flowVulkanContext != 0L) {
+    if (reason != null && createdContext && flowVulkanContext != 0L) {
       Media3FlowVulkanNative.nativeDestroyContext(flowVulkanContext)
       flowVulkanContext = 0L
     }
@@ -3379,7 +3382,7 @@ class Media3FlowVideoSink(
     val motionGridSize = Media3FlowGeometry.motionGridSize(width, height)
     gridWidth = motionGridSize.width
     gridHeight = motionGridSize.height
-    if (flowVulkanContext == 0L && deviceSupportsVulkanFlow(appContext)) {
+    if (flowVulkanContext == 0L && !vulkanPreflightDeferred && deviceSupportsVulkanFlow(appContext)) {
       flowVulkanContext = runCatching {
         Media3FlowVulkanNative.nativeCreateContext(maxDimension, requestedComputeApi.nativeValue, searchRadius)
       }.getOrDefault(0L)

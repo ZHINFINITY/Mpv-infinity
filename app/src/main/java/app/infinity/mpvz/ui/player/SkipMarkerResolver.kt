@@ -182,6 +182,22 @@ internal object SkipMarkerResolver {
     }
   }
 
+  fun selectChapterMarkers(
+    embeddedChapters: List<ChapterSkipMarker>,
+    displayedChapters: List<ChapterSkipMarker>,
+    apiChapters: List<ChapterSkipMarker>,
+    apiMarkersAllowed: Boolean,
+  ): List<ChapterSkipMarker> {
+    val activeApiChapters = if (apiMarkersAllowed) apiChapters else emptyList()
+    val selected =
+      when {
+        embeddedChapters.isNotEmpty() -> displayedChapters + activeApiChapters
+        displayedChapters.isNotEmpty() && displayedChapters != apiChapters -> displayedChapters + activeApiChapters
+        else -> activeApiChapters
+      }
+    return selected.distinct()
+  }
+
   fun preferProviderOverChapters(
     providerSegments: List<SkipSegment>,
     chapterSegments: List<SkipSegment>,

@@ -87,6 +87,61 @@ class SkipMarkerResolverChaptersTest {
   }
 
   @Test
+  fun keepsApiChapterMarkersInactiveUntilProviderLookupSettles() {
+    val api =
+      listOf(
+        ChapterSkipMarker("Intro", 10.0),
+        ChapterSkipMarker("Outro", 1300.0),
+      )
+    val pending =
+      SkipMarkerResolver.selectChapterMarkers(
+        embeddedChapters = emptyList(),
+        displayedChapters = api,
+        apiChapters = api,
+        apiMarkersAllowed = false,
+      )
+    assertEquals(emptyList<ChapterSkipMarker>(), pending)
+    val settled =
+      SkipMarkerResolver.selectChapterMarkers(
+        embeddedChapters = emptyList(),
+        displayedChapters = api,
+        apiChapters = api,
+        apiMarkersAllowed = true,
+      )
+    assertEquals(api, settled)
+  }
+
+  @Test
+  fun combinesEmbeddedAndApiChapterMarkersWithoutDuplicates() {
+    val embedded =
+      listOf(
+        ChapterSkipMarker("Chapter 1", 0.0),
+        ChapterSkipMarker("Intro", 10.0),
+      )
+    val api =
+      listOf(
+        ChapterSkipMarker("Intro", 10.0),
+        ChapterSkipMarker("Ending", 1300.0),
+      )
+    val combined =
+      SkipMarkerResolver.selectChapterMarkers(
+        embeddedChapters = embedded,
+        displayedChapters = embedded,
+        apiChapters = api,
+        apiMarkersAllowed = true,
+      )
+    assertEquals(listOf(ChapterSkipMarker("Chapter 1", 0.0), ChapterSkipMarker("Intro", 10.0), ChapterSkipMarker("Ending", 1300.0)), combined)
+    val masked =
+      SkipMarkerResolver.selectChapterMarkers(
+        embeddedChapters = embedded,
+        displayedChapters = embedded,
+        apiChapters = api,
+        apiMarkersAllowed = false,
+      )
+    assertEquals(embedded, masked)
+  }
+
+  @Test
   fun keepsNonOverlappingChapterMarkerOfSameType() {
     val provider = listOf(SkipSegment(SkipSegmentType.INTRO, 10.0, 80.0, "intro-skipper"))
     val chapters = listOf(SkipSegment(SkipSegmentType.INTRO, 90.0, 120.0, "chapter"))

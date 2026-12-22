@@ -410,6 +410,7 @@ class PlayerViewModel(
   private var chapterDerivedSegments: List<SkipSegment> = emptyList()
   private var introDbSegments: List<app.infinity.mpvz.repository.IntroDbSegment> = emptyList()
   private var extraProviderSegments: List<SkipSegment> = emptyList()
+  @Volatile private var apiChapterMarkersAllowed = false
   private var extraSkipLookupJob: Job? = null
   private var extraSkipLookupAttempted = false
   private var introDbSourceKey: String = IntroSegmentProvider.INTRO_DB.sourceKey
@@ -4827,6 +4828,7 @@ class PlayerViewModel(
     extraSkipLookupJob = null
     extraSkipLookupAttempted = false
     extraProviderSegments = emptyList()
+    apiChapterMarkersAllowed = false
     jellyfinChapters.value = emptyList()
   }
 
@@ -4855,8 +4857,9 @@ class PlayerViewModel(
             PlaybackSession.state.value.generation == expectedGeneration
         val jellyfinTarget = jellyfinUrl?.let(ExtraSkipParsers::jellyfinSkipTarget)
         if (jellyfinTarget != null) {
-          // Jellyfin item chapters feed the chapter list and chapter-based skip markers on both
-          // engines, independent of online skip-marker sources.
+          // Jellyfin item chapters feed the chapter list on both engines, independent of online
+          // skip-marker sources. Skip markers derived from this list stay inactive until the
+          // provider lookup settles so a chapter heuristic cannot seek past a provider marker.
           val chapterEntries =
             awaitCancellable { skipSourceRepository.fetchJellyfinChapters(jellyfinTarget) }
               .getOrDefault(emptyList())
@@ -4866,7 +4869,14 @@ class PlayerViewModel(
               Segment(name.ifBlank { "Chapter" }, startSeconds.toFloat())
             }
         }
-        if (!onlineMarkersEnabled) return@launch
+        if (!onlineMarkersEnabled) {
+          if (jellyfinTarget != null) {
+            if (!ownsLookup()) return@launch
+            apiChapterMarkersAllowed = true
+            refreshChapterDerivedSegments(chapters.value)
+          }
+          return@launch
+        }
         val fetched = buildList {
           if (videoId != null) {
             addAll(awaitCancellable { skipSourceRepository.fetchSponsorBlock(videoId) }.getOrDefault(emptyList()))
@@ -4878,11 +4888,16 @@ class PlayerViewModel(
             )
           }
         }
-        if (fetched.isEmpty()) return@launch
         if (!ownsLookup()) return@launch
-        if (!playerPreferences.enableIntroDb.get()) return@launch
-        extraProviderSegments = fetched
-        mergeSkipSegments()
+        if (playerPreferences.enableIntroDb.get()) {
+          extraProviderSegments = fetched
+        }
+        if (jellyfinTarget != null) {
+          apiChapterMarkersAllowed = true
+          refreshChapterDerivedSegments(chapters.value)
+        } else {
+          mergeSkipSegments()
+        }
       }
   }
 
@@ -5288,7 +5303,20 @@ class PlayerViewModel(
       return
     }
     val durationSec = currentDurationSeconds()
-    val combinedChapters = chapters.map { ChapterSkipMarker(it.name, it.start.toDouble()) }
+    val embeddedChapters =
+      when (activePlaybackEngine.value) {
+        PlaybackEngineMode.NATIVE -> nativeChapters.value
+        else -> mpvChapters.value
+      }
+    fun List<dev.vivvvek.seeker.Segment>.toMarkers(): List<ChapterSkipMarker> =
+      map { ChapterSkipMarker(it.name, it.start.toDouble()) }
+    val combinedChapters =
+      SkipMarkerResolver.selectChapterMarkers(
+        embeddedChapters = embeddedChapters.toMarkers(),
+        displayedChapters = chapters.toMarkers(),
+        apiChapters = jellyfinChapters.value.toMarkers(),
+        apiMarkersAllowed = apiChapterMarkersAllowed,
+      )
     if (durationSec <= 0.0 || combinedChapters.isEmpty()) {
       chapterDerivedSegments = emptyList()
       mergeSkipSegments()
