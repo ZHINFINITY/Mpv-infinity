@@ -202,4 +202,21 @@ class NativeVideoFilterPolicyTest {
       ),
     )
   }
+
+  @Test
+  fun legacySdrFilterReinitializationPreservesExactPositionNearEof() {
+    val root = generateSequence(java.io.File(requireNotNull(System.getProperty("user.dir")))) { it.parentFile }
+      .first { java.io.File(it, "app/src/main/java/app/infinity/mpvz").isDirectory }
+    val engine = java.io.File(
+      root,
+      "app/src/main/java/app/infinity/mpvz/ui/player/NativeMedia3Engine.kt",
+    ).readText()
+    val reinit = engine.substringAfter("private fun reinitializePlayerForLegacySdrEffects(")
+      .substringBefore("private fun applyViewColorFilterFallback(")
+    assertFalse(
+      "Filter initialization reload must not pull playback position backward near EOF",
+      reinit.contains("clampRecoveryResumePositionMs"),
+    )
+    assertTrue(reinit.contains("legacySdrEffectsInitAttempted = true"))
+  }
 }
