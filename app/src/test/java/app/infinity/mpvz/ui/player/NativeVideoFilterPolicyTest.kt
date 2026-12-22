@@ -49,4 +49,59 @@ class NativeVideoFilterPolicyTest {
         assertTrue("Color matrix for $preset must have finite entries", matrix.all { it.isFinite() })
       }
   }
+
+  @Test
+  fun skipsMedia3SetVideoEffectsOnHdrAndIdentityWhenNotPreviouslyApplied() {
+    val none = NativeVideoFilterConfig.NONE
+    val vivid = NativeVideoFilterConfig.fromPreset(FilterPreset.VIVID)
+
+    assertFalse(
+      NativeVideoFilterPolicy.shouldInvokeMedia3SetVideoEffects(
+        config = none,
+        hasFlowSink = false,
+        requiresHdrPassthrough = true,
+        effectsCurrentlyApplied = false,
+      ),
+    )
+    assertFalse(
+      NativeVideoFilterPolicy.shouldInvokeMedia3SetVideoEffects(
+        config = vivid,
+        hasFlowSink = false,
+        requiresHdrPassthrough = true,
+        effectsCurrentlyApplied = false,
+      ),
+    )
+    assertFalse(
+      NativeVideoFilterPolicy.shouldInvokeMedia3SetVideoEffects(
+        config = none,
+        hasFlowSink = false,
+        requiresHdrPassthrough = false,
+        effectsCurrentlyApplied = false,
+      ),
+    )
+    assertTrue(
+      NativeVideoFilterPolicy.shouldInvokeMedia3SetVideoEffects(
+        config = vivid,
+        hasFlowSink = false,
+        requiresHdrPassthrough = false,
+        effectsCurrentlyApplied = false,
+      ),
+    )
+    assertTrue(
+      NativeVideoFilterPolicy.shouldInvokeMedia3SetVideoEffects(
+        config = none,
+        hasFlowSink = false,
+        requiresHdrPassthrough = true,
+        effectsCurrentlyApplied = true,
+      ),
+    )
+    assertFalse(
+      NativeVideoFilterPolicy.shouldInvokeMedia3SetVideoEffects(
+        config = vivid,
+        hasFlowSink = true,
+        requiresHdrPassthrough = false,
+        effectsCurrentlyApplied = true,
+      ),
+    )
+  }
 }

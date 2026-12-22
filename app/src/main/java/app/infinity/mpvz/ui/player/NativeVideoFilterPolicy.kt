@@ -70,6 +70,26 @@ data class NativeVideoFilterConfig(
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 object NativeVideoFilterPolicy {
   /**
+   * Decides whether ExoPlayer's `setVideoEffects(...)` should be invoked for the current playback
+   * state.
+   *
+   * Calling `ExoPlayer.setVideoEffects(emptyList())` in Media3 still initializes the OpenGL
+   * `PlaybackVideoGraphWrapper` video sink, which breaks direct hardware `SurfaceView` HDR10/HLG/
+   * Dolby Vision passthrough. Only invoke `setVideoEffects` when non-identity effects are needed on
+   * a confirmed SDR stream without Media3 Flow, or when previously applied effects must be cleared.
+   */
+  fun shouldInvokeMedia3SetVideoEffects(
+    config: NativeVideoFilterConfig,
+    hasFlowSink: Boolean,
+    requiresHdrPassthrough: Boolean,
+    effectsCurrentlyApplied: Boolean,
+  ): Boolean {
+    if (hasFlowSink) return false
+    if (requiresHdrPassthrough) return effectsCurrentlyApplied
+    return !config.isIdentity() || effectsCurrentlyApplied
+  }
+
+  /**
    * Builds the ordered list of Media3 [Effect]s for [config]. Returns an empty list for the
    * identity configuration so ExoPlayer bypasses the GL effect graph with zero overhead.
    */
