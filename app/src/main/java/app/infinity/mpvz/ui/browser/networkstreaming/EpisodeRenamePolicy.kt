@@ -25,7 +25,7 @@ object EpisodeRenamePolicy {
   private val X_EPISODE = Regex("""(?i)\b(\d{1,2})x(\d{1,3})\b""")
   private val WORD_EPISODE = Regex("""(?i)\bseason\s*(\d{1,2})\s*episode\s*(\d{1,3})\b""")
   private val SHORT_EPISODE = Regex("""(?i)\bep?\s*(\d{1,3})\b""")
-  private val BRACKETS = Regex("""\[[^\]]*]|\([^)]*\)|\{[^}]*}""")
+  private val BRACKETS = Regex("""\[[^\]]*\]|\([^)]*\)|\{[^}]*\}""")
   private val TITLE_JUNK =
     Regex(
       """(?i)\b(?:2160p|1080p|1080i|720p|576p|480p|4k|uhd|hdr10\+?|hdr|dv|do[vb]i|dolby\s*vision|x264|x265|h\.?264|h\.?265|hevc|avc|10\s*bit|8\s*bit|web[-\s]?dl|webrip|web|bluray|blu[-\s]?ray|bdrip|brrip|dvdrip|hdtv|remux|proper|repack|aac\d?(?:\.\d)?|eac3|ac3|ddp?\d?(?:\.\d)?|dts(?:[-\s]?hd)?|flac|opus|atmos|truehd|dual\s*audio|multi|v\d+)\b""",
@@ -39,22 +39,27 @@ object EpisodeRenamePolicy {
     )
   private val NULL_WORDS = Regex("""(?i)^(?:null|none|undefined|na)$""")
 
-  fun propose(fileNames: List<String>): List<EpisodeRename> {
+  fun propose(
+    fileNames: List<String>,
+    reservedNames: Collection<String> = emptyList(),
+  ): List<EpisodeRename> {
     val parsed =
       fileNames.mapNotNull { name ->
         val parsedName = parse(name) ?: return@mapNotNull null
         if (parsedName == name) null else EpisodeRename(name, parsedName)
       }
     if (parsed.isEmpty()) return emptyList()
-    // Reserve every existing name up front; each pending original is only freed when its own
-    // entry is allocated, so a rename can never claim a name another pending file still holds.
+    // External reservations (for example AI-suggested targets) are never released. Pending
+    // originals are only freed when their own entry is allocated, so a rename can never claim a
+    // name another pending file still holds.
+    val external = reservedNames.map { it.lowercase() }.toSet()
     val reserved = fileNames.map { it.lowercase() }.toMutableSet()
     val allocated =
       parsed.map { rename ->
         reserved.remove(rename.originalName.lowercase())
         var candidate = rename.proposedName
-        if (candidate.lowercase() in reserved) {
-          candidate = uniqueName(rename.proposedName, reserved)
+        if (candidate.lowercase() in reserved || candidate.lowercase() in external) {
+          candidate = uniqueName(rename.proposedName, reserved + external)
         }
         reserved += candidate.lowercase()
         rename.copy(proposedName = candidate)

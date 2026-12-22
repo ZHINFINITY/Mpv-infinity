@@ -353,6 +353,8 @@ fun FileSystemBrowserScreen(path: String? = null) {
     )
   }
 
+  var publishedSelection by remember { mutableStateOf(false) }
+
   // Combined MainScreen updates for better performance and responsiveness
   LaunchedEffect(
     showBottomNavigation,
@@ -367,11 +369,14 @@ fun FileSystemBrowserScreen(path: String? = null) {
 
         // Update all MainScreen states in one call to reduce overhead
         mainScreenObj.updateBottomBarVisibility(showBottomNavigation)
-        mainScreenObj.updateSelectionState(
-          isInSelectionMode = isInSelectionMode,
-          isOnlyVideosSelected = true,
-          selectionManager = if (onlyVideosSelected) selectionManager else null,
-        )
+        if (isInSelectionMode) publishedSelection = true
+        if (isInSelectionMode || publishedSelection) {
+          mainScreenObj.updateSelectionState(
+            isInSelectionMode = isInSelectionMode,
+            isOnlyVideosSelected = true,
+            selectionManager = if (onlyVideosSelected) selectionManager else null,
+          )
+        }
         mainScreenObj.updatePermissionState(
           isDenied = !isPermissionSetupCompleted,
         )
@@ -389,6 +394,15 @@ fun FileSystemBrowserScreen(path: String? = null) {
           val mainScreenObj = app.infinity.mpvz.ui.browser.MainScreen
           // Restore bottom navigation when leaving the screen
           mainScreenObj.updateBottomBarVisibility(true)
+          if (publishedSelection) {
+            selectionManager.clear()
+            mainScreenObj.updateSelectionState(
+              isInSelectionMode = false,
+              isOnlyVideosSelected = true,
+              selectionManager = null,
+            )
+            publishedSelection = false
+          }
         } catch (e: Exception) {
           Log.e("FileSystemBrowserScreen", "Failed to restore MainScreen bottom bar visibility", e)
         }

@@ -245,6 +245,12 @@ class TorrentProxyServer(
       for (piece in first..last) {
         while (!target.handle.havePiece(piece)) {
           ensureActive()
+          // Nudge the engine: promote exactly the piece the player is blocked on so a probe
+          // read outside the sequential head window (e.g. MKV cues at file end) can't stall.
+          runCatching {
+            target.handle.setPieceDeadline(piece, 0)
+            target.handle.piecePriority(piece, Priority.TOP_PRIORITY)
+          }
           if (System.currentTimeMillis() >= deadline) throw IOException("Timed out waiting for torrent data")
           onActivity()
           try {

@@ -225,7 +225,16 @@ internal fun AudioPlayerScreen(
   val playbackQueue by PlaybackSession.queue.collectAsStateWithLifecycle()
   val currentPlaybackItem = playbackQueue.currentItem
   val chapters by viewModel.chapters.collectAsState(persistentListOf())
-  val currentChapter by PlaybackSession.propInt["chapter"].collectAsState()
+  val mpvCurrentChapter by PlaybackSession.propInt["chapter"].collectAsState()
+  val precisePositionState = viewModel.precisePosition.collectAsState()
+  val currentChapter =
+    if (nativeEngineActive) {
+      chapters.indexOfLast { it.start <= nativeSnapshot.positionMs / 1000f }.takeIf { it >= 0 }
+    } else if (currentPlaybackItem?.audiobook == null && !viewModel.hasMpvChapters()) {
+      chapters.indexOfLast { it.start <= precisePositionState.value }.takeIf { it >= 0 }
+    } else {
+      mpvCurrentChapter
+    }
   val playbackSpeed by PlaybackSession.propFloat["speed"].collectAsState()
   val configuredDecoder by PlaybackSession.propString["hwdec"].collectAsState()
   val activeDecoder by PlaybackSession.propString["hwdec-current"].collectAsState()
@@ -309,6 +318,8 @@ internal fun AudioPlayerScreen(
         } else if (nativeEngineActive && selectedChapter != null) {
           activity?.nativeSeekTo((selectedChapter.start * 1000.0).toLong())
           activity?.nativeUnpause()
+        } else if (selectedChapter != null && !viewModel.hasMpvChapters()) {
+          viewModel.seekToPlaybackChapter(selectedChapter)
         } else {
           PlaybackSession.setPropertyInt("chapter", it)
           viewModel.unpause()
@@ -319,8 +330,6 @@ internal fun AudioPlayerScreen(
       selectedEngine = activity?.currentEngineSelectionForControls()
         ?: decoderPreferences.playbackEngine.get(),
       onSelectEngine = onSelectEngine ?: { decoderPreferences.playbackEngine.set(it) },
-      engineOverrideActive = activity?.hasManualEngineOverrideForCurrentVideo() == true,
-      onResetEngine = { activity?.resetEngineOverrideForCurrentVideo() },
       speed = playbackSpeed ?: playerPreferences.defaultSpeed.get(),
       onSpeedChange = {
         val speed = it.toFixed(2)
@@ -601,6 +610,8 @@ fun PlayerControls(
     chapters.indexOfLast { it.start <= nativeSnapshot.positionMs / 1000f }.takeIf { it >= 0 }
   } else if (audiobookChapterIndex >= 0) {
     audiobookChapterIndex
+  } else if (!viewModel.hasMpvChapters()) {
+    chapters.indexOfLast { it.start <= precisePositionState.value }.takeIf { it >= 0 }
   } else {
     mpvCurrentChapter
   }
@@ -2337,6 +2348,8 @@ fun PlayerControls(
         if (nativeEngineActive && selectedChapter != null) {
           activity?.nativeSeekTo((selectedChapter.start * 1000.0).toLong())
           activity?.nativeUnpause()
+        } else if (selectedChapter != null && !viewModel.hasMpvChapters()) {
+          viewModel.seekToPlaybackChapter(selectedChapter)
         } else {
           PlaybackSession.setPropertyInt("chapter", it)
           viewModel.unpause()
@@ -2347,8 +2360,6 @@ fun PlayerControls(
       selectedEngine = activity?.currentEngineSelectionForControls()
         ?: decoderPreferences.playbackEngine.get(),
       onSelectEngine = onSelectEngine ?: { decoderPreferences.playbackEngine.set(it) },
-      engineOverrideActive = activity?.hasManualEngineOverrideForCurrentVideo() == true,
-      onResetEngine = { activity?.resetEngineOverrideForCurrentVideo() },
       speed = playbackSpeed ?: playerPreferences.defaultSpeed.get(),
       onSpeedChange = {
         val speed = it.toFixed(2)

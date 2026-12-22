@@ -189,7 +189,10 @@ object MainScreen : Screen {
     val showAudiobooksTab by appearancePreferences.showAudiobooksTab.collectAsState()
     val showProfileTab by appearancePreferences.showProfileTab.collectAsState()
     val musicSourceProvider by mediaServerPreferences.musicSourceProvider.collectAsState()
-    val hideNavigationBar = NavigationBarState.shouldHideNavigationBar
+    // Selection actions replace the navigation pill instead of stacking above it; OR-ing the
+    // live selection flag keeps the pill hidden even if another screen's bottom-bar visibility
+    // update reset shouldHideNavigationBar while a long-press selection is active.
+    val hideNavigationBar = NavigationBarState.shouldHideNavigationBar || NavigationBarState.isInSelectionMode
     val isPermissionDenied = NavigationBarState.isPermissionDenied
     val isDualPaneFolderSelected = NavigationBarState.isDualPaneFolderSelected
     val isMiniPlayerVisible = NavigationBarState.isMiniPlayerVisible

@@ -605,6 +605,10 @@ class NativeMedia3Engine internal constructor(
   internal var onPlaybackError: ((PlaybackException, NativePlaybackErrorToken) -> Unit)? = null
   private var endedUri: Uri? = null
   private var metadataChapters: List<NativeChapter> = emptyList()
+  @Volatile private var scannedChapters: List<NativeChapter> = emptyList()
+  private var scannedChaptersPath: String? = null
+  @Volatile private var chapterScanGeneration: Int = 0
+  @Volatile private var chapterScanThread: Thread? = null
   private val _currentPlaybackErrorToken = MutableStateFlow<NativePlaybackErrorToken?>(null)
   private var preparationStartedAtMs: Long = 0L
   private var preparationUri: Uri? = null
@@ -1866,6 +1870,48 @@ class NativeMedia3Engine internal constructor(
       }.apply { name = "native-media-size"; isDaemon = true }.start()
     }
     metadataChapters = emptyList()
+    scannedChapters = emptyList()
+    scannedChaptersPath = null
+    // Media3 does not expose Matroska `Chapters`; scan the source directly so the Native engine gets
+    // the same chapter-based intro/outro markers MPV derives from `chapter-list`. Local files are
+    // scanned by offset; content URIs use a seekable descriptor when available and otherwise fall
+    // back to a bounded prefix read.
+    // Use the normalized mediaUri: a bare filesystem path has no scheme on `uri`, so checking
+    // `uri.scheme` silently skipped scanning every local file opened by path.
+    if (mediaUri.scheme == "file" || mediaUri.scheme == "content") {
+      val cacheKey = mediaUri.toString()
+      // Monotonic token so a scan started for an older source can never publish after a reset or
+      // a newer play (the swap path also clears scannedChapters without touching preparationUri).
+      val scanGeneration = ++chapterScanGeneration
+      chapterScanThread?.interrupt()
+      val scanThread =
+        Thread({
+        val entries =
+          when (mediaUri.scheme) {
+            "file" ->
+              if (Thread.currentThread().isInterrupted || scanGeneration != chapterScanGeneration) null
+              else mediaUri.path?.takeIf { it.isNotBlank() }?.let { MkvChapterIndex.scan(it) }
+            "content" ->
+              if (Thread.currentThread().isInterrupted || scanGeneration != chapterScanGeneration) null
+              else scanContentChapters(mediaUri, scanGeneration)
+            else -> null
+          }
+        if (Thread.currentThread().isInterrupted || scanGeneration != chapterScanGeneration) return@Thread
+        val found = entries.orEmpty()
+        if (found.isNotEmpty() && preparationUri == mediaUri) {
+          val chapters =
+            found.map { entry -> NativeChapter(entry.title.ifBlank { "Chapter" }, entry.startSeconds) }
+          loopHandler.post {
+            if (scanGeneration != chapterScanGeneration || preparationUri != mediaUri) return@post
+            scannedChapters = chapters
+            scannedChaptersPath = cacheKey
+            publishSnapshot()
+          }
+        }
+      }, "native-mkv-chapters").apply { isDaemon = true }
+      chapterScanThread = scanThread
+      scanThread.start()
+    }
     Log.d(logTag, "prepare begin uri=$preparationUri")
     val taggedMediaItem = tagMediaItemForNextPlayback(mediaItem)
     if (shouldBypassNativeReadCache(mediaUri.toString())) {
@@ -2330,6 +2376,7 @@ class NativeMedia3Engine internal constructor(
       "uri=${player.currentMediaItem?.localConfiguration?.uri}"
 
   fun stop() {
+    cancelChapterScan()
     clearLoop()
     loopHandler.removeCallbacks(timelineRunnable)
     seekDispatcher.cancel()
@@ -2363,6 +2410,7 @@ class NativeMedia3Engine internal constructor(
   }
 
   fun release() {
+    cancelChapterScan()
     clearLoop()
     loopHandler.removeCallbacks(timelineRunnable)
     seekDispatcher.cancel()
@@ -2401,8 +2449,38 @@ class NativeMedia3Engine internal constructor(
     libassRenderer?.close()
   }
 
+  private fun cancelChapterScan() {
+    chapterScanGeneration++
+    chapterScanThread?.interrupt()
+    chapterScanThread = null
+  }
+
   private fun isPreparedSourceLocal(): Boolean =
     preparationUri?.toString()?.let { shouldBypassNativeReadCache(it) } == true
+
+  private fun scanContentChapters(uri: Uri, scanGeneration: Int): List<MkvChapterEntry>? {
+    val seekable =
+      runCatching {
+        appContext.contentResolver.openFileDescriptor(uri, "r")?.use { descriptor ->
+          MkvChapterIndex.scan(descriptor.fileDescriptor)
+        }
+      }.getOrNull()
+    if (seekable != null) return seekable
+    if (Thread.currentThread().isInterrupted || scanGeneration != chapterScanGeneration) return null
+    return runCatching {
+      appContext.contentResolver.openInputStream(uri)?.use { input ->
+        val buffer = ByteArray(MkvChapterIndex.CONTENT_SCAN_LIMIT.toInt())
+        var filled = 0
+        while (filled < buffer.size) {
+          if (Thread.currentThread().isInterrupted || scanGeneration != chapterScanGeneration) return null
+          val n = input.read(buffer, filled, buffer.size - filled)
+          if (n <= 0) break
+          filled += n
+        }
+        MkvChapterIndex.scanContent(buffer.copyOf(filled))
+      }
+    }.getOrNull()
+  }
 
   private fun publishSnapshot() {
     val groups = player.currentTracks.groups
@@ -2411,9 +2489,16 @@ class NativeMedia3Engine internal constructor(
         group.getTrackFormat(index).metadata?.let(::metadataEntriesToChapters).orEmpty()
       }
     }
-    val chapters = (metadataChapters + trackChapters)
-      .distinctBy { it.startSeconds to it.title }
-      .sortedBy { it.startSeconds }
+    val chapterCandidates =
+      (scannedChapters + metadataChapters + trackChapters)
+        .sortedBy { it.startSeconds }
+        .distinctBy { it.startSeconds to it.title }
+    val chapters =
+      chapterCandidates.filterIndexed { index, chapter ->
+        index == 0 ||
+          chapter.startSeconds - chapterCandidates[index - 1].startSeconds > 0.05f ||
+          chapter.title != chapterCandidates[index - 1].title
+      }
     fun tracksOfType(type: Int, fallback: String): List<NativeTrack> =
       groups.mapIndexedNotNull { groupIndex, group ->
         if (group.type != type) return@mapIndexedNotNull null
