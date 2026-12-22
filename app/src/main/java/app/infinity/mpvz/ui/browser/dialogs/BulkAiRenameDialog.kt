@@ -132,9 +132,10 @@ fun BulkAiRenameDialog(
       // On-device naming parses season/episode markers from the file names themselves. It fills in
       // any rows AI did not produce (and is the only path when AI is off or failed partially).
       val aiByVideo = aiResults.associateBy { it.video }
+      val aiTargets = aiResults.map { it.suggestedName + (it.extension ?: "") }
       val local =
         EpisodeRenamePolicy
-          .propose(selectedVideos.map { it.displayName })
+          .propose(selectedVideos.map { it.displayName }, reservedNames = aiTargets)
           .associateBy { it.originalName }
       val ordered =
         selectedVideos.mapNotNull { video ->
