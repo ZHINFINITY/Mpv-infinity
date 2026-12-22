@@ -2587,10 +2587,15 @@ class PlayerViewModel(
     viewModelScope.launch(playbackStateDispatcher) {
       while (isActive) {
         val playbackPhase = PlaybackSession.state.value.phase
-        val hasActiveTimeline = playbackPhase == PlaybackPhase.READY || playbackPhase == PlaybackPhase.BACKGROUND
         val nativeEngineActive = hostOrNull?.isNativeEngineActive() == true
-        // Native as default engine never initializes the MPV core, so gating on it kept the skip
-        // pill hidden until the user manually switched from MPV. Auto-skip needs the tick either way.
+        // Native as default engine never reaches PlaybackSession READY because the MPV core has no
+        // media, so gate on the native snapshot duration as well or the skip pill never appears.
+        val hasActiveNativeTimeline =
+          nativeEngineActive && (hostOrNull?.nativePlaybackDurationSeconds() ?: 0.0) > 0.0
+        val hasActiveTimeline =
+          playbackPhase == PlaybackPhase.READY ||
+            playbackPhase == PlaybackPhase.BACKGROUND ||
+            hasActiveNativeTimeline
         if ((!_isMpvCoreReady.value && !nativeEngineActive) || !hasActiveTimeline) {
           delay(250L)
           continue

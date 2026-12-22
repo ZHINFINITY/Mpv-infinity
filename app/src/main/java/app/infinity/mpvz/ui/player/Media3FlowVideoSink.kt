@@ -186,6 +186,9 @@ class Media3FlowVideoSink(
         // state is format-eligible, accept it before first Flow initialization so the engine can
         // reselect. A failed resource setup is retried only for an explicit controlled reload;
         // ordinary changes still avoid retries, and disabling interpolation always remains safe.
+        if (enabled && vulkanPreflightDeferred && !disposed) {
+          runDeferredVulkanPreflightOnGlThread()
+        }
         if (!NativeInterpolationRuntimePolicy.canApplyRuntimeConfiguration(
             disposed = disposed,
             preflightAvailable = preflightAvailable,
@@ -427,6 +430,7 @@ class Media3FlowVideoSink(
   @Volatile private var preflightAvailable = false
   @Volatile var preflightFailureReason: String? = null
     private set
+  @Volatile private var vulkanPreflightDeferred = false
 
   init {
     logFlowRecordOnce(
@@ -455,30 +459,14 @@ class Media3FlowVideoSink(
       runOnGlThreadSync {
         val reason = when {
           !ensureEgl() -> "egl_capture_setup_failed"
-          !deviceSupportsVulkanFlow(appContext) -> "vulkan_compute_unavailable"
-          else -> {
-            flowVulkanContext =
-              Media3FlowVulkanNative.nativeCreateContext(maxDimension, requestedComputeApi.nativeValue, searchRadius)
-            if (flowVulkanContext == 0L) {
-              "vulkan_context_or_compute_setup_failed"
-            } else {
-              inputRequiredHardwareBufferUsage =
-                Media3FlowVulkanNative.nativeGetRequiredHardwareBufferUsage(flowVulkanContext, output = false, storage = true)
-              outputRequiredHardwareBufferUsage =
-                Media3FlowVulkanNative.nativeGetRequiredHardwareBufferUsage(flowVulkanContext, output = true, storage = true)
-              outputNonStorageRequiredHardwareBufferUsage =
-                Media3FlowVulkanNative.nativeGetRequiredHardwareBufferUsage(
-                  flowVulkanContext, output = true, storage = false,
-                )
-              when {
-                inputRequiredHardwareBufferUsage == 0L -> "vulkan_hardwarebuffer_input_usage_query_failed"
-                outputRequiredHardwareBufferUsage == 0L -> "vulkan_hardwarebuffer_output_usage_query_failed"
-                !preflightSharedImage(output = false) -> "vulkan_hardwarebuffer_input_preflight_failed"
-                !preflightSharedImage(output = true) -> "vulkan_hardwarebuffer_output_preflight_failed"
-                else -> null
-              }
-            }
+          !initialInterpolationEnabled -> {
+            // GLES passthrough only needs EGL. The Vulkan flow context and shared-image preflight
+            // cost over a second at player creation even when interpolation is off, so build them
+            // on the first request to enable interpolation instead.
+            vulkanPreflightDeferred = true
+            null
           }
+          else -> runVulkanFlowPreflight()
         }
         if (reason != null && flowVulkanContext != 0L) {
           Media3FlowVulkanNative.nativeDestroyContext(flowVulkanContext)
@@ -497,7 +485,15 @@ class Media3FlowVideoSink(
       "preflight_exception"
     }
     preflightAvailable = preflightFailureReason == null
-    if (preflightAvailable) {
+    if (preflightAvailable && vulkanPreflightDeferred) {
+      logFlowRecordOnce(
+        "preflight-deferred",
+        Log.INFO,
+        "event=preflight state=deferred reason=interpolation_disabled renderer_api=vulkan " +
+          "requested_compute_api=${requestedComputeApi.name.lowercase()} target_fps=$targetFps " +
+          "source_pts=media3_decoder sync_mode=1x",
+      )
+    } else if (preflightAvailable) {
       logFlowRecordOnce(
         "preflight-ready",
         Log.INFO,
@@ -521,6 +517,65 @@ class Media3FlowVideoSink(
         Log.ERROR,
         "event=preflight state=failed stage=final reason=${preflightFailureReason ?: "unknown"} " +
           "fallback=stock_media3_renderer",
+      )
+    }
+  }
+
+  /** Runs on the GL thread; creates the Vulkan flow context and validates shared buffers. */
+  private fun runVulkanFlowPreflight(): String? {
+    if (!deviceSupportsVulkanFlow(appContext)) return "vulkan_compute_unavailable"
+    flowVulkanContext =
+      Media3FlowVulkanNative.nativeCreateContext(maxDimension, requestedComputeApi.nativeValue, searchRadius)
+    if (flowVulkanContext == 0L) return "vulkan_context_or_compute_setup_failed"
+    inputRequiredHardwareBufferUsage =
+      Media3FlowVulkanNative.nativeGetRequiredHardwareBufferUsage(flowVulkanContext, output = false, storage = true)
+    outputRequiredHardwareBufferUsage =
+      Media3FlowVulkanNative.nativeGetRequiredHardwareBufferUsage(flowVulkanContext, output = true, storage = true)
+    outputNonStorageRequiredHardwareBufferUsage =
+      Media3FlowVulkanNative.nativeGetRequiredHardwareBufferUsage(
+        flowVulkanContext, output = true, storage = false,
+      )
+    return when {
+      inputRequiredHardwareBufferUsage == 0L -> "vulkan_hardwarebuffer_input_usage_query_failed"
+      outputRequiredHardwareBufferUsage == 0L -> "vulkan_hardwarebuffer_output_usage_query_failed"
+      !preflightSharedImage(output = false) -> "vulkan_hardwarebuffer_input_preflight_failed"
+      !preflightSharedImage(output = true) -> "vulkan_hardwarebuffer_output_preflight_failed"
+      else -> null
+    }
+  }
+
+  /** Runs on the GL thread when interpolation is first enabled after deferred initialization. */
+  private fun runDeferredVulkanPreflightOnGlThread() {
+    val reason = runCatching { runVulkanFlowPreflight() }.getOrElse { error ->
+      logFlowRecordOnce(
+        "preflight-initialization-exception",
+        Log.ERROR,
+        "event=preflight state=failed stage=initialization reason=preflight_exception",
+        error,
+      )
+      "preflight_exception"
+    }
+    if (reason != null && flowVulkanContext != 0L) {
+      Media3FlowVulkanNative.nativeDestroyContext(flowVulkanContext)
+      flowVulkanContext = 0L
+    }
+    vulkanPreflightDeferred = false
+    preflightFailureReason = reason
+    preflightAvailable = reason == null
+    if (reason == null) {
+      logFlowRecordOnce(
+        "preflight-ready",
+        Log.INFO,
+        "event=preflight state=ready renderer_api=vulkan " +
+          "requested_compute_api=${requestedComputeApi.name.lowercase()} " +
+          "effective_compute_api=${effectiveComputeApiName()} target_fps=$targetFps " +
+          "input_ahb=imported output_ahb=imported source_pts=media3_decoder sync_mode=1x",
+      )
+    } else {
+      logFlowRecordOnce(
+        "preflight-final-failure",
+        Log.ERROR,
+        "event=preflight state=failed stage=final reason=$reason fallback=stock_media3_renderer",
       )
     }
   }
