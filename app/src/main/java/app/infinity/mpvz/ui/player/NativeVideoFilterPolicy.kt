@@ -73,20 +73,27 @@ object NativeVideoFilterPolicy {
    * Decides whether ExoPlayer's `setVideoEffects(...)` should be invoked for the current playback
    * state.
    *
-   * Calling `ExoPlayer.setVideoEffects(emptyList())` in Media3 still initializes the OpenGL
-   * `PlaybackVideoGraphWrapper` video sink, which breaks direct hardware `SurfaceView` HDR10/HLG/
-   * Dolby Vision passthrough. Only invoke `setVideoEffects` when non-identity effects are needed on
-   * a confirmed SDR stream without Media3 Flow, or when previously applied effects must be cleared.
+   * Media3 requires `setVideoEffects(...)` to be called before `prepare()` (while the player is in
+   * `STATE_IDLE`) to initialize its OpenGL `PlaybackVideoGraphWrapper` video sink — and calling it
+   * even with `emptyList()` activates that GL sink, breaking direct hardware `SurfaceView`
+   * HDR10/HLG/Dolby Vision passthrough. Only invoke `setVideoEffects` when:
+   * - Media3 Flow does not own the sink, AND
+   * - on unknown/HDR streams, only if the effects pipeline was already initialized and must be
+   *   cleared to `emptyList()`, OR
+   * - on confirmed SDR streams, only if the effects pipeline is already initialized or the player
+   *   is still in `STATE_IDLE` (otherwise callers must keep the API 31+ `RenderEffect` fallback).
    */
   fun shouldInvokeMedia3SetVideoEffects(
     config: NativeVideoFilterConfig,
     hasFlowSink: Boolean,
     requiresHdrPassthrough: Boolean,
-    effectsCurrentlyApplied: Boolean,
+    effectsPipelineInitialized: Boolean,
+    playerIsIdle: Boolean,
   ): Boolean {
     if (hasFlowSink) return false
-    if (requiresHdrPassthrough) return effectsCurrentlyApplied
-    return !config.isIdentity() || effectsCurrentlyApplied
+    if (requiresHdrPassthrough) return effectsPipelineInitialized
+    if (config.isIdentity()) return effectsPipelineInitialized
+    return effectsPipelineInitialized || playerIsIdle
   }
 
   /**

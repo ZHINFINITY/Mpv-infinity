@@ -51,16 +51,18 @@ class NativeVideoFilterPolicyTest {
   }
 
   @Test
-  fun skipsMedia3SetVideoEffectsOnHdrAndIdentityWhenNotPreviouslyApplied() {
+  fun skipsMedia3SetVideoEffectsOnHdrIdentityAndPostPrepareUninitializedSdr() {
     val none = NativeVideoFilterConfig.NONE
     val vivid = NativeVideoFilterConfig.fromPreset(FilterPreset.VIVID)
 
+    // Never touch setVideoEffects on unknown/HDR streams when pipeline is uninitialized.
     assertFalse(
       NativeVideoFilterPolicy.shouldInvokeMedia3SetVideoEffects(
         config = none,
         hasFlowSink = false,
         requiresHdrPassthrough = true,
-        effectsCurrentlyApplied = false,
+        effectsPipelineInitialized = false,
+        playerIsIdle = true,
       ),
     )
     assertFalse(
@@ -68,15 +70,39 @@ class NativeVideoFilterPolicyTest {
         config = vivid,
         hasFlowSink = false,
         requiresHdrPassthrough = true,
-        effectsCurrentlyApplied = false,
+        effectsPipelineInitialized = false,
+        playerIsIdle = true,
       ),
     )
+    // Never touch setVideoEffects on SDR with identity filter when pipeline is uninitialized.
     assertFalse(
       NativeVideoFilterPolicy.shouldInvokeMedia3SetVideoEffects(
         config = none,
         hasFlowSink = false,
         requiresHdrPassthrough = false,
-        effectsCurrentlyApplied = false,
+        effectsPipelineInitialized = false,
+        playerIsIdle = true,
+      ),
+    )
+    // Post-prepare SDR with uninitialized pipeline must keep RenderEffect fallback instead of
+    // violating Media3's pre-prepare ordering requirement.
+    assertFalse(
+      NativeVideoFilterPolicy.shouldInvokeMedia3SetVideoEffects(
+        config = vivid,
+        hasFlowSink = false,
+        requiresHdrPassthrough = false,
+        effectsPipelineInitialized = false,
+        playerIsIdle = false,
+      ),
+    )
+    // Pre-prepare (STATE_IDLE) SDR or already-initialized pipeline may invoke setVideoEffects.
+    assertTrue(
+      NativeVideoFilterPolicy.shouldInvokeMedia3SetVideoEffects(
+        config = vivid,
+        hasFlowSink = false,
+        requiresHdrPassthrough = false,
+        effectsPipelineInitialized = false,
+        playerIsIdle = true,
       ),
     )
     assertTrue(
@@ -84,23 +110,28 @@ class NativeVideoFilterPolicyTest {
         config = vivid,
         hasFlowSink = false,
         requiresHdrPassthrough = false,
-        effectsCurrentlyApplied = false,
+        effectsPipelineInitialized = true,
+        playerIsIdle = false,
       ),
     )
+    // Already-initialized pipeline must be cleared when switching to HDR.
     assertTrue(
       NativeVideoFilterPolicy.shouldInvokeMedia3SetVideoEffects(
         config = none,
         hasFlowSink = false,
         requiresHdrPassthrough = true,
-        effectsCurrentlyApplied = true,
+        effectsPipelineInitialized = true,
+        playerIsIdle = false,
       ),
     )
+    // Media3 Flow sink never accepts setVideoEffects.
     assertFalse(
       NativeVideoFilterPolicy.shouldInvokeMedia3SetVideoEffects(
         config = vivid,
         hasFlowSink = true,
         requiresHdrPassthrough = false,
-        effectsCurrentlyApplied = true,
+        effectsPipelineInitialized = true,
+        playerIsIdle = true,
       ),
     )
   }
