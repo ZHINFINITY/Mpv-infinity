@@ -41,9 +41,17 @@ object BatchRenamePolicy {
       get() = originalName != newName
   }
 
+  data class Conflict(
+    val key: String,
+    val originalName: String,
+    val directory: String,
+    val message: String,
+  )
+
   data class Plan(
     val videos: List<Row>,
     val subtitles: List<Row>,
+    val conflicts: List<Conflict> = emptyList(),
   ) {
     val allRows: List<Row>
       get() = videos + subtitles
@@ -127,6 +135,7 @@ object BatchRenamePolicy {
 
     val videoRows = mutableListOf<Row>()
     val subtitleRows = mutableListOf<Row>()
+    val conflicts = mutableListOf<Conflict>()
 
     sortedVideos.forEachIndexed { index, video ->
       val number = index + 1
@@ -170,7 +179,18 @@ object BatchRenamePolicy {
         }
         counter++
       }
-      if (!allocated) return@forEachIndexed
+      if (!allocated) {
+        conflicts.add(
+          Conflict(
+            key = video.key,
+            originalName = video.fileName,
+            directory = video.directory,
+            message =
+              "No free name for ${video.fileName} after $MAX_STEM_ATTEMPTS attempts; change the base name",
+          ),
+        )
+        return@forEachIndexed
+      }
 
       val videoNewName = stem + extensionPart(videoExt)
       videoRows.add(
@@ -214,7 +234,7 @@ object BatchRenamePolicy {
       },
     )
 
-    return Plan(videoRows, subtitleRows)
+    return Plan(videoRows, subtitleRows, conflicts)
   }
 
   private fun baseNameOf(fileName: String): String = fileName.substringBeforeLast('.', fileName)

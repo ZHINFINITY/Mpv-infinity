@@ -180,6 +180,26 @@ class BatchRenamePolicyTest {
   }
 
   @Test
+  fun reportsConflictWhenStemAllocationIsExhausted() {
+    val taken =
+      buildSet {
+        add("01 - Show.mkv")
+        for (i in 2..10_000) add("01 - Show ($i).mkv")
+      }
+    val plan =
+      BatchRenamePolicy.buildPlan(
+        videos = listOf(video("a.mkv")),
+        subtitles = emptyList(),
+        baseName = "Show",
+        existingNamesByDirectory = mapOf("/tv/show" to taken),
+      )
+    assertTrue(plan.videos.isEmpty())
+    assertEquals(1, plan.conflicts.size)
+    assertEquals("a.mkv", plan.conflicts.single().originalName)
+    assertTrue(plan.conflicts.single().message.contains("a.mkv"))
+  }
+
+  @Test
   fun validatesBaseName() {
     assertEquals("Enter a base name", BatchRenamePolicy.validateBaseName("   "))
     assertEquals("Invalid base name", BatchRenamePolicy.validateBaseName(".."))

@@ -345,16 +345,19 @@ fun BatchRenameScreen(
       } finally {
         isRenaming = false
       }
+      val conflictCount = plan.conflicts.size
       val suffixText = if (skippedSubtitles == 1) "subtitle" else "subtitles"
       val message =
         when {
-          failed == 0 && skippedSubtitles == 0 ->
+          failed == 0 && skippedSubtitles == 0 && conflictCount == 0 ->
             "Renamed $succeeded file" + if (succeeded == 1) "" else "s"
-          succeeded == 0 && failed == 0 ->
+          succeeded == 0 && failed == 0 && conflictCount == 0 ->
             "Skipped $skippedSubtitles $suffixText"
-          else ->
-            "Renamed $succeeded, failed $failed" +
-              if (skippedSubtitles > 0) ", skipped $skippedSubtitles $suffixText" else ""
+          else -> buildString {
+            append("Renamed $succeeded, failed $failed")
+            if (skippedSubtitles > 0) append(", skipped $skippedSubtitles $suffixText")
+            if (conflictCount > 0) append(", $conflictCount skipped (no free name)")
+          }
         }
       Toast.makeText(context, message, Toast.LENGTH_LONG).show()
       onComplete()
@@ -510,6 +513,14 @@ fun BatchRenameScreen(
               Spacer(Modifier.height(4.dp))
               Text(
                 text = validationError,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+              )
+            }
+            plan.conflicts.forEach { conflict ->
+              Spacer(Modifier.height(4.dp))
+              Text(
+                text = conflict.message,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.error,
               )

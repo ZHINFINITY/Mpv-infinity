@@ -14,6 +14,7 @@ import app.infinity.mpvz.database.repository.VideoMetadataCacheRepository
 import app.infinity.mpvz.domain.media.model.Video
 import app.infinity.mpvz.utils.history.RecentlyPlayedOps
 import app.infinity.mpvz.utils.permission.PermissionUtils.StorageOps
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn
@@ -77,10 +78,13 @@ abstract class BaseBrowserViewModel(
     // Invalidate cache for old path (new path will be re-cached on next access).
     // A cache failure must not turn a successful file rename into a reported failure.
     result.onSuccess {
-      runCatching { metadataCache.invalidateVideo(oldPath) }
-        .onFailure { e ->
-          android.util.Log.w("BaseBrowserViewModel", "Failed to invalidate metadata cache after rename", e)
-        }
+      try {
+        metadataCache.invalidateVideo(oldPath)
+      } catch (c: CancellationException) {
+        throw c
+      } catch (e: Exception) {
+        android.util.Log.w("BaseBrowserViewModel", "Failed to invalidate metadata cache after rename", e)
+      }
     }
 
     return result
