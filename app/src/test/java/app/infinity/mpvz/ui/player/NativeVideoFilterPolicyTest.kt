@@ -135,4 +135,71 @@ class NativeVideoFilterPolicyTest {
       ),
     )
   }
+
+  @Test
+  fun reinitializesLegacySdrEffectsOnlyBelowApi31OnConfirmedNonIdentitySdr() {
+    val none = NativeVideoFilterConfig.NONE
+    val vivid = NativeVideoFilterConfig.fromPreset(FilterPreset.VIVID)
+
+    assertTrue(
+      NativeVideoFilterPolicy.shouldReinitializeForLegacySdrEffects(
+        config = vivid,
+        hasFlowSink = false,
+        requiresHdrPassthrough = false,
+        effectsPipelineInitialized = false,
+        playerIsIdle = false,
+        sdkInt = 30,
+      ),
+    )
+    assertFalse(
+      NativeVideoFilterPolicy.shouldReinitializeForLegacySdrEffects(
+        config = vivid,
+        hasFlowSink = false,
+        requiresHdrPassthrough = false,
+        effectsPipelineInitialized = false,
+        playerIsIdle = false,
+        sdkInt = 31,
+      ),
+    )
+    assertFalse(
+      NativeVideoFilterPolicy.shouldReinitializeForLegacySdrEffects(
+        config = vivid,
+        hasFlowSink = false,
+        requiresHdrPassthrough = true,
+        effectsPipelineInitialized = false,
+        playerIsIdle = false,
+        sdkInt = 30,
+      ),
+    )
+    assertFalse(
+      NativeVideoFilterPolicy.shouldReinitializeForLegacySdrEffects(
+        config = none,
+        hasFlowSink = false,
+        requiresHdrPassthrough = false,
+        effectsPipelineInitialized = false,
+        playerIsIdle = false,
+        sdkInt = 30,
+      ),
+    )
+    assertFalse(
+      NativeVideoFilterPolicy.shouldReinitializeForLegacySdrEffects(
+        config = vivid,
+        hasFlowSink = true,
+        requiresHdrPassthrough = false,
+        effectsPipelineInitialized = false,
+        playerIsIdle = false,
+        sdkInt = 30,
+      ),
+    )
+    assertFalse(
+      NativeVideoFilterPolicy.shouldReinitializeForLegacySdrEffects(
+        config = vivid,
+        hasFlowSink = false,
+        requiresHdrPassthrough = false,
+        effectsPipelineInitialized = true,
+        playerIsIdle = false,
+        sdkInt = 30,
+      ),
+    )
+  }
 }
