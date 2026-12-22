@@ -91,10 +91,12 @@ class Media3FlowOutputSurfaceReleaseContractTest {
     )
     assertTrue(onDisabled.contains("hasActiveWindowSurface || pendingWindowSurfaceCreations > 0"))
     assertTrue(onDisabled.contains("if (disposed || outputSurfaceReleaseFailed || !needsSurfaceRelease) return"))
-    val failureBranch = onDisabled.substringAfter("val failureState = if (completed) "release_failed" else "timeout"")
+    val failureBranch = onDisabled.substringAfter(
+      "val failureState = if (completed) \"release_failed\" else \"timeout\"",
+    )
     assertTrue(
       failureBranch.contains(
-        "reportError(IllegalStateException("Media3 Flow failed to release output surface on renderer disable (\$failureState)"))",
+        "reportError(IllegalStateException(\"Media3 Flow failed to release output surface on renderer disable (\$failureState)\"))",
       ),
     )
   }
