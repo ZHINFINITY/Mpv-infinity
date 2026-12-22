@@ -31,8 +31,15 @@ internal object AgslRuntimeShaders {
       RuntimeShader(BetterGlassProfile.PLAYER_SNELL_SHADER)
     }
 
-  private fun betterBrowserLens(): RuntimeShader? =
-    runCatching { RuntimeShader(BetterGlassProfile.BROWSER_SNELL_SHADER) }.getOrNull()
+  private val betterBrowserLensCache = java.util.WeakHashMap<RuntimeShader, RuntimeShader>()
+
+  private fun betterBrowserLensFor(owner: RuntimeShader): RuntimeShader? =
+    synchronized(betterBrowserLensCache) {
+      betterBrowserLensCache[owner]
+        ?: runCatching { RuntimeShader(BetterGlassProfile.BROWSER_SNELL_SHADER) }
+          .getOrNull()
+          ?.also { betterBrowserLensCache[owner] = it }
+    }
 
   fun browserLensEffect(
     shader: Any?,
@@ -58,7 +65,7 @@ internal object AgslRuntimeShaders {
     frostPx: Float,
   ): androidx.compose.ui.graphics.RenderEffect? {
     if (BetterGlassProfile.active) {
-      val betterShader = betterBrowserLens()
+      val betterShader = betterBrowserLensFor(shader)
       if (betterShader != null) {
         val density = BetterGlassProfile.density
         betterShader.setFloatUniform("pane", paneWidth, paneHeight)
