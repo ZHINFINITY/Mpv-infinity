@@ -2012,10 +2012,12 @@ class PlayerActivity :
   private fun continuePlayerInitialization() {
     if (playerInitializationStarted || playerInitializationComplete || isFinishing || isDestroyed || !ownsPlaybackSession()) return
     playerInitializationStarted = true
+    val root = binding.root
+    startupPhaseTiming?.mark("layout_inflate")
     applyInitialVideoOrientation(intent)
     startupPhaseTiming?.mark("initial_orientation")
-    setContentView(binding.root)
-    startupPhaseTiming?.mark("binding_inflate_and_setContentView")
+    setContentView(root)
+    startupPhaseTiming?.mark("set_content_view")
     val snapshotSurfaceView = binding.media3Player.videoSurfaceView as? android.view.SurfaceView
     if (snapshotSurfaceView != null) {
       // WeakReference so the static holder can never pin a destroyed PlayerActivity (LeakCanary: the
@@ -2032,7 +2034,8 @@ class PlayerActivity :
     startupPhaseTiming?.mark("screenshot_providers")
     startMpvAssetPreparation()
     startupPhaseTiming?.mark("mpv_asset_prep_schedule")
-    configureNativeEngineIfNeeded()
+    // Native Media3 stays lazy: MPV owns ordinary video launches, and both forced configure
+    // paths build and attach the engine immediately before Native playback starts.
     releaseDetachedBackgroundPlaybackBeforeFreshLaunch()
     startupPhaseTiming?.mark("release_detached_background")
     startMpvCorePreparation()
@@ -2474,6 +2477,7 @@ class PlayerActivity :
         }
       }
     }
+    startupPhaseTiming?.mark("viewModel_listeners_wired")
     lifecycleScope.launch {
       repeatOnLifecycle(Lifecycle.State.STARTED) {
         combine(viewModel.audioTracks, viewModel.subtitleTracks) { _, _ -> Unit }.collect {

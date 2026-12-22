@@ -60,6 +60,37 @@ class NativeEngineStartupHandoffWiringTest {
   }
 
   @Test
+  fun nativeEngineStaysLazyUntilNativePlaybackStarts() {
+    val initialization = activity.substringAfter("private fun continuePlayerInitialization()")
+    assertTrue(initialization.isNotEmpty())
+    val synchronousStartup = initialization.substringBefore("    lifecycleScope.launch {")
+    assertFalse(
+      "MPV startup must not build Native Media3 eagerly",
+      synchronousStartup.contains("configureNativeEngineIfNeeded()"),
+    )
+    assertTrue(synchronousStartup.contains("startMpvCorePreparation()"))
+    assertTrue(activity.contains("private val nativeEngine by lazy"))
+    assertInOrder(
+      nativeHandoff(),
+      "configureNativeEngineIfNeeded(force = true)",
+      "nativeEngine.play(",
+    )
+  }
+
+  @Test
+  fun playerViewSkipsUnusedMedia3ControllerInflation() {
+    val root = File("src/main").takeIf { it.exists() } ?: File("app/src/main")
+    val layout = File(root, "res/layout/player_layout.xml").readText()
+    val minimal = File(root, "res/layout/exo_player_view_minimal.xml").readText()
+
+    assertTrue(layout.contains("app:player_layout_id=\"@layout/exo_player_view_minimal\""))
+    assertTrue(layout.contains("app:use_controller=\"false\""))
+    assertTrue(minimal.contains("android:id=\"@id/exo_content_frame\""))
+    assertTrue(minimal.contains("android:id=\"@id/exo_subtitles\""))
+    assertFalse(minimal.contains("exo_controller_placeholder"))
+  }
+
+  @Test
   fun oldSubtitleTracksAreClearedOffUiBeforeNativePlaybackStarts() {
     val clearStart = engine.indexOf("suspend fun clearPreviousSubtitleTracks()")
     val clearEnd = engine.indexOf("\n  }\n", clearStart)
