@@ -7,7 +7,6 @@
 
 package app.infinity.mpvz.ui.player
 
-import android.os.Build
 import androidx.media3.common.Effect
 import androidx.media3.effect.Brightness
 import androidx.media3.effect.Contrast
@@ -98,20 +97,21 @@ object NativeVideoFilterPolicy {
   }
 
   /**
-   * Returns true when a confirmed SDR stream on Android API < 31 (where View `RenderEffect`
-   * fallback is unavailable) needs a one-shot `stop() -> setVideoEffects() -> prepare()` cycle to
-   * initialize Media3's GL effects pipeline without ever touching it on unknown or HDR streams.
+   * Returns true when a confirmed SDR stream on a non-Flow engine needs a one-shot
+   * `stop() -> setVideoEffects() -> prepare()` cycle to initialize Media3's GL effects pipeline
+   * without ever touching it on unknown or HDR streams. Because PlayerView uses a separately
+   * composed SurfaceView, a View-level RenderEffect does not filter decoded video buffers on any
+   * API level, so confirmed SDR filters use Media3's effect graph across all supported Android
+   * versions.
    */
-  fun shouldReinitializeForLegacySdrEffects(
+  fun shouldReinitializeForSdrEffects(
     config: NativeVideoFilterConfig,
     hasFlowSink: Boolean,
     requiresHdrPassthrough: Boolean,
     effectsPipelineInitialized: Boolean,
     playerIsIdle: Boolean,
-    sdkInt: Int = Build.VERSION.SDK_INT,
   ): Boolean =
-    sdkInt < Build.VERSION_CODES.S &&
-      !hasFlowSink &&
+    !hasFlowSink &&
       !requiresHdrPassthrough &&
       !config.isIdentity() &&
       !effectsPipelineInitialized &&
