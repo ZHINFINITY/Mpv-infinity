@@ -1,0 +1,74 @@
+package app.infinity.mpvz.ui.theme
+
+import androidx.compose.ui.graphics.Color
+import java.io.File
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class CleanFrostedGlassPolicyTest {
+  private fun source(name: String): String {
+    val relative = "src/main/java/app/infinity/mpvz/ui/theme/$name.kt"
+    return listOf(File(relative), File("app/$relative")).first { it.exists() }.readText()
+  }
+
+  @Test
+  fun downscaleDimensionsStayBoundedAndPositive() {
+    assertEquals(0, CleanFrostedGlassPolicy.scaledCaptureDimension(0))
+    assertEquals(0, CleanFrostedGlassPolicy.scaledCaptureDimension(-10))
+    assertEquals(1, CleanFrostedGlassPolicy.scaledCaptureDimension(1))
+    assertEquals(192, CleanFrostedGlassPolicy.scaledCaptureDimension(384))
+    assertEquals(540, CleanFrostedGlassPolicy.scaledCaptureDimension(1080))
+  }
+
+  @Test
+  fun sharedBlurDpFollowsFrostStrengthWithinSafeBounds() {
+    assertEquals(0f, CleanFrostedGlassPolicy.sharedBlurDp(0f), 0.001f)
+    assertEquals(0f, CleanFrostedGlassPolicy.sharedBlurDp(Float.NaN), 0.001f)
+    assertEquals(CleanFrostedGlassPolicy.BaseBlurDp, CleanFrostedGlassPolicy.sharedBlurDp(1f), 0.001f)
+    assertTrue(CleanFrostedGlassPolicy.sharedBlurDp(0.1f) >= CleanFrostedGlassPolicy.MinBlurDp)
+    assertEquals(CleanFrostedGlassPolicy.MaxBlurDp, CleanFrostedGlassPolicy.sharedBlurDp(2f), 0.001f)
+    assertEquals(CleanFrostedGlassPolicy.MaxBlurDp, CleanFrostedGlassPolicy.sharedBlurDp(99f), 0.001f)
+  }
+
+  @Test
+  fun scrimColorAndAlphaKeepCleanContrastInDarkAndLightThemes() {
+    val accent = Color(0xFF4F8CFF)
+    assertEquals(CleanFrostedGlassPolicy.DarkScrimBase, CleanFrostedGlassPolicy.scrimColor(darkTheme = true, selected = false, accentTint = accent))
+    assertEquals(CleanFrostedGlassPolicy.LightScrimBase, CleanFrostedGlassPolicy.scrimColor(darkTheme = false, selected = false, accentTint = accent))
+    assertFalse(CleanFrostedGlassPolicy.DarkScrimBase == CleanFrostedGlassPolicy.scrimColor(darkTheme = true, selected = true, accentTint = accent))
+
+    val darkLive = CleanFrostedGlassPolicy.scrimAlpha(darkTheme = true, selected = false, hasScene = true, regular = false, opacity = 0.88f)
+    val darkFallback = CleanFrostedGlassPolicy.scrimAlpha(darkTheme = true, selected = false, hasScene = false, regular = false, opacity = 0.88f)
+    val darkRegular = CleanFrostedGlassPolicy.scrimAlpha(darkTheme = true, selected = false, hasScene = true, regular = true, opacity = 0.88f)
+    val lightLive = CleanFrostedGlassPolicy.scrimAlpha(darkTheme = false, selected = false, hasScene = true, regular = false, opacity = 0.88f)
+
+    assertTrue("dark live scrim should stay around 48-58%", darkLive in 0.45f..0.60f)
+    assertTrue("no-scene fallback must be more opaque than live blur", darkFallback > darkLive)
+    assertTrue("regular popups must be slightly more opaque than clear pills", darkRegular > darkLive)
+    assertTrue("light live scrim should stay crisp and readable", lightLive in 0.65f..0.80f)
+  }
+
+  @Test
+  fun hairlineRimRespectsStrengthAndWidthBounds() {
+    assertEquals(0f, CleanFrostedGlassPolicy.rimTopAlpha(darkTheme = true, selected = false, highlight = 0.18f, rimStrength = 0f), 0.001f)
+    assertEquals(0f, CleanFrostedGlassPolicy.rimBottomAlpha(darkTheme = true, rimStrength = 0f), 0.001f)
+    val topDark = CleanFrostedGlassPolicy.rimTopAlpha(darkTheme = true, selected = false, highlight = 0.18f, rimStrength = 1f)
+    val bottomDark = CleanFrostedGlassPolicy.rimBottomAlpha(darkTheme = true, rimStrength = 1f)
+    assertTrue("top-left specular must be brighter than bottom-right edge", topDark > bottomDark)
+    assertEquals(CleanFrostedGlassPolicy.DefaultHairlineWidthDp, CleanFrostedGlassPolicy.rimWidthDp(GlassRimLightPolicy.DefaultWidthDp), 0.01f)
+    assertTrue(CleanFrostedGlassPolicy.rimWidthDp(Float.NaN) == CleanFrostedGlassPolicy.DefaultHairlineWidthDp)
+  }
+
+  @Test
+  fun browserAndPlayerRenderersSkipAgslAndDoubleRimInFrostedFastMode() {
+    val browser = source("BrowserGlassScene")
+    val player = source("LiquidGlassBackdrop")
+    assertTrue(browser.contains("rememberSharedFrostedBlurEffect("))
+    assertTrue(browser.contains("CleanFrostedGlassPolicy.DownscaleFactor"))
+    assertTrue(browser.contains("enabled = floating && !frostedFast"))
+    assertTrue(player.contains("if (frostedFast) false else RuntimeShaderSupport.bindGlassOpticsOrNull("))
+    assertTrue(player.contains("enabled = drawRim && !frostedFast"))
+  }
+}
