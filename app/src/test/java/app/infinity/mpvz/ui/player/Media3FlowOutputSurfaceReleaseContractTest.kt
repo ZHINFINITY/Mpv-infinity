@@ -89,5 +89,7 @@ class Media3FlowOutputSurfaceReleaseContractTest {
     assertTrue(
       sink.contains("fun isPreflightAvailable(): Boolean = preflightAvailable && !disposed && !outputSurfaceReleaseFailed"),
     )
+    assertTrue(onDisabled.contains("!hasActiveWindowSurface"))
+    assertTrue(onDisabled.contains("reportError("))
   }
 }

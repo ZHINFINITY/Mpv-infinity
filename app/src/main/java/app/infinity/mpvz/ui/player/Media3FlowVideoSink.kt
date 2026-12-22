@@ -303,6 +303,7 @@ class Media3FlowVideoSink(
   @Volatile private var rendererActive = false
   @Volatile private var outputAvailable = false
   @Volatile private var presentationSurfaceReady = false
+  @Volatile private var hasActiveWindowSurface = false
   @Volatile private var presentationFailed = false
   @Volatile private var storedFrameCount = 0
   @Volatile private var latestPositionUs = 0L
@@ -1170,7 +1171,7 @@ class Media3FlowVideoSink(
   fun onRendererDisabled() {
     rendererActive = false
     running = false
-    if (disposed || outputSurfaceReleaseFailed) return
+    if (disposed || outputSurfaceReleaseFailed || !hasActiveWindowSurface) return
     val previousSurface = outputSurface
     val generation = outputSurfaceGeneration.incrementAndGet()
     presentationSurfaceReady = false
@@ -1204,6 +1205,7 @@ class Media3FlowVideoSink(
     }
     if (!posted) {
       outputSurfaceReleaseFailed = true
+      reportError(IllegalStateException("Media3 Flow failed to release output surface on renderer disable (gl_thread_unavailable)"))
       return
     }
     val completed = try {
@@ -1221,6 +1223,7 @@ class Media3FlowVideoSink(
       outputSurfaceReleaseFailed = true
       val failureState = if (completed) "release_failed" else "timeout"
       Log.e(logTag, "event=renderer_disabled_surface_release state=$failureState generation=$generation wait_ms=$waitedMs")
+      reportError(IllegalStateException("Media3 Flow failed to release output surface on renderer disable ($failureState)"))
     }
   }
 
@@ -3275,6 +3278,7 @@ class Media3FlowVideoSink(
         rendererActive = rendererActive,
       ) || !ensurePresentationEgl()
     ) return
+    hasActiveWindowSurface = true
     windowSurface = EGL14.eglCreateWindowSurface(
       eglDisplay,
       checkNotNull(eglConfig),
@@ -3283,6 +3287,7 @@ class Media3FlowVideoSink(
       0,
     )
     if (windowSurface == EGL14.EGL_NO_SURFACE) {
+      hasActiveWindowSurface = false
       outputAvailable = false
       presentationSurfaceReady = false
       Log.e(logTag, "Unable to create Media3 Flow EGL window surface error=0x${EGL14.eglGetError().toString(16)}")
@@ -3316,10 +3321,12 @@ class Media3FlowVideoSink(
     }
     if (eglDisplay == EGL14.EGL_NO_DISPLAY) {
       windowSurface = EGL14.EGL_NO_SURFACE
+      hasActiveWindowSurface = false
       onDestroyed?.invoke()
       return
     }
     if (windowSurface == EGL14.EGL_NO_SURFACE) {
+      hasActiveWindowSurface = false
       eglSwapIntervalAttempted = false
       eglSwapIntervalZeroApplied = false
       onDestroyed?.invoke()
@@ -3334,6 +3341,7 @@ class Media3FlowVideoSink(
       return
     }
     windowSurface = EGL14.EGL_NO_SURFACE
+    hasActiveWindowSurface = false
     eglSwapIntervalAttempted = false
     eglSwapIntervalZeroApplied = false
     onDestroyed?.invoke()
