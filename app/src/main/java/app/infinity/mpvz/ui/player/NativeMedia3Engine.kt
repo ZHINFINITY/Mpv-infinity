@@ -418,7 +418,7 @@ class NativeMedia3Engine internal constructor(
   private var videoPanY = 0f
   private var currentFilterConfig = NativeVideoFilterConfig.NONE
   private var media3EffectsPipelineInitialized = false
-  private var legacySdrEffectsInitAttempted = false
+  private var sdrEffectsInitAttempted = false
   private val videoAspect = Media3AspectModeState()
   private var customAspectRatio: Float? = null
   private var subtitleOverlay: LibassSubtitleSurfaceView? = null
@@ -1312,17 +1312,16 @@ class NativeMedia3Engine internal constructor(
       return
     }
     if (
-      !legacySdrEffectsInitAttempted &&
-      NativeVideoFilterPolicy.shouldReinitializeForLegacySdrEffects(
+      !sdrEffectsInitAttempted &&
+      NativeVideoFilterPolicy.shouldReinitializeForSdrEffects(
         config = config,
         hasFlowSink = media3FlowSink != null,
         requiresHdrPassthrough = requiresHdrPassthrough,
         effectsPipelineInitialized = media3EffectsPipelineInitialized,
         playerIsIdle = player.playbackState == Player.STATE_IDLE,
-        sdkInt = Build.VERSION.SDK_INT,
       )
     ) {
-      if (reinitializePlayerForLegacySdrEffects(config)) return
+      if (reinitializePlayerForSdrEffects(config)) return
     }
     if (media3FlowSink == null && shouldInvokeMedia3) {
       runCatching { player.setVideoEffects(emptyList()) }
@@ -1330,10 +1329,10 @@ class NativeMedia3Engine internal constructor(
     applyViewColorFilterFallback(config)
   }
 
-  private fun reinitializePlayerForLegacySdrEffects(config: NativeVideoFilterConfig): Boolean {
+  private fun reinitializePlayerForSdrEffects(config: NativeVideoFilterConfig): Boolean {
     val currentItem = player.currentMediaItem ?: return false
     val mediaUri = currentItem.localConfiguration?.uri ?: return false
-    legacySdrEffectsInitAttempted = true
+    sdrEffectsInitAttempted = true
     val rawResumeMs = (positionForPersistenceMs() ?: player.currentPosition).coerceAtLeast(0L)
     val durationMs = knownDurationMs()
     val resumeMs = if (durationMs > 0L) rawResumeMs.coerceIn(0L, durationMs) else rawResumeMs

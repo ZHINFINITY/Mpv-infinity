@@ -137,86 +137,71 @@ class NativeVideoFilterPolicyTest {
   }
 
   @Test
-  fun reinitializesLegacySdrEffectsOnlyBelowApi31OnConfirmedNonIdentitySdr() {
+  fun reinitializesSdrEffectsOnConfirmedNonIdentitySdrAcrossAllApiLevels() {
     val none = NativeVideoFilterConfig.NONE
     val vivid = NativeVideoFilterConfig.fromPreset(FilterPreset.VIVID)
 
     assertTrue(
-      NativeVideoFilterPolicy.shouldReinitializeForLegacySdrEffects(
+      NativeVideoFilterPolicy.shouldReinitializeForSdrEffects(
         config = vivid,
         hasFlowSink = false,
         requiresHdrPassthrough = false,
         effectsPipelineInitialized = false,
         playerIsIdle = false,
-        sdkInt = 30,
       ),
     )
     assertFalse(
-      NativeVideoFilterPolicy.shouldReinitializeForLegacySdrEffects(
-        config = vivid,
-        hasFlowSink = false,
-        requiresHdrPassthrough = false,
-        effectsPipelineInitialized = false,
-        playerIsIdle = false,
-        sdkInt = 31,
-      ),
-    )
-    assertFalse(
-      NativeVideoFilterPolicy.shouldReinitializeForLegacySdrEffects(
+      NativeVideoFilterPolicy.shouldReinitializeForSdrEffects(
         config = vivid,
         hasFlowSink = false,
         requiresHdrPassthrough = true,
         effectsPipelineInitialized = false,
         playerIsIdle = false,
-        sdkInt = 30,
       ),
     )
     assertFalse(
-      NativeVideoFilterPolicy.shouldReinitializeForLegacySdrEffects(
+      NativeVideoFilterPolicy.shouldReinitializeForSdrEffects(
         config = none,
         hasFlowSink = false,
         requiresHdrPassthrough = false,
         effectsPipelineInitialized = false,
         playerIsIdle = false,
-        sdkInt = 30,
       ),
     )
     assertFalse(
-      NativeVideoFilterPolicy.shouldReinitializeForLegacySdrEffects(
+      NativeVideoFilterPolicy.shouldReinitializeForSdrEffects(
         config = vivid,
         hasFlowSink = true,
         requiresHdrPassthrough = false,
         effectsPipelineInitialized = false,
         playerIsIdle = false,
-        sdkInt = 30,
       ),
     )
     assertFalse(
-      NativeVideoFilterPolicy.shouldReinitializeForLegacySdrEffects(
+      NativeVideoFilterPolicy.shouldReinitializeForSdrEffects(
         config = vivid,
         hasFlowSink = false,
         requiresHdrPassthrough = false,
         effectsPipelineInitialized = true,
         playerIsIdle = false,
-        sdkInt = 30,
       ),
     )
   }
 
   @Test
-  fun legacySdrFilterReinitializationPreservesExactPositionNearEof() {
+  fun sdrFilterReinitializationPreservesExactPositionNearEof() {
     val root = generateSequence(java.io.File(requireNotNull(System.getProperty("user.dir")))) { it.parentFile }
       .first { java.io.File(it, "app/src/main/java/app/infinity/mpvz").isDirectory }
     val engine = java.io.File(
       root,
       "app/src/main/java/app/infinity/mpvz/ui/player/NativeMedia3Engine.kt",
     ).readText()
-    val reinit = engine.substringAfter("private fun reinitializePlayerForLegacySdrEffects(")
+    val reinit = engine.substringAfter("private fun reinitializePlayerForSdrEffects(")
       .substringBefore("private fun applyViewColorFilterFallback(")
     assertFalse(
       "Filter initialization reload must not pull playback position backward near EOF",
       reinit.contains("clampRecoveryResumePositionMs"),
     )
-    assertTrue(reinit.contains("legacySdrEffectsInitAttempted = true"))
+    assertTrue(reinit.contains("sdrEffectsInitAttempted = true"))
   }
 }
