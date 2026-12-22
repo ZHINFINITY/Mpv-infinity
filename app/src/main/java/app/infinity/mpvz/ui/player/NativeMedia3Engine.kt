@@ -417,6 +417,7 @@ class NativeMedia3Engine internal constructor(
   private var videoPanX = 0f
   private var videoPanY = 0f
   private var currentFilterConfig = NativeVideoFilterConfig.NONE
+  private var media3EffectsPipelineInitialized = false
   private val videoAspect = Media3AspectModeState()
   private var customAspectRatio: Float? = null
   private var subtitleOverlay: LibassSubtitleSurfaceView? = null
@@ -1277,23 +1278,42 @@ class NativeMedia3Engine internal constructor(
 
   private fun applyVideoFilters() {
     val config = currentFilterConfig
-    val isHdrVideo = ColorInfo.isTransferHdr(currentVideoFormat?.colorInfo)
-    if (media3FlowSink == null && !isHdrVideo) {
-      runCatching {
-        player.setVideoEffects(NativeVideoFilterPolicy.buildMedia3Effects(config))
-      }.onFailure { error ->
+    val format = currentVideoFormat
+    val requiresHdrPassthrough =
+      format == null ||
+        ColorInfo.isTransferHdr(format.colorInfo) ||
+        Media3FlowVideoSink.requiresNativeHdrPassthrough(format)
+    val shouldInvokeMedia3 =
+      NativeVideoFilterPolicy.shouldInvokeMedia3SetVideoEffects(
+        config = config,
+        hasFlowSink = media3FlowSink != null,
+        requiresHdrPassthrough = requiresHdrPassthrough,
+        effectsPipelineInitialized = media3EffectsPipelineInitialized,
+        playerIsIdle = player.playbackState == Player.STATE_IDLE,
+      )
+    if (media3FlowSink == null && !requiresHdrPassthrough && shouldInvokeMedia3) {
+      val effects = NativeVideoFilterPolicy.buildMedia3Effects(config)
+      val applied = runCatching {
+        player.setVideoEffects(effects)
+        true
+      }.getOrElse { error ->
         Log.w(logTag, "Unable to apply Media3 video effects; falling back to RenderEffect", error)
-        applyViewColorFilterFallback(config)
+        false
       }
-      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-        attachedView?.setRenderEffect(null)
-      }
-    } else {
-      if (media3FlowSink == null) {
-        runCatching { player.setVideoEffects(emptyList()) }
+      if (applied) {
+        media3EffectsPipelineInitialized = true
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+          attachedView?.setRenderEffect(null)
+        }
+        return
       }
       applyViewColorFilterFallback(config)
+      return
     }
+    if (media3FlowSink == null && shouldInvokeMedia3) {
+      runCatching { player.setVideoEffects(emptyList()) }
+    }
+    applyViewColorFilterFallback(config)
   }
 
   private fun applyViewColorFilterFallback(config: NativeVideoFilterConfig) {
