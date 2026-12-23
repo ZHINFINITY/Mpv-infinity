@@ -418,6 +418,7 @@ class NativeMedia3Engine internal constructor(
   private var currentFilterConfig = NativeVideoFilterConfig.NONE
   private var media3EffectsPipelineInitialized = false
   private var sdrEffectsInitAttempted = false
+  private var sdrEffectsInitAttemptedItemKey: String? = null
   private val videoAspect = Media3AspectModeState()
   private var customAspectRatio: Float? = null
   private var subtitleOverlay: LibassSubtitleSurfaceView? = null
@@ -681,8 +682,13 @@ class NativeMedia3Engine internal constructor(
       format: Format,
       decoderReuseEvaluation: androidx.media3.exoplayer.DecoderReuseEvaluation?,
     ) {
+      val eventToken = playbackErrorTokenFor(eventTime)
+      if (eventToken != null && !isCurrentPlaybackToken(eventToken)) return
       currentVideoFormat = format
-      applyVideoFilters()
+      applyVideoFilters(
+        expectedPlaybackToken = eventToken,
+        requireVerifiedEventToken = true,
+      )
       NativeMediaMetadata.publish(currentVideoFormat, currentAudioFormat)
       if (BuildConfig.DEBUG) {
         val colorInfo = format.colorInfo
@@ -1276,7 +1282,10 @@ class NativeMedia3Engine internal constructor(
     applyVideoFilters()
   }
 
-  private fun applyVideoFilters() {
+  private fun applyVideoFilters(
+    expectedPlaybackToken: NativePlaybackErrorToken? = null,
+    requireVerifiedEventToken: Boolean = false,
+  ) {
     val config = currentFilterConfig
     val format = currentVideoFormat
     val requiresHdrPassthrough =
@@ -1310,8 +1319,13 @@ class NativeMedia3Engine internal constructor(
       applyViewColorFilterFallback(config)
       return
     }
+    val currentItemKey = player.currentMediaItem?.localConfiguration?.uri?.toString()
     if (
-      !sdrEffectsInitAttempted &&
+      NativeVideoFilterPolicy.canAttemptSdrEffectsInit(
+        attempted = sdrEffectsInitAttempted,
+        attemptedItemKey = sdrEffectsInitAttemptedItemKey,
+        currentItemKey = currentItemKey,
+      ) &&
       NativeVideoFilterPolicy.shouldReinitializeForSdrEffects(
         config = config,
         hasFlowSink = media3FlowSink != null,
@@ -1320,7 +1334,15 @@ class NativeMedia3Engine internal constructor(
         playerIsIdle = player.playbackState == Player.STATE_IDLE,
       )
     ) {
-      if (reinitializePlayerForSdrEffects(config)) return
+      if (
+        reinitializePlayerForSdrEffects(
+          config = config,
+          expectedPlaybackToken = expectedPlaybackToken,
+          requireVerifiedEventToken = requireVerifiedEventToken,
+        )
+      ) {
+        return
+      }
     }
     if (media3FlowSink == null && shouldInvokeMedia3) {
       runCatching { player.setVideoEffects(emptyList()) }
@@ -1328,10 +1350,26 @@ class NativeMedia3Engine internal constructor(
     applyViewColorFilterFallback(config)
   }
 
-  private fun reinitializePlayerForSdrEffects(config: NativeVideoFilterConfig): Boolean {
+  private fun reinitializePlayerForSdrEffects(
+    config: NativeVideoFilterConfig,
+    expectedPlaybackToken: NativePlaybackErrorToken? = null,
+    requireVerifiedEventToken: Boolean = false,
+  ): Boolean {
     val currentItem = player.currentMediaItem ?: return false
     val mediaUri = currentItem.localConfiguration?.uri ?: return false
+    val currentItemToken = PlaybackItemEpochPolicy.tokenFromMediaItemTag(currentItem.localConfiguration?.tag)
+    if (
+      !NativeVideoFilterPolicy.canRestartForFormatCallback(
+        eventToken = expectedPlaybackToken,
+        currentItemToken = currentItemToken,
+        requireEventToken = requireVerifiedEventToken,
+        isCurrentToken = ::isCurrentPlaybackToken,
+      )
+    ) {
+      return false
+    }
     sdrEffectsInitAttempted = true
+    sdrEffectsInitAttemptedItemKey = mediaUri.toString()
     val rawResumeMs = (positionForPersistenceMs() ?: player.currentPosition).coerceAtLeast(0L)
     val durationMs = knownDurationMs()
     val resumeMs = if (durationMs > 0L) rawResumeMs.coerceIn(0L, durationMs) else rawResumeMs
@@ -1987,6 +2025,8 @@ class NativeMedia3Engine internal constructor(
       scanThread.start()
     }
     Log.d(logTag, "prepare begin uri=$preparationUri")
+    sdrEffectsInitAttempted = false
+    sdrEffectsInitAttemptedItemKey = null
     val taggedMediaItem = tagMediaItemForNextPlayback(mediaItem)
     if (shouldBypassNativeReadCache(mediaUri.toString())) {
       player.setMediaSource(
