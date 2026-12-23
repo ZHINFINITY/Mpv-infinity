@@ -112,11 +112,27 @@ object SubtitleFilenameMatcher {
 
   /** True when the text after the episode/special marker is empty or a valid language/flag suffix. */
   fun hasValidEpisodeSuffix(subtitleFileName: String): Boolean {
+    // Leading-number names ("05 - S1-Title.ar") put the title after the episode marker, so
+    // validate only the trailing suffix instead of the text after the marker.
+    if (EpisodeFilenameParser.hasLeadingEpisodeNumber(subtitleFileName)) {
+      return hasValidLeadingNumberSuffix(subtitleFileName)
+    }
     val suffix = EpisodeFilenameParser.suffixAfterEpisodeMarker(subtitleFileName) ?: return true
     val trimmed = suffix.trimStart('.', '_', '-')
     if (trimmed.isEmpty()) return true
     if (trimmed.any { it.isWhitespace() }) return false
     return isValidSuffix(trimmed.lowercase())
+  }
+
+  private fun hasValidLeadingNumberSuffix(subtitleFileName: String): Boolean {
+    val base = EpisodeFilenameParser.withoutExtension(subtitleFileName).trim()
+    val suffix = languageSuffix(subtitleFileName)
+    val title = if (suffix.isEmpty()) base else base.dropLast(suffix.length)
+    val dot = title.lastIndexOf('.')
+    if (dot < 0) return true
+    val token = title.substring(dot + 1).lowercase()
+    if (token.isEmpty() || !token.all { it.isLetter() }) return true
+    return token !in flagTokens && token !in knownLanguages && !shortLanguageCode.matches(token)
   }
 
   /** Returns the language/format suffix after the video base, including its leading separator. */

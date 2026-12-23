@@ -213,6 +213,14 @@ object EpisodeFilenameParser {
     return null
   }
 
+  /** True when the name starts with a leading episode number such as "05 - Title". */
+  fun hasLeadingEpisodeNumber(fileName: String): Boolean {
+    val base = normalizeDigits(withoutExtension(fileName)).trim()
+    val match = LEADING_EPISODE_REGEX.find(base) ?: return false
+    val value = match.groupValues[1].toIntOrNull()
+    return value != null && value > 0 && !isNoiseNumber(value)
+  }
+
   /** Returns the text after the episode/special marker, or null when no marker is found. */
   fun suffixAfterEpisodeMarker(fileName: String): String? {
     val base = normalizeDigits(withoutExtension(fileName))

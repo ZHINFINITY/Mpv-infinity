@@ -46,6 +46,9 @@ class SubtitleFilenameMatcherTest {
     assertTrue(SubtitleFilenameMatcher.matches("Other.S01E05.english.srt", "Show.S01E05.mkv"))
     assertTrue(SubtitleFilenameMatcher.matches("Other.S01E05.en-US.srt", "Show.S01E05.mkv"))
     assertTrue(SubtitleFilenameMatcher.matches("Other.S01E05.ar.forced.srt", "Show.S01E05.mkv"))
+    assertTrue(SubtitleFilenameMatcher.matches("05 - S1-Other.ar.srt", "Show.S01E05.mkv"))
+    assertFalse(SubtitleFilenameMatcher.matches("05 - S1-Other.en.alt.srt", "Show.S01E05.mkv"))
+    assertFalse(SubtitleFilenameMatcher.matches("05 - S1-Other.alt.en.srt", "Show.S01E05.mkv"))
   }
 
   @Test
