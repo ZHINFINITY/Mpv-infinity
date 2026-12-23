@@ -48,3 +48,24 @@ Lapp/infinity/mpvz/ui/player/Ambient**;
 HSPLapp/infinity/mpvz/ui/player/Ambient**;->**(**)**
 Lapp/infinity/mpvz/ui/player/controls/components/sheets/Ambient**;
 HSPLapp/infinity/mpvz/ui/player/controls/components/sheets/Ambient**;->**(**)**
+# Grid scrolling, gestures, and Telegram-style spring/glass layers
+Landroidx/compose/foundation/lazy/grid/LazyGridState;
+HSPLandroidx/compose/foundation/lazy/grid/LazyGridState;->**(**)**
+Landroidx/compose/foundation/lazy/grid/LazyGridMeasureKt;
+HSPLandroidx/compose/foundation/lazy/grid/LazyGridMeasureKt;->**(**)**
+Landroidx/compose/foundation/gestures/**;
+HSPLandroidx/compose/foundation/gestures/**;->**(**)**
+Landroidx/compose/animation/core/SpringSpec;
+HSPLandroidx/compose/animation/core/SpringSpec;->**(**)**
+Landroidx/compose/animation/core/SpringSimulation;
+HSPLandroidx/compose/animation/core/SpringSimulation;->**(**)**
+Landroidx/compose/ui/graphics/layer/GraphicsLayer;
+HSPLandroidx/compose/ui/graphics/layer/GraphicsLayer;->**(**)**
+Landroidx/compose/ui/graphics/RenderEffect;
+HSPLandroidx/compose/ui/graphics/RenderEffect;->**(**)**
+
+# Media3 native HDR player startup
+Landroidx/media3/exoplayer/ExoPlayerImpl;
+HSPLandroidx/media3/exoplayer/ExoPlayerImpl;->**(**)**
+Landroidx/media3/exoplayer/ExoPlayerImplInternal;
+HSPLandroidx/media3/exoplayer/ExoPlayerImplInternal;->**(**)**
