@@ -61,6 +61,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
+import app.infinity.mpvz.ui.theme.CleanFrostedGlassPolicy
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -235,7 +236,7 @@ fun PrecisionSliderValueControl(
           fontFeatureSettings = "tnum",
           fontWeight = FontWeight.SemiBold,
         ),
-        color = if (enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f),
+        color = if (enabled) CleanFrostedGlassPolicy.vibrantAccent(MaterialTheme.colorScheme.primary, dark) else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f),
         maxLines = 1,
       )
     }
@@ -382,16 +383,19 @@ fun SliderDragTooltip(
   text: String,
   modifier: Modifier = Modifier,
 ) {
+  val dark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+  val vibrant = CleanFrostedGlassPolicy.vibrantAccent(MaterialTheme.colorScheme.primary, dark)
+  val tooltipTextColor = if (vibrant.luminance() < 0.55f) Color.White else Color(0xFF0F172A)
   AnimatedVisibility(
     visible = visible && text.isNotEmpty(),
-    enter = fadeIn() + scaleIn(initialScale = 0.85f),
-    exit = fadeOut() + scaleOut(targetScale = 0.85f),
+    enter = fadeIn() + scaleIn(initialScale = 0.82f),
+    exit = fadeOut() + scaleOut(targetScale = 0.82f),
     modifier = modifier,
   ) {
     Box(
       modifier = Modifier
         .clip(RoundedCornerShape(999.dp))
-        .background(MaterialTheme.colorScheme.primary)
+        .background(vibrant)
         .padding(horizontal = 9.dp, vertical = 3.dp),
       contentAlignment = Alignment.Center,
     ) {
@@ -401,7 +405,7 @@ fun SliderDragTooltip(
           fontFeatureSettings = "tnum",
           fontWeight = FontWeight.Bold,
         ),
-        color = MaterialTheme.colorScheme.onPrimary,
+        color = tooltipTextColor,
         maxLines = 1,
       )
     }

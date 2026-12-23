@@ -74,4 +74,31 @@ class CleanFrostedGlassPolicyTest {
     assertEquals(Color.Transparent, CleanFrostedGlassPolicy.outerStrokeColor(darkTheme = true))
     assertTrue(CleanFrostedGlassPolicy.outerStrokeColor(darkTheme = false).alpha > 0f)
   }
+
+  @Test
+  fun vibrantAccentBoostsPastelDynamicPrimaryWhilePreservingHue() {
+    val pastelBlue = Color(0xFFB4C5FF) // Material 3 Dark Dynamic tone 80
+    val boostedDark = CleanFrostedGlassPolicy.vibrantAccent(pastelBlue, darkTheme = true)
+    assertTrue("boosted dark blue must remain blue-dominant", boostedDark.blue > boostedDark.green && boostedDark.green > boostedDark.red)
+    val oldSpread = pastelBlue.blue - pastelBlue.red
+    val newSpread = boostedDark.blue - boostedDark.red
+    assertTrue("boosted dark accent must be significantly more saturated than tone-80 pastel", newSpread > oldSpread * 1.6f)
+
+    val boostedLight = CleanFrostedGlassPolicy.vibrantAccent(pastelBlue, darkTheme = false)
+    assertTrue("boosted light blue must remain blue-dominant", boostedLight.blue > boostedLight.green && boostedLight.green > boostedLight.red)
+
+    val neutralGrey = Color(0xFF9E9E9E)
+    val neutralResult = CleanFrostedGlassPolicy.vibrantAccent(neutralGrey, darkTheme = true)
+    assertEquals(neutralResult.red, neutralResult.green, 0.08f)
+  }
+
+  @Test
+  fun playerLiveFallbackAlphaKeepsSurfaceViewSheetsReadableAndTranslucent() {
+    val darkRegular = CleanFrostedGlassPolicy.playerLiveFallbackAlpha(darkTheme = true, regular = true, opacity = 0.88f)
+    val darkClear = CleanFrostedGlassPolicy.playerLiveFallbackAlpha(darkTheme = true, regular = false, opacity = 0.88f)
+    val lightRegular = CleanFrostedGlassPolicy.playerLiveFallbackAlpha(darkTheme = false, regular = true, opacity = 0.88f)
+    assertTrue("dark regular player sheet should stay translucent obsidian", darkRegular in 0.52f..0.72f)
+    assertTrue("dark clear player pill should be lighter than regular sheet", darkClear < darkRegular)
+    assertTrue("light regular player sheet should stay crisp satin porcelain", lightRegular in 0.76f..0.90f)
+  }
 }

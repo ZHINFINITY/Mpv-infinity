@@ -3,6 +3,9 @@ package app.infinity.mpvz.ui.theme
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
+import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.roundToInt
 
 /**
@@ -142,6 +145,80 @@ object CleanFrostedGlassPolicy {
     if (!requestedWidthDp.isFinite()) return DefaultHairlineWidthDp
     return (requestedWidthDp * (DefaultHairlineWidthDp / GlassRimLightPolicy.DefaultWidthDp))
       .coerceIn(0.5f, 1.4f)
+  }
+
+  /**
+   * Translucent Telegram satin scrim alpha for live player overlays when the underlying video
+   * plays on a SurfaceView (e.g. Native/Media3 HDR) and live backdrop capture is unavailable.
+   * Keeps the video softly visible through the glass without turning sheets into opaque slabs.
+   */
+  fun playerLiveFallbackAlpha(
+    darkTheme: Boolean,
+    regular: Boolean,
+    opacity: Float,
+  ): Float {
+    val opScale = (GlassSurfacePolicy.opacity(opacity) / 0.88f).coerceIn(0.84f, 1.12f)
+    val base = when {
+      darkTheme && regular -> 0.62f
+      darkTheme -> 0.48f
+      regular -> 0.84f
+      else -> 0.76f
+    }
+    val minAlpha = if (darkTheme) 0.38f else 0.66f
+    val maxAlpha = if (darkTheme) 0.76f else 0.90f
+    return (base * opScale).coerceIn(minAlpha, maxAlpha)
+  }
+
+  /**
+   * Boosts washed-out Material 3 pastel primaries (such as Dark Dynamic Color tone 80 `#B4C5FF`)
+   * into a vibrant, Telegram-grade dynamic accent while preserving the exact wallpaper hue.
+   * Truly achromatic monochrome themes remain neutral.
+   */
+  fun vibrantAccent(primary: Color, darkTheme: Boolean): Color {
+    val r = primary.red.coerceIn(0f, 1f)
+    val g = primary.green.coerceIn(0f, 1f)
+    val b = primary.blue.coerceIn(0f, 1f)
+    val cMax = max(r, max(g, b))
+    val cMin = min(r, min(g, b))
+    val delta = cMax - cMin
+    val sat = if (cMax <= 1e-5f) 0f else delta / cMax
+    if (sat < 0.06f) {
+      return if (darkTheme) Color(0xFFD8DEE9) else Color(0xFF334155)
+    }
+    var hue = when {
+      delta <= 1e-5f -> 0f
+      cMax == r -> 60f * (((g - b) / delta) % 6f)
+      cMax == g -> 60f * (((b - r) / delta) + 2f)
+      else -> 60f * (((r - g) / delta) + 4f)
+    }
+    if (hue < 0f) hue += 360f
+    val targetSat = if (darkTheme) {
+      (sat * 1.45f).coerceIn(0.68f, 0.88f)
+    } else {
+      (sat * 1.25f).coerceIn(0.72f, 0.92f)
+    }
+    val targetVal = if (darkTheme) {
+      cMax.coerceIn(0.88f, 0.96f)
+    } else {
+      cMax.coerceIn(0.74f, 0.90f)
+    }
+    val c = targetVal * targetSat
+    val x = c * (1f - abs((hue / 60f) % 2f - 1f))
+    val m = targetVal - c
+    val (r1, g1, b1) = when {
+      hue < 60f -> Triple(c, x, 0f)
+      hue < 120f -> Triple(x, c, 0f)
+      hue < 180f -> Triple(0f, c, x)
+      hue < 240f -> Triple(0f, x, c)
+      hue < 300f -> Triple(x, 0f, c)
+      else -> Triple(c, 0f, x)
+    }
+    return Color(
+      red = (r1 + m).coerceIn(0f, 1f),
+      green = (g1 + m).coerceIn(0f, 1f),
+      blue = (b1 + m).coerceIn(0f, 1f),
+      alpha = 1f,
+    )
   }
 
   /**
