@@ -51,6 +51,7 @@ object SubtitleFilenameMatcher {
     if (matchesStrict(subtitleFileName, videoFileName)) return true
     val subtitleTag = EpisodeFilenameParser.parse(subtitleFileName)
     if (subtitleTag.episode == null && subtitleTag.special == null) return false
+    if (!hasValidEpisodeSuffix(subtitleFileName)) return false
     val otherVideos =
       folderVideoFileNames.filter { !it.equals(videoFileName, ignoreCase = true) }.distinct()
     if (otherVideos.any { matchesStrict(subtitleFileName, it) }) return false
@@ -107,6 +108,15 @@ object SubtitleFilenameMatcher {
     }
     if (!firstTokens.drop(index).all { it in flagTokens }) return false
     return dotParts.drop(1).all { part -> isFlagPart(part) }
+  }
+
+  /** True when the text after the episode/special marker is empty or a valid language/flag suffix. */
+  fun hasValidEpisodeSuffix(subtitleFileName: String): Boolean {
+    val suffix = EpisodeFilenameParser.suffixAfterEpisodeMarker(subtitleFileName) ?: return true
+    val trimmed = suffix.trimStart('.', '_', '-')
+    if (trimmed.isEmpty()) return true
+    if (trimmed.any { it.isWhitespace() }) return false
+    return isValidSuffix(trimmed.lowercase())
   }
 
   /** Returns the language/format suffix after the video base, including its leading separator. */

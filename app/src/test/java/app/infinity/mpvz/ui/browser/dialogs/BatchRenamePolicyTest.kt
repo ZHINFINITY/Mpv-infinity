@@ -379,6 +379,21 @@ class BatchRenamePolicyTest {
   }
 
   @Test
+  fun leavesDifferentlyNamedSubtitleWithInvalidSuffixUnchanged() {
+    val plan =
+      BatchRenamePolicy.buildPlan(
+        videos = listOf(video("Show.S01E02.mkv")),
+        subtitles =
+          listOf(
+            subtitle("Show.S01E02.en.alt.srt"),
+            subtitle("Other.S01E02.alt.en.srt"),
+          ),
+        baseName = "Show",
+      )
+    assertTrue(plan.subtitles.isEmpty())
+  }
+
+  @Test
   fun pairsFullLanguageSuffixSubtitlesAfterRenameWithNumberBase() {
     val plan =
       BatchRenamePolicy.buildPlan(

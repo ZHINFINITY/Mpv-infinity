@@ -39,6 +39,16 @@ class SubtitleFilenameMatcherTest {
   }
 
   @Test
+  fun rejectsInvalidSuffixInEpisodeFallback() {
+    assertFalse(SubtitleFilenameMatcher.matches("Show.S01E02.en.alt.srt", "Show.S01E02.mkv"))
+    assertFalse(SubtitleFilenameMatcher.matches("Other.S01E05.alt.en.srt", "Show.S01E05.mkv"))
+    assertTrue(SubtitleFilenameMatcher.matches("Other.S01E02.srt", "Show.S01E02.mkv"))
+    assertTrue(SubtitleFilenameMatcher.matches("Other.S01E05.english.srt", "Show.S01E05.mkv"))
+    assertTrue(SubtitleFilenameMatcher.matches("Other.S01E05.en-US.srt", "Show.S01E05.mkv"))
+    assertTrue(SubtitleFilenameMatcher.matches("Other.S01E05.ar.forced.srt", "Show.S01E05.mkv"))
+  }
+
+  @Test
   fun rejectsEpisodeFallbackWhenAnotherVideoOwnsSubtitle() {
     assertFalse(
       SubtitleFilenameMatcher.matchesInFolder(

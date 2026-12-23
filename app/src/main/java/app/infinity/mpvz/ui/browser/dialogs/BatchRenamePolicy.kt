@@ -219,6 +219,10 @@ object BatchRenamePolicy {
             video.directory == subtitle.directory &&
               SubtitleFilenameMatcher.matchesStrict(subtitle.fileName, video.fileName)
           }
+        // Do not pair by episode when the remaining suffix is not a valid language/flag suffix.
+        if (strictMatches.isEmpty() && !SubtitleFilenameMatcher.hasValidEpisodeSuffix(subtitle.fileName)) {
+          return@forEach
+        }
         // Only use the episode fallback when no selected video matches the exact name.
         // It must also not claim a subtitle that an unselected video would match.
         val externalEpisode =

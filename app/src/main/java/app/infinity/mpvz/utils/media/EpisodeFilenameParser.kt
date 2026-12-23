@@ -213,6 +213,30 @@ object EpisodeFilenameParser {
     return null
   }
 
+  /** Returns the text after the episode/special marker, or null when no marker is found. */
+  fun suffixAfterEpisodeMarker(fileName: String): String? {
+    val base = normalizeDigits(withoutExtension(fileName))
+    val ends = mutableListOf<Int>()
+    SPECIAL_REGEX.find(base)?.let { ends.add(it.range.last) }
+    SEASON_EPISODE_REGEX.find(base)?.let { ends.add(it.range.last) }
+    CROSS_EPISODE_REGEX.find(base)?.let { ends.add(it.range.last) }
+    WORD_EPISODE_REGEX.find(base)?.let { ends.add(it.range.last) }
+    EP_MARKER_REGEX.findAll(base).forEach { match ->
+      val value = match.groupValues[1].toIntOrNull()
+      if (value != null && value > 0 && !isNoiseNumber(value)) ends.add(match.range.last)
+    }
+    DASH_EPISODE_REGEX.findAll(base).forEach { match ->
+      val value = match.groupValues[1].toIntOrNull()
+      if (value != null && value > 0 && !isNoiseNumber(value)) ends.add(match.range.last)
+    }
+    LEADING_EPISODE_REGEX.find(base)?.let { match ->
+      val value = match.groupValues[1].toIntOrNull()
+      if (value != null && value > 0 && !isNoiseNumber(value)) ends.add(match.range.last)
+    }
+    val markerEnd = ends.maxOrNull() ?: return null
+    return base.substring(markerEnd + 1)
+  }
+
   /** True when a subtitle and a video describe the same season/episode or special. */
   fun compatible(video: EpisodeTag, subtitle: EpisodeTag): Boolean {
     if (video.special != subtitle.special) return false

@@ -4626,15 +4626,19 @@ class PlayerViewModel(
           }
         }
 
-        fun folderVideoNames(files: Array<DocumentFile>): List<String> {
+        fun playingVideoName(files: Array<DocumentFile>): String {
           val names = videoNamesIn(files)
           val titleBase = EpisodeFilenameParser.withoutExtension(matchName)
-          val alreadyListed =
-            names.any { name ->
-              name.equals(matchName, ignoreCase = true) ||
-                EpisodeFilenameParser.withoutExtension(name).equals(titleBase, ignoreCase = true)
-            }
-          return if (alreadyListed) names else names + matchName
+          return names.firstOrNull { name ->
+            name.equals(matchName, ignoreCase = true) ||
+              EpisodeFilenameParser.withoutExtension(name).equals(titleBase, ignoreCase = true)
+          } ?: matchName
+        }
+
+        fun folderVideoNames(files: Array<DocumentFile>): List<String> {
+          val names = videoNamesIn(files)
+          val playing = playingVideoName(files)
+          return if (names.any { it.equals(playing, ignoreCase = true) }) names else names + playing
         }
 
         // Scan potential folder names for compatibility: checksum, full, and sanitized
@@ -4645,6 +4649,7 @@ class PlayerViewModel(
           // than in the per-video lookup folder. This shared root can hold subtitles for many
           // videos, so only exact base-name matches are safe here.
           val parentFiles = parentDir.listFiles()
+          val parentVideoName = playingVideoName(parentFiles)
           parentFiles.forEach { file ->
             val uriStr = file.uri.toString()
             if (
@@ -4652,7 +4657,7 @@ class PlayerViewModel(
                 isValidSubtitleFile(file.name ?: "") &&
                 SubtitleFilenameMatcher.matchesStrict(
                   file.name ?: "",
-                  matchName,
+                  parentVideoName,
                 ) &&
                 seenUris.add(uriStr)
             ) {
@@ -4664,6 +4669,7 @@ class PlayerViewModel(
             val movieDir = parentDir.findFile(folderName) ?: return@forEach
             if (movieDir.isDirectory) {
               val movieFiles = movieDir.listFiles()
+              val movieVideoName = playingVideoName(movieFiles)
               val movieVideoNames = folderVideoNames(movieFiles)
               movieFiles.forEach { file ->
                 val uriStr = file.uri.toString()
@@ -4672,7 +4678,7 @@ class PlayerViewModel(
                     isValidSubtitleFile(file.name ?: "") &&
                     SubtitleFilenameMatcher.matchesInFolder(
                       file.name ?: "",
-                      matchName,
+                      movieVideoName,
                       movieVideoNames,
                     ) &&
                     seenUris.add(uriStr)
