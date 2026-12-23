@@ -61,6 +61,7 @@ import app.infinity.mpvz.domain.media.model.Video
 import app.infinity.mpvz.ui.icons.Icon
 import app.infinity.mpvz.ui.icons.Icons
 import app.infinity.mpvz.ui.theme.GlassDropdownMenu
+import app.infinity.mpvz.utils.media.SubtitleFilenameMatcher
 import app.infinity.mpvz.utils.media.SubtitleOps
 import app.infinity.mpvz.utils.permission.PermissionUtils.StorageOps
 import app.infinity.mpvz.utils.storage.FileTypeUtils
@@ -282,6 +283,7 @@ internal class BatchRenameViewModel(application: Application) : AndroidViewModel
 
   private var reachedVideoTargets by mutableStateOf(mapOf<String, String>())
   private var videoFingerprints by mutableStateOf(mapOf<String, String>())
+  private var batchVideoKeys by mutableStateOf(setOf<String>())
   private var baselinesPrepared = false
   private var succeededCount = 0
   private var videoByKey: Map<String, Video> = emptyMap()
@@ -299,8 +301,12 @@ internal class BatchRenameViewModel(application: Application) : AndroidViewModel
   val undoCount: Int
     get() = undoVideoMoves.size + undoSubtitleMoves.size
 
+  val needsBaselineRefresh: Boolean
+    get() = batchVideoKeys.any { it !in videoFingerprints }
+
   suspend fun prepareBaselines(videos: List<Video>) {
     if (baselinesPrepared) return
+    batchVideoKeys = videos.map { videoKey(it) }.toSet()
     videoFingerprints =
       withContext(Dispatchers.IO) {
         videos
@@ -319,6 +325,7 @@ internal class BatchRenameViewModel(application: Application) : AndroidViewModel
     undoSubtitleMoves = emptyList()
     reachedVideoTargets = emptyMap()
     videoFingerprints = emptyMap()
+    batchVideoKeys = emptySet()
     baselinesPrepared = false
     succeededCount = 0
     anyMutation = false
@@ -326,6 +333,23 @@ internal class BatchRenameViewModel(application: Application) : AndroidViewModel
     videoByKey = emptyMap()
     renameVideo = null
     completionCount = 0
+  }
+
+  fun refreshBaselines(videos: List<Video>) {
+    if (isRenaming) return
+    viewModelScope.launch {
+      val missing = videos.filter { videoKey(it) !in videoFingerprints }
+      if (missing.isEmpty()) return@launch
+      val captured =
+        withContext(Dispatchers.IO) {
+          missing
+            .mapNotNull { video ->
+              fingerprintOf(File(video.path))?.let { fingerprint -> videoKey(video) to fingerprint }
+            }
+            .toMap()
+        }
+      videoFingerprints = videoFingerprints + captured
+    }
   }
 
   fun startRename(
@@ -356,97 +380,106 @@ internal class BatchRenameViewModel(application: Application) : AndroidViewModel
 
   fun startUndo() {
     if (isRenaming) return
-    val previousPendingVideos = pendingVideoRows
-    val previousPendingSubtitles = pendingSubtitles
     isRenaming = true
     viewModelScope.launch {
       try {
-        var undone = 0
-        var failed = 0
-        val failedVideos = mutableListOf<UndoVideo>()
-        val failedSubtitles = mutableListOf<UndoSubtitle>()
-        val undoneVideoKeys = mutableSetOf<String>()
-        val callback = renameVideo
-        undoVideoMoves.asReversed().forEach { move ->
-          val parent = runCatching { File(move.video.path).parentFile }.getOrNull()
-          val destination = parent?.let { File(it, move.oldName) }
-          val currentPath = parent?.let { File(it, move.newName).absolutePath } ?: move.video.path
-          val fingerprint = move.fingerprint
-          if (destination == null || destination.exists() || callback == null || fingerprint == null) {
-            failed++
-            failedVideos.add(move)
-            return@forEach
-          }
-          val currentVideo = move.video.copy(path = currentPath, displayName = move.newName)
-          val result = renameVideoSafely(currentVideo, move.oldName, callback, fingerprint)
-          if (result.isSuccess) {
-            undone++
-            undoneVideoKeys.add(videoKey(move.video))
-          } else {
-            failed++
-            failedVideos.add(move)
-          }
-        }
-        val failedVideoKeys = failedVideos.map { videoKey(it.video) }.toSet()
-        undoSubtitleMoves.asReversed().forEach { move ->
-          val pairedKey = move.pairedVideoKey
-          if (pairedKey != null && pairedKey in failedVideoKeys) {
-            failed++
-            failedSubtitles.add(move)
-            return@forEach
-          }
-          val parent = runCatching { File(move.oldPath).parentFile }.getOrNull()
-          val destination = parent?.let { File(it, move.oldName) }
-          val currentPath = parent?.let { File(it, move.newName).absolutePath }
-          if (currentPath == null || destination == null || destination.exists()) {
-            failed++
-            failedSubtitles.add(move)
-            return@forEach
-          }
-          val result =
-            renameSubtitleSafely(
-              getApplication<Application>(),
-              currentPath,
-              move.oldName,
-              move.fingerprint,
-            )
-          if (result.isSuccess) {
-            undone++
-          } else {
-            failed++
-            failedSubtitles.add(move)
-          }
-        }
-        undoVideoMoves = failedVideos.asReversed()
-        undoSubtitleMoves = failedSubtitles.asReversed()
-        pendingVideoRows = previousPendingVideos
-        pendingSubtitles =
-          previousPendingSubtitles.filter { pending ->
-            val pairedKey = pending.pairedVideoKey
-            pairedKey == null || pairedKey !in undoneVideoKeys
-          }
-        // Keep target paths even when a file is temporarily unavailable; each subtitle move
-        // validates the paired video identity again.
-        reachedVideoTargets = reachedVideoTargets.filterKeys { it !in undoneVideoKeys }
-        if (failed == 0 && !hasPendingRetry) {
-          Toast.makeText(
-            getApplication<Application>(),
-            "Undid $undone file" + if (undone == 1) "" else "s",
-            Toast.LENGTH_LONG,
-          ).show()
-          completionCount++
-        } else {
-          val message =
-            if (failed == 0) {
-              "Undid $undone. $pendingCount files still need retry."
-            } else {
-              "Undid $undone, failed $failed. You can retry undo or retry the remaining files."
-            }
-          Toast.makeText(getApplication<Application>(), message, Toast.LENGTH_LONG).show()
-        }
+        withContext(NonCancellable) { performUndo() }
       } finally {
         isRenaming = false
       }
+    }
+  }
+
+  private suspend fun performUndo() {
+    val previousPendingVideos = pendingVideoRows
+    val previousPendingSubtitles = pendingSubtitles
+    var undone = 0
+    var failed = 0
+    val failedVideos = mutableListOf<UndoVideo>()
+    val failedSubtitles = mutableListOf<UndoSubtitle>()
+    val undoneVideoKeys = mutableSetOf<String>()
+    val undoVideoKeys = undoVideoMoves.map { videoKey(it.video) }.toSet()
+    val callback = renameVideo
+    undoVideoMoves.asReversed().forEach { move ->
+      val parent = runCatching { File(move.video.path).parentFile }.getOrNull()
+      val destination = parent?.let { File(it, move.oldName) }
+      val currentPath = parent?.let { File(it, move.newName).absolutePath } ?: move.video.path
+      val fingerprint = move.fingerprint
+      if (destination == null || destination.exists() || callback == null || fingerprint == null) {
+        failed++
+        failedVideos.add(move)
+        return@forEach
+      }
+      val currentVideo = move.video.copy(path = currentPath, displayName = move.newName)
+      val result = renameVideoSafely(currentVideo, move.oldName, callback, fingerprint)
+      if (result.isSuccess) {
+        undone++
+        undoneVideoKeys.add(videoKey(move.video))
+      } else {
+        failed++
+        failedVideos.add(move)
+      }
+    }
+    val failedVideoKeys = failedVideos.map { videoKey(it.video) }.toSet()
+    undoSubtitleMoves.asReversed().forEach { move ->
+      val pairedKey = move.pairedVideoKey
+      if (
+        pairedKey != null &&
+          (pairedKey in failedVideoKeys ||
+            (pairedKey !in undoVideoKeys && !pairedVideoIsValid(pairedKey)))
+      ) {
+        failed++
+        failedSubtitles.add(move)
+        return@forEach
+      }
+      val parent = runCatching { File(move.oldPath).parentFile }.getOrNull()
+      val destination = parent?.let { File(it, move.oldName) }
+      val currentPath = parent?.let { File(it, move.newName).absolutePath }
+      if (currentPath == null || destination == null || destination.exists()) {
+        failed++
+        failedSubtitles.add(move)
+        return@forEach
+      }
+      val result =
+        renameSubtitleSafely(
+          getApplication<Application>(),
+          currentPath,
+          move.oldName,
+          move.fingerprint,
+        )
+      if (result.isSuccess) {
+        undone++
+      } else {
+        failed++
+        failedSubtitles.add(move)
+      }
+    }
+    undoVideoMoves = failedVideos.asReversed()
+    undoSubtitleMoves = failedSubtitles.asReversed()
+    pendingVideoRows = previousPendingVideos
+    pendingSubtitles =
+      previousPendingSubtitles.filter { pending ->
+        val pairedKey = pending.pairedVideoKey
+        pairedKey == null || pairedKey !in undoneVideoKeys
+      }
+    // Keep target paths even when a file is temporarily unavailable; each subtitle move
+    // validates the paired video identity again.
+    reachedVideoTargets = reachedVideoTargets.filterKeys { it !in undoneVideoKeys }
+    if (failed == 0 && !hasPendingRetry) {
+      Toast.makeText(
+        getApplication<Application>(),
+        "Undid $undone file" + if (undone == 1) "" else "s",
+        Toast.LENGTH_LONG,
+      ).show()
+      completionCount++
+    } else {
+      val message =
+        if (failed == 0) {
+          "Undid $undone. $pendingCount files still need retry."
+        } else {
+          "Undid $undone, failed $failed. You can retry undo or retry the remaining files."
+        }
+      Toast.makeText(getApplication<Application>(), message, Toast.LENGTH_LONG).show()
     }
   }
 
@@ -621,6 +654,7 @@ fun BatchRenameScreen(
   val pendingCount = session.pendingCount
   val undoCount = session.undoCount
   val hasUndo = session.hasUndo
+  val needsBaselineRefresh = session.needsBaselineRefresh
   val manualSeason = seasonInput.trim().toIntOrNull()
   val episodeOffset = offsetInput.trim().toIntOrNull() ?: 0
 
@@ -672,8 +706,18 @@ fun BatchRenameScreen(
       if (sortAscending) filtered else filtered.reversed()
     }
 
-  fun pairedSubtitleKeys(videoRowKey: String): Set<String> =
-    plan.subtitles.filter { it.pairedVideoKey == videoRowKey }.map { it.key }.toSet()
+  fun pairedSubtitleKeys(videoRowKey: String): Set<String> {
+    val videoRow = plan.videos.firstOrNull { it.key == videoRowKey }
+    return plan.subtitles
+      .filter { row ->
+        row.pairedVideoKey == videoRowKey ||
+          (videoRow != null &&
+            row.directory == videoRow.directory &&
+            SubtitleFilenameMatcher.matchesStrict(row.originalName, videoRow.originalName))
+      }
+      .map { it.key }
+      .toSet()
+  }
 
   fun toggleRow(row: BatchRenamePolicy.Row) {
     if (isRenaming || hasPendingRetry) return
@@ -883,11 +927,21 @@ fun BatchRenameScreen(
                 }
                 if (hasPendingRetry) {
                   Button(
-                    onClick = { startRename() },
+                    onClick = {
+                      if (needsBaselineRefresh) {
+                        session.refreshBaselines(initialVideos)
+                      } else {
+                        startRename()
+                      }
+                    },
                     enabled = !isRenaming,
                     modifier = Modifier.weight(1f),
                   ) {
-                    Text("Retry $pendingCount", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(
+                      if (needsBaselineRefresh) "Refresh" else "Retry $pendingCount",
+                      maxLines = 1,
+                      overflow = TextOverflow.Ellipsis,
+                    )
                   }
                 }
                 Button(onClick = { closeScreen() }, enabled = !isRenaming, modifier = Modifier.weight(1f)) {
@@ -981,7 +1035,13 @@ fun BatchRenameScreen(
               }
               Spacer(Modifier.height(10.dp))
               Button(
-                onClick = { startRename() },
+                onClick = {
+                  if (needsBaselineRefresh) {
+                    session.refreshBaselines(initialVideos)
+                  } else {
+                    startRename()
+                  }
+                },
                 enabled =
                   scanned &&
                     !isRenaming &&
@@ -998,6 +1058,7 @@ fun BatchRenameScreen(
                   text =
                     when {
                       isRenaming -> "Renaming…"
+                      hasPendingRetry && needsBaselineRefresh -> "Refresh files"
                       hasPendingRetry -> "Retry $pendingCount files"
                       else -> "Rename $renameCount files"
                     },
@@ -1038,7 +1099,12 @@ fun BatchRenameScreen(
               if (hasPendingRetry) {
                 Spacer(Modifier.height(4.dp))
                 Text(
-                  text = "$pendingCount files still need attention. Retry, or go back to refresh the list.",
+                  text =
+                    if (needsBaselineRefresh) {
+                      "Some files could not be read. Tap Refresh files to read them again."
+                    } else {
+                      "$pendingCount files still need attention. Retry, or go back to refresh the list."
+                    },
                   style = MaterialTheme.typography.bodySmall,
                   color = MaterialTheme.colorScheme.error,
                   maxLines = 2,
