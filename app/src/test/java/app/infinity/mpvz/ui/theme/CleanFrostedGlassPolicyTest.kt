@@ -1,6 +1,7 @@
 package app.infinity.mpvz.ui.theme
 
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -106,5 +107,12 @@ class CleanFrostedGlassPolicyTest {
     assertTrue("dark regular player sheet should stay translucent obsidian", darkRegular in 0.52f..0.72f)
     assertTrue("dark clear player pill should be lighter than regular sheet", darkClear < darkRegular)
     assertTrue("light regular player sheet should stay crisp satin porcelain", lightRegular in 0.76f..0.90f)
+    val darkRegularMinOpacity = CleanFrostedGlassPolicy.scrimAlpha(
+      darkTheme = true, selected = false, hasScene = true, regular = true, opacity = 0.72f,
+    )
+    assertTrue("dark regular popup must keep >= 0.62 contrast floor even at 0.72 opacity", darkRegularMinOpacity >= 0.62f)
+    val greenApplePrimary = Color(0xFF188038)
+    val textAccentLight = CleanFrostedGlassPolicy.vibrantTextAccent(greenApplePrimary, darkTheme = false)
+    assertTrue("light text accent must remain contrast-safe on pale pills", textAccentLight.luminance() <= 0.22f)
   }
 }
