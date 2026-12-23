@@ -76,6 +76,26 @@ class SubtitleFilenameMatcherTest {
   }
 
   @Test
+  fun acceptsFullLanguageNamesInStrictMatching() {
+    assertTrue(SubtitleFilenameMatcher.matchesStrict("05 - Show.english.srt", "05 - Show.mkv"))
+    assertTrue(
+      SubtitleFilenameMatcher.matchesStrict("05 - Show.english.forced.srt", "05 - Show.mkv"),
+    )
+    assertTrue(SubtitleFilenameMatcher.matchesStrict("05 - Show.greek.srt", "05 - Show.mkv"))
+    assertFalse(SubtitleFilenameMatcher.matchesStrict("05 - Show.notes.srt", "05 - Show.mkv"))
+  }
+
+  @Test
+  fun stripsAllSupportedVideoAndSubtitleExtensions() {
+    assertTrue(SubtitleFilenameMatcher.matches("Movie.en.srt", "Movie.rmvb"))
+    assertTrue(SubtitleFilenameMatcher.matches("Movie.en.srt", "Movie.vob"))
+    assertTrue(SubtitleFilenameMatcher.matches("Movie.en.srt", "Movie.mts"))
+    assertTrue(SubtitleFilenameMatcher.matches("Movie.txt", "Movie.mkv"))
+    assertTrue(SubtitleFilenameMatcher.matches("Movie.smi", "Movie.mkv"))
+    assertTrue(SubtitleFilenameMatcher.matches("Movie.lrc", "Movie.mkv"))
+  }
+
+  @Test
   fun extractsKnownLanguageSuffixFromDifferentName() {
     assertTrue(SubtitleFilenameMatcher.languageSuffix("Other.Name.S01E05.ar.srt") == ".ar")
     assertTrue(SubtitleFilenameMatcher.languageSuffix("Other.Name.S01E05.ar.forced.srt") == ".ar.forced")

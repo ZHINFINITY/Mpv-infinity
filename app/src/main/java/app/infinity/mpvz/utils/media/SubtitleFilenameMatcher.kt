@@ -12,10 +12,8 @@ package app.infinity.mpvz.utils.media
  * same special marker) and no other video in the folder owns the subtitle.
  */
 object SubtitleFilenameMatcher {
-  private val languageSuffix = Regex(
-    "^(?:(?:forced|default|sdh|cc|hi)|[a-z]{2,3}(?:[-_][a-z]{2,4})?)(?:[._-](?:forced|default|sdh|cc|hi))*$",
-  )
-  private val namedLanguages = setOf("greek")
+  private val flagTokens = setOf("forced", "default", "sdh", "cc", "hi")
+  private val shortLanguageCode = Regex("^[a-z]{2,3}$")
   private val knownLanguages = setOf(
     "ar", "ara", "arabic", "en", "eng", "english", "fr", "fre", "fra", "french", "es", "spa",
     "spanish", "de", "ger", "deu", "german", "it", "ita", "italian", "ru", "rus", "russian",
@@ -79,7 +77,27 @@ object SubtitleFilenameMatcher {
         val prefix = "$videoBase$separator"
         subtitleBase.takeIf { it.startsWith(prefix) }?.removePrefix(prefix)
       } ?: return false
-    return suffix in namedLanguages || languageSuffix.matches(suffix)
+    return isValidSuffix(suffix)
+  }
+
+  /**
+   * Accepts flag-only suffixes, a known language code or full name with an optional region
+   * subtag, then flags such as forced/sdh. Arbitrary words are rejected.
+   */
+  private fun isValidSuffix(suffix: String): Boolean {
+    val tokens = suffix.split('.', '_', '-')
+    if (tokens.isEmpty() || tokens.any { it.isEmpty() }) return false
+    if (tokens.all { it in flagTokens }) return true
+    val primary = tokens.first()
+    if (primary !in knownLanguages && !shortLanguageCode.matches(primary)) return false
+    var index = 1
+    if (index < tokens.size) {
+      val next = tokens[index]
+      if (next !in flagTokens && next.length in 2..4 && next.all { it.isLetter() }) {
+        index++
+      }
+    }
+    return tokens.drop(index).all { it in flagTokens }
   }
 
   /** Returns the language/format suffix after the video base, including its leading separator. */

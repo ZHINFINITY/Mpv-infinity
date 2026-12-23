@@ -26,10 +26,14 @@ data class EpisodeTag(
  * The parser is shared by batch rename and subtitle matching so both use the same rules.
  */
 object EpisodeFilenameParser {
+  // Union of FileTypeUtils.VIDEO_EXTENSIONS, SubtitleOps.isSubtitleFile extensions and
+  // PlayerViewModel.VALID_SUBTITLE_EXTENSIONS.
   private val MEDIA_EXTENSIONS = setOf(
     "mkv", "mp4", "avi", "mov", "m4v", "webm", "ts", "m2ts", "wmv", "flv", "mpg", "mpeg",
-    "ogm", "divx", "3gp", "srt", "vtt", "ass", "ssa", "sub", "idx", "sup", "xml", "ttml",
-    "dfxp", "itt", "ebu", "pgs",
+    "ogm", "divx", "3gp", "3g2", "m2v", "ogv", "mts", "vob", "xvid", "f4v", "rm", "rmvb",
+    "asf", "srt", "subrip", "vtt", "ass", "ssa", "sub", "idx", "sup", "xml", "ttml", "dfxp",
+    "itt", "ebu", "imsc", "usf", "sbv", "srv1", "srv2", "srv3", "json", "sami", "smi", "mpl",
+    "pjs", "stl", "rt", "psb", "cap", "scc", "vttx", "lrc", "krc", "txt", "pgs",
   )
 
   private val ARABIC_DIGITS =

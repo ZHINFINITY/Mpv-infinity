@@ -4638,19 +4638,18 @@ class PlayerViewModel(
         // Use seenUris so the same file found via multiple folder name variants isn't double-added
         val seenUris = mutableSetOf<String>()
         parentDirs.forEach { parentDir ->
-          // Downsub-style downloads are commonly saved directly in the selected
-          // folder, rather than in the per-video lookup folder.
+          // Downsub-style downloads are commonly saved directly in the selected folder, rather
+          // than in the per-video lookup folder. This shared root can hold subtitles for many
+          // videos, so only exact base-name matches are safe here.
           val parentFiles = parentDir.listFiles()
-          val parentVideoNames = folderVideoNames(parentFiles)
           parentFiles.forEach { file ->
             val uriStr = file.uri.toString()
             if (
               file.isFile &&
                 isValidSubtitleFile(file.name ?: "") &&
-                SubtitleFilenameMatcher.matchesInFolder(
+                SubtitleFilenameMatcher.matchesStrict(
                   file.name ?: "",
                   matchName,
-                  parentVideoNames,
                 ) &&
                 seenUris.add(uriStr)
             ) {

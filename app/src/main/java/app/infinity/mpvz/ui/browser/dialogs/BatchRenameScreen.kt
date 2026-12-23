@@ -8,6 +8,7 @@
 package app.infinity.mpvz.ui.browser.dialogs
 
 import android.content.Context
+import android.util.Log
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
@@ -224,12 +225,15 @@ private suspend fun renameSubtitleSafely(
     val result = StorageOps.renameSidecarFile(context, path, newName)
     if (result.isSuccess) {
       val target = File(directory, newName)
-      val sourceGone = path == target.absolutePath || !File(path).exists()
-      return if (target.isFile && sourceGone) {
-        Result.success(Unit)
-      } else {
-        Result.failure(IllegalStateException("Subtitle rename could not be verified"))
+      // renameSidecarFile succeeds only after the source name was removed. A concurrent writer
+      // can recreate the source path; that does not undo the move, so check only the target.
+      if (!target.isFile) {
+        return Result.failure(IllegalStateException("Subtitle rename could not be verified"))
       }
+      if (path != target.absolutePath && File(path).exists()) {
+        Log.w("BatchRenameScreen", "Source path reappeared after subtitle move: $path")
+      }
+      return Result.success(Unit)
     }
     return if (wasMovedWithEvidence(path, directory, newName, fingerprint)) {
       Result.success(Unit)

@@ -379,6 +379,35 @@ class BatchRenamePolicyTest {
   }
 
   @Test
+  fun pairsFullLanguageSuffixSubtitlesAfterRenameWithNumberBase() {
+    val plan =
+      BatchRenamePolicy.buildPlan(
+        videos = listOf(video("Show.S01E05.mkv"), video("Show.S02E05.mkv")),
+        subtitles =
+          listOf(
+            subtitle("Other.S01E05.english.srt"),
+            subtitle("Other.S02E05.english.srt"),
+          ),
+        baseName = "Show",
+        format = BatchRenamePolicy.NameFormat.NUMBER_BASE,
+      )
+    assertEquals(
+      listOf("05 - Show.mkv", "05 - Show (2).mkv"),
+      plan.videos.map { it.newName },
+    )
+    assertEquals(
+      listOf("05 - Show.english.srt", "05 - Show (2).english.srt"),
+      plan.subtitles.map { it.newName },
+    )
+    plan.subtitles.forEach { row ->
+      val video = plan.videos.first { it.key == row.pairedVideoKey }
+      assertTrue(
+        app.infinity.mpvz.utils.media.SubtitleFilenameMatcher.matches(row.newName, video.newName),
+      )
+    }
+  }
+
+  @Test
   fun manualSeasonOffsetAndFormatAreApplied() {
     val plan =
       BatchRenamePolicy.buildPlan(
