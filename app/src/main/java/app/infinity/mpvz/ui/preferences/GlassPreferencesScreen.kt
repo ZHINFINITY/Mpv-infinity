@@ -48,6 +48,7 @@ import app.infinity.mpvz.ui.theme.GlassDeviceSupportText
 import app.infinity.mpvz.ui.theme.GlassRimLightPolicy
 import app.infinity.mpvz.ui.theme.GlassSurfacePolicy
 import app.infinity.mpvz.ui.theme.LocalGlassCustomization
+import app.infinity.mpvz.ui.theme.RuntimeShaderSupport
 import app.infinity.mpvz.ui.theme.BetterGlassProfile
 import app.infinity.mpvz.ui.theme.lens.LocalLensGlassEnabled
 import app.infinity.mpvz.ui.utils.LocalBackStack
@@ -190,7 +191,7 @@ object GlassPreferencesScreen : Screen {
                 GlassCustomizationPreference(
                   title = stringResource(R.string.settings_appearance_refraction_strength), summary = stringResource(R.string.settings_appearance_refraction_strength_summary),
                   value = GlassCustomizationPolicy.strength(glassDrags["refraction"] ?: refractionStrength),
-                  enabled = lensSlidersEnabled,
+                  enabled = liquidGlassSurfaces && (!frostedFastGlass || RuntimeShaderSupport.available()),
                   onValueChange = { glassDrags.remove("refraction"); preferences.glassRefractionStrength.set(it) },
                   onSliderValueChange = { glassDrags["refraction"] = it },
                 )

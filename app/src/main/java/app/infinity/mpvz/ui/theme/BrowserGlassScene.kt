@@ -547,7 +547,29 @@ fun BrowserGlassSurface(
         val blurFallback = if (Build.VERSION.SDK_INT >= 31 && scene != null && tuning.frost > 0f) runCatching {
           RenderEffect.createBlurEffect(3f * density * tuning.frost, 3f * density * tuning.frost, Shader.TileMode.CLAMP).asComposeRenderEffect()
         }.getOrNull() else null
+        val fastRefractHandle = if (
+          frostedFast &&
+          CleanFrostedGlassPolicy.fastRefractionEnabled(
+            sdkInt = Build.VERSION.SDK_INT,
+            deviceAllowsRefraction = capabilities.refraction && RuntimeShaderSupport.available(),
+            refractionStrength = tuning.refraction,
+            edgeBar = false,
+          )
+        ) {
+          RuntimeShaderSupport.fastRefractHandleOrNull(
+            paneWidth = size.width,
+            paneHeight = size.height,
+            radius = radius,
+            density = density,
+            refractionStrength = tuning.refraction,
+          )
+        } else {
+          null
+        }
+        var lastFastMotion: Float? = if (fastRefractHandle != null) 0f else null
+        var lastFastEffect = fastRefractHandle?.effect
         lens.renderEffect = lensEffect ?: blurFallback
+        if (frostedFast) lens.renderEffect = fastRefractHandle?.effect
         val edge = Brush.linearGradient(listOf(
           Color.White.copy(alpha = 0.20f + glow * 0.65f),
           Color.White.copy(alpha = 0.03f),
@@ -571,13 +593,41 @@ fun BrowserGlassSurface(
             GlassScenePolicy.canDrawRecordedScene(scene.isRecording, scene.hasValidDisplayList)
           if (frostedFast) {
             if (hasScene) {
-              clipRect {
-                translate(left = bounds!!.left - paneOrigin.x, top = bounds.top - paneOrigin.y) {
-                  val invScale = 1f / scene!!.captureScale.coerceAtLeast(0.1f)
-                  if (invScale != 1f) {
-                    scale(invScale, invScale, pivot = Offset.Zero) { drawLayer(scene.layer) }
-                  } else {
-                    drawLayer(scene.layer)
+              val invScale = 1f / scene!!.captureScale.coerceAtLeast(0.1f)
+              val motion = deformation.takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: 0f
+              val fastEffect =
+                if (fastRefractHandle == null) {
+                  null
+                } else if (motion == lastFastMotion && lastFastEffect != null) {
+                  lastFastEffect
+                } else {
+                  fastRefractHandle.updateMotion(motion)?.also { effect ->
+                    lastFastMotion = motion
+                    lastFastEffect = effect
+                  }
+                }
+              if (fastEffect != null) {
+                if (lens.renderEffect !== fastEffect) lens.renderEffect = fastEffect
+                lens.record {
+                  clipRect {
+                    translate(left = bounds!!.left - paneOrigin.x, top = bounds.top - paneOrigin.y) {
+                      if (invScale != 1f) {
+                        scale(invScale, invScale, pivot = Offset.Zero) { drawLayer(scene.layer) }
+                      } else {
+                        drawLayer(scene.layer)
+                      }
+                    }
+                  }
+                }
+                drawLayer(lens)
+              } else {
+                clipRect {
+                  translate(left = bounds!!.left - paneOrigin.x, top = bounds.top - paneOrigin.y) {
+                    if (invScale != 1f) {
+                      scale(invScale, invScale, pivot = Offset.Zero) { drawLayer(scene.layer) }
+                    } else {
+                      drawLayer(scene.layer)
+                    }
                   }
                 }
               }
@@ -717,7 +767,28 @@ internal fun Modifier.browserGlassPane(
         val blurFallback = if (Build.VERSION.SDK_INT >= 31 && scene != null && blurDp > 0f) runCatching {
           RenderEffect.createBlurEffect(blurDp * density, blurDp * density, Shader.TileMode.CLAMP).asComposeRenderEffect()
         }.getOrNull() else null
-        lens.renderEffect = lensHandle?.effect ?: blurFallback
+        val fastRefractHandle = if (
+          frostedFast &&
+          CleanFrostedGlassPolicy.fastRefractionEnabled(
+            sdkInt = Build.VERSION.SDK_INT,
+            deviceAllowsRefraction = capabilities.refraction && RuntimeShaderSupport.available(),
+            refractionStrength = tuning.refraction,
+            edgeBar = edgeBar,
+          )
+        ) {
+          RuntimeShaderSupport.fastRefractHandleOrNull(
+            paneWidth = size.width,
+            paneHeight = size.height,
+            radius = radius,
+            density = density,
+            refractionStrength = tuning.refraction,
+          )
+        } else {
+          null
+        }
+        var lastFastMotion: Float? = if (fastRefractHandle != null) 0f else null
+        var lastFastEffect = fastRefractHandle?.effect
+        lens.renderEffect = if (frostedFast) fastRefractHandle?.effect else (lensHandle?.effect ?: blurFallback)
         var lastAppliedMotion: Float? = if (lensHandle?.effect != null) 0f else null
         var lastAppliedEffect = lensHandle?.effect
         // Like the navigation pill, the refracted sample fully replaces what is behind the
@@ -762,13 +833,41 @@ internal fun Modifier.browserGlassPane(
           }
           if (frostedFast) {
             if (hasScene) {
-              clipRect {
-                translate(left = bounds!!.left - paneOrigin.x, top = bounds.top - paneOrigin.y) {
-                  val invScale = 1f / frostScene!!.captureScale.coerceAtLeast(0.1f)
-                  if (invScale != 1f) {
-                    scale(invScale, invScale, pivot = Offset.Zero) { drawLayer(frostScene.layer) }
-                  } else {
-                    drawLayer(frostScene.layer)
+              val invScale = 1f / frostScene!!.captureScale.coerceAtLeast(0.1f)
+              val motion = deformation.takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: 0f
+              val fastEffect =
+                if (fastRefractHandle == null) {
+                  null
+                } else if (motion == lastFastMotion && lastFastEffect != null) {
+                  lastFastEffect
+                } else {
+                  fastRefractHandle.updateMotion(motion)?.also { effect ->
+                    lastFastMotion = motion
+                    lastFastEffect = effect
+                  }
+                }
+              if (fastEffect != null) {
+                if (lens.renderEffect !== fastEffect) lens.renderEffect = fastEffect
+                lens.record {
+                  clipRect {
+                    translate(left = bounds!!.left - paneOrigin.x, top = bounds.top - paneOrigin.y) {
+                      if (invScale != 1f) {
+                        scale(invScale, invScale, pivot = Offset.Zero) { drawLayer(frostScene.layer) }
+                      } else {
+                        drawLayer(frostScene.layer)
+                      }
+                    }
+                  }
+                }
+                drawLayer(lens)
+              } else {
+                clipRect {
+                  translate(left = bounds!!.left - paneOrigin.x, top = bounds.top - paneOrigin.y) {
+                    if (invScale != 1f) {
+                      scale(invScale, invScale, pivot = Offset.Zero) { drawLayer(frostScene.layer) }
+                    } else {
+                      drawLayer(frostScene.layer)
+                    }
                   }
                 }
               }

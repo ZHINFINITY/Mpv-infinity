@@ -247,7 +247,36 @@ private suspend fun frostGlassFrame(bitmap: Bitmap, strength: Float): Bitmap? = 
         """      val depthBottom = Brush.verticalGradient(
         listOf(Color.Transparent, Color.Black.copy(alpha = if (thickSurface) optics.bodyShade * 0.72f else 0f)),
         startY = (size.height - 12.dp.toPx()).coerceAtLeast(0f), endY = size.height)""",
-      """            val mapped = if (frostedFast) false else RuntimeShaderSupport.bindGlassOpticsOrNull(""" to
+      """            val mapped = if (frostedFast) {
+              if (lensAllowed && !reducedMotion && !highContrast &&
+                CleanFrostedGlassPolicy.fastRefractionEnabled(
+                  sdkInt = Build.VERSION.SDK_INT,
+                  deviceAllowsRefraction = scene.refractionEnabled && RuntimeShaderSupport.available(),
+                  refractionStrength = tuning.refraction,
+                  edgeBar = false,
+                )
+              ) {
+                RuntimeShaderSupport.bindFastPlayerRefractOrNull(
+                  sourceShader = sourceShader,
+                  paint = paint,
+                  paneWidth = size.width,
+                  paneHeight = size.height,
+                  originX = paneBounds.left,
+                  originY = paneBounds.top,
+                  sceneLeft = scene.boundsInWindow.left,
+                  sceneTop = scene.boundsInWindow.top,
+                  sceneWidth = scene.boundsInWindow.width,
+                  sceneHeight = scene.boundsInWindow.height,
+                  imageWidth = scene.image.width.toFloat(),
+                  imageHeight = scene.image.height.toFloat(),
+                  radius = radius,
+                  density = density,
+                  refractionStrength = tuning.refraction,
+                )
+              } else {
+                false
+              }
+            } else RuntimeShaderSupport.bindGlassOpticsOrNull(""" to
         """            val mapped = RuntimeShaderSupport.bindGlassOpticsOrNull(""",
       """        if (frostedFast) {
           val isRegular = materialRole == GlassSurfacePolicy.MaterialRole.Regular
