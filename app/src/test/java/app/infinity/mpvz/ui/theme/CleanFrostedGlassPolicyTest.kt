@@ -79,6 +79,8 @@ class CleanFrostedGlassPolicyTest {
     assertTrue(player.contains("RuntimeShaderSupport.bindFastPlayerRefractOrNull("))
     assertTrue(player.contains("enabled = drawRim && !frostedFast"))
     assertTrue(browser.contains("TelegramEdgeFadeOverlay"))
+    assertTrue(browser.contains("val paneOrigin = remember { FloatArray(2) }"))
+    assertTrue(browser.contains("scene.isFlatStaticSolid"))
     assertEquals(Color.Transparent, CleanFrostedGlassPolicy.outerStrokeColor(darkTheme = true))
     assertTrue(CleanFrostedGlassPolicy.outerStrokeColor(darkTheme = false).alpha > 0f)
   }
