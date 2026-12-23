@@ -69,17 +69,43 @@ class CleanFrostedGlassPolicyTest {
   }
 
   @Test
-  fun browserAndPlayerRenderersSkipAgslAndDoubleRimInFrostedFastMode() {
+  fun browserAndPlayerRenderersWireFastAgslRefractionAndSkipDoubleRimInFrostedFastMode() {
     val browser = source("BrowserGlassScene")
     val player = source("LiquidGlassBackdrop")
     assertTrue(browser.contains("rememberSharedFrostedBlurEffect("))
     assertTrue(browser.contains("CleanFrostedGlassPolicy.DownscaleFactor"))
+    assertTrue(browser.contains("RuntimeShaderSupport.fastRefractHandleOrNull("))
     assertTrue(browser.contains("enabled = floating && !frostedFast"))
-    assertTrue(player.contains("if (frostedFast) false else RuntimeShaderSupport.bindGlassOpticsOrNull("))
+    assertTrue(player.contains("RuntimeShaderSupport.bindFastPlayerRefractOrNull("))
     assertTrue(player.contains("enabled = drawRim && !frostedFast"))
     assertTrue(browser.contains("TelegramEdgeFadeOverlay"))
     assertEquals(Color.Transparent, CleanFrostedGlassPolicy.outerStrokeColor(darkTheme = true))
     assertTrue(CleanFrostedGlassPolicy.outerStrokeColor(darkTheme = false).alpha > 0f)
+  }
+
+  @Test
+  fun fastAgslRefractionPolicyGatesApi33AndFallsBackCleanlyOnOlderAndroid() {
+    assertFalse(CleanFrostedGlassPolicy.fastRefractionEnabled(sdkInt = 32, deviceAllowsRefraction = true, refractionStrength = 1f, edgeBar = false))
+    assertFalse(CleanFrostedGlassPolicy.fastRefractionEnabled(sdkInt = 33, deviceAllowsRefraction = false, refractionStrength = 1f, edgeBar = false))
+    assertFalse(CleanFrostedGlassPolicy.fastRefractionEnabled(sdkInt = 33, deviceAllowsRefraction = true, refractionStrength = 0f, edgeBar = false))
+    assertFalse(CleanFrostedGlassPolicy.fastRefractionEnabled(sdkInt = 33, deviceAllowsRefraction = true, refractionStrength = Float.NaN, edgeBar = false))
+    assertFalse(CleanFrostedGlassPolicy.fastRefractionEnabled(sdkInt = 33, deviceAllowsRefraction = true, refractionStrength = 1f, edgeBar = true))
+    assertTrue(CleanFrostedGlassPolicy.fastRefractionEnabled(sdkInt = 33, deviceAllowsRefraction = true, refractionStrength = 1f, edgeBar = false))
+
+    assertEquals(30f, CleanFrostedGlassPolicy.fastRefractionThicknessPx(1080f, 600f, 3f), 0.001f)
+    assertEquals(22f, CleanFrostedGlassPolicy.fastRefractionThicknessPx(300f, 100f, 3f), 0.001f)
+    assertEquals(1f, CleanFrostedGlassPolicy.fastRefractionThicknessPx(0f, 50f, 3f), 0.001f)
+
+    assertEquals(0f, CleanFrostedGlassPolicy.fastRefractionIntensity(0f), 0f)
+    assertEquals(0f, CleanFrostedGlassPolicy.fastRefractionIntensity(Float.NaN), 0f)
+    assertEquals(CleanFrostedGlassPolicy.FastRefractionBaseIntensity, CleanFrostedGlassPolicy.fastRefractionIntensity(1f, 0f), 0.001f)
+    assertTrue(CleanFrostedGlassPolicy.fastRefractionIntensity(1f, 1f) > CleanFrostedGlassPolicy.fastRefractionIntensity(1f, 0f))
+
+    val shader = CleanFrostedGlassPolicy.TELEGRAM_FAST_REFRACT_SHADER
+    assertTrue(shader.contains("float roundedBoxSdf("))
+    assertTrue(shader.contains("float3 snellRefract("))
+    assertTrue(shader.contains("uniform shader scene;"))
+    assertTrue(shader.contains("if (intensity <= 0.0001 || sd <= -t)"))
   }
 
   @Test

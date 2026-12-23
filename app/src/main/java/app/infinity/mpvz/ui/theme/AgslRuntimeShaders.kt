@@ -36,6 +36,9 @@ internal object AgslRuntimeShaders {
   private fun betterBrowserLens(): RuntimeShader? =
     runCatching { RuntimeShader(BetterGlassProfile.BROWSER_SNELL_SHADER) }.getOrNull()
 
+  private fun fastRefractShader(): RuntimeShader? =
+    runCatching { RuntimeShader(CleanFrostedGlassPolicy.TELEGRAM_FAST_REFRACT_SHADER) }.getOrNull()
+
   private fun betterBrowserLensFor(owner: RuntimeShader): RuntimeShader? =
     synchronized(betterBrowserLensCache) {
       betterBrowserLensCache[owner]
@@ -183,6 +186,77 @@ internal object AgslRuntimeShaders {
       runtime.setFloatUniform("strength", strength)
       paint.shader = runtime
     }.isSuccess
+
+  /**
+   * Single-pass Telegram-style AGSL edge refraction over an already-blurred 0.25x backdrop.
+   * Intentionally chains zero extra blur passes so GPU fill-rate stays minimal.
+   */
+  fun fastRefractHandle(
+    paneWidth: Float,
+    paneHeight: Float,
+    radius: Float,
+    density: Float,
+    refractionStrength: Float,
+  ): BrowserLensEffectHandle? = runCatching {
+    if (paneWidth < 1f || paneHeight < 1f) return@runCatching null
+    val initialIntensity = CleanFrostedGlassPolicy.fastRefractionIntensity(refractionStrength, 0f)
+    if (initialIntensity <= 0.001f) return@runCatching null
+    val shader = fastRefractShader() ?: return@runCatching null
+    val thickness = CleanFrostedGlassPolicy.fastRefractionThicknessPx(paneWidth, paneHeight, density)
+    shader.setFloatUniform("pane", paneWidth, paneHeight)
+    shader.setFloatUniform("radius", radius)
+    shader.setFloatUniform("thickness", thickness)
+    shader.setFloatUniform("ior", CleanFrostedGlassPolicy.FastRefractionIor)
+    shader.setFloatUniform("intensity", initialIntensity)
+    val initialEffect = RenderEffect.createRuntimeShaderEffect(shader, "scene").asComposeRenderEffect()
+    BrowserLensEffectHandle(initialEffect) { motion ->
+      runCatching {
+        shader.setFloatUniform(
+          "intensity",
+          CleanFrostedGlassPolicy.fastRefractionIntensity(refractionStrength, motion),
+        )
+        RenderEffect.createRuntimeShaderEffect(shader, "scene").asComposeRenderEffect()
+      }.getOrNull()
+    }
+  }.getOrNull()
+
+  fun bindFastPlayerRefract(
+    sourceShader: BitmapShader,
+    paint: android.graphics.Paint,
+    paneWidth: Float,
+    paneHeight: Float,
+    originX: Float,
+    originY: Float,
+    sceneLeft: Float,
+    sceneTop: Float,
+    sceneWidth: Float,
+    sceneHeight: Float,
+    imageWidth: Float,
+    imageHeight: Float,
+    radius: Float,
+    density: Float,
+    refractionStrength: Float,
+  ): Boolean = runCatching {
+    val intensity = CleanFrostedGlassPolicy.fastRefractionIntensity(refractionStrength, 0f)
+    if (intensity <= 0.001f) return@runCatching false
+    val runtime = betterPlayerOptics() ?: return@runCatching false
+    sourceShader.setLocalMatrix(null)
+    runtime.setInputShader("scene", sourceShader)
+    runtime.setFloatUniform("pane", paneWidth, paneHeight)
+    runtime.setFloatUniform("origin", originX, originY)
+    runtime.setFloatUniform("sceneOrigin", sceneLeft, sceneTop)
+    runtime.setFloatUniform("sceneSize", sceneWidth, sceneHeight)
+    runtime.setFloatUniform("imageSize", imageWidth, imageHeight)
+    runtime.setFloatUniform("radius", radius)
+    runtime.setFloatUniform(
+      "thickness",
+      CleanFrostedGlassPolicy.fastRefractionThicknessPx(paneWidth, paneHeight, density),
+    )
+    runtime.setFloatUniform("ior", CleanFrostedGlassPolicy.FastRefractionIor)
+    runtime.setFloatUniform("intensity", intensity)
+    paint.shader = runtime
+    true
+  }.getOrDefault(false)
 
   private fun betterBrowserLensHandle(
     paneWidth: Float,
