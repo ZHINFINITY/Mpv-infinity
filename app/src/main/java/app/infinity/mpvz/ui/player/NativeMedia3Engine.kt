@@ -1473,6 +1473,8 @@ class NativeMedia3Engine internal constructor(
     val updated = current.buildUpon()
       .setSubtitleConfigurations(localConfiguration.subtitleConfigurations + configuration)
       .build()
+    sdrEffectsInitAttempted = false
+    sdrEffectsInitAttemptedItemKey = null
     val taggedUpdated = tagMediaItemForNextPlayback(updated)
     player.setMediaItem(taggedUpdated, positionMs)
     player.prepare()

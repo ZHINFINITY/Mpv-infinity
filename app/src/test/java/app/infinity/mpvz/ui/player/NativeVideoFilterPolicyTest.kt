@@ -205,6 +205,10 @@ class NativeVideoFilterPolicyTest {
     assertTrue(reinit.contains("sdrEffectsInitAttempted = true"))
     assertTrue(reinit.contains("sdrEffectsInitAttemptedItemKey = mediaUri.toString()"))
     assertTrue(reinit.contains("NativeVideoFilterPolicy.canRestartForFormatCallback("))
+    val addSub = engine.substringAfter("fun addExternalSubtitle(")
+      .substringBefore("fun toggleExternalSubtitle(")
+    assertTrue(addSub.contains("sdrEffectsInitAttempted = false"))
+    assertTrue(addSub.contains("sdrEffectsInitAttemptedItemKey = null"))
   }
 
   @Test
