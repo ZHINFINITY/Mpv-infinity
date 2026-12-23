@@ -770,61 +770,74 @@ private fun CrystalLensSwitch(
           var lastHalf = startProgress >= 0.5f
           var lastX = down.position.x
           var lastTimeMs = down.uptimeMillis
+          var releaseTimeMs = down.uptimeMillis
           var velocityPxPerSec = 0f
           var cancelled = false
 
-          while (true) {
-            val event = awaitPointerEvent(PointerEventPass.Main)
-            val change = event.changes.firstOrNull { it.id == pointerId }
-              ?: event.changes.firstOrNull()
-              ?: break
-            pointerId = change.id
-            if (!change.pressed) {
-              if (!change.isConsumed) {
-                change.consume()
+          try {
+            while (true) {
+              val event = awaitPointerEvent(PointerEventPass.Main)
+              val change = event.changes.firstOrNull { it.id == pointerId }
+                ?: event.changes.firstOrNull()
+                ?: run {
+                  cancelled = true
+                  break
+                }
+              pointerId = change.id
+              if (!change.pressed) {
+                if (change.isConsumed) {
+                  // Compose UI synthesizes pointer cancellation as a consumed up-event.
+                  cancelled = true
+                } else {
+                  releaseTimeMs = change.uptimeMillis
+                  change.consume()
+                }
+                break
               }
-              break
-            }
-            if (!dragging && change.isConsumed) {
-              cancelled = true
-              break
-            }
-            val delta = change.positionChange()
-            totalDx += delta.x
-            totalDy += delta.y
-            val nowMs = change.uptimeMillis
-            val dtMs = (nowMs - lastTimeMs).coerceAtLeast(1L)
-            if (delta.x != 0f) {
-              velocityPxPerSec = (change.position.x - lastX) / (dtMs / 1000f)
-              lastX = change.position.x
-              lastTimeMs = nowMs
-            }
-            if (!dragging) {
-              if (abs(totalDx) >= dragSlopPx && abs(totalDx) >= abs(totalDy) * 0.75f) {
-                dragging = true
-                isDragging = true
-              } else if (abs(totalDy) > viewConfiguration.touchSlop * 1.5f && abs(totalDy) > abs(totalDx) * 1.8f) {
+              if (!dragging && change.isConsumed) {
                 cancelled = true
                 break
               }
-            }
-            if (dragging) {
-              change.consume()
-              val signedDx = if (isRtl) -totalDx else totalDx
-              currentProgress = (startProgress + signedDx / travelPx).coerceIn(0f, 1f)
-              dragProgress = currentProgress
-              val nowHalf = currentProgress >= 0.5f
-              if (nowHalf != lastHalf) {
-                lastHalf = nowHalf
-                haptics.performHapticFeedback(HapticFeedbackType.SegmentFrequentTick)
+              val delta = change.positionChange()
+              totalDx += delta.x
+              totalDy += delta.y
+              val nowMs = change.uptimeMillis
+              val dtMs = (nowMs - lastTimeMs).coerceAtLeast(1L)
+              if (delta.x != 0f) {
+                velocityPxPerSec = (change.position.x - lastX) / (dtMs / 1000f)
+                lastX = change.position.x
+                lastTimeMs = nowMs
+              }
+              if (!dragging) {
+                if (abs(totalDx) >= dragSlopPx && abs(totalDx) >= abs(totalDy) * 0.75f) {
+                  dragging = true
+                  isDragging = true
+                } else if (abs(totalDy) > viewConfiguration.touchSlop * 1.5f && abs(totalDy) > abs(totalDx) * 1.8f) {
+                  cancelled = true
+                  break
+                }
+              }
+              if (dragging) {
+                change.consume()
+                val signedDx = if (isRtl) -totalDx else totalDx
+                currentProgress = (startProgress + signedDx / travelPx).coerceIn(0f, 1f)
+                dragProgress = currentProgress
+                val nowHalf = currentProgress >= 0.5f
+                if (nowHalf != lastHalf) {
+                  lastHalf = nowHalf
+                  haptics.performHapticFeedback(HapticFeedbackType.SegmentFrequentTick)
+                }
               }
             }
+          } finally {
+            isPressed = false
+            isDragging = false
           }
 
-          isPressed = false
-          isDragging = false
           if (!cancelled) {
-            val signedVel = if (isRtl) -velocityPxPerSec else velocityPxPerSec
+            val idleBeforeReleaseMs = (releaseTimeMs - lastTimeMs).coerceAtLeast(0L)
+            val effectiveVel = if (idleBeforeReleaseMs > 100L) 0f else velocityPxPerSec
+            val signedVel = if (isRtl) -effectiveVel else effectiveVel
             val next = if (dragging) {
               if (abs(signedVel) > 350f) signedVel > 0f else currentProgress >= 0.5f
             } else {

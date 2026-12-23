@@ -3,6 +3,7 @@ package app.infinity.mpvz.ui.theme
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
@@ -114,7 +115,12 @@ object CleanFrostedGlassPolicy {
       selected -> 0.82f
       else -> 0.78f
     }
-    val minAlpha = if (darkTheme) 0.38f else 0.68f
+    val minAlpha = when {
+      darkTheme && regular -> 0.62f
+      darkTheme -> 0.38f
+      regular -> 0.78f
+      else -> 0.68f
+    }
     val maxAlpha = if (darkTheme) 0.78f else 0.92f
     return (base * opScale).coerceIn(minAlpha, maxAlpha)
   }
@@ -230,6 +236,25 @@ object CleanFrostedGlassPolicy {
       blue = (b1 + m).coerceIn(0f, 1f),
       alpha = 1f,
     )
+  }
+
+  /**
+   * Contrast-safe variant of [vibrantAccent] for small foreground text (such as slider value
+   * readouts on light/dark pills). Preserves already-dark contrast-corrected light primaries
+   * (e.g. GreenApple) instead of lifting them into low-contrast bright greens on white.
+   */
+  fun vibrantTextAccent(primary: Color, darkTheme: Boolean): Color {
+    if (darkTheme) return vibrantAccent(primary, darkTheme = true)
+    if (primary.luminance() <= 0.22f) return primary.copy(alpha = 1f)
+    val vivid = vibrantAccent(primary, darkTheme = false)
+    val darkTarget = Color(0xFF0F172A)
+    var candidate = vivid
+    var mix = 0.15f
+    while (candidate.luminance() > 0.22f && mix <= 0.85f) {
+      candidate = lerp(vivid, darkTarget, mix)
+      mix += 0.12f
+    }
+    return candidate
   }
 
   /**
