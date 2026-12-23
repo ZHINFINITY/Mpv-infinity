@@ -580,6 +580,8 @@ fun Modifier.liquidGlassPane(
         listOf(Color.Transparent, Color.Black.copy(alpha = if (thickSurface) optics.bodyShade * 0.72f else 0f)),
         startY = (size.height - 12.dp.toPx()).coerceAtLeast(0f), endY = size.height)
       val fastScrimColor = if (frostedFast) CleanFrostedGlassPolicy.scrimColor(darkTheme, selected = false, accentTint = tint) else Color.Transparent
+      val fastOuterStroke = if (frostedFast) CleanFrostedGlassPolicy.outerStrokeColor(darkTheme) else Color.Transparent
+      val fastOuterStrokePx = if (frostedFast) 0.5.dp.toPx() else 0f
       val fastRimTop = if (frostedFast) CleanFrostedGlassPolicy.rimTopAlpha(darkTheme, selected = false, highlight = glow, rimStrength = tuning.rimStrength) else 0f
       val fastRimBottom = if (frostedFast) CleanFrostedGlassPolicy.rimBottomAlpha(darkTheme, tuning.rimStrength) else 0f
       val fastHairlinePx = if (frostedFast) CleanFrostedGlassPolicy.rimWidthDp(tuning.rimWidthDp).dp.toPx() else 0f
@@ -671,18 +673,26 @@ fun Modifier.liquidGlassPane(
         // Only player backdrop hosts provide LocalLiquidGlassBackdrop; browser/settings fallbacks
         // (backdrop == null) keep their legibility film.
         if (frostedFast) {
-          if (scene != null || backdrop == null) {
-            val fastAlpha = GlassSurfacePolicy.filmAlpha(
-              CleanFrostedGlassPolicy.scrimAlpha(
-                darkTheme = darkTheme,
-                selected = false,
-                hasScene = scene != null,
-                regular = materialRole == GlassSurfacePolicy.MaterialRole.Regular,
-                opacity = alpha,
-              ),
-              highContrast,
+          val isRegular = materialRole == GlassSurfacePolicy.MaterialRole.Regular
+          val rawFastAlpha = if (scene != null || backdrop == null) {
+            CleanFrostedGlassPolicy.scrimAlpha(
+              darkTheme = darkTheme,
+              selected = false,
+              hasScene = scene != null,
+              regular = isRegular,
+              opacity = alpha,
             )
-            drawRoundRect(fastScrimColor.copy(alpha = fastAlpha), cornerRadius = CornerRadius(radius))
+          } else {
+            CleanFrostedGlassPolicy.playerLiveFallbackAlpha(
+              darkTheme = darkTheme,
+              regular = isRegular,
+              opacity = alpha,
+            )
+          }
+          val fastAlpha = GlassSurfacePolicy.filmAlpha(rawFastAlpha, highContrast)
+          drawRoundRect(fastScrimColor.copy(alpha = fastAlpha), cornerRadius = CornerRadius(radius))
+          if (drawRim && fastOuterStroke.alpha > 0f) {
+            drawRoundRect(fastOuterStroke, cornerRadius = CornerRadius(radius), style = Stroke(fastOuterStrokePx))
           }
           if (drawRim && fastEdge != null && (fastRimTop > 0.002f || fastRimBottom > 0.002f)) {
             drawRoundRect(fastEdge, cornerRadius = CornerRadius(radius), style = Stroke(fastHairlinePx))
