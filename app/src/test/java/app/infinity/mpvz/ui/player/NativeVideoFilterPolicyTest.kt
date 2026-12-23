@@ -203,5 +203,96 @@ class NativeVideoFilterPolicyTest {
       reinit.contains("clampRecoveryResumePositionMs"),
     )
     assertTrue(reinit.contains("sdrEffectsInitAttempted = true"))
+    assertTrue(reinit.contains("sdrEffectsInitAttemptedItemKey = mediaUri.toString()"))
+    assertTrue(reinit.contains("NativeVideoFilterPolicy.canRestartForFormatCallback("))
+  }
+
+  @Test
+  fun formatCallbackRestartRequiresMatchingCurrentItemToken() {
+    val active = NativePlaybackErrorToken(mediaItemEpoch = 7L, playbackGeneration = 2L)
+    val stale = NativePlaybackErrorToken(mediaItemEpoch = 6L, playbackGeneration = 2L)
+    val isCurrent: (NativePlaybackErrorToken) -> Boolean = { it == active }
+
+    assertTrue(
+      NativeVideoFilterPolicy.canRestartForFormatCallback(
+        eventToken = active,
+        currentItemToken = active,
+        requireEventToken = true,
+        isCurrentToken = isCurrent,
+      ),
+    )
+    assertFalse(
+      "Stale format callback from an earlier item must never restart the current item",
+      NativeVideoFilterPolicy.canRestartForFormatCallback(
+        eventToken = stale,
+        currentItemToken = active,
+        requireEventToken = true,
+        isCurrentToken = isCurrent,
+      ),
+    )
+    assertFalse(
+      "Format callback without a verified event token must not restart playback",
+      NativeVideoFilterPolicy.canRestartForFormatCallback(
+        eventToken = null,
+        currentItemToken = active,
+        requireEventToken = true,
+        isCurrentToken = isCurrent,
+      ),
+    )
+    assertTrue(
+      "Manual filter adjustment on the active item may restart without an AnalyticsListener event token",
+      NativeVideoFilterPolicy.canRestartForFormatCallback(
+        eventToken = null,
+        currentItemToken = active,
+        requireEventToken = false,
+        isCurrentToken = isCurrent,
+      ),
+    )
+    assertFalse(
+      "Superseded current item token must block restarts even on manual filter adjustments",
+      NativeVideoFilterPolicy.canRestartForFormatCallback(
+        eventToken = null,
+        currentItemToken = stale,
+        requireEventToken = false,
+        isCurrentToken = isCurrent,
+      ),
+    )
+  }
+
+  @Test
+  fun sdrEffectsRestartAllowanceIsScopedPerMediaItem() {
+    val itemA = "file:///storage/emulated/0/Movies/episode_01.mkv"
+    val itemB = "file:///storage/emulated/0/Movies/episode_02.mkv"
+
+    assertTrue(
+      NativeVideoFilterPolicy.canAttemptSdrEffectsInit(
+        attempted = false,
+        attemptedItemKey = null,
+        currentItemKey = itemA,
+      ),
+    )
+    assertFalse(
+      "Same item must not retry in an infinite loop after a failed SDR effects init",
+      NativeVideoFilterPolicy.canAttemptSdrEffectsInit(
+        attempted = true,
+        attemptedItemKey = itemA,
+        currentItemKey = itemA,
+      ),
+    )
+    assertTrue(
+      "A new item played in the same engine must get a fresh SDR effects init allowance",
+      NativeVideoFilterPolicy.canAttemptSdrEffectsInit(
+        attempted = true,
+        attemptedItemKey = itemA,
+        currentItemKey = itemB,
+      ),
+    )
+    assertFalse(
+      NativeVideoFilterPolicy.canAttemptSdrEffectsInit(
+        attempted = false,
+        attemptedItemKey = null,
+        currentItemKey = null,
+      ),
+    )
   }
 }
