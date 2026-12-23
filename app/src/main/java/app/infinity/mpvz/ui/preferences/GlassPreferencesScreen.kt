@@ -182,34 +182,34 @@ object GlassPreferencesScreen : Screen {
                 val colourEdge by preferences.colourEdge.collectAsState()
                 GlassCustomizationPreference(
                   title = stringResource(R.string.settings_appearance_frost_strength), summary = stringResource(R.string.settings_appearance_frost_strength_summary),
-                  value = GlassCustomizationPolicy.strength(frostStrength),
+                  value = GlassCustomizationPolicy.strength(glassDrags["frost"] ?: frostStrength),
                   enabled = liquidGlassSurfaces,
                   onValueChange = { glassDrags.remove("frost"); preferences.glassFrostStrength.set(it) },
                   onSliderValueChange = { glassDrags["frost"] = it },
                 )
                 GlassCustomizationPreference(
                   title = stringResource(R.string.settings_appearance_refraction_strength), summary = stringResource(R.string.settings_appearance_refraction_strength_summary),
-                  value = GlassCustomizationPolicy.strength(refractionStrength),
+                  value = GlassCustomizationPolicy.strength(glassDrags["refraction"] ?: refractionStrength),
                   enabled = lensSlidersEnabled,
                   onValueChange = { glassDrags.remove("refraction"); preferences.glassRefractionStrength.set(it) },
                   onSliderValueChange = { glassDrags["refraction"] = it },
                 )
                 GlassCustomizationPreference(
                   title = stringResource(R.string.settings_appearance_glass_depth), summary = stringResource(R.string.settings_appearance_glass_depth_summary),
-                  value = GlassCustomizationPolicy.strength(depthStrength),
+                  value = GlassCustomizationPolicy.strength(glassDrags["depth"] ?: depthStrength),
                   enabled = liquidGlassSurfaces,
                   onValueChange = { glassDrags.remove("depth"); preferences.glassDepthStrength.set(it) },
                   onSliderValueChange = { glassDrags["depth"] = it },
                 )
                 GlassCustomizationPreference(
                   title = stringResource(R.string.pref_glass_lens_refraction), summary = stringResource(R.string.pref_glass_lens_refraction_summary),
-                  value = lensRefraction, enabled = lensSlidersEnabled,
+                  value = glassDrags["lens_refraction"] ?: lensRefraction, enabled = lensSlidersEnabled,
                   onValueChange = { glassDrags.remove("lens_refraction"); preferences.lensRefraction.set(it) },
                   onSliderValueChange = { glassDrags["lens_refraction"] = it },
                 )
                 GlassCustomizationPreference(
                   title = stringResource(R.string.pref_glass_lens_depth), summary = stringResource(R.string.pref_glass_lens_depth_summary),
-                  value = lensDepth, enabled = lensSlidersEnabled,
+                  value = glassDrags["lens_depth"] ?: lensDepth, enabled = lensSlidersEnabled,
                   onValueChange = { glassDrags.remove("lens_depth"); preferences.lensDepth.set(it) },
                   onSliderValueChange = { glassDrags["lens_depth"] = it },
                 )
@@ -218,7 +218,7 @@ object GlassPreferencesScreen : Screen {
                   summary = { Text(stringResource(R.string.pref_glass_colour_edge_summary)) }, enabled = lensSlidersEnabled)
                 GlassCustomizationPreference(
                   title = stringResource(R.string.settings_appearance_glass_motion), summary = stringResource(R.string.settings_appearance_glass_motion_summary),
-                  value = GlassCustomizationPolicy.motion(motionIntensity), maximum = 1f,
+                  value = GlassCustomizationPolicy.motion(glassDrags["motion"] ?: motionIntensity), maximum = 1f,
                   enabled = liquidGlassSurfaces,
                   onValueChange = { glassDrags.remove("motion"); preferences.glassMotionIntensity.set(it) },
                   onSliderValueChange = { glassDrags["motion"] = it },
@@ -238,7 +238,7 @@ object GlassPreferencesScreen : Screen {
                   sliderValue = GlassSurfacePolicy.opacity(glassOpacity),
                   onSliderValueChange = { glassDrags["opacity"] = it },
                   title = { Text(stringResource(R.string.settings_appearance_surface_opacity)) },
-                  summary = { app.infinity.mpvz.ui.components.SliderValueSummary("${(GlassSurfacePolicy.opacity(glassOpacity) * 100).toInt()}%",
+                  summary = { app.infinity.mpvz.ui.components.SliderValueSummary("${(GlassSurfacePolicy.opacity(glassDrags["opacity"] ?: glassOpacity) * 100).toInt()}%",
                     "${(GlassSurfacePolicy.MinOpacity * 100).toInt()}%", "${(GlassSurfacePolicy.MaxOpacity * 100).toInt()}%", stringResource(R.string.pref_glass_opacity_summary)) },
                   valueRange = GlassSurfacePolicy.MinOpacity..GlassSurfacePolicy.MaxOpacity,
                   enabled = liquidGlassSurfaces,
@@ -249,7 +249,7 @@ object GlassPreferencesScreen : Screen {
                   sliderValue = GlassSurfacePolicy.highlight(glassHighlight),
                   onSliderValueChange = { glassDrags["highlight"] = it },
                   title = { Text(stringResource(R.string.settings_appearance_highlight_strength)) },
-                  summary = { app.infinity.mpvz.ui.components.SliderValueSummary("${(GlassSurfacePolicy.highlight(glassHighlight) * 100).toInt()}%",
+                  summary = { app.infinity.mpvz.ui.components.SliderValueSummary("${(GlassSurfacePolicy.highlight(glassDrags["highlight"] ?: glassHighlight) * 100).toInt()}%",
                     "${(GlassSurfacePolicy.MinHighlight * 100).toInt()}%", "${(GlassSurfacePolicy.MaxHighlight * 100).toInt()}%", stringResource(R.string.pref_glass_highlight_summary)) },
                   valueRange = GlassSurfacePolicy.MinHighlight..GlassSurfacePolicy.MaxHighlight,
                   enabled = liquidGlassSurfaces,

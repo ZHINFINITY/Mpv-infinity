@@ -1390,6 +1390,10 @@ private fun CleanFrostedGlassPreview(opacity: Float, highlight: Float, modifier:
             .coerceAtMost(size.height / 2f)
             .coerceAtMost(size.width / 2f)
           drawRoundRect(scrimColor.copy(alpha = scrimAlpha), cornerRadius = CornerRadius(radius))
+          val outerStroke = app.infinity.mpvz.ui.theme.CleanFrostedGlassPolicy.outerStrokeColor(darkTheme)
+          if (outerStroke.alpha > 0.001f) {
+            drawRoundRect(outerStroke, cornerRadius = CornerRadius(radius), style = Stroke(hairlineDp.dp.toPx()))
+          }
           if (rimTop > 0.002f || rimBottom > 0.002f) {
             drawRoundRect(
               Brush.linearGradient(listOf(
