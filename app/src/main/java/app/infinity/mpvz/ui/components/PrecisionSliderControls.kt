@@ -8,6 +8,7 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.Arrangement
@@ -41,10 +42,17 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextRange
@@ -64,26 +72,38 @@ import kotlin.math.roundToInt
 object PrecisionSliderPolicy {
   private const val EPS = 1e-4f
 
-  fun isPercentRange(range: ClosedFloatingPointRange<Float>, steps: Int): Boolean {
-    if (steps > 0) return false
+  fun isPercentRange(
+    range: ClosedFloatingPointRange<Float>,
+    steps: Int,
+    integerMode: Boolean? = null,
+  ): Boolean {
+    if (integerMode == true || steps > 0) return false
     return range.start >= 0f && range.endInclusive <= 2.01f && (range.endInclusive - range.start) <= 2.01f
   }
 
-  fun isIntegerRange(range: ClosedFloatingPointRange<Float>, steps: Int): Boolean {
+  fun isIntegerRange(
+    range: ClosedFloatingPointRange<Float>,
+    steps: Int,
+    integerMode: Boolean? = null,
+  ): Boolean {
+    if (integerMode != null) return integerMode
     val span = range.endInclusive - range.start
     if (span <= 0f) return true
     val wholeBounds = abs(range.start - range.start.roundToInt()) < EPS &&
       abs(range.endInclusive - range.endInclusive.roundToInt()) < EPS
-    if (steps > 0 && wholeBounds && abs(span - (steps + 1)) < 0.05f) return true
-    return wholeBounds && span >= 3f && !isPercentRange(range, steps)
+    return steps > 0 && wholeBounds && abs(span - (steps + 1)) < 0.05f
   }
 
-  fun defaultStep(range: ClosedFloatingPointRange<Float>, steps: Int): Float {
+  fun defaultStep(
+    range: ClosedFloatingPointRange<Float>,
+    steps: Int,
+    integerMode: Boolean? = null,
+  ): Float {
     val span = (range.endInclusive - range.start).coerceAtLeast(EPS)
     if (steps > 0) return span / (steps + 1)
-    if (isIntegerRange(range, steps)) return 1f
-    if (isPercentRange(range, steps)) return 0.01f
-    return if (span <= 5f) 0.1f else 1f
+    if (isIntegerRange(range, steps, integerMode)) return 1f
+    if (isPercentRange(range, steps, integerMode)) return 0.01f
+    return if (span <= 10f) 0.1f else 1f
   }
 
   fun stepBy(
@@ -93,42 +113,59 @@ object PrecisionSliderPolicy {
     stepSize: Float,
   ): Float {
     val safeStep = if (stepSize.isFinite() && stepSize > 0f) stepSize else 1f
-    val raw = current + deltaSteps * safeStep
-    val snapped = if (safeStep >= 1f) {
-      raw.roundToInt().toFloat()
-    } else {
-      val inv = (1f / safeStep).roundToInt().coerceAtLeast(1)
-      (raw * inv).roundToInt().toFloat() / inv
-    }
+    val stepIndex = ((current - range.start) / safeStep).roundToInt() + deltaSteps
+    val snapped = range.start + stepIndex * safeStep
     return snapped.coerceIn(range.start, range.endInclusive)
   }
 
-  fun format(value: Float, range: ClosedFloatingPointRange<Float>, steps: Int): String {
+  fun format(
+    value: Float,
+    range: ClosedFloatingPointRange<Float>,
+    steps: Int,
+    integerMode: Boolean? = null,
+  ): String {
     val clamped = value.coerceIn(range.start, range.endInclusive)
     return when {
-      isIntegerRange(range, steps) -> clamped.roundToInt().toString()
-      isPercentRange(range, steps) -> "${(clamped * 100f).roundToInt()}%"
-      else -> String.format(Locale.US, "%.1f", clamped)
-    }
-  }
-
-  fun editableText(value: Float, range: ClosedFloatingPointRange<Float>, steps: Int): String {
-    val clamped = value.coerceIn(range.start, range.endInclusive)
-    return when {
-      isIntegerRange(range, steps) -> clamped.roundToInt().toString()
-      isPercentRange(range, steps) -> (clamped * 100f).roundToInt().toString()
+      isIntegerRange(range, steps, integerMode) -> clamped.roundToInt().toString()
+      isPercentRange(range, steps, integerMode) -> "${(clamped * 100f).roundToInt()}%"
       else -> String.format(Locale.US, "%.2f", clamped).trimEnd('0').trimEnd('.')
     }
   }
 
-  fun rangeHint(range: ClosedFloatingPointRange<Float>, steps: Int): String =
-    "${format(range.start, range, steps)} – ${format(range.endInclusive, range, steps)}"
+  fun editableText(
+    value: Float,
+    range: ClosedFloatingPointRange<Float>,
+    steps: Int,
+    integerMode: Boolean? = null,
+  ): String {
+    val clamped = value.coerceIn(range.start, range.endInclusive)
+    return when {
+      isIntegerRange(range, steps, integerMode) -> clamped.roundToInt().toString()
+      isPercentRange(range, steps, integerMode) -> {
+        val pct = clamped * 100f
+        String.format(Locale.US, "%.1f", pct).trimEnd('0').trimEnd('.')
+      }
+      else -> String.format(Locale.US, "%.3f", clamped).trimEnd('0').trimEnd('.')
+    }
+  }
 
-  fun parse(raw: String, range: ClosedFloatingPointRange<Float>, steps: Int): Float? {
+  fun rangeHint(
+    range: ClosedFloatingPointRange<Float>,
+    steps: Int,
+    integerMode: Boolean? = null,
+  ): String =
+    "${format(range.start, range, steps, integerMode)} – ${format(range.endInclusive, range, steps, integerMode)}"
+
+  fun parse(
+    raw: String,
+    range: ClosedFloatingPointRange<Float>,
+    steps: Int,
+    integerMode: Boolean? = null,
+  ): Float? {
     val trimmed = raw.trim().removeSuffix("%").trim()
     val parsed = trimmed.toFloatOrNull() ?: return null
     if (!parsed.isFinite()) return null
-    val scaled = if (isPercentRange(range, steps) && (raw.contains('%') || parsed > range.endInclusive + EPS)) {
+    val scaled = if (isPercentRange(range, steps, integerMode)) {
       parsed / 100f
     } else {
       parsed
@@ -139,7 +176,8 @@ object PrecisionSliderPolicy {
 
 /**
  * Compact `< value >` precision control for sliders:
- * - Tap or press-and-hold `<` / `>` to decrement/increment by 1 step.
+ * - Tap or press-and-hold `<` / `>` to decrement/increment by 1 step (also accessible via
+ *   TalkBack click action and keyboard Enter/Space).
  * - Tap the center value pill to type an exact number clamped to [valueRange].
  */
 @Composable
@@ -150,11 +188,12 @@ fun PrecisionSliderValueControl(
   onValueCommit: (Float) -> Unit,
   modifier: Modifier = Modifier,
   steps: Int = 0,
-  stepSize: Float = PrecisionSliderPolicy.defaultStep(valueRange, steps),
+  integerMode: Boolean? = null,
+  stepSize: Float = PrecisionSliderPolicy.defaultStep(valueRange, steps, integerMode),
   enabled: Boolean = true,
   dialogTitle: String? = null,
-  editableValueText: String = PrecisionSliderPolicy.editableText(value, valueRange, steps),
-  parseInput: (String) -> Float? = { PrecisionSliderPolicy.parse(it, valueRange, steps) },
+  editableValueText: String = PrecisionSliderPolicy.editableText(value, valueRange, steps, integerMode),
+  parseInput: (String) -> Float? = { PrecisionSliderPolicy.parse(it, valueRange, steps, integerMode) },
 ) {
   val latestValue by rememberUpdatedState(value)
   val latestCommit by rememberUpdatedState(onValueCommit)
@@ -212,14 +251,17 @@ fun PrecisionSliderValueControl(
   }
 
   if (editOpen) {
+    val initialText = remember(editOpen) { editableValueText }
     var field by remember(editOpen) {
-      mutableStateOf(TextFieldValue(editableValueText, TextRange(0, editableValueText.length)))
+      mutableStateOf(TextFieldValue(initialText, TextRange(0, initialText.length)))
     }
     val focusRequester = remember { FocusRequester() }
     val commitText: () -> Unit = {
-      val parsed = parseInput(field.text)
-      if (parsed != null) {
-        onValueCommit(parsed.coerceIn(valueRange.start, valueRange.endInclusive))
+      if (field.text.trim() != initialText.trim()) {
+        val parsed = parseInput(field.text)
+        if (parsed != null) {
+          onValueCommit(parsed.coerceIn(valueRange.start, valueRange.endInclusive))
+        }
       }
       editOpen = false
     }
@@ -229,7 +271,7 @@ fun PrecisionSliderValueControl(
       text = {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
           Text(
-            text = "Range: ${PrecisionSliderPolicy.rangeHint(valueRange, steps)}",
+            text = "Range: ${PrecisionSliderPolicy.rangeHint(valueRange, steps, integerMode)}",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
           )
@@ -239,7 +281,7 @@ fun PrecisionSliderValueControl(
             singleLine = true,
             modifier = Modifier.fillMaxWidth().focusRequester(focusRequester),
             keyboardOptions = KeyboardOptions(
-              keyboardType = if (PrecisionSliderPolicy.isIntegerRange(valueRange, steps)) KeyboardType.Number else KeyboardType.Decimal,
+              keyboardType = if (PrecisionSliderPolicy.isIntegerRange(valueRange, steps, integerMode)) KeyboardType.Number else KeyboardType.Decimal,
               imeAction = ImeAction.Done,
             ),
             keyboardActions = KeyboardActions(onDone = { commitText() }),
@@ -269,9 +311,28 @@ private fun StepperButton(
   Box(
     modifier = Modifier
       .sizeIn(minWidth = 28.dp, minHeight = 30.dp)
+      .focusable(enabled = enabled)
+      .onKeyEvent { event ->
+        if (enabled && event.type == KeyEventType.KeyUp &&
+          (event.key == Key.Enter || event.key == Key.Spacebar || event.key == Key.DirectionCenter)
+        ) {
+          latestStep()
+          true
+        } else {
+          false
+        }
+      }
       .semantics {
         contentDescription = description
         role = Role.Button
+        if (enabled) {
+          onClick(label = description) {
+            latestStep()
+            true
+          }
+        } else {
+          disabled()
+        }
       }
       .pointerInput(Unit) {
         coroutineScope {
