@@ -11,8 +11,8 @@ import kotlin.math.roundToInt
 /**
  * Pure optical policy for the lightweight "Frosted (Fast)" Telegram-style glass mode.
  *
- * - Captures shared browser/popup scenes at [DownscaleFactor] (0.5x) and blurs the producer once
- *   on API 31+ (`RenderEffect.createBlurEffect`), cutting blur fill-rate by ~75% and avoiding
+ * - Captures shared browser/popup scenes at [DownscaleFactor] (0.25x) and blurs the producer once
+ *   on API 31+ (`RenderEffect.createBlurEffect`), cutting blur fill-rate by ~94% and avoiding
  *   per-pane `GraphicsLayer` recording or AGSL refraction shaders.
  * - Uses a calibrated obsidian dark scrim (`0.44f`) in dark mode and pure satin-porcelain white
  *   (`0.78f`) in light mode without milky vertical body gradients or neon bleed.
@@ -20,13 +20,13 @@ import kotlin.math.roundToInt
  *   in light mode so white glass stays defined even over pure-white backgrounds.
  */
 object CleanFrostedGlassPolicy {
-  /** Shared producer downscale factor (0.5x width and height = 0.25x pixel area). */
-  const val DownscaleFactor: Float = 0.5f
+  /** Shared producer downscale factor (0.25x width and height = 6.25% pixel area, ~94% fill-rate cut). */
+  const val DownscaleFactor: Float = 0.25f
 
-  /** Base blur radius in dp on the 0.5x downscaled layer (~20 dp visual equivalent at 1x). */
-  const val BaseBlurDp: Float = 10f
-  const val MinBlurDp: Float = 4f
-  const val MaxBlurDp: Float = 18f
+  /** Base blur radius in dp on the 0.25x downscaled layer (~20 dp visual equivalent at 1x). */
+  const val BaseBlurDp: Float = 5f
+  const val MinBlurDp: Float = 2f
+  const val MaxBlurDp: Float = 9f
 
   /** Crisp Telegram-style single hairline border width in dp. */
   const val DefaultHairlineWidthDp: Float = 0.75f

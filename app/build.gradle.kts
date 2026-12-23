@@ -255,6 +255,11 @@ kotlin {
 
 composeCompiler {
   includeSourceInformation = false
+  stabilityConfigurationFiles.add(layout.projectDirectory.file("compose-stability.conf"))
+  if (project.findProperty("composeCompilerReports")?.toString() == "true") {
+    reportsDestination = layout.buildDirectory.dir("compose_compiler")
+    metricsDestination = layout.buildDirectory.dir("compose_compiler")
+  }
 }
 
 room {

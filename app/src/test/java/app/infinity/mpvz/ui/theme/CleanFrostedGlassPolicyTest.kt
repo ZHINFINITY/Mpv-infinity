@@ -18,8 +18,8 @@ class CleanFrostedGlassPolicyTest {
     assertEquals(0, CleanFrostedGlassPolicy.scaledCaptureDimension(0))
     assertEquals(0, CleanFrostedGlassPolicy.scaledCaptureDimension(-10))
     assertEquals(1, CleanFrostedGlassPolicy.scaledCaptureDimension(1))
-    assertEquals(192, CleanFrostedGlassPolicy.scaledCaptureDimension(384))
-    assertEquals(540, CleanFrostedGlassPolicy.scaledCaptureDimension(1080))
+    assertEquals(96, CleanFrostedGlassPolicy.scaledCaptureDimension(384))
+    assertEquals(270, CleanFrostedGlassPolicy.scaledCaptureDimension(1080))
   }
 
   @Test

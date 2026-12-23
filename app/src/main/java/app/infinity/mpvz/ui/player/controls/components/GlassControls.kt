@@ -861,49 +861,44 @@ private fun Modifier.crystalSwitchTrack(
 ): Modifier = drawWithCache {
   val trackWidth = 52.dp.toPx()
   val trackHeight = 28.dp.toPx()
-  val strokePx = 0.85.dp.toPx()
+  val stroke = Stroke(0.85.dp.toPx())
   val p = progress.coerceIn(0f, 1f)
-  onDrawBehind {
-    val left = (size.width - trackWidth) / 2f
-    val top = (size.height - trackHeight) / 2f
-    val corner = CornerRadius(trackHeight / 2f, trackHeight / 2f)
-    val trackSize = androidx.compose.ui.geometry.Size(trackWidth, trackHeight)
-    val offColor = if (dark) {
-      Color.White.copy(alpha = if (enabled) 0.16f else 0.08f)
-    } else {
-      Color(0xFF0F172A).copy(alpha = if (enabled) 0.14f else 0.07f)
-    }
-    val onColor = accent.copy(alpha = if (enabled) 0.96f else 0.40f)
-    val fillColor = lerp(offColor, onColor, p)
-    drawRoundRect(color = fillColor, topLeft = Offset(left, top), size = trackSize, cornerRadius = corner)
-    if (p > 0.02f) {
-      drawRoundRect(
-        brush = Brush.verticalGradient(
-          listOf(Color.White.copy(alpha = (if (enabled) 0.24f else 0.08f) * p), Color.Transparent),
-          startY = top,
-          endY = top + trackHeight,
-        ),
-        topLeft = Offset(left, top),
-        size = trackSize,
-        cornerRadius = corner,
-      )
-    }
-    val topRimAlpha = if (dark) (0.22f + 0.14f * p) else (0.60f - 0.22f * p)
-    val rimBrush = Brush.verticalGradient(
-      listOf(
-        Color.White.copy(alpha = topRimAlpha),
-        if (dark) Color.White.copy(alpha = 0.08f) else Color(0xFF0F172A).copy(alpha = 0.12f),
-      ),
+  val left = (size.width - trackWidth) / 2f
+  val top = (size.height - trackHeight) / 2f
+  val topLeft = Offset(left, top)
+  val corner = CornerRadius(trackHeight / 2f, trackHeight / 2f)
+  val trackSize = androidx.compose.ui.geometry.Size(trackWidth, trackHeight)
+  val offColor = if (dark) {
+    Color.White.copy(alpha = if (enabled) 0.16f else 0.08f)
+  } else {
+    Color(0xFF0F172A).copy(alpha = if (enabled) 0.14f else 0.07f)
+  }
+  val onColor = accent.copy(alpha = if (enabled) 0.96f else 0.40f)
+  val fillColor = lerp(offColor, onColor, p)
+  val glossBrush = if (p > 0.02f) {
+    Brush.verticalGradient(
+      listOf(Color.White.copy(alpha = (if (enabled) 0.24f else 0.08f) * p), Color.Transparent),
       startY = top,
       endY = top + trackHeight,
     )
-    drawRoundRect(
-      brush = rimBrush,
-      topLeft = Offset(left, top),
-      size = trackSize,
-      cornerRadius = corner,
-      style = Stroke(strokePx),
-    )
+  } else {
+    null
+  }
+  val topRimAlpha = if (dark) (0.22f + 0.14f * p) else (0.60f - 0.22f * p)
+  val rimBrush = Brush.verticalGradient(
+    listOf(
+      Color.White.copy(alpha = topRimAlpha),
+      if (dark) Color.White.copy(alpha = 0.08f) else Color(0xFF0F172A).copy(alpha = 0.12f),
+    ),
+    startY = top,
+    endY = top + trackHeight,
+  )
+  onDrawBehind {
+    drawRoundRect(color = fillColor, topLeft = topLeft, size = trackSize, cornerRadius = corner)
+    if (glossBrush != null) {
+      drawRoundRect(brush = glossBrush, topLeft = topLeft, size = trackSize, cornerRadius = corner)
+    }
+    drawRoundRect(brush = rimBrush, topLeft = topLeft, size = trackSize, cornerRadius = corner, style = stroke)
   }
 }
 
@@ -1003,71 +998,65 @@ private fun Modifier.crystalSliderTrack(
   dark: Boolean,
   enabled: Boolean,
 ): Modifier = drawWithCache {
-  val strokePx = 0.75.dp.toPx()
+  val stroke = Stroke(0.75.dp.toPx())
+  val radius = size.height / 2f
+  val corner = CornerRadius(radius, radius)
+  val trackBg = if (dark) {
+    Color.White.copy(alpha = if (enabled) 0.15f else 0.08f)
+  } else {
+    Color(0xFF0F172A).copy(alpha = if (enabled) 0.11f else 0.06f)
+  }
+  val borderColor = if (dark) Color.White.copy(alpha = 0.14f) else Color(0xFF0F172A).copy(alpha = 0.09f)
+  val fillColor = accent.copy(alpha = if (enabled) 0.94f else 0.38f)
+  val glossBrush = Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.24f), Color.Transparent))
+  val fillWidth = size.width * fraction.coerceIn(0f, 1f)
+  val fillSize = if (fillWidth > 0f) {
+    androidx.compose.ui.geometry.Size(fillWidth.coerceAtLeast(size.height), size.height)
+  } else {
+    null
+  }
   onDrawBehind {
-    val radius = size.height / 2f
-    val corner = CornerRadius(radius, radius)
-    val trackBg = if (dark) {
-      Color.White.copy(alpha = if (enabled) 0.15f else 0.08f)
-    } else {
-      Color(0xFF0F172A).copy(alpha = if (enabled) 0.11f else 0.06f)
-    }
     drawRoundRect(color = trackBg, cornerRadius = corner)
-    val borderColor = if (dark) Color.White.copy(alpha = 0.14f) else Color(0xFF0F172A).copy(alpha = 0.09f)
-    drawRoundRect(color = borderColor, cornerRadius = corner, style = Stroke(strokePx))
-    val fillWidth = size.width * fraction.coerceIn(0f, 1f)
-    if (fillWidth > 0f) {
-      val fillSize = androidx.compose.ui.geometry.Size(fillWidth.coerceAtLeast(size.height), size.height)
-      drawRoundRect(
-        color = accent.copy(alpha = if (enabled) 0.94f else 0.38f),
-        size = fillSize,
-        cornerRadius = corner,
-      )
-      drawRoundRect(
-        brush = Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.24f), Color.Transparent)),
-        size = fillSize,
-        cornerRadius = corner,
-      )
+    drawRoundRect(color = borderColor, cornerRadius = corner, style = stroke)
+    if (fillSize != null) {
+      drawRoundRect(color = fillColor, size = fillSize, cornerRadius = corner)
+      drawRoundRect(brush = glossBrush, size = fillSize, cornerRadius = corner)
     }
   }
 }
 
 private fun Modifier.crystalLensThumb(lensMorph: Float, enabled: Boolean): Modifier = drawWithCache {
-  val shadowOffset = 1.5.dp.toPx()
-  val borderPx = (0.9f + 0.45f * lensMorph).dp.toPx()
-  onDrawBehind {
-    val radius = size.height / 2f
-    val corner = CornerRadius(radius, radius)
-    drawRoundRect(
-      color = Color.Black.copy(alpha = if (enabled) (0.22f - 0.08f * lensMorph) else 0.10f),
-      topLeft = Offset(0f, shadowOffset),
-      size = size,
-      cornerRadius = corner,
-    )
-    // Solid glossy white at rest; smoothly morphs into a clear crystal magnifying lens when pressed.
-    val fillAlpha = (if (enabled) 0.98f else 0.55f) * (1f - 0.66f * lensMorph)
-    drawRoundRect(color = Color.White.copy(alpha = fillAlpha), cornerRadius = corner)
-    if (lensMorph > 0.01f) {
-      drawRoundRect(
-        brush = Brush.verticalGradient(
-          listOf(
-            Color.White.copy(alpha = 0.55f * lensMorph),
-            Color.Transparent,
-            Color.White.copy(alpha = 0.25f * lensMorph),
-          ),
-        ),
-        cornerRadius = corner,
-      )
-    }
-    drawRoundRect(
-      brush = Brush.verticalGradient(
-        listOf(
-          Color.White.copy(alpha = 0.92f),
-          Color.White.copy(alpha = 0.35f + 0.35f * lensMorph),
-        ),
+  val shadowTopLeft = Offset(0f, 1.5.dp.toPx())
+  val borderStroke = Stroke((0.9f + 0.45f * lensMorph).dp.toPx())
+  val radius = size.height / 2f
+  val corner = CornerRadius(radius, radius)
+  val shadowColor = Color.Black.copy(alpha = if (enabled) (0.22f - 0.08f * lensMorph) else 0.10f)
+  val fillAlpha = (if (enabled) 0.98f else 0.55f) * (1f - 0.66f * lensMorph)
+  val fillColor = Color.White.copy(alpha = fillAlpha)
+  val lensSheen = if (lensMorph > 0.01f) {
+    Brush.verticalGradient(
+      listOf(
+        Color.White.copy(alpha = 0.55f * lensMorph),
+        Color.Transparent,
+        Color.White.copy(alpha = 0.25f * lensMorph),
       ),
-      cornerRadius = corner,
-      style = Stroke(borderPx),
     )
+  } else {
+    null
+  }
+  val borderBrush = Brush.verticalGradient(
+    listOf(
+      Color.White.copy(alpha = 0.92f),
+      Color.White.copy(alpha = 0.35f + 0.35f * lensMorph),
+    ),
+  )
+  onDrawBehind {
+    drawRoundRect(color = shadowColor, topLeft = shadowTopLeft, size = size, cornerRadius = corner)
+    // Solid glossy white at rest; smoothly morphs into a clear crystal magnifying lens when pressed.
+    drawRoundRect(color = fillColor, cornerRadius = corner)
+    if (lensSheen != null) {
+      drawRoundRect(brush = lensSheen, cornerRadius = corner)
+    }
+    drawRoundRect(brush = borderBrush, cornerRadius = corner, style = borderStroke)
   }
 }
