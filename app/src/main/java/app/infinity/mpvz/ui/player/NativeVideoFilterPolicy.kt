@@ -118,6 +118,39 @@ object NativeVideoFilterPolicy {
       !playerIsIdle
 
   /**
+   * Verifies that a format-driven or user-driven SDR effects restart targets the exact active
+   * playback item. When triggered from `onVideoInputFormatChanged` ([requireEventToken] = true),
+   * the callback's [eventToken] must be present, current, and identical to [currentItemToken] so
+   * a stale callback from an earlier item cannot restart a newly loaded item.
+   */
+  internal fun canRestartForFormatCallback(
+    eventToken: NativePlaybackErrorToken?,
+    currentItemToken: NativePlaybackErrorToken?,
+    requireEventToken: Boolean,
+    isCurrentToken: (NativePlaybackErrorToken) -> Boolean,
+  ): Boolean {
+    if (currentItemToken == null || !isCurrentToken(currentItemToken)) return false
+    if (requireEventToken && eventToken == null) return false
+    if (eventToken != null && eventToken != currentItemToken) return false
+    return true
+  }
+
+  /**
+   * Allows at most one SDR effects reinitialization attempt per distinct media item identity
+   * (such as its URI) so a failed initialization on one item cannot permanently consume the
+   * restart allowance for later items played in the same engine instance.
+   */
+  fun canAttemptSdrEffectsInit(
+    attempted: Boolean,
+    attemptedItemKey: String?,
+    currentItemKey: String?,
+  ): Boolean {
+    if (currentItemKey.isNullOrBlank()) return false
+    if (!attempted) return true
+    return attemptedItemKey != currentItemKey
+  }
+
+  /**
    * Builds the ordered list of Media3 [Effect]s for [config]. Returns an empty list for the
    * identity configuration so ExoPlayer bypasses the GL effect graph with zero overhead.
    */
