@@ -30,6 +30,12 @@ class CleanFrostedGlassPolicyTest {
     assertTrue(CleanFrostedGlassPolicy.sharedBlurDp(0.1f) >= CleanFrostedGlassPolicy.MinBlurDp)
     assertEquals(CleanFrostedGlassPolicy.MaxBlurDp, CleanFrostedGlassPolicy.sharedBlurDp(2f), 0.001f)
     assertEquals(CleanFrostedGlassPolicy.MaxBlurDp, CleanFrostedGlassPolicy.sharedBlurDp(99f), 0.001f)
+    assertEquals(
+      GlassSurfacePolicy.browserPopupFrostDp(0f) * CleanFrostedGlassPolicy.DownscaleFactor,
+      CleanFrostedGlassPolicy.sharedPopupBlurDp(0f),
+      0.001f,
+    )
+    assertTrue(CleanFrostedGlassPolicy.sharedPopupBlurDp(Float.NaN) >= CleanFrostedGlassPolicy.MinBlurDp)
   }
 
   @Test
