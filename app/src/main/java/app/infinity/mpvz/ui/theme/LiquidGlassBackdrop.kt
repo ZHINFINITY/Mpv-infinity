@@ -612,7 +612,36 @@ fun Modifier.liquidGlassPane(
             val lensAllowed = scene.refractionEnabled &&
               if (materialRole == GlassSurfacePolicy.MaterialRole.Regular) size.maxDimension <= 1024.dp.toPx()
               else size.minDimension <= 128.dp.toPx() && size.maxDimension <= 512.dp.toPx()
-            val mapped = if (frostedFast) false else RuntimeShaderSupport.bindGlassOpticsOrNull(
+            val mapped = if (frostedFast) {
+              if (lensAllowed && !reducedMotion && !highContrast &&
+                CleanFrostedGlassPolicy.fastRefractionEnabled(
+                  sdkInt = Build.VERSION.SDK_INT,
+                  deviceAllowsRefraction = scene.refractionEnabled && RuntimeShaderSupport.available(),
+                  refractionStrength = tuning.refraction,
+                  edgeBar = false,
+                )
+              ) {
+                RuntimeShaderSupport.bindFastPlayerRefractOrNull(
+                  sourceShader = sourceShader,
+                  paint = paint,
+                  paneWidth = size.width,
+                  paneHeight = size.height,
+                  originX = paneBounds.left,
+                  originY = paneBounds.top,
+                  sceneLeft = scene.boundsInWindow.left,
+                  sceneTop = scene.boundsInWindow.top,
+                  sceneWidth = scene.boundsInWindow.width,
+                  sceneHeight = scene.boundsInWindow.height,
+                  imageWidth = scene.image.width.toFloat(),
+                  imageHeight = scene.image.height.toFloat(),
+                  radius = radius,
+                  density = density,
+                  refractionStrength = tuning.refraction,
+                )
+              } else {
+                false
+              }
+            } else RuntimeShaderSupport.bindGlassOpticsOrNull(
               shader = shader,
               sourceShader = sourceShader,
               paint = paint,

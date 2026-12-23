@@ -36,6 +36,21 @@ object CleanFrostedGlassPolicy {
   const val EdgeFadeTopDp: Float = 56f
   const val EdgeFadeBottomDp: Float = 72f
 
+  /** Minimum Android API level for Telegram-style AGSL RuntimeShader edge refraction. */
+  const val FastRefractionMinSdk: Int = 33
+
+  /** Crown-glass refractive index for subtle circular-bevel edge bending without fisheye distortion. */
+  const val FastRefractionIor: Float = 1.48f
+
+  /** Baseline displacement intensity applied to the upscaled 0.25x blurred backdrop. */
+  const val FastRefractionBaseIntensity: Float = 0.65f
+
+  /** Circular-bevel refraction rim width in dp before min-dimension clamping. */
+  const val FastRefractionThicknessDp: Float = 10f
+
+  /** Maximum bevel width as a fraction of the pane's shorter side so small pills never invert. */
+  const val FastRefractionThicknessMaxRatio: Float = 0.22f
+
   /** Obsidian dark charcoal base tint for dark/AMOLED themes. */
   val DarkScrimBase: Color = Color(0xFF121318)
 
@@ -272,4 +287,104 @@ object CleanFrostedGlassPolicy {
       Brush.verticalGradient(listOf(clear, midLow, midHigh, opaque))
     }
   }
+
+  /**
+   * Computes the circular-bevel refraction rim width in pixels for fast glass panes:
+   * `min(10 dp, min(paneWidth, paneHeight) * 0.22)` with a safe `1 px` floor.
+   */
+  fun fastRefractionThicknessPx(paneWidth: Float, paneHeight: Float, density: Float): Float {
+    val safeDensity = if (density.isFinite() && density > 0f) density else 1f
+    val basePx = FastRefractionThicknessDp * safeDensity
+    if (!paneWidth.isFinite() || !paneHeight.isFinite() || paneWidth <= 0f || paneHeight <= 0f) {
+      return 1f
+    }
+    val maxAllowed = min(paneWidth, paneHeight) * FastRefractionThicknessMaxRatio
+    return min(basePx, maxAllowed).coerceAtLeast(1f)
+  }
+
+  /**
+   * Resolves bounded Snell edge-refraction displacement intensity from the user's refraction
+   * slider (`0f..2f`) and optional spring/drag motion (`0f..1f`). Returns `0f` when disabled.
+   */
+  fun fastRefractionIntensity(refractionStrength: Float, motion: Float = 0f): Float {
+    if (!refractionStrength.isFinite() || refractionStrength <= 0f) return 0f
+    val bounded = GlassCustomizationPolicy.strength(refractionStrength)
+    val safeMotion = if (motion.isFinite()) motion.coerceIn(0f, 1f) else 0f
+    return (FastRefractionBaseIntensity * bounded * (1f + 0.18f * safeMotion)).coerceIn(0f, 1.35f)
+  }
+
+  /**
+   * Gate for Android 13+ Telegram-style AGSL edge refraction in Frosted (Fast) mode.
+   * Edge-to-edge bars stay flat; older Android versions (API < 33) and thermal/low-RAM/zero-strength
+   * configurations cleanly fall back to the zero-shader downscaled satin blur path.
+   */
+  fun fastRefractionEnabled(
+    sdkInt: Int,
+    deviceAllowsRefraction: Boolean,
+    refractionStrength: Float,
+    edgeBar: Boolean,
+  ): Boolean =
+    sdkInt >= FastRefractionMinSdk &&
+      deviceAllowsRefraction &&
+      !edgeBar &&
+      fastRefractionIntensity(refractionStrength) > 0.001f
+
+  /**
+   * Clean-room AGSL RuntimeShader for Android 13+ Telegram-style Liquid Glass edge refraction.
+   * Runs as a single pass over the already-blurred upscaled 0.25x backdrop (no extra per-pane blur),
+   * early-outs in the flat interior so only bevel-edge pixels compute Snell's law refraction, and
+   * uses a single bilinear RGB tap with zero chromatic rainbow fringe.
+   */
+  internal const val TELEGRAM_FAST_REFRACT_SHADER: String = """
+uniform shader scene;
+uniform float2 pane;
+uniform float radius;
+uniform float thickness;
+uniform float ior;
+uniform float intensity;
+
+float roundedBoxSdf(float2 pos, float2 halfSize, float r) {
+  float2 q = abs(pos) - (halfSize - float2(r));
+  return length(max(q, float2(0.0))) + min(max(q.x, q.y), 0.0) - r;
+}
+
+float3 snellRefract(float3 incident, float3 normal, float eta) {
+  float cosI = dot(normal, incident);
+  float k = 1.0 - eta * eta * (1.0 - cosI * cosI);
+  if (k < 0.0) {
+    return incident - 2.0 * cosI * normal;
+  }
+  return eta * incident - (eta * cosI + sqrt(k)) * normal;
+}
+
+half4 main(float2 p) {
+  float2 halfSize = pane * 0.5;
+  float safeRadius = clamp(radius, 0.0, min(halfSize.x, halfSize.y));
+  float2 local = p - halfSize;
+  float sdRaw = roundedBoxSdf(local, halfSize, safeRadius);
+  float sd = min(sdRaw, 0.0);
+  float t = max(thickness, 1.0);
+
+  if (intensity <= 0.0001 || sd <= -t) {
+    return scene.eval(clamp(p, float2(0.5), max(pane - float2(0.5), float2(0.5))));
+  }
+
+  float2 grad = float2(
+    roundedBoxSdf(local + float2(1.0, 0.0), halfSize, safeRadius) - sdRaw,
+    roundedBoxSdf(local + float2(0.0, 1.0), halfSize, safeRadius) - sdRaw
+  );
+  float gradLen = length(grad);
+  float2 edgeDir = (gradLen > 0.0001) ? (grad / gradLen) : float2(0.0);
+
+  float nCos = clamp((t + sd) / t, 0.0, 1.0);
+  float nSin = sqrt(max(1.0 - nCos * nCos, 0.0));
+  float3 surfaceNormal = normalize(float3(edgeDir * nCos, max(nSin, 0.001)));
+
+  float3 ray = snellRefract(float3(0.0, 0.0, -1.0), surfaceNormal, 1.0 / max(ior, 1.0));
+  float domeHeight = sqrt(max(sd * (-2.0 * t - sd), 0.0));
+  float pathLen = (domeHeight + 8.0 * t) / max(-ray.z, 0.05);
+  float2 displaced = clamp(p + ray.xy * pathLen * intensity, float2(0.5), max(pane - float2(0.5), float2(0.5)));
+  return scene.eval(displaced);
+}
+"""
 }
