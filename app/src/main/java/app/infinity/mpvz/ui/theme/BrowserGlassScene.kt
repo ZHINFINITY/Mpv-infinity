@@ -91,13 +91,19 @@ private class BrowserScene(val layer: GraphicsLayer, val contentLens: Boolean = 
 private fun rememberSharedFrostedBlurEffect(
   enabled: Boolean,
   frostStrength: Float,
+  popupFloor: Boolean = false,
 ): androidx.compose.ui.graphics.RenderEffect? {
   val density = LocalDensity.current.density
-  return remember(enabled, frostStrength, density) {
+  return remember(enabled, frostStrength, popupFloor, density) {
     if (!enabled || Build.VERSION.SDK_INT < 31) {
       null
     } else {
-      val blurPx = CleanFrostedGlassPolicy.sharedBlurDp(frostStrength) * density
+      val blurDp = if (popupFloor) {
+        CleanFrostedGlassPolicy.sharedPopupBlurDp(frostStrength)
+      } else {
+        CleanFrostedGlassPolicy.sharedBlurDp(frostStrength)
+      }
+      val blurPx = blurDp * density
       if (blurPx > 0f) {
         runCatching {
           RenderEffect.createBlurEffect(blurPx, blurPx, Shader.TileMode.CLAMP).asComposeRenderEffect()
@@ -284,7 +290,7 @@ fun BrowserGlassPopupSceneHost(
   val canCapture = enabled && rootCapabilities.capture
   val popupTuning = LocalGlassCustomization.current
   val popupFrostedFast = popupTuning.frostedFast
-  val popupSharedBlur = rememberSharedFrostedBlurEffect(canCapture && popupFrostedFast, popupTuning.frost)
+  val popupSharedBlur = rememberSharedFrostedBlurEffect(canCapture && popupFrostedFast, popupTuning.frost, popupFloor = true)
   DisposableEffect(popupScene) { onDispose { popupScene.invalidate() } }
   CompositionLocalProvider(LocalBrowserPopupScene provides popupScene) {
     Box(
@@ -363,6 +369,7 @@ fun BrowserGlassRouteContentHost(
   val routeTuning = LocalGlassCustomization.current
   val routeFrostedFast = routeTuning.frostedFast
   val routeSharedBlur = rememberSharedFrostedBlurEffect(canCapture && routeFrostedFast, routeTuning.frost)
+  val routePopupSharedBlur = rememberSharedFrostedBlurEffect(canCapture && routeFrostedFast, routeTuning.frost, popupFloor = true)
   DisposableEffect(navContentScene, canCapture) {
     onDispose {
       navContentScene.invalidate()
@@ -406,7 +413,7 @@ fun BrowserGlassRouteContentHost(
                     val capW = CleanFrostedGlassPolicy.scaledCaptureDimension(size.width.toInt())
                     val capH = CleanFrostedGlassPolicy.scaledCaptureDimension(size.height.toInt())
                     popupScene.captureScale = downscale
-                    if (popupLayer.renderEffect !== routeSharedBlur) popupLayer.renderEffect = routeSharedBlur
+                    if (popupLayer.renderEffect !== routePopupSharedBlur) popupLayer.renderEffect = routePopupSharedBlur
                     popupLayer.record(size = IntSize(capW, capH)) {
                       scale(downscale, downscale, pivot = Offset.Zero) {
                         this@drawWithContent.drawContent()
