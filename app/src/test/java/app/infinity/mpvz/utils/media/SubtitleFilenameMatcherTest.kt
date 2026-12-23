@@ -27,4 +27,20 @@ class SubtitleFilenameMatcherTest {
     assertFalse(SubtitleFilenameMatcher.matches("episode-2.srt", "episode.mp4"))
     assertFalse(SubtitleFilenameMatcher.matches("episode.notes.srt", "episode.mp4"))
   }
+
+  @Test
+  fun matchesDifferentNamesWithSameSeasonAndEpisode() {
+    assertTrue(SubtitleFilenameMatcher.matches("Other.Name.S01E05.ar.srt", "Show.S01E05.1080p.mkv"))
+    assertTrue(SubtitleFilenameMatcher.matches("Show - 05.ar.srt", "Show - 05.mkv"))
+    assertFalse(SubtitleFilenameMatcher.matches("Other.Name.S01E06.ar.srt", "Show.S01E05.1080p.mkv"))
+    assertFalse(SubtitleFilenameMatcher.matches("Other.Name.S02E05.ar.srt", "Show.S01E05.1080p.mkv"))
+    assertFalse(SubtitleFilenameMatcher.matches("Other.Name.OVA.01.ar.srt", "Show.S01E01.1080p.mkv"))
+  }
+
+  @Test
+  fun extractsKnownLanguageSuffixFromDifferentName() {
+    assertTrue(SubtitleFilenameMatcher.languageSuffix("Other.Name.S01E05.ar.srt") == ".ar")
+    assertTrue(SubtitleFilenameMatcher.languageSuffix("Other.Name.S01E05.ar.forced.srt") == ".ar.forced")
+    assertTrue(SubtitleFilenameMatcher.languageSuffix("Other.Name.S01E05.srt") == "")
+  }
 }

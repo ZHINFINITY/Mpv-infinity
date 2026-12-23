@@ -6,14 +6,46 @@
  */
 package app.infinity.mpvz.utils.media
 
-/** Matches a subtitle sidecar to its video while allowing language/format suffixes. */
+/**
+ * Matches a subtitle sidecar to its video. An exact base name with a language/format suffix wins.
+ * Different names are matched only when both files describe the same season and episode (or the
+ * same special marker).
+ */
 object SubtitleFilenameMatcher {
   private val languageSuffix = Regex(
     "^[a-z]{2,3}(?:[-_][a-z]{2,4})?(?:[._-](?:forced|default|sdh|cc|hi))?$",
   )
   private val namedLanguages = setOf("greek")
+  private val knownLanguages = setOf(
+    "ar", "ara", "arabic", "en", "eng", "english", "fr", "fre", "fra", "french", "es", "spa",
+    "spanish", "de", "ger", "deu", "german", "it", "ita", "italian", "ru", "rus", "russian",
+    "tr", "tur", "turkish", "fa", "per", "fas", "persian", "farsi", "ur", "urd", "urdu",
+    "hi", "hin", "hindi", "ja", "jpn", "jp", "japanese", "ko", "kor", "korean", "zh", "chi",
+    "zho", "chinese", "pt", "por", "portuguese", "nl", "dut", "nld", "dutch", "pl", "pol",
+    "polish", "el", "gre", "ell", "greek", "he", "heb", "hebrew", "hu", "hun", "hungarian",
+    "cs", "cze", "ces", "czech", "ro", "rum", "ron", "romanian", "uk", "ukr", "ukrainian",
+    "vi", "vie", "vietnamese", "th", "tha", "thai", "id", "ind", "indonesian", "ms", "may",
+    "msa", "malay", "sv", "swe", "swedish", "no", "nor", "norwegian", "da", "dan", "danish",
+    "fi", "fin", "finnish", "bg", "bul", "bulgarian", "hr", "hrv", "croatian", "sr", "srp",
+    "serbian", "sk", "slk", "slovak", "sl", "slv", "slovenian", "ku", "kur", "ckb", "kurdish",
+    "sw", "swa", "swahili", "tl", "tgl", "filipino", "bn", "ben", "bengali", "ta", "tam",
+    "tamil", "te", "tel", "telugu", "ml", "mal", "malayalam", "mr", "mar", "marathi",
+    "gu", "guj", "gujarati", "pa", "pan", "punjabi", "kn", "kan", "kannada",
+  )
+  private val trailingFlagRegex =
+    Regex("(?i)[._-](?:forced|default|sdh|cc|hi)$")
+  private val trailingLanguageRegex =
+    Regex("(?i)[._-]([a-z]{2,3}(?:[-_][a-z]{2,4})?)$")
 
   fun matches(subtitleFileName: String, videoFileName: String): Boolean {
+    if (matchesStrict(subtitleFileName, videoFileName)) return true
+    val videoTag = EpisodeFilenameParser.parse(videoFileName)
+    val subtitleTag = EpisodeFilenameParser.parse(subtitleFileName)
+    return EpisodeFilenameParser.compatible(videoTag, subtitleTag)
+  }
+
+  /** Matches only when the subtitle shares the video base name plus a language/format suffix. */
+  fun matchesStrict(subtitleFileName: String, videoFileName: String): Boolean {
     val subtitleBase = subtitleFileName.substringBeforeLast('.', subtitleFileName).trim().lowercase()
     val videoBase = videoFileName.substringBeforeLast('.', videoFileName).trim().lowercase()
     if (subtitleBase.isBlank() || videoBase.isBlank()) return false
@@ -25,5 +57,35 @@ object SubtitleFilenameMatcher {
         subtitleBase.takeIf { it.startsWith(prefix) }?.removePrefix(prefix)
       } ?: return false
     return suffix in namedLanguages || languageSuffix.matches(suffix)
+  }
+
+  /** Returns the language/format suffix after the video base, including its leading separator. */
+  fun strictSuffix(subtitleFileName: String, videoFileName: String): String? {
+    val subtitleBase = subtitleFileName.substringBeforeLast('.', subtitleFileName).trim()
+    val videoBase = videoFileName.substringBeforeLast('.', videoFileName).trim()
+    if (!subtitleBase.startsWith(videoBase, ignoreCase = true)) return null
+    return subtitleBase.substring(videoBase.length)
+  }
+
+  /**
+   * Extracts a trailing language tag (and optional flags such as forced/sdh) from a subtitle
+   * name that does not share the video base name. Returns "" when no known tag is present.
+   */
+  fun languageSuffix(subtitleFileName: String): String {
+    val base = subtitleFileName.substringBeforeLast('.', subtitleFileName).trim()
+    var cut = base.length
+    while (true) {
+      val flag = trailingFlagRegex.find(base.substring(0, cut)) ?: break
+      cut = flag.range.first
+    }
+    trailingLanguageRegex.find(base.substring(0, cut))?.let { match ->
+      val token = match.groupValues[1].lowercase()
+      val primary = token.substringBefore('-').substringBefore('_')
+      if (token in knownLanguages || primary in knownLanguages) {
+        cut = match.range.first
+      }
+    }
+    if (cut >= base.length) return ""
+    return base.substring(cut)
   }
 }

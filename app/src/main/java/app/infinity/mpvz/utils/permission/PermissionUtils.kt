@@ -627,6 +627,21 @@ object PermissionUtils {
             }
           }
 
+          val currentFile = File(video.path)
+          val targetFile = currentFile.parentFile?.let { File(it, newDisplayName) }
+          if (newDisplayName == video.displayName) {
+            return@withContext Result.success(Unit)
+          }
+          if (
+            targetFile != null &&
+              targetFile.exists() &&
+              targetFile.absolutePath != currentFile.absolutePath
+          ) {
+            return@withContext Result.failure(
+              FileAlreadyExistsException(targetFile, null, "Target file already exists"),
+            )
+          }
+
           val values =
             ContentValues().apply {
               put(MediaStore.MediaColumns.DISPLAY_NAME, newDisplayName)

@@ -7,20 +7,29 @@
 
 package app.infinity.mpvz.ui.browser.dialogs
 
+import app.infinity.mpvz.utils.media.EpisodeFilenameParser
+import app.infinity.mpvz.utils.media.EpisodeTag
+import app.infinity.mpvz.utils.media.SpecialKind
 import app.infinity.mpvz.utils.media.SubtitleFilenameMatcher
 import java.util.Locale
 
 /**
- * Pure planning logic for folder-wide batch rename:
- * numbers videos in natural order (`01 - Base.mkv`), pairs sidecar subtitles with their videos and
- * gives them the same number and base name while keeping their language suffix, and resolves
- * target-name collisions against existing files.
+ * Pure planning logic for folder-wide batch rename. It reads the real season and episode numbers
+ * from file names (or falls back to natural order), pairs sidecar subtitles by exact name first and
+ * by a unique season/episode match second, keeps language suffixes, and resolves collisions
+ * against existing files without ever overwriting them.
  */
 object BatchRenamePolicy {
   const val PLACEHOLDER_BASE = "[New Base Name]"
   private const val MAX_STEM_ATTEMPTS = 10_000
 
   enum class Kind { VIDEO, SUBTITLE }
+
+  enum class NameFormat(val label: String) {
+    EP_SEASON_BASE("01 - S3-Base"),
+    BASE_SXE("Base - S03E01"),
+    NUMBER_BASE("01 - Base"),
+  }
 
   data class SourceFile(
     val key: String,
@@ -37,6 +46,9 @@ object BatchRenamePolicy {
     val directory: String,
     val pairedVideoKey: String? = null,
     val conflict: String? = null,
+    val season: Int? = null,
+    val episode: Int? = null,
+    val special: SpecialKind? = null,
   ) {
     val needsRename: Boolean
       get() = conflict == null && originalName != newName
@@ -75,12 +87,35 @@ object BatchRenamePolicy {
     return null
   }
 
+  /** Builds a default base name from the selected file names, then from the folder name. */
+  fun suggestBaseName(videos: List<SourceFile>): String {
+    if (videos.isEmpty()) return ""
+    val titles = videos.map { cleanTitleForBase(it.fileName) }.filter { it.isNotBlank() }
+    val common = commonWordPrefix(titles)
+    val fileCandidate = sanitizeBase(common)
+    if (fileCandidate.length >= 2 && fileCandidate.any { it.isLetter() }) return fileCandidate
+
+    val first = videos.first().directory.trimEnd('/', '\\')
+    var folder = first.substringAfterLast('/').substringAfterLast('\\')
+    var folderCandidate = sanitizeBase(cleanTitleForBase(folder))
+    if (folderCandidate.isEmpty()) {
+      val parent = first.substringBeforeLast('/', "").substringBeforeLast('\\', "")
+      folder = parent.substringAfterLast('/').substringAfterLast('\\')
+      folderCandidate = sanitizeBase(cleanTitleForBase(folder))
+    }
+    if (folderCandidate.length >= 2 && folderCandidate.any { it.isLetter() }) return folderCandidate
+    return ""
+  }
+
   fun buildPlan(
     videos: List<SourceFile>,
     subtitles: List<SourceFile>,
     baseName: String,
     existingNamesByDirectory: Map<String, Set<String>> = emptyMap(),
     siblingVideoNamesByDirectory: Map<String, Set<String>> = emptyMap(),
+    manualSeason: Int? = null,
+    episodeOffset: Int = 0,
+    format: NameFormat = NameFormat.EP_SEASON_BASE,
   ): Plan {
     if (videos.isEmpty()) return Plan(emptyList(), emptyList())
 
@@ -92,8 +127,6 @@ object BatchRenamePolicy {
           if (cmp != 0) cmp else a.key.compareTo(b.key)
         },
       )
-    val width = maxOf(2, sortedVideos.size.toString().length)
-
     val reservedByDir = mutableMapOf<String, MutableSet<String>>()
     fun reserved(directory: String): MutableSet<String> =
       reservedByDir.getOrPut(directory) { mutableSetOf() }
@@ -103,6 +136,65 @@ object BatchRenamePolicy {
     (videos + subtitles).forEach { reserved(it.directory).add(it.fileName.lowercase(Locale.ROOT)) }
 
     val conflicts = mutableListOf<Conflict>()
+
+    fun folderSeasonOf(directory: String): Int? {
+      var name = directory.trimEnd('/', '\\').substringAfterLast('/').substringAfterLast('\\')
+      var season = EpisodeFilenameParser.parseSeason(name)
+      if (season == null) {
+        val parent = directory.substringBeforeLast('/', "").substringBeforeLast('\\', "")
+        name = parent.trimEnd('/', '\\').substringAfterLast('/').substringAfterLast('\\')
+        season = EpisodeFilenameParser.parseSeason(name)
+      }
+      return season
+    }
+
+    val parsedTags = mutableMapOf<String, EpisodeTag>()
+    sortedVideos.forEach { video ->
+      val fileTag = EpisodeFilenameParser.parse(video.fileName)
+      val season = fileTag.season ?: folderSeasonOf(video.directory)
+      parsedTags[video.key] = fileTag.copy(season = season)
+    }
+
+    // Specials are numbered separately from normal episodes.
+    val maxSpecialByKind = mutableMapOf<SpecialKind, Int>()
+    parsedTags.values.forEach { tag ->
+      val kind = tag.special
+      val episode = tag.episode
+      if (kind != null && episode != null) {
+        maxSpecialByKind[kind] = maxOf(maxSpecialByKind[kind] ?: 0, episode)
+      }
+    }
+    val specialNumbers = mutableMapOf<String, Int>()
+    val normalNumbers = mutableMapOf<String, Int>()
+    sortedVideos.forEachIndexed { index, video ->
+      val tag = parsedTags.getValue(video.key)
+      val kind = tag.special
+      if (kind != null) {
+        val existing = tag.episode
+        if (existing != null) {
+          specialNumbers[video.key] = existing
+        } else {
+          val next = (maxSpecialByKind[kind] ?: 0) + 1
+          maxSpecialByKind[kind] = next
+          specialNumbers[video.key] = next
+        }
+      } else {
+        val raw =
+          if (tag.episode != null && tag.episode > 0) {
+            tag.episode + episodeOffset
+          } else {
+            index + 1 + episodeOffset
+          }
+        normalNumbers[video.key] = raw.coerceAtLeast(0)
+      }
+    }
+    val numberWidth =
+      maxOf(2, normalNumbers.values.maxOrNull()?.toString()?.length ?: 2)
+
+    fun parsedFor(fileName: String, directory: String): EpisodeTag {
+      val tag = EpisodeFilenameParser.parse(fileName)
+      return if (tag.season == null) tag.copy(season = folderSeasonOf(directory)) else tag
+    }
 
     // Pair each subtitle sidecar with the most specific matching video in the same folder.
     val subtitlesByVideoKey = mutableMapOf<String, MutableList<Pair<SourceFile, String>>>()
@@ -115,13 +207,26 @@ object BatchRenamePolicy {
         },
       )
       .forEach { subtitle ->
-        val externalVideos =
-          siblingVideoNamesByDirectory[subtitle.directory].orEmpty()
-            .filter { sibling ->
+        val subtitleTag = parsedFor(subtitle.fileName, subtitle.directory)
+        val siblingNames = siblingVideoNamesByDirectory[subtitle.directory].orEmpty()
+        val externalStrict =
+          siblingNames.filter { sibling ->
+            sortedVideos.none { it.fileName.equals(sibling, ignoreCase = true) } &&
+              SubtitleFilenameMatcher.matchesStrict(subtitle.fileName, sibling)
+          }
+        val externalEpisode =
+          if (subtitleTag.episode != null || subtitleTag.special != null) {
+            siblingNames.filter { sibling ->
               sortedVideos.none { it.fileName.equals(sibling, ignoreCase = true) } &&
-                SubtitleFilenameMatcher.matches(subtitle.fileName, sibling)
+                EpisodeFilenameParser.compatible(
+                  parsedFor(sibling, subtitle.directory),
+                  subtitleTag,
+                )
             }
-            .sortedWith { a, b -> naturalCompare(a, b) }
+          } else {
+            emptyList()
+          }
+        val externalVideos = (externalStrict + externalEpisode).distinct()
         if (externalVideos.isNotEmpty()) {
           conflicts.add(
             Conflict(
@@ -135,59 +240,108 @@ object BatchRenamePolicy {
           )
           return@forEach
         }
-        val matches =
+
+        val strictMatches =
           sortedVideos.filter { video ->
             video.directory == subtitle.directory &&
-              SubtitleFilenameMatcher.matches(subtitle.fileName, video.fileName)
+              SubtitleFilenameMatcher.matchesStrict(subtitle.fileName, video.fileName)
           }
-        val video =
-          matches.maxWithOrNull(
-            Comparator { a, b ->
-              val lengthCmp =
-                baseNameOf(a.fileName).trim().length.compareTo(baseNameOf(b.fileName).trim().length)
-              if (lengthCmp != 0) lengthCmp else naturalCompare(b.fileName, a.fileName)
-            },
-          ) ?: return@forEach
-        val videoBase = baseNameOf(video.fileName).trim()
-        val subtitleBase = baseNameOf(subtitle.fileName).trim()
-        val suffix =
-          if (subtitleBase.startsWith(videoBase, ignoreCase = true)) {
-            subtitleBase.substring(videoBase.length)
-          } else {
-            ""
+        if (strictMatches.isNotEmpty()) {
+          val video =
+            strictMatches.maxWithOrNull(
+              Comparator { a, b ->
+                val lengthCmp =
+                  baseNameOf(a.fileName).trim().length.compareTo(baseNameOf(b.fileName).trim().length)
+                if (lengthCmp != 0) lengthCmp else naturalCompare(b.fileName, a.fileName)
+              },
+            ) ?: return@forEach
+          val suffix =
+            SubtitleFilenameMatcher.strictSuffix(subtitle.fileName, video.fileName) ?: ""
+          subtitlesByVideoKey.getOrPut(video.key) { mutableListOf() }.add(subtitle to suffix)
+          return@forEach
+        }
+
+        if (subtitleTag.episode == null && subtitleTag.special == null) return@forEach
+        val episodeMatches =
+          sortedVideos.filter { video ->
+            video.directory == subtitle.directory &&
+              EpisodeFilenameParser.compatible(
+                parsedTags.getValue(video.key),
+                subtitleTag,
+              )
           }
-        subtitlesByVideoKey.getOrPut(video.key) { mutableListOf() }.add(subtitle to suffix)
+        when {
+          episodeMatches.size == 1 -> {
+            val video = episodeMatches.single()
+            val suffix = SubtitleFilenameMatcher.languageSuffix(subtitle.fileName)
+            subtitlesByVideoKey.getOrPut(video.key) { mutableListOf() }.add(subtitle to suffix)
+          }
+          episodeMatches.size > 1 -> {
+            conflicts.add(
+              Conflict(
+                key = subtitle.key,
+                originalName = subtitle.fileName,
+                directory = subtitle.directory,
+                message =
+                  "Left ${subtitle.fileName} unchanged: it matches more than one video " +
+                    "(${episodeMatches.joinToString(", ") { it.fileName }})",
+              ),
+            )
+          }
+        }
       }
 
     val videoRows = mutableListOf<Row>()
     val subtitleRows = mutableListOf<Row>()
 
-    sortedVideos.forEachIndexed { index, video ->
-      val number = index + 1
-      val numberedStem = "${pad(number, width)} - $base"
-      val videoExt = extension(video.fileName)
-      // Distinct suffix+extension pairs keep every target in the group unique for any stem.
-      // Ambiguous sidecars whose normalized target duplicates another (or the video itself) are
-      // excluded instead of retrying the shared stem endlessly.
-      val seenTargetSuffixes = mutableSetOf(extensionPart(videoExt).lowercase(Locale.ROOT))
-      val matchedSubtitles =
-        subtitlesByVideoKey[video.key].orEmpty().filter { (subtitle, suffix) ->
-          val normalized =
-            (suffix + extensionPart(extension(subtitle.fileName))).lowercase(Locale.ROOT)
-          normalized.isNotEmpty() && seenTargetSuffixes.add(normalized)
+    sortedVideos.forEach { video ->
+      val tag = parsedTags.getValue(video.key)
+      val special = tag.special
+      val number =
+        if (special != null) specialNumbers.getValue(video.key)
+        else normalNumbers.getValue(video.key)
+      val season =
+        when {
+          manualSeason != null -> if (manualSeason <= 0) null else manualSeason
+          else -> tag.season
         }
+      val stem = buildStem(base, number, numberWidth, season, special, format)
+      val videoExt = extension(video.fileName)
+
+      // Distinct suffix+extension pairs keep every target in the group unique for any stem.
+      val seenTargetSuffixes = mutableSetOf(extensionPart(videoExt).lowercase(Locale.ROOT))
+      val matchedSubtitles = mutableListOf<Pair<SourceFile, String>>()
+      subtitlesByVideoKey[video.key].orEmpty().forEach { (subtitle, suffix) ->
+        val normalized =
+          (suffix + extensionPart(extension(subtitle.fileName))).lowercase(Locale.ROOT)
+        if (normalized.isEmpty() || !seenTargetSuffixes.add(normalized)) {
+          conflicts.add(
+            Conflict(
+              key = subtitle.key,
+              originalName = subtitle.fileName,
+              directory = subtitle.directory,
+              message =
+                "Left ${subtitle.fileName} unchanged: another subtitle for ${video.fileName} " +
+                  "would get the same new name",
+            ),
+          )
+        } else {
+          matchedSubtitles.add(subtitle to suffix)
+        }
+      }
+
       val originals = listOf(video.fileName) + matchedSubtitles.map { it.first.fileName }
       val dirReserved = reserved(video.directory)
 
-      var stem = numberedStem
+      var stemToUse = stem
       var counter = 1
       var allocated = false
       while (counter <= MAX_STEM_ATTEMPTS) {
-        stem = if (counter == 1) numberedStem else "$numberedStem ($counter)"
+        stemToUse = if (counter == 1) stem else "$stem ($counter)"
         val candidates =
-          listOf(stem + extensionPart(videoExt)) +
+          listOf(stemToUse + extensionPart(videoExt)) +
             matchedSubtitles.map { (subtitle, suffix) ->
-              stem + suffix + extensionPart(extension(subtitle.fileName))
+              stemToUse + suffix + extensionPart(extension(subtitle.fileName))
             }
         val lowerKeys = candidates.map { it.lowercase(Locale.ROOT) }
         val hasDuplicates = lowerKeys.size != lowerKeys.toSet().size
@@ -224,12 +378,15 @@ object BatchRenamePolicy {
             number = number,
             directory = video.directory,
             conflict = message,
+            season = season,
+            episode = tag.episode ?: if (special == null) number else null,
+            special = special,
           ),
         )
-        return@forEachIndexed
+        return@forEach
       }
 
-      val videoNewName = stem + extensionPart(videoExt)
+      val videoNewName = stemToUse + extensionPart(videoExt)
       videoRows.add(
         Row(
           key = video.key,
@@ -238,6 +395,9 @@ object BatchRenamePolicy {
           newName = videoNewName,
           number = number,
           directory = video.directory,
+          season = season,
+          episode = tag.episode ?: if (special == null) number else null,
+          special = special,
         ),
       )
       matchedSubtitles.forEach { (subtitle, suffix) ->
@@ -246,10 +406,13 @@ object BatchRenamePolicy {
             key = subtitle.key,
             kind = Kind.SUBTITLE,
             originalName = subtitle.fileName,
-            newName = stem + suffix + extensionPart(extension(subtitle.fileName)),
+            newName = stemToUse + suffix + extensionPart(extension(subtitle.fileName)),
             number = number,
             directory = subtitle.directory,
             pairedVideoKey = video.key,
+            season = season,
+            episode = tag.episode ?: if (special == null) number else null,
+            special = special,
           ),
         )
       }
@@ -273,6 +436,85 @@ object BatchRenamePolicy {
 
     return Plan(videoRows, subtitleRows, conflicts)
   }
+
+  private fun buildStem(
+    base: String,
+    number: Int,
+    width: Int,
+    season: Int?,
+    special: SpecialKind?,
+    format: NameFormat,
+  ): String {
+    val episodeToken =
+      if (special != null) "${special.label} ${pad(number, maxOf(2, number.toString().length))}"
+      else pad(number, width)
+    return when (format) {
+      NameFormat.EP_SEASON_BASE -> {
+        val seasonPrefix = if (season != null) "S$season-" else ""
+        "$episodeToken - $seasonPrefix$base"
+      }
+      NameFormat.BASE_SXE -> {
+        if (special != null) {
+          val seasonPrefix = if (season != null) "S${pad(season, 2)} " else ""
+          "$base - $seasonPrefix$episodeToken"
+        } else {
+          val marker =
+            if (season != null) "S${pad(season, 2)}E${pad(number, width)}"
+            else "E${pad(number, width)}"
+          "$base - $marker"
+        }
+      }
+      NameFormat.NUMBER_BASE -> "$episodeToken - $base"
+    }
+  }
+
+  private fun cleanTitleForBase(fileName: String): String {
+    var text = fileName.substringBeforeLast('.', fileName)
+    text = text.replace(Regex("""\[[^\]]*]|\([^)]*\)|\{[^}]*}"""), " ")
+    text = text.replace(Regex("""(?i)(?<![A-Za-z0-9])S\d{1,2}[\s._-]*E\d{1,3}(?!\d)"""), " ")
+    text = text.replace(Regex("""(?i)(?<![A-Za-z0-9])Season[\s._-]*\d{1,2}(?!\d)"""), " ")
+    text = text.replace(Regex("""(?i)(?<![A-Za-z0-9])\d{1,2}(?:st|nd|rd|th)[\s._-]*Season(?!\w)"""), " ")
+    text = text.replace(Regex("""(?i)(?<![A-Za-z0-9])\d{1,2}x\d{1,3}(?!\d)"""), " ")
+    text = text.replace(Regex("""(?i)(?<![A-Za-z0-9])S\d{1,2}(?!\d)"""), " ")
+    text = text.replace(Regex("""(?i)(?<![A-Za-z0-9])(?:Episode|Ep|E)[\s._-]*\d{1,3}(?!\d)"""), " ")
+    text = text.replace(Regex("""(?i)(?<![A-Za-z0-9])(?:NCOP|NCED|OVA|OAD|SPECIAL|SP)(?![A-Za-z]).*$"""), " ")
+    text = text.replace(Regex("""(?i)\s+[-–—]\s*\d{1,4}.*$"""), " ")
+    text = text.replace(Regex("""(?i)(?:ال)?موسم\s*(?:ال)?[0-9٠-٩]+"""), " ")
+    text =
+      text.replace(
+        Regex(
+          """(?i)(?<![A-Za-z0-9])(?:2160p|1080p|1080i|720p|576p|480p|4k|uhd|hdr10\+?|hdr|dolby\s*vision|dovi|x264|x265|h\.?264|h\.?265|hevc|avc|10\s*bit|8\s*bit|web[-.\s]?dl|webrip|bluray|blu[-.\s]?ray|bdrip|brrip|dvdrip|hdtv|remux|aac\d?(?:\.\d)?|eac3|ac3|ddp?\d?(?:\.\d)?|dts(?:[-.\s]?hd)?|flac|opus|atmos|truehd|v\d+)(?!\w)""",
+        ),
+        " ",
+      )
+    text = text.replace(Regex("""[._]+"""), " ")
+    text = text.replace(Regex("""\s+"""), " ").trim(' ', '-', '–', '—', '.', ',')
+    return text
+  }
+
+  private fun commonWordPrefix(titles: List<String>): String {
+    if (titles.isEmpty()) return ""
+    val first = titles.first().split(Regex("""\s+""")).filter { it.isNotBlank() }
+    if (first.isEmpty()) return ""
+    var count = first.size
+    titles.drop(1).forEach { title ->
+      val words = title.split(Regex("""\s+""")).filter { it.isNotBlank() }
+      var shared = 0
+      while (shared < count && shared < words.size &&
+        first[shared].equals(words[shared], ignoreCase = true)
+      ) {
+        shared++
+      }
+      count = shared
+    }
+    return first.take(count).joinToString(" ")
+  }
+
+  private fun sanitizeBase(text: String): String =
+    text
+      .replace(Regex("""[./\\:*?"<>|]"""), " ")
+      .replace(Regex("""\s+"""), " ")
+      .trim(' ', '-', '–', '—', '.', ',')
 
   private fun baseNameOf(fileName: String): String = fileName.substringBeforeLast('.', fileName)
 

@@ -32,10 +32,10 @@ class BatchRenamePolicyTest {
         subtitles = emptyList(),
         baseName = "Show",
       )
-    assertEquals(listOf("01 - Show.mkv", "02 - Show.mkv", "03 - Show.mkv"), plan.videos.map { it.newName })
+    assertEquals(listOf("01 - Show.mkv", "02 - Show.mkv", "10 - Show.mkv"), plan.videos.map { it.newName })
     assertEquals("video_ep01_1080p.mkv", plan.videos[0].originalName)
     assertEquals(1, plan.videos[0].number)
-    assertEquals(3, plan.videos[2].number)
+    assertEquals(10, plan.videos[2].number)
   }
 
   @Test
@@ -230,6 +230,145 @@ class BatchRenamePolicyTest {
     assertTrue(plan.subtitles.isEmpty())
     assertEquals(1, plan.conflicts.size)
     assertTrue(plan.conflicts.single().message.contains("a.mp4"))
+  }
+
+  @Test
+  fun usesRealSeasonAndEpisodeInsteadOfFileOrder() {
+    val plan =
+      BatchRenamePolicy.buildPlan(
+        videos =
+          listOf(
+            video("Zero no Tsukaima S3 - 02.mkv"),
+            video("Zero no Tsukaima S3 - 01.mkv"),
+          ),
+        subtitles = emptyList(),
+        baseName = "mody",
+      )
+    assertEquals(listOf("01 - S3-mody.mkv", "02 - S3-mody.mkv"), plan.videos.map { it.newName })
+    assertEquals(3, plan.videos.first().season)
+    assertEquals(1, plan.videos.first().episode)
+  }
+
+  @Test
+  fun recognizesAlternativeEpisodeMarkersAndIgnoresQualityNumbers() {
+    val plan =
+      BatchRenamePolicy.buildPlan(
+        videos =
+          listOf(
+            video("Show Season 3 Episode 5.mkv"),
+            video("Show 3x06.mkv"),
+            video("Show Season 3 EP 07 1080p x265 10bit.mkv"),
+            video("Show 3rd Season - 08 2024.mkv"),
+            video("Show الموسم 3 - 09.mkv"),
+            video("3Show - 10.mkv"),
+          ),
+        subtitles = emptyList(),
+        baseName = "Show",
+        format = BatchRenamePolicy.NameFormat.BASE_SXE,
+      )
+    assertEquals(
+      listOf(
+        "Show - S03E05.mkv",
+        "Show - S03E06.mkv",
+        "Show - S03E07.mkv",
+        "Show - S03E08.mkv",
+        "Show - S03E09.mkv",
+        "Show - S03E10.mkv",
+      ),
+      plan.videos.map { it.newName },
+    )
+  }
+
+  @Test
+  fun numbersSpecialsSeparatelyFromEpisodes() {
+    val plan =
+      BatchRenamePolicy.buildPlan(
+        videos =
+          listOf(
+            video("Show S01E01.mkv"),
+            video("Show S01E02.mkv"),
+            video("Show S01 NCOP.mkv"),
+            video("Show S01 OVA 02.mkv"),
+          ),
+        subtitles = emptyList(),
+        baseName = "Show",
+      )
+    val byOriginal = plan.videos.associateBy { it.originalName }
+    assertEquals("01 - S1-Show.mkv", byOriginal.getValue("Show S01E01.mkv").newName)
+    assertEquals("02 - S1-Show.mkv", byOriginal.getValue("Show S01E02.mkv").newName)
+    assertEquals("NCOP 01 - S1-Show.mkv", byOriginal.getValue("Show S01 NCOP.mkv").newName)
+    assertEquals("OVA 02 - S1-Show.mkv", byOriginal.getValue("Show S01 OVA 02.mkv").newName)
+  }
+
+  @Test
+  fun pairsDifferentlyNamedSubtitleByUniqueSeasonEpisodeAndKeepsLanguage() {
+    val plan =
+      BatchRenamePolicy.buildPlan(
+        videos = listOf(video("Show.S01E05.1080p.mkv")),
+        subtitles = listOf(subtitle("Other.Name.S01E05.ar.srt")),
+        baseName = "Show",
+      )
+    assertEquals("05 - S1-Show.mkv", plan.videos.single().newName)
+    assertEquals("05 - S1-Show.ar.srt", plan.subtitles.single().newName)
+    assertEquals("Show.S01E05.1080p.mkv", plan.subtitles.single().pairedVideoKey)
+  }
+
+  @Test
+  fun leavesAmbiguousDifferentlyNamedSubtitleUnchanged() {
+    val plan =
+      BatchRenamePolicy.buildPlan(
+        videos =
+          listOf(
+            video("Show.S01E01.1080p.mkv"),
+            video("Show.S01E01.720p.mkv"),
+          ),
+        subtitles = listOf(subtitle("Other.S01E01.ar.srt")),
+        baseName = "Show",
+      )
+    assertTrue(plan.subtitles.isEmpty())
+    assertTrue(plan.conflicts.single().message.contains("more than one video"))
+  }
+
+  @Test
+  fun manualSeasonOffsetAndFormatAreApplied() {
+    val plan =
+      BatchRenamePolicy.buildPlan(
+        videos = listOf(video("Show - 01.mkv"), video("Show - 02.mkv")),
+        subtitles = emptyList(),
+        baseName = "Show",
+        manualSeason = 0,
+        episodeOffset = 10,
+        format = BatchRenamePolicy.NameFormat.NUMBER_BASE,
+      )
+    assertEquals(listOf("11 - Show.mkv", "12 - Show.mkv"), plan.videos.map { it.newName })
+
+    val forcedSeason =
+      BatchRenamePolicy.buildPlan(
+        videos = listOf(video("Show - 01.mkv")),
+        subtitles = emptyList(),
+        baseName = "Show",
+        manualSeason = 4,
+      )
+    assertEquals("01 - S4-Show.mkv", forcedSeason.videos.single().newName)
+  }
+
+  @Test
+  fun suggestsBaseNameFromFilesThenFolder() {
+    assertEquals(
+      "Zero no Tsukaima",
+      BatchRenamePolicy.suggestBaseName(
+        listOf(
+          video("Zero no Tsukaima S3 - 01.mkv"),
+          video("Zero no Tsukaima S3 - 02.mkv"),
+        ),
+      ),
+    )
+    assertEquals(
+      "Show",
+      BatchRenamePolicy.suggestBaseName(
+        listOf(video("ep01.mkv", dir = "/tv/Show/Season 3")),
+      ),
+    )
   }
 
   @Test

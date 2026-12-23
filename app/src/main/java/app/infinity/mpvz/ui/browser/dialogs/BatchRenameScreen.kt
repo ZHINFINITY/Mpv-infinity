@@ -77,6 +77,10 @@ private data class PendingSubtitleMove(
   val pairedVideoKey: String?,
 )
 
+private data class UndoVideo(val video: Video, val oldName: String, val newName: String)
+
+private data class UndoSubtitle(val oldPath: String, val oldName: String, val newName: String)
+
 private data class SiblingScan(
   val subtitleSources: List<BatchRenamePolicy.SourceFile> = emptyList(),
   val existingNamesByDirectory: Map<String, Set<String>> = emptyMap(),
@@ -279,17 +283,38 @@ fun BatchRenameScreen(
   var reachedVideoKeys by remember { mutableStateOf(setOf<String>()) }
   var pendingVideoRows by remember { mutableStateOf(listOf<BatchRenamePolicy.Row>()) }
   var pendingSubtitles by remember { mutableStateOf(listOf<PendingSubtitleMove>()) }
+  var baseNameEdited by remember { mutableStateOf(false) }
+  var seasonInput by remember { mutableStateOf("") }
+  var offsetInput by remember { mutableStateOf("") }
+  var format by remember { mutableStateOf(BatchRenamePolicy.NameFormat.EP_SEASON_BASE) }
+  var formatMenuOpen by remember { mutableStateOf(false) }
+  var undoVideoMoves by remember { mutableStateOf(listOf<UndoVideo>()) }
+  var undoSubtitleMoves by remember { mutableStateOf(listOf<UndoSubtitle>()) }
   val hasPendingRetry = pendingVideoRows.isNotEmpty() || pendingSubtitles.isNotEmpty()
   val pendingCount = pendingVideoRows.size + pendingSubtitles.size
+  val undoCount = undoVideoMoves.size + undoSubtitleMoves.size
+  val hasUndo = undoCount > 0
+  val manualSeason = seasonInput.trim().toIntOrNull()
+  val episodeOffset = offsetInput.trim().toIntOrNull() ?: 0
+
+  LaunchedEffect(scanned, videoSources) {
+    if (scanned && !baseNameEdited && baseName.isBlank()) {
+      val suggested = BatchRenamePolicy.suggestBaseName(videoSources)
+      if (suggested.isNotBlank()) baseName = suggested
+    }
+  }
 
   val plan =
-    remember(videoSources, scan, baseName) {
+    remember(videoSources, scan, baseName, manualSeason, episodeOffset, format) {
       BatchRenamePolicy.buildPlan(
         videos = videoSources,
         subtitles = scan.subtitleSources,
         baseName = baseName,
         existingNamesByDirectory = scan.existingNamesByDirectory,
         siblingVideoNamesByDirectory = scan.siblingVideoNamesByDirectory,
+        manualSeason = manualSeason,
+        episodeOffset = episodeOffset,
+        format = format,
       )
     }
   val validationError = BatchRenamePolicy.validateBaseName(baseName)
@@ -358,6 +383,8 @@ fun BatchRenameScreen(
     val reached = reachedVideoKeys.toMutableSet()
     val failedVideos = mutableListOf<BatchRenamePolicy.Row>()
     val failedSubtitles = mutableListOf<PendingSubtitleMove>()
+    val completedVideos = mutableListOf<UndoVideo>()
+    val completedSubtitles = mutableListOf<UndoSubtitle>()
     try {
       videosToRename.forEach { row ->
         val video = videoByKey[row.key]
@@ -371,6 +398,7 @@ fun BatchRenameScreen(
           succeeded++
           anyMutation = true
           reached.add(row.key)
+          if (video != null) completedVideos.add(UndoVideo(video, row.originalName, row.newName))
         } else {
           failedOperations++
           failedVideos.add(row)
@@ -388,6 +416,9 @@ fun BatchRenameScreen(
         if (result.isSuccess) {
           succeeded++
           anyMutation = true
+          completedSubtitles.add(
+            UndoSubtitle(pending.path, File(pending.path).name, pending.newName),
+          )
         } else {
           failedOperations++
           failedSubtitles.add(pending)
@@ -400,6 +431,8 @@ fun BatchRenameScreen(
     reachedVideoKeys = reached
     pendingVideoRows = failedVideos
     pendingSubtitles = failedSubtitles
+    undoVideoMoves = undoVideoMoves + completedVideos
+    undoSubtitleMoves = undoSubtitleMoves + completedSubtitles
     val conflictCount = includedConflicts.size
     val suffixText = if (skippedSubtitles == 1) "subtitle" else "subtitles"
     val incomplete = failedVideos.size + failedSubtitles.size
@@ -417,8 +450,71 @@ fun BatchRenameScreen(
         }
       }
     Toast.makeText(context, message, Toast.LENGTH_LONG).show()
-    if (incomplete == 0) {
+    if (incomplete == 0 && undoVideoMoves.isEmpty() && undoSubtitleMoves.isEmpty()) {
       onComplete()
+    }
+  }
+
+  fun startUndo() {
+    if (isRenaming) return
+    isRenaming = true
+    scope.launch {
+      var undone = 0
+      var failed = 0
+      val failedVideos = mutableListOf<UndoVideo>()
+      val failedSubtitles = mutableListOf<UndoSubtitle>()
+      try {
+        undoVideoMoves.asReversed().forEach { move ->
+          val parent = runCatching { File(move.video.path).parentFile }.getOrNull()
+          val destination = parent?.let { File(it, move.oldName) }
+          val currentPath = parent?.let { File(it, move.newName).absolutePath } ?: move.video.path
+          if (destination == null || destination.exists()) {
+            failed++
+            failedVideos.add(move)
+            return@forEach
+          }
+          val currentVideo = move.video.copy(path = currentPath, displayName = move.newName)
+          val result = renameVideoSafely(currentVideo, move.oldName, onRenameVideo)
+          if (result.isSuccess) {
+            undone++
+          } else {
+            failed++
+            failedVideos.add(move)
+          }
+        }
+        undoSubtitleMoves.asReversed().forEach { move ->
+          val parent = runCatching { File(move.oldPath).parentFile }.getOrNull()
+          val destination = parent?.let { File(it, move.oldName) }
+          val currentPath = parent?.let { File(it, move.newName).absolutePath }
+          if (currentPath == null || destination == null || destination.exists()) {
+            failed++
+            failedSubtitles.add(move)
+            return@forEach
+          }
+          val fingerprint = withContext(Dispatchers.IO) { fingerprintOf(File(currentPath)) }
+          val result = renameSubtitleSafely(context, currentPath, move.oldName, fingerprint)
+          if (result.isSuccess) {
+            undone++
+          } else {
+            failed++
+            failedSubtitles.add(move)
+          }
+        }
+      } finally {
+        isRenaming = false
+      }
+      undoVideoMoves = failedVideos.asReversed()
+      undoSubtitleMoves = failedSubtitles.asReversed()
+      if (failed == 0) {
+        Toast.makeText(context, "Undid $undone file" + if (undone == 1) "" else "s", Toast.LENGTH_LONG).show()
+        onComplete()
+      } else {
+        Toast.makeText(
+          context,
+          "Undid $undone, failed $failed. You can retry undo.",
+          Toast.LENGTH_LONG,
+        ).show()
+      }
     }
   }
 
@@ -554,31 +650,137 @@ fun BatchRenameScreen(
           modifier = Modifier.fillMaxWidth(),
         ) {
           Column(modifier = Modifier.padding(16.dp)) {
-            Text(
-              text = "Base Name",
-              style = MaterialTheme.typography.labelLarge,
-              color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Spacer(Modifier.height(6.dp))
-            Row(
-              modifier = Modifier.fillMaxWidth(),
-              verticalAlignment = Alignment.CenterVertically,
-              horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
+            if (hasUndo) {
+              Text(
+                text = "Renamed $undoCount file" + if (undoCount == 1) "" else "s",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+              )
+              Spacer(Modifier.height(4.dp))
+              Text(
+                text =
+                  if (hasPendingRetry) {
+                    "$pendingCount files still need attention."
+                  } else {
+                    "You can undo this batch now."
+                  },
+                style = MaterialTheme.typography.bodySmall,
+                color = if (hasPendingRetry) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+              )
+              Spacer(Modifier.height(10.dp))
+              Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+              ) {
+                Button(onClick = { startUndo() }, enabled = !isRenaming, modifier = Modifier.weight(1f)) {
+                  Text("Undo", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                if (hasPendingRetry) {
+                  Button(
+                    onClick = { startRename() },
+                    enabled = !isRenaming,
+                    modifier = Modifier.weight(1f),
+                  ) {
+                    Text("Retry $pendingCount", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                  }
+                }
+                Button(onClick = { onComplete() }, enabled = !isRenaming, modifier = Modifier.weight(1f)) {
+                  Text("Done", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+              }
+            } else {
+              Text(
+                text = "Base Name",
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+              )
+              Spacer(Modifier.height(6.dp))
               OutlinedTextField(
                 value = baseName,
-                onValueChange = { baseName = it },
-                placeholder = { Text("Enter new base name…") },
+                onValueChange = {
+                  baseName = it
+                  baseNameEdited = true
+                },
+                placeholder = { Text("New base name") },
                 singleLine = true,
                 enabled = !isRenaming && !hasPendingRetry,
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.fillMaxWidth(),
               )
+              Spacer(Modifier.height(8.dp))
+              Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+              ) {
+                OutlinedTextField(
+                  value = seasonInput,
+                  onValueChange = { input ->
+                    if (input.length <= 2 && input.all { it.isDigit() }) seasonInput = input
+                  },
+                  label = { Text("Season") },
+                  placeholder = { Text("Auto") },
+                  singleLine = true,
+                  enabled = !isRenaming && !hasPendingRetry,
+                  modifier = Modifier.weight(1f),
+                )
+                OutlinedTextField(
+                  value = offsetInput,
+                  onValueChange = { input ->
+                    if (input.length <= 4 && input.matches(Regex("-?\\d*"))) offsetInput = input
+                  },
+                  label = { Text("Number offset") },
+                  placeholder = { Text("0") },
+                  singleLine = true,
+                  enabled = !isRenaming && !hasPendingRetry,
+                  modifier = Modifier.weight(1f),
+                )
+              }
+              Spacer(Modifier.height(6.dp))
+              Text(
+                text = "Season: empty = auto, 0 = no season. Offset is added to episode numbers.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+              )
+              Spacer(Modifier.height(8.dp))
+              Box(modifier = Modifier.fillMaxWidth()) {
+                Row(
+                  modifier =
+                    Modifier.fillMaxWidth()
+                      .clip(RoundedCornerShape(12.dp))
+                      .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(12.dp))
+                      .clickable(enabled = !isRenaming && !hasPendingRetry) { formatMenuOpen = true }
+                      .padding(horizontal = 12.dp, vertical = 12.dp),
+                  verticalAlignment = Alignment.CenterVertically,
+                ) {
+                  Text(
+                    text = "Format: ${format.label}",
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.weight(1f),
+                  )
+                  Icon(Icons.RoundedFilled.ArrowDropDown, contentDescription = "Choose name format")
+                }
+                GlassDropdownMenu(
+                  expanded = formatMenuOpen,
+                  onDismissRequest = { formatMenuOpen = false },
+                ) {
+                  BatchRenamePolicy.NameFormat.entries.forEach { option ->
+                    DropdownMenuItem(
+                      text = { Text(option.label) },
+                      onClick = {
+                        format = option
+                        formatMenuOpen = false
+                      },
+                    )
+                  }
+                }
+              }
+              Spacer(Modifier.height(10.dp))
               Button(
                 onClick = { startRename() },
                 enabled =
                   scanned &&
                     !isRenaming &&
                     (hasPendingRetry || (validationError == null && renameCount > 0)),
+                modifier = Modifier.fillMaxWidth(),
               ) {
                 Icon(
                   imageVector = Icons.RoundedFilled.Check,
@@ -597,46 +799,46 @@ fun BatchRenameScreen(
                   overflow = TextOverflow.Ellipsis,
                 )
               }
-            }
-            Spacer(Modifier.height(8.dp))
-            Text(
-              text = "Renames videos and subtitle files simultaneously in this folder",
-              style = MaterialTheme.typography.bodySmall,
-              color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            if (validationError != null && baseName.isNotBlank()) {
-              Spacer(Modifier.height(4.dp))
+              Spacer(Modifier.height(8.dp))
               Text(
-                text = validationError,
+                text = "Renames videos and subtitle files simultaneously in this folder",
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.error,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
               )
-            }
-            if (includedConflicts.isNotEmpty()) {
-              Spacer(Modifier.height(4.dp))
-              val conflictText =
-                if (includedConflicts.size == 1) {
-                  includedConflicts.first().message
-                } else {
-                  "${includedConflicts.first().message} (+${includedConflicts.size - 1} more)"
-                }
-              Text(
-                text = conflictText,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.error,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-              )
-            }
-            if (hasPendingRetry) {
-              Spacer(Modifier.height(4.dp))
-              Text(
-                text = "$pendingCount files still need attention. Retry, or go back to refresh the list.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.error,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-              )
+              if (validationError != null && baseName.isNotBlank()) {
+                Spacer(Modifier.height(4.dp))
+                Text(
+                  text = validationError,
+                  style = MaterialTheme.typography.bodySmall,
+                  color = MaterialTheme.colorScheme.error,
+                )
+              }
+              if (includedConflicts.isNotEmpty()) {
+                Spacer(Modifier.height(4.dp))
+                val conflictText =
+                  if (includedConflicts.size == 1) {
+                    includedConflicts.first().message
+                  } else {
+                    "${includedConflicts.first().message} (+${includedConflicts.size - 1} more)"
+                  }
+                Text(
+                  text = conflictText,
+                  style = MaterialTheme.typography.bodySmall,
+                  color = MaterialTheme.colorScheme.error,
+                  maxLines = 2,
+                  overflow = TextOverflow.Ellipsis,
+                )
+              }
+              if (hasPendingRetry) {
+                Spacer(Modifier.height(4.dp))
+                Text(
+                  text = "$pendingCount files still need attention. Retry, or go back to refresh the list.",
+                  style = MaterialTheme.typography.bodySmall,
+                  color = MaterialTheme.colorScheme.error,
+                  maxLines = 2,
+                  overflow = TextOverflow.Ellipsis,
+                )
+              }
             }
           }
         }
