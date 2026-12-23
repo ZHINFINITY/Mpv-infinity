@@ -236,7 +236,7 @@ fun PrecisionSliderValueControl(
           fontFeatureSettings = "tnum",
           fontWeight = FontWeight.SemiBold,
         ),
-        color = if (enabled) CleanFrostedGlassPolicy.vibrantAccent(MaterialTheme.colorScheme.primary, dark) else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f),
+        color = if (enabled) CleanFrostedGlassPolicy.vibrantTextAccent(MaterialTheme.colorScheme.primary, dark) else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f),
         maxLines = 1,
       )
     }
