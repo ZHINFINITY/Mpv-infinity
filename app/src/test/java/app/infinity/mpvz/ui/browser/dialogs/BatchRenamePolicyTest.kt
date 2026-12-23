@@ -379,6 +379,18 @@ class BatchRenamePolicyTest {
   }
 
   @Test
+  fun suffixlessLeadingNumberSubtitleDoesNotKeepTitleAsSuffix() {
+    val plan =
+      BatchRenamePolicy.buildPlan(
+        videos = listOf(video("Show.S01E05.mkv")),
+        subtitles = listOf(subtitle("05 - S1-Up.srt")),
+        baseName = "New",
+      )
+    assertEquals("05 - S1-New.mkv", plan.videos.single().newName)
+    assertEquals("05 - S1-New.srt", plan.subtitles.single().newName)
+  }
+
+  @Test
   fun leavesDifferentlyNamedSubtitleWithInvalidSuffixUnchanged() {
     val plan =
       BatchRenamePolicy.buildPlan(

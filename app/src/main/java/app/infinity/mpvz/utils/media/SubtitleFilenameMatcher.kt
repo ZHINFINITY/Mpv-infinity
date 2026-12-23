@@ -34,6 +34,10 @@ object SubtitleFilenameMatcher {
     Regex("(?i)[._-](?:forced|default|sdh|cc|hi)$")
   private val trailingLanguageRegex =
     Regex("(?i)[._-]([A-Za-z]{2,20}(?:[-_][A-Za-z]{2,4})?)$")
+  // Leading-number names ("05 - S1-Title") often contain hyphens in the title, so only dot and
+  // underscore can start a language/flag suffix there.
+  private val leadingFlagRegex = Regex("(?i)[._](?:forced|default|sdh|cc|hi)$")
+  private val leadingLanguageRegex = Regex("(?i)[._]([A-Za-z]{2,20}(?:[-_][A-Za-z]{2,4})?)$")
 
   fun matches(subtitleFileName: String, videoFileName: String): Boolean =
     matchesInFolder(subtitleFileName, videoFileName, listOf(videoFileName))
@@ -153,12 +157,17 @@ object SubtitleFilenameMatcher {
    */
   fun languageSuffix(subtitleFileName: String): String {
     val base = EpisodeFilenameParser.withoutExtension(subtitleFileName).trim()
+    val leadingOnly =
+      EpisodeFilenameParser.hasLeadingEpisodeNumber(subtitleFileName) &&
+        !EpisodeFilenameParser.hasExplicitEpisodeMarker(subtitleFileName)
+    val flagRegex = if (leadingOnly) leadingFlagRegex else trailingFlagRegex
+    val languageRegex = if (leadingOnly) leadingLanguageRegex else trailingLanguageRegex
     var cut = base.length
     while (true) {
-      val flag = trailingFlagRegex.find(base.substring(0, cut)) ?: break
+      val flag = flagRegex.find(base.substring(0, cut)) ?: break
       cut = flag.range.first
     }
-    trailingLanguageRegex.find(base.substring(0, cut))?.let { match ->
+    languageRegex.find(base.substring(0, cut))?.let { match ->
       val token = match.groupValues[1].lowercase()
       val primary = token.substringBefore('-').substringBefore('_')
       if (
