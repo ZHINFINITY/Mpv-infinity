@@ -4612,18 +4612,46 @@ class PlayerViewModel(
         val parentDirs = resolveSubtitleLookupDirectories(appContext, saveFolderUri)
         if (parentDirs.isEmpty()) return@launch
 
+        fun videoNamesIn(files: Array<DocumentFile>): List<String> = buildList {
+          files.forEach { file ->
+            val name = file.name
+            if (
+              file.isFile &&
+                name != null &&
+                FileTypeUtils.VIDEO_EXTENSIONS.contains(name.substringAfterLast('.', "").lowercase())
+            ) {
+              add(name)
+            }
+          }
+        }
+
+        fun folderVideoNames(files: Array<DocumentFile>): List<String> {
+          val names = videoNamesIn(files)
+          return if (names.none { it.equals(matchName, ignoreCase = true) }) {
+            names + matchName
+          } else {
+            names
+          }
+        }
+
         // Scan potential folder names for compatibility: checksum, full, and sanitized
         // Use seenUris so the same file found via multiple folder name variants isn't double-added
         val seenUris = mutableSetOf<String>()
         parentDirs.forEach { parentDir ->
           // Downsub-style downloads are commonly saved directly in the selected
           // folder, rather than in the per-video lookup folder.
-          parentDir.listFiles().forEach { file ->
+          val parentFiles = parentDir.listFiles()
+          val parentVideoNames = folderVideoNames(parentFiles)
+          parentFiles.forEach { file ->
             val uriStr = file.uri.toString()
             if (
               file.isFile &&
                 isValidSubtitleFile(file.name ?: "") &&
-                SubtitleFilenameMatcher.matches(file.name ?: "", matchName) &&
+                SubtitleFilenameMatcher.matchesInFolder(
+                  file.name ?: "",
+                  matchName,
+                  parentVideoNames,
+                ) &&
                 seenUris.add(uriStr)
             ) {
               addSubtitle(file.uri, select = false, silent = true)
@@ -4633,12 +4661,18 @@ class PlayerViewModel(
           listOf(checksumTitle, fullTitle, sanitizedTitle).distinct().forEach { folderName ->
             val movieDir = parentDir.findFile(folderName) ?: return@forEach
             if (movieDir.isDirectory) {
-              movieDir.listFiles().forEach { file ->
+              val movieFiles = movieDir.listFiles()
+              val movieVideoNames = folderVideoNames(movieFiles)
+              movieFiles.forEach { file ->
                 val uriStr = file.uri.toString()
                 if (
                   file.isFile &&
                     isValidSubtitleFile(file.name ?: "") &&
-                    SubtitleFilenameMatcher.matches(file.name ?: "", matchName) &&
+                    SubtitleFilenameMatcher.matchesInFolder(
+                      file.name ?: "",
+                      matchName,
+                      movieVideoNames,
+                    ) &&
                     seenUris.add(uriStr)
                 ) {
                   // Don't auto-select during scan, just make available.
