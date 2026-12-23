@@ -189,9 +189,13 @@ private suspend fun renameVideoSafely(
   video: Video,
   newName: String,
   onRenameVideo: suspend (Video, String) -> Result<Unit>,
+  expectedFingerprint: String? = null,
 ): Result<Unit> {
   val directory = directoryOf(video)
   val fingerprint = withContext(Dispatchers.IO) { fingerprintOf(File(video.path)) }
+  if (expectedFingerprint != null && fingerprint != expectedFingerprint) {
+    return Result.failure(IllegalStateException("Video changed since preview"))
+  }
   try {
     val result = onRenameVideo(video, newName)
     if (result.isSuccess) return result
@@ -295,6 +299,7 @@ fun BatchRenameScreen(
   var reachedVideoKeys by remember { mutableStateOf(setOf<String>()) }
   var pendingVideoRows by remember { mutableStateOf(listOf<BatchRenamePolicy.Row>()) }
   var pendingSubtitles by remember { mutableStateOf(listOf<PendingSubtitleMove>()) }
+  var videoFingerprints by remember { mutableStateOf(mapOf<String, String?>()) }
   var baseNameEdited by remember { mutableStateOf(false) }
   var seasonInput by remember { mutableStateOf("") }
   var offsetInput by remember { mutableStateOf("") }
@@ -397,6 +402,17 @@ fun BatchRenameScreen(
     val failedSubtitles = mutableListOf<PendingSubtitleMove>()
     pendingVideoRows = videosToRename
     pendingSubtitles = subtitlesToRename
+    val missingFingerprintRows = videosToRename.filter { it.key !in videoFingerprints }
+    if (missingFingerprintRows.isNotEmpty()) {
+      val captured =
+        withContext(Dispatchers.IO) {
+          missingFingerprintRows.associate { row ->
+            val video = videoByKey[row.key]
+            row.key to video?.let { fingerprintOf(File(it.path)) }
+          }
+        }
+      videoFingerprints = videoFingerprints + captured
+    }
     try {
       videosToRename.forEach { row ->
         val video = videoByKey[row.key]
@@ -406,7 +422,12 @@ fun BatchRenameScreen(
             if (video == null) {
               Result.failure<Unit>(IllegalStateException("Video not found"))
             } else {
-              renameVideoSafely(video, row.newName, onRenameVideo)
+              renameVideoSafely(
+                video,
+                row.newName,
+                onRenameVideo,
+                expectedFingerprint = videoFingerprints[row.key],
+              )
             }
           }
         if (result.isSuccess) {
@@ -483,6 +504,9 @@ fun BatchRenameScreen(
 
   fun startUndo() {
     if (isRenaming) return
+    val previousPendingVideos = pendingVideoRows
+    val previousPendingSubtitles = pendingSubtitles
+    val previousReachedVideoKeys = reachedVideoKeys
     // Forward retries are no longer valid once an undo starts.
     pendingVideoRows = emptyList()
     pendingSubtitles = emptyList()
@@ -542,6 +566,12 @@ fun BatchRenameScreen(
       }
       undoVideoMoves = failedVideos.asReversed()
       undoSubtitleMoves = failedSubtitles.asReversed()
+      if (undone == 0 && failed > 0) {
+        // Nothing was reversed, so keep the forward Retry option available.
+        pendingVideoRows = previousPendingVideos
+        pendingSubtitles = previousPendingSubtitles
+        reachedVideoKeys = previousReachedVideoKeys
+      }
       if (failed == 0) {
         Toast.makeText(context, "Undid $undone file" + if (undone == 1) "" else "s", Toast.LENGTH_LONG).show()
         onComplete()
@@ -577,6 +607,7 @@ fun BatchRenameScreen(
         }
       // Videos already at their planned target name count as reached without a rename.
       reachedVideoKeys = plan.videos.filter { !it.needsRename }.map { it.key }.toSet()
+      videoFingerprints = emptyMap()
       pendingVideoRows = emptyList()
       pendingSubtitles = emptyList()
     }

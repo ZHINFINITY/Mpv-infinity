@@ -36,8 +36,10 @@ object SubtitleFilenameMatcher {
     Regex("(?i)[._-]([A-Za-z]{2,20}(?:[-_][A-Za-z]{2,4})?)$")
   // Leading-number names ("05 - S1-Title") often contain hyphens in the title, so only dot and
   // underscore can start a language/flag suffix there.
-  private val leadingFlagRegex = Regex("(?i)[._](?:forced|default|sdh|cc|hi)$")
-  private val leadingLanguageRegex = Regex("(?i)[._]([A-Za-z]{2,20}(?:[-_][A-Za-z]{2,4})?)$")
+  private val leadingFlagRegex =
+    Regex("(?i)[._](?:forced|default|sdh|cc|hi)(?:[-_](?:forced|default|sdh|cc|hi))*$")
+  private val leadingLanguageRegex =
+    Regex("(?i)[._]([A-Za-z]{2,20}(?:[-_][A-Za-z]{2,4})?(?:[-_](?:forced|default|sdh|cc|hi))*)$")
 
   fun matches(subtitleFileName: String, videoFileName: String): Boolean =
     matchesInFolder(subtitleFileName, videoFileName, listOf(videoFileName))
