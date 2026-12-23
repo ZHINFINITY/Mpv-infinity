@@ -213,6 +213,32 @@ object EpisodeFilenameParser {
     return null
   }
 
+  /** True when the name has an episode or special marker other than a leading episode number. */
+  fun hasExplicitEpisodeMarker(fileName: String): Boolean {
+    val base = normalizeDigits(withoutExtension(fileName))
+    if (SPECIAL_REGEX.containsMatchIn(base)) return true
+    if (SEASON_EPISODE_REGEX.containsMatchIn(base)) return true
+    if (CROSS_EPISODE_REGEX.containsMatchIn(base)) return true
+    if (WORD_EPISODE_REGEX.containsMatchIn(base)) return true
+    if (
+      EP_MARKER_REGEX.findAll(base).any { match ->
+        val value = match.groupValues[1].toIntOrNull()
+        value != null && value > 0 && !isNoiseNumber(value)
+      }
+    ) {
+      return true
+    }
+    if (
+      DASH_EPISODE_REGEX.findAll(base).any { match ->
+        val value = match.groupValues[1].toIntOrNull()
+        value != null && value > 0 && !isNoiseNumber(value)
+      }
+    ) {
+      return true
+    }
+    return false
+  }
+
   /** True when the name starts with a leading episode number such as "05 - Title". */
   fun hasLeadingEpisodeNumber(fileName: String): Boolean {
     val base = normalizeDigits(withoutExtension(fileName)).trim()

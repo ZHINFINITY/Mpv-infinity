@@ -113,8 +113,12 @@ object SubtitleFilenameMatcher {
   /** True when the text after the episode/special marker is empty or a valid language/flag suffix. */
   fun hasValidEpisodeSuffix(subtitleFileName: String): Boolean {
     // Leading-number names ("05 - S1-Title.ar") put the title after the episode marker, so
-    // validate only the trailing suffix instead of the text after the marker.
-    if (EpisodeFilenameParser.hasLeadingEpisodeNumber(subtitleFileName)) {
+    // validate only the trailing suffix instead of the text after the marker. If a later
+    // explicit marker exists ("05 - Other.S01E05.en.notes"), use that marker instead.
+    if (
+      EpisodeFilenameParser.hasLeadingEpisodeNumber(subtitleFileName) &&
+        !EpisodeFilenameParser.hasExplicitEpisodeMarker(subtitleFileName)
+    ) {
       return hasValidLeadingNumberSuffix(subtitleFileName)
     }
     val suffix = EpisodeFilenameParser.suffixAfterEpisodeMarker(subtitleFileName) ?: return true
@@ -157,7 +161,11 @@ object SubtitleFilenameMatcher {
     trailingLanguageRegex.find(base.substring(0, cut))?.let { match ->
       val token = match.groupValues[1].lowercase()
       val primary = token.substringBefore('-').substringBefore('_')
-      if (token in knownLanguages || primary in knownLanguages) {
+      if (
+        token in knownLanguages ||
+          primary in knownLanguages ||
+          shortLanguageCode.matches(primary)
+      ) {
         cut = match.range.first
       }
     }
