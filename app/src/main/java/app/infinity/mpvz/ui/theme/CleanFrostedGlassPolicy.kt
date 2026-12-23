@@ -1,37 +1,45 @@
 package app.infinity.mpvz.ui.theme
 
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import kotlin.math.roundToInt
 
 /**
- * Pure optical policy for the lightweight "Frosted (Fast)" glass mode.
+ * Pure optical policy for the lightweight "Frosted (Fast)" Telegram-style glass mode.
  *
- * Inspired by single-pass downscaled backdrop glass:
  * - Captures shared browser/popup scenes at [DownscaleFactor] (0.5x) and blurs the producer once
  *   on API 31+ (`RenderEffect.createBlurEffect`), cutting blur fill-rate by ~75% and avoiding
  *   per-pane `GraphicsLayer` recording or AGSL refraction shaders.
- * - Uses a balanced neutral scrim (dark charcoal in dark mode, clean frosted white in light mode)
- *   without milky vertical body gradients.
- * - Draws a single directional specular hairline rim instead of stacked strokes + inner halos.
+ * - Uses a calibrated obsidian dark scrim (`0.44f`) in dark mode and pure satin-porcelain white
+ *   (`0.78f`) in light mode without milky vertical body gradients or neon bleed.
+ * - Draws a crisp directional specular hairline rim (`0.75.dp`) plus a subtle dark outer stroke
+ *   in light mode so white glass stays defined even over pure-white backgrounds.
  */
 object CleanFrostedGlassPolicy {
   /** Shared producer downscale factor (0.5x width and height = 0.25x pixel area). */
   const val DownscaleFactor: Float = 0.5f
 
-  /** Base blur radius in dp on the 0.5x downscaled layer (~22 dp visual equivalent at 1x). */
-  const val BaseBlurDp: Float = 11f
+  /** Base blur radius in dp on the 0.5x downscaled layer (~20 dp visual equivalent at 1x). */
+  const val BaseBlurDp: Float = 10f
   const val MinBlurDp: Float = 4f
   const val MaxBlurDp: Float = 18f
 
   /** Crisp Telegram-style single hairline border width in dp. */
-  const val DefaultHairlineWidthDp: Float = 0.85f
+  const val DefaultHairlineWidthDp: Float = 0.75f
 
-  /** Neutral dark charcoal base tint for dark/AMOLED themes. */
-  val DarkScrimBase: Color = Color(0xFF141418)
+  /** Top and bottom progressive screen-edge fade heights in dp. */
+  const val EdgeFadeTopDp: Float = 88f
+  const val EdgeFadeBottomDp: Float = 80f
 
-  /** Neutral frosted white base tint for light themes. */
-  val LightScrimBase: Color = Color(0xFFF6F7FA)
+  /** Obsidian dark charcoal base tint for dark/AMOLED themes. */
+  val DarkScrimBase: Color = Color(0xFF121318)
+
+  /** Clean satin-porcelain white base tint for light themes. */
+  val LightScrimBase: Color = Color(0xFFFFFFFF)
+
+  /** Subtle outer hairline for light mode so white glass stays crisp on white surfaces. */
+  val LightOuterStroke: Color = Color(0xFF0F172A).copy(alpha = 0.08f)
 
   /**
    * Computes the half-resolution capture size for a shared frosted producer layer.
@@ -59,7 +67,7 @@ object CleanFrostedGlassPolicy {
   fun scrimColor(darkTheme: Boolean, selected: Boolean, accentTint: Color): Color {
     val base = if (darkTheme) DarkScrimBase else LightScrimBase
     if (!selected) return base
-    val mix = if (darkTheme) 0.14f else 0.12f
+    val mix = if (darkTheme) 0.14f else 0.10f
     return lerp(base, accentTint.copy(alpha = 1f), mix)
   }
 
@@ -77,25 +85,29 @@ object CleanFrostedGlassPolicy {
     val opScale = (GlassSurfacePolicy.opacity(opacity) / 0.88f).coerceIn(0.82f, 1.14f)
     if (!hasScene) {
       val fallback = when {
-        darkTheme && regular -> 0.90f
-        darkTheme -> 0.84f
-        regular -> 0.92f
-        else -> 0.88f
+        darkTheme && regular -> 0.92f
+        darkTheme -> 0.86f
+        regular -> 0.94f
+        else -> 0.90f
       }
       return (fallback * opScale).coerceIn(0.76f, 0.96f)
     }
     val base = when {
-      darkTheme && regular -> 0.62f
-      darkTheme && selected -> 0.58f
-      darkTheme -> 0.52f
-      regular -> 0.78f
-      selected -> 0.74f
-      else -> 0.70f
+      darkTheme && regular -> 0.56f
+      darkTheme && selected -> 0.50f
+      darkTheme -> 0.44f
+      regular -> 0.86f
+      selected -> 0.82f
+      else -> 0.78f
     }
-    val minAlpha = if (darkTheme) 0.42f else 0.58f
-    val maxAlpha = if (darkTheme) 0.80f else 0.88f
+    val minAlpha = if (darkTheme) 0.38f else 0.68f
+    val maxAlpha = if (darkTheme) 0.78f else 0.92f
     return (base * opScale).coerceIn(minAlpha, maxAlpha)
   }
+
+  /** Crisp outer hairline color in light mode; transparent in dark mode. */
+  fun outerStrokeColor(darkTheme: Boolean): Color =
+    if (darkTheme) Color.Transparent else LightOuterStroke
 
   /** Top-left specular alpha for the single directional hairline rim. */
   fun rimTopAlpha(
@@ -109,27 +121,42 @@ object CleanFrostedGlassPolicy {
     val h = GlassSurfacePolicy.highlight(highlight)
     val hFactor = 0.70f + 0.30f * (h / 0.18f).coerceIn(0f, 2f)
     val base = when {
-      darkTheme && selected -> 0.30f
-      darkTheme -> 0.22f
-      selected -> 0.62f
-      else -> 0.52f
+      darkTheme && selected -> 0.32f
+      darkTheme -> 0.24f
+      selected -> 0.92f
+      else -> 0.86f
     }
-    return (base * hFactor * s).coerceIn(0f, 0.85f)
+    return (base * hFactor * s).coerceIn(0f, 0.95f)
   }
 
   /** Subtle bottom-right alpha for the single directional hairline rim. */
   fun rimBottomAlpha(darkTheme: Boolean, rimStrength: Float): Float {
     val s = GlassRimLightPolicy.strength(rimStrength)
     if (s <= 0f) return 0f
-    val base = if (darkTheme) 0.08f else 0.12f
-    return (base * s).coerceIn(0f, 0.28f)
+    val base = if (darkTheme) 0.10f else 0.18f
+    return (base * s).coerceIn(0f, 0.30f)
   }
 
   /** Resolved hairline stroke width in dp, bounded to stay crisp without looking thick. */
   fun rimWidthDp(requestedWidthDp: Float): Float {
     if (!requestedWidthDp.isFinite()) return DefaultHairlineWidthDp
-    // Map the user's rimWidth slider (0.5..3.0, default 1.2) gently into a crisp hairline range.
     return (requestedWidthDp * (DefaultHairlineWidthDp / GlassRimLightPolicy.DefaultWidthDp))
-      .coerceIn(0.5f, 1.5f)
+      .coerceIn(0.5f, 1.4f)
+  }
+
+  /**
+   * Builds a smooth multi-stop vertical gradient brush for Telegram's progressive top/bottom
+   * screen-edge fade so scrolling content dissolves gently near the screen borders.
+   */
+  fun edgeFadeBrush(surfaceColor: Color, topEdge: Boolean): Brush {
+    val opaque = surfaceColor.copy(alpha = 0.92f)
+    val midHigh = surfaceColor.copy(alpha = 0.62f)
+    val midLow = surfaceColor.copy(alpha = 0.22f)
+    val clear = surfaceColor.copy(alpha = 0f)
+    return if (topEdge) {
+      Brush.verticalGradient(listOf(opaque, midHigh, midLow, clear))
+    } else {
+      Brush.verticalGradient(listOf(clear, midLow, midHigh, opaque))
+    }
   }
 }

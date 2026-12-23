@@ -21,6 +21,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -32,6 +34,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
@@ -332,7 +335,10 @@ fun BrowserGlassPopupSceneHost(
           }
           drawContent()
         },
-    ) { content() }
+    ) {
+      content()
+      TelegramEdgeFadeOverlay(enabled = enabled)
+    }
   }
 }
 
@@ -459,6 +465,7 @@ fun BrowserGlassRouteContentHost(
           },
       ) { routeContent() }
     }
+    TelegramEdgeFadeOverlay(enabled = enabled)
     // The consumer is outside the captured subtree and is the only owner of the
     // bounded route-content scene. It cannot capture or render itself.
     CompositionLocalProvider(
@@ -572,6 +579,10 @@ fun BrowserGlassSurface(
               darkTheme = darkTheme, selected = selected, hasScene = hasScene, regular = false, opacity = film,
             )
             drawRoundRect(fastScrimColor.copy(alpha = fastAlpha), cornerRadius = CornerRadius(radius))
+            val outerStroke = CleanFrostedGlassPolicy.outerStrokeColor(darkTheme)
+            if (outerStroke.alpha > 0.001f) {
+              drawRoundRect(outerStroke, cornerRadius = CornerRadius(radius), style = Stroke(fastHairlinePx))
+            }
             if (fastRimTop > 0.002f || fastRimBottom > 0.002f) {
               drawRoundRect(fastEdge, cornerRadius = CornerRadius(radius), style = Stroke(fastHairlinePx))
             }
@@ -762,8 +773,14 @@ internal fun Modifier.browserGlassPane(
               darkTheme = darkTheme, selected = selected, hasScene = hasScene, regular = regular, opacity = film,
             )
             drawRoundRect(fastScrimColor.copy(alpha = fastAlpha), cornerRadius = CornerRadius(radius))
-            if (floating && (fastRimTop > 0.002f || fastRimBottom > 0.002f)) {
-              drawRoundRect(fastEdge, cornerRadius = CornerRadius(radius), style = Stroke(fastHairlinePx))
+            if (floating) {
+              val outerStroke = CleanFrostedGlassPolicy.outerStrokeColor(darkTheme)
+              if (outerStroke.alpha > 0.001f) {
+                drawRoundRect(outerStroke, cornerRadius = CornerRadius(radius), style = Stroke(fastHairlinePx))
+              }
+              if (fastRimTop > 0.002f || fastRimBottom > 0.002f) {
+                drawRoundRect(fastEdge, cornerRadius = CornerRadius(radius), style = Stroke(fastHairlinePx))
+              }
             }
             return@onDrawBehind
           }
@@ -877,3 +894,33 @@ half4 main(float2 p) {
   return color;
 }
 """
+
+/**
+ * Telegram-style progressive screen-edge fade: gently softens scrolling content near the top and
+ * bottom borders without affecting touch input or side edges.
+ */
+@Composable
+private fun BoxScope.TelegramEdgeFadeOverlay(enabled: Boolean) {
+  if (!enabled) return
+  val backgroundColor = MaterialTheme.colorScheme.background
+  val topBrush = remember(backgroundColor) {
+    CleanFrostedGlassPolicy.edgeFadeBrush(backgroundColor, topEdge = true)
+  }
+  val bottomBrush = remember(backgroundColor) {
+    CleanFrostedGlassPolicy.edgeFadeBrush(backgroundColor, topEdge = false)
+  }
+  Box(
+    Modifier
+      .align(Alignment.TopCenter)
+      .fillMaxWidth()
+      .height(CleanFrostedGlassPolicy.EdgeFadeTopDp.dp)
+      .background(topBrush),
+  )
+  Box(
+    Modifier
+      .align(Alignment.BottomCenter)
+      .fillMaxWidth()
+      .height(CleanFrostedGlassPolicy.EdgeFadeBottomDp.dp)
+      .background(bottomBrush),
+  )
+}
