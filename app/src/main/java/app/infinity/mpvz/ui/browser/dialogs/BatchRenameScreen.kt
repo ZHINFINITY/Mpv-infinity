@@ -67,6 +67,7 @@ import java.io.RandomAccessFile
 import java.security.MessageDigest
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -394,22 +395,30 @@ fun BatchRenameScreen(
     val reached = reachedVideoKeys.toMutableSet()
     val failedVideos = mutableListOf<BatchRenamePolicy.Row>()
     val failedSubtitles = mutableListOf<PendingSubtitleMove>()
-    val completedVideos = mutableListOf<UndoVideo>()
-    val completedSubtitles = mutableListOf<UndoSubtitle>()
+    pendingVideoRows = videosToRename
+    pendingSubtitles = subtitlesToRename
     try {
       videosToRename.forEach { row ->
         val video = videoByKey[row.key]
+        // Finish each move and publish its record even if the screen leaves the composition.
         val result =
-          if (video == null) {
-            Result.failure<Unit>(IllegalStateException("Video not found"))
-          } else {
-            renameVideoSafely(video, row.newName, onRenameVideo)
+          withContext(NonCancellable) {
+            if (video == null) {
+              Result.failure<Unit>(IllegalStateException("Video not found"))
+            } else {
+              renameVideoSafely(video, row.newName, onRenameVideo)
+            }
           }
         if (result.isSuccess) {
           succeeded++
           anyMutation = true
           reached.add(row.key)
-          if (video != null) completedVideos.add(UndoVideo(video, row.originalName, row.newName))
+          reachedVideoKeys = reached.toSet()
+          succeededCount = succeeded
+          pendingVideoRows = pendingVideoRows.filterNot { it.key == row.key }
+          if (video != null) {
+            undoVideoMoves = undoVideoMoves + UndoVideo(video, row.originalName, row.newName)
+          }
         } else {
           failedOperations++
           failedVideos.add(row)
@@ -423,32 +432,33 @@ fun BatchRenameScreen(
           return@forEach
         }
         val result =
-          renameSubtitleSafely(context, pending.path, pending.newName, pending.expectedFingerprint)
+          withContext(NonCancellable) {
+            renameSubtitleSafely(context, pending.path, pending.newName, pending.expectedFingerprint)
+          }
         if (result.isSuccess) {
           succeeded++
           anyMutation = true
-          completedSubtitles.add(
-            UndoSubtitle(
-              pending.path,
-              File(pending.path).name,
-              pending.newName,
-              pending.pairedVideoKey,
-            ),
-          )
+          succeededCount = succeeded
+          pendingSubtitles = pendingSubtitles.filterNot { it.key == pending.key }
+          undoSubtitleMoves =
+            undoSubtitleMoves +
+              UndoSubtitle(
+                pending.path,
+                File(pending.path).name,
+                pending.newName,
+                pending.pairedVideoKey,
+              )
         } else {
           failedOperations++
           failedSubtitles.add(pending)
         }
       }
+    } catch (c: CancellationException) {
+      if (anyMutation) runCatching { onComplete() }
+      throw c
     } finally {
       isRenaming = false
     }
-    succeededCount = succeeded
-    reachedVideoKeys = reached
-    pendingVideoRows = failedVideos
-    pendingSubtitles = failedSubtitles
-    undoVideoMoves = undoVideoMoves + completedVideos
-    undoSubtitleMoves = undoSubtitleMoves + completedSubtitles
     val conflictCount = includedConflicts.size
     val suffixText = if (skippedSubtitles == 1) "subtitle" else "subtitles"
     val incomplete = failedVideos.size + failedSubtitles.size
@@ -465,7 +475,7 @@ fun BatchRenameScreen(
           if (incomplete > 0) append("; $incomplete still need retry")
         }
       }
-    Toast.makeText(context, message, Toast.LENGTH_LONG).show()
+    runCatching { Toast.makeText(context, message, Toast.LENGTH_LONG).show() }
     if (incomplete == 0 && undoVideoMoves.isEmpty() && undoSubtitleMoves.isEmpty()) {
       onComplete()
     }

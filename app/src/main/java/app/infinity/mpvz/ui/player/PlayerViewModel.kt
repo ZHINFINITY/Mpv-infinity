@@ -88,6 +88,7 @@ import app.infinity.mpvz.ui.preferences.CustomButton
 import app.infinity.mpvz.ui.preferences.CustomButtonScriptLanguage
 import app.infinity.mpvz.utils.media.AudioEqualizerManager
 import app.infinity.mpvz.utils.media.ChecksumUtils
+import app.infinity.mpvz.utils.media.EpisodeFilenameParser
 import app.infinity.mpvz.utils.media.MediaInfoParser
 import app.infinity.mpvz.utils.media.ParsedMediaInfo
 import app.infinity.mpvz.utils.media.SubtitleHashUtils
@@ -4627,11 +4628,13 @@ class PlayerViewModel(
 
         fun folderVideoNames(files: Array<DocumentFile>): List<String> {
           val names = videoNamesIn(files)
-          return if (names.none { it.equals(matchName, ignoreCase = true) }) {
-            names + matchName
-          } else {
-            names
-          }
+          val titleBase = EpisodeFilenameParser.withoutExtension(matchName)
+          val alreadyListed =
+            names.any { name ->
+              name.equals(matchName, ignoreCase = true) ||
+                EpisodeFilenameParser.withoutExtension(name).equals(titleBase, ignoreCase = true)
+            }
+          return if (alreadyListed) names else names + matchName
         }
 
         // Scan potential folder names for compatibility: checksum, full, and sanitized

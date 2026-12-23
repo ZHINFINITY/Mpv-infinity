@@ -85,19 +85,28 @@ object SubtitleFilenameMatcher {
    * subtag, then flags such as forced/sdh. Arbitrary words are rejected.
    */
   private fun isValidSuffix(suffix: String): Boolean {
-    val tokens = suffix.split('.', '_', '-')
-    if (tokens.isEmpty() || tokens.any { it.isEmpty() }) return false
-    if (tokens.all { it in flagTokens }) return true
-    val primary = tokens.first()
+    val dotParts = suffix.split('.')
+    if (dotParts.any { it.isEmpty() }) return false
+    fun isFlagPart(part: String): Boolean {
+      val tokens = part.split('-', '_')
+      return tokens.isNotEmpty() && tokens.all { it.isNotEmpty() && it in flagTokens }
+    }
+    val first = dotParts.first()
+    val firstTokens = first.split('-', '_')
+    if (firstTokens.any { it.isEmpty() }) return false
+    if (isFlagPart(first)) return dotParts.drop(1).all { part -> isFlagPart(part) }
+    val primary = firstTokens.first()
     if (primary !in knownLanguages && !shortLanguageCode.matches(primary)) return false
     var index = 1
-    if (index < tokens.size) {
-      val next = tokens[index]
+    // A region subtag such as -US or _BR may follow the language. A dot starts a new suffix.
+    if (index < firstTokens.size) {
+      val next = firstTokens[index]
       if (next !in flagTokens && next.length in 2..4 && next.all { it.isLetter() }) {
         index++
       }
     }
-    return tokens.drop(index).all { it in flagTokens }
+    if (!firstTokens.drop(index).all { it in flagTokens }) return false
+    return dotParts.drop(1).all { part -> isFlagPart(part) }
   }
 
   /** Returns the language/format suffix after the video base, including its leading separator. */
