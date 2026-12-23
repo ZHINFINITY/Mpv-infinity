@@ -8,7 +8,6 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.Arrangement
@@ -275,14 +274,18 @@ private fun StepperButton(
         role = Role.Button
       }
       .pointerInput(Unit) {
-        awaitEachGesture {
-          awaitFirstDown(requireUnconsumed = false)
-          if (!latestEnabled) {
-            waitForUpOrCancellation()
-            return@awaitEachGesture
-          }
-          latestStep()
-          coroutineScope {
+        coroutineScope {
+          while (true) {
+            awaitPointerEventScope {
+              awaitFirstDown(requireUnconsumed = false)
+            }
+            if (!latestEnabled) {
+              awaitPointerEventScope {
+                waitForUpOrCancellation()
+              }
+              continue
+            }
+            latestStep()
             val repeatJob = launch {
               delay(360L)
               while (latestEnabled) {
@@ -290,8 +293,13 @@ private fun StepperButton(
                 delay(70L)
               }
             }
-            waitForUpOrCancellation()
-            repeatJob.cancel()
+            try {
+              awaitPointerEventScope {
+                waitForUpOrCancellation()
+              }
+            } finally {
+              repeatJob.cancel()
+            }
           }
         }
       },
