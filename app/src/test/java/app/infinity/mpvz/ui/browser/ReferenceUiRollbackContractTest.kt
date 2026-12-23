@@ -41,11 +41,11 @@ class ReferenceUiRollbackContractTest {
       // Accessibility follow-up: shared press, slider, and lens feedback respects reduced motion.
       // UI follow-up: density-aware tick-dot spacing keeps dense slider marks distinct.
       // Device-support follow-up: shared player glass is disabled when the device cannot support it.
-      "app/src/main/java/app/infinity/mpvz/ui/player/controls/components/GlassControls.kt" to "fd94ae8b86302a5a21f2deb3d899cd8a1f6cb34a0e4c44e958996edea5eb427a" /* playerGlassPane gains drawRim=false so the volume/brightness level pill draws no border; mpvRx-style 3D switch thumb: GlassSwitchDepthPolicy rocks the thumb on its pressed edge (rotationX/scaleY spring). Toggle feedback: haptic on/off. The checked-state accent halo, spring scale pop and translucent accent track tint were reverted: they drew a coloured circle around the thumb and the on state now reads from the lens thumb alone. */,
+      "app/src/main/java/app/infinity/mpvz/ui/player/controls/components/GlassControls.kt" to "98bad7bf9c9f30ad13abd950a4acce0933dbfd09e5fba8bc0816842c62c19480" /* playerGlassPane gains drawRim=false so the volume/brightness level pill draws no border; mpvRx-style 3D switch thumb: GlassSwitchDepthPolicy rocks the thumb on its pressed edge (rotationX/scaleY spring). Toggle feedback: haptic on/off. The checked-state accent halo, spring scale pop and translucent accent track tint were reverted: they drew a coloured circle around the thumb and the on state now reads from the lens thumb alone. */,
       // Build 1910: player sheets opt into the centralized inner thickness bands.
       // Build 1910 integration: edge-attached landscape sheets draw one rim on the asymmetric shape.
       // mpvRx mini-player port: extracted PlayerSheetDragHandle (slim centered bar) for the remodeled mini player.
-      "app/src/main/java/app/infinity/mpvz/presentation/components/PlayerSheet.kt" to "156abe2bfc609024b445507f852c1bbce507526a8e017f5d5918eb4bc7655224",
+      "app/src/main/java/app/infinity/mpvz/presentation/components/PlayerSheet.kt" to "289e1f9fb004290cb8a6834d88ac682e441e34057fa2d3ba40fd57090f133bf4",
       "app/src/main/java/app/infinity/mpvz/presentation/components/PlayerGlassOverlays.kt" to "82a115d195711b391235b5f32a4d7b2bac75e494aef0ff22be55251f9307b54f",
     )
     expected.forEach { (path, digest) -> assertEquals(path, digest, sha(read(path))) }
@@ -226,6 +226,8 @@ private suspend fun frostGlassFrame(bitmap: Bitmap, strength: Float): Bitmap? = 
         listOf(Color.Transparent, Color.Black.copy(alpha = if (thickSurface) optics.bodyShade * 0.72f else 0f)),
         startY = (size.height - 12.dp.toPx()).coerceAtLeast(0f), endY = size.height)
       val fastScrimColor = if (frostedFast) CleanFrostedGlassPolicy.scrimColor(darkTheme, selected = false, accentTint = tint) else Color.Transparent
+      val fastOuterStroke = if (frostedFast) CleanFrostedGlassPolicy.outerStrokeColor(darkTheme) else Color.Transparent
+      val fastOuterStrokePx = if (frostedFast) 0.5.dp.toPx() else 0f
       val fastRimTop = if (frostedFast) CleanFrostedGlassPolicy.rimTopAlpha(darkTheme, selected = false, highlight = glow, rimStrength = tuning.rimStrength) else 0f
       val fastRimBottom = if (frostedFast) CleanFrostedGlassPolicy.rimBottomAlpha(darkTheme, tuning.rimStrength) else 0f
       val fastHairlinePx = if (frostedFast) CleanFrostedGlassPolicy.rimWidthDp(tuning.rimWidthDp).dp.toPx() else 0f
@@ -240,18 +242,26 @@ private suspend fun frostGlassFrame(bitmap: Bitmap, strength: Float): Bitmap? = 
       """            val mapped = if (frostedFast) false else RuntimeShaderSupport.bindGlassOpticsOrNull(""" to
         """            val mapped = RuntimeShaderSupport.bindGlassOpticsOrNull(""",
       """        if (frostedFast) {
-          if (scene != null || backdrop == null) {
-            val fastAlpha = GlassSurfacePolicy.filmAlpha(
-              CleanFrostedGlassPolicy.scrimAlpha(
-                darkTheme = darkTheme,
-                selected = false,
-                hasScene = scene != null,
-                regular = materialRole == GlassSurfacePolicy.MaterialRole.Regular,
-                opacity = alpha,
-              ),
-              highContrast,
+          val isRegular = materialRole == GlassSurfacePolicy.MaterialRole.Regular
+          val rawFastAlpha = if (scene != null || backdrop == null) {
+            CleanFrostedGlassPolicy.scrimAlpha(
+              darkTheme = darkTheme,
+              selected = false,
+              hasScene = scene != null,
+              regular = isRegular,
+              opacity = alpha,
             )
-            drawRoundRect(fastScrimColor.copy(alpha = fastAlpha), cornerRadius = CornerRadius(radius))
+          } else {
+            CleanFrostedGlassPolicy.playerLiveFallbackAlpha(
+              darkTheme = darkTheme,
+              regular = isRegular,
+              opacity = alpha,
+            )
+          }
+          val fastAlpha = GlassSurfacePolicy.filmAlpha(rawFastAlpha, highContrast)
+          drawRoundRect(fastScrimColor.copy(alpha = fastAlpha), cornerRadius = CornerRadius(radius))
+          if (drawRim && fastOuterStroke.alpha > 0f) {
+            drawRoundRect(fastOuterStroke, cornerRadius = CornerRadius(radius), style = Stroke(fastOuterStrokePx))
           }
           if (drawRim && fastEdge != null && (fastRimTop > 0.002f || fastRimBottom > 0.002f)) {
             drawRoundRect(fastEdge, cornerRadius = CornerRadius(radius), style = Stroke(fastHairlinePx))

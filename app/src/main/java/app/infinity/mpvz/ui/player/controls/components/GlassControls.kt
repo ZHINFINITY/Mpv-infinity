@@ -8,8 +8,12 @@ import androidx.compose.foundation.interaction.Interaction
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import app.infinity.mpvz.ui.components.SliderDragTooltip
 import androidx.compose.ui.unit.Constraints
@@ -27,6 +31,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.geometry.CornerRadius
@@ -36,11 +41,30 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import app.infinity.mpvz.ui.theme.lens.LocalLensGlassEnabled
 import com.kyant.backdrop.backdrops.layerBackdrop
@@ -68,6 +92,9 @@ import androidx.compose.animation.core.spring
 import app.infinity.mpvz.preferences.AppearancePreferences
 import app.infinity.mpvz.preferences.preference.collectAsState
 import app.infinity.mpvz.ui.theme.AppMotion
+import app.infinity.mpvz.ui.theme.CleanFrostedGlassPolicy
+import kotlin.math.abs
+import kotlin.math.roundToInt
 import app.infinity.mpvz.ui.theme.GlassDeviceSupport
 import app.infinity.mpvz.ui.theme.GlassWaterRippleShader
 import app.infinity.mpvz.ui.theme.LocalGlassCustomization
@@ -646,9 +673,10 @@ fun Modifier.playerGlassPane(enabled: Boolean, opacity: Float? = null, highlight
 }
 
 /**
- * Option A (Crystal Lens Pill) toggle: sleek frosted capsule track with vibrant accent fill in
- * both Dark and Light modes, and a glossy white circular thumb that morphs into a clear
- * magnifying crystal lens while pressed or dragged.
+ * Option A (Crystal Lens Pill) toggle: sleek 52x28dp frosted capsule track with vibrant dynamic
+ * accent fill in both Dark and Light modes, live horizontal slide tracking without auto-release,
+ * and a glossy white circular thumb that morphs smoothly into a clear magnifying crystal lens
+ * while pressed or dragged.
  */
 @Composable
 private fun CrystalLensSwitch(
@@ -662,47 +690,171 @@ private fun CrystalLensSwitch(
 ) {
   val scheme = MaterialTheme.colorScheme
   val dark = scheme.surface.luminance() < 0.5f
-  val accent = scheme.primary
-  val pressed by interactionSource.collectIsPressedAsState()
-  val dragged by interactionSource.collectIsDraggedAsState()
-  val activeLens = pressed || dragged
-  val morphSpec = if (reducedMotion) snap<Float>() else spring<Float>(dampingRatio = 0.62f, stiffness = Spring.StiffnessMediumLow)
-  val lensMorph by animateFloatAsState(if (activeLens) 1f else 0f, morphSpec, label = "crystalSwitchLens")
-  val transparent = SwitchDefaults.colors(
-    checkedThumbColor = Color.Transparent,
-    uncheckedThumbColor = Color.Transparent,
-    disabledCheckedThumbColor = Color.Transparent,
-    disabledUncheckedThumbColor = Color.Transparent,
-    checkedTrackColor = Color.Transparent,
-    uncheckedTrackColor = Color.Transparent,
-    disabledCheckedTrackColor = Color.Transparent,
-    disabledUncheckedTrackColor = Color.Transparent,
-    checkedBorderColor = Color.Transparent,
-    uncheckedBorderColor = Color.Transparent,
+  val accent = CleanFrostedGlassPolicy.vibrantAccent(scheme.primary, dark)
+  val haptics = LocalHapticFeedback.current
+  val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+  val latestChecked by rememberUpdatedState(checked)
+  val latestOnCheckedChange by rememberUpdatedState(onCheckedChange)
+
+  var isPressed by remember { mutableStateOf(false) }
+  var isDragging by remember { mutableStateOf(false) }
+  var dragProgress by remember { mutableFloatStateOf(if (checked) 1f else 0f) }
+
+  val posSpec = if (reducedMotion) {
+    snap<Float>()
+  } else {
+    spring<Float>(dampingRatio = 0.68f, stiffness = Spring.StiffnessMedium)
+  }
+  val animatedProgress by animateFloatAsState(
+    targetValue = if (checked) 1f else 0f,
+    animationSpec = posSpec,
+    label = "crystalSwitchPos",
   )
-  Switch(
-    checked = checked,
-    onCheckedChange = onCheckedChange,
-    enabled = enabled,
-    colors = transparent,
-    interactionSource = interactionSource,
-    modifier = modifier.crystalSwitchTrack(checked = checked, enabled = enabled, accent = accent, dark = dark),
-    thumbContent = {
-      val widthDp = 22f + 6f * lensMorph
-      Box(
-        modifier = Modifier
-          .size(width = widthDp.dp, height = 22.dp)
-          .crystalLensThumb(lensMorph = lensMorph, enabled = enabled),
-        contentAlignment = Alignment.Center,
-      ) {
-        thumbContent?.invoke()
+  val displayProgress = if (isDragging) dragProgress else animatedProgress
+
+  val morphSpec = if (reducedMotion) {
+    snap<Float>()
+  } else {
+    spring<Float>(dampingRatio = 0.60f, stiffness = Spring.StiffnessMediumLow)
+  }
+  val lensMorph by animateFloatAsState(
+    targetValue = if (isPressed || isDragging) 1f else 0f,
+    animationSpec = morphSpec,
+    label = "crystalSwitchLens",
+  )
+
+  val thumbWidthDp = 22f + 6f * lensMorph
+  val thumbHeightDp = 22f
+  val thumbOffsetDp = 3f + displayProgress.coerceIn(0f, 1f) * (52f - thumbWidthDp - 6f)
+  val density = LocalDensity.current
+
+  Box(
+    modifier = modifier
+      .size(width = 52.dp, height = 32.dp)
+      .focusable(enabled = enabled, interactionSource = interactionSource)
+      .onKeyEvent { event ->
+        if (enabled && event.type == KeyEventType.KeyUp &&
+          (event.key == Key.Enter || event.key == Key.Spacebar || event.key == Key.DirectionCenter)
+        ) {
+          latestOnCheckedChange?.invoke(!latestChecked)
+          true
+        } else {
+          false
+        }
       }
-    },
-  )
+      .semantics(mergeDescendants = true) {
+        role = Role.Switch
+        toggleableState = ToggleableState(checked)
+        if (enabled && onCheckedChange != null) {
+          onClick {
+            latestOnCheckedChange?.invoke(!latestChecked)
+            true
+          }
+        } else {
+          disabled()
+        }
+      }
+      .pointerInput(enabled, isRtl) {
+        if (!enabled) return@pointerInput
+        val travelPx = (24.dp.toPx()).coerceAtLeast(1f)
+        val dragSlopPx = (viewConfiguration.touchSlop * 0.40f).coerceAtLeast(3f)
+        awaitEachGesture {
+          val down = awaitFirstDown(requireUnconsumed = false)
+          isPressed = true
+          var pointerId = down.id
+          var totalDx = 0f
+          var totalDy = 0f
+          var dragging = false
+          val startProgress = if (latestChecked) 1f else 0f
+          var currentProgress = startProgress
+          var lastHalf = startProgress >= 0.5f
+          var lastX = down.position.x
+          var lastTimeMs = down.uptimeMillis
+          var velocityPxPerSec = 0f
+          var cancelled = false
+
+          while (true) {
+            val event = awaitPointerEvent(PointerEventPass.Main)
+            val change = event.changes.firstOrNull { it.id == pointerId }
+              ?: event.changes.firstOrNull()
+              ?: break
+            pointerId = change.id
+            if (!change.pressed) {
+              if (!change.isConsumed) {
+                change.consume()
+              }
+              break
+            }
+            if (!dragging && change.isConsumed) {
+              cancelled = true
+              break
+            }
+            val delta = change.positionChange()
+            totalDx += delta.x
+            totalDy += delta.y
+            val nowMs = change.uptimeMillis
+            val dtMs = (nowMs - lastTimeMs).coerceAtLeast(1L)
+            if (delta.x != 0f) {
+              velocityPxPerSec = (change.position.x - lastX) / (dtMs / 1000f)
+              lastX = change.position.x
+              lastTimeMs = nowMs
+            }
+            if (!dragging) {
+              if (abs(totalDx) >= dragSlopPx && abs(totalDx) >= abs(totalDy) * 0.75f) {
+                dragging = true
+                isDragging = true
+              } else if (abs(totalDy) > viewConfiguration.touchSlop * 1.5f && abs(totalDy) > abs(totalDx) * 1.8f) {
+                cancelled = true
+                break
+              }
+            }
+            if (dragging) {
+              change.consume()
+              val signedDx = if (isRtl) -totalDx else totalDx
+              currentProgress = (startProgress + signedDx / travelPx).coerceIn(0f, 1f)
+              dragProgress = currentProgress
+              val nowHalf = currentProgress >= 0.5f
+              if (nowHalf != lastHalf) {
+                lastHalf = nowHalf
+                haptics.performHapticFeedback(HapticFeedbackType.SegmentFrequentTick)
+              }
+            }
+          }
+
+          isPressed = false
+          isDragging = false
+          if (!cancelled) {
+            val signedVel = if (isRtl) -velocityPxPerSec else velocityPxPerSec
+            val next = if (dragging) {
+              if (abs(signedVel) > 350f) signedVel > 0f else currentProgress >= 0.5f
+            } else {
+              !latestChecked
+            }
+            if (next != latestChecked) {
+              latestOnCheckedChange?.invoke(next)
+            }
+          }
+        }
+      }
+      .crystalSwitchTrack(progress = displayProgress, enabled = enabled, accent = accent, dark = dark),
+    contentAlignment = Alignment.CenterStart,
+  ) {
+    val scaleYPop = 1f + 0.05f * lensMorph
+    Box(
+      modifier = Modifier
+        .offset { IntOffset(with(density) { thumbOffsetDp.dp.toPx() }.roundToInt(), 0) }
+        .size(width = thumbWidthDp.dp, height = thumbHeightDp.dp)
+        .graphicsLayer { scaleY = scaleYPop }
+        .crystalLensThumb(lensMorph = lensMorph, enabled = enabled),
+      contentAlignment = Alignment.Center,
+    ) {
+      thumbContent?.invoke()
+    }
+  }
 }
 
 private fun Modifier.crystalSwitchTrack(
-  checked: Boolean,
+  progress: Float,
   enabled: Boolean,
   accent: Color,
   dark: Boolean,
@@ -710,21 +862,24 @@ private fun Modifier.crystalSwitchTrack(
   val trackWidth = 52.dp.toPx()
   val trackHeight = 28.dp.toPx()
   val strokePx = 0.85.dp.toPx()
+  val p = progress.coerceIn(0f, 1f)
   onDrawBehind {
     val left = (size.width - trackWidth) / 2f
     val top = (size.height - trackHeight) / 2f
     val corner = CornerRadius(trackHeight / 2f, trackHeight / 2f)
     val trackSize = androidx.compose.ui.geometry.Size(trackWidth, trackHeight)
-    val fillColor = when {
-      checked -> accent.copy(alpha = if (enabled) 0.94f else 0.40f)
-      dark -> Color.White.copy(alpha = if (enabled) 0.16f else 0.08f)
-      else -> Color(0xFF0F172A).copy(alpha = if (enabled) 0.14f else 0.07f)
+    val offColor = if (dark) {
+      Color.White.copy(alpha = if (enabled) 0.16f else 0.08f)
+    } else {
+      Color(0xFF0F172A).copy(alpha = if (enabled) 0.14f else 0.07f)
     }
+    val onColor = accent.copy(alpha = if (enabled) 0.96f else 0.40f)
+    val fillColor = lerp(offColor, onColor, p)
     drawRoundRect(color = fillColor, topLeft = Offset(left, top), size = trackSize, cornerRadius = corner)
-    if (checked) {
+    if (p > 0.02f) {
       drawRoundRect(
         brush = Brush.verticalGradient(
-          listOf(Color.White.copy(alpha = if (enabled) 0.22f else 0.08f), Color.Transparent),
+          listOf(Color.White.copy(alpha = (if (enabled) 0.24f else 0.08f) * p), Color.Transparent),
           startY = top,
           endY = top + trackHeight,
         ),
@@ -733,9 +888,10 @@ private fun Modifier.crystalSwitchTrack(
         cornerRadius = corner,
       )
     }
+    val topRimAlpha = if (dark) (0.22f + 0.14f * p) else (0.60f - 0.22f * p)
     val rimBrush = Brush.verticalGradient(
       listOf(
-        Color.White.copy(alpha = if (checked) 0.34f else if (dark) 0.22f else 0.60f),
+        Color.White.copy(alpha = topRimAlpha),
         if (dark) Color.White.copy(alpha = 0.08f) else Color(0xFF0F172A).copy(alpha = 0.12f),
       ),
       startY = top,
@@ -773,6 +929,7 @@ private fun CrystalLensSlider(
   valueTooltip: ((Float) -> String)?,
 ) {
   val dark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+  val vibrantAccent = CleanFrostedGlassPolicy.vibrantAccent(accent, dark)
   val activeLens = pressed || touched
   val morphSpec = if (reducedMotion) snap<Float>() else spring<Float>(dampingRatio = 0.62f, stiffness = Spring.StiffnessMediumLow)
   val lensMorph by animateFloatAsState(if (activeLens) 1f else 0f, morphSpec, label = "crystalSliderLens")
@@ -802,7 +959,7 @@ private fun CrystalLensSlider(
           .height(6.dp)
           .crystalSliderTrack(
             fraction = sliderState.coercedValueAsFraction,
-            accent = accent,
+            accent = vibrantAccent,
             dark = dark,
             enabled = enabled,
           ),
