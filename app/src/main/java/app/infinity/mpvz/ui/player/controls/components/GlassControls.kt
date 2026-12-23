@@ -12,8 +12,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import app.infinity.mpvz.ui.components.SliderDragTooltip
-import androidx.compose.ui.unit.IntOffset
-import androidx.compose.foundation.layout.offset
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.layout.layout
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderColors
@@ -810,12 +810,24 @@ private fun CrystalLensSlider(
     },
     thumb = {
       val widthDp = 20f + 6f * lensMorph
-      Box(contentAlignment = Alignment.Center) {
+      // Fixed slot size prevents Material3 Slider from shrinking/shifting the track on press.
+      Box(
+        modifier = Modifier.size(width = 26.dp, height = 20.dp),
+        contentAlignment = Alignment.Center,
+      ) {
         if (valueTooltip != null) {
           SliderDragTooltip(
             visible = activeLens && enabled,
             text = valueTooltip(value),
-            modifier = Modifier.offset { IntOffset(0, (-28).dp.roundToPx()) },
+            modifier = Modifier.layout { measurable, _ ->
+              val placeable = measurable.measure(Constraints())
+              layout(0, 0) {
+                placeable.place(
+                  x = -placeable.width / 2,
+                  y = -placeable.height - 16.dp.roundToPx(),
+                )
+              }
+            },
           )
         }
         Box(

@@ -335,10 +335,7 @@ fun BrowserGlassPopupSceneHost(
           }
           drawContent()
         },
-    ) {
-      content()
-      TelegramEdgeFadeOverlay(enabled = enabled)
-    }
+    ) { content() }
   }
 }
 
@@ -465,7 +462,7 @@ fun BrowserGlassRouteContentHost(
           },
       ) { routeContent() }
     }
-    TelegramEdgeFadeOverlay(enabled = enabled)
+    TelegramEdgeFadeOverlay(enabled = enabled && routeFrostedFast)
     // The consumer is outside the captured subtree and is the only owner of the
     // bounded route-content scene. It cannot capture or render itself.
     CompositionLocalProvider(

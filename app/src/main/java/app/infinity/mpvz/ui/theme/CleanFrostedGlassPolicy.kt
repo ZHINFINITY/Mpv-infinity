@@ -29,8 +29,8 @@ object CleanFrostedGlassPolicy {
   const val DefaultHairlineWidthDp: Float = 0.75f
 
   /** Top and bottom progressive screen-edge fade heights in dp. */
-  const val EdgeFadeTopDp: Float = 88f
-  const val EdgeFadeBottomDp: Float = 80f
+  const val EdgeFadeTopDp: Float = 56f
+  const val EdgeFadeBottomDp: Float = 72f
 
   /** Obsidian dark charcoal base tint for dark/AMOLED themes. */
   val DarkScrimBase: Color = Color(0xFF121318)
@@ -93,7 +93,7 @@ object CleanFrostedGlassPolicy {
       return (fallback * opScale).coerceIn(0.76f, 0.96f)
     }
     val base = when {
-      darkTheme && regular -> 0.56f
+      darkTheme && regular -> 0.66f
       darkTheme && selected -> 0.50f
       darkTheme -> 0.44f
       regular -> 0.86f
@@ -149,9 +149,9 @@ object CleanFrostedGlassPolicy {
    * screen-edge fade so scrolling content dissolves gently near the screen borders.
    */
   fun edgeFadeBrush(surfaceColor: Color, topEdge: Boolean): Brush {
-    val opaque = surfaceColor.copy(alpha = 0.92f)
-    val midHigh = surfaceColor.copy(alpha = 0.62f)
-    val midLow = surfaceColor.copy(alpha = 0.22f)
+    val opaque = surfaceColor.copy(alpha = 0.76f)
+    val midHigh = surfaceColor.copy(alpha = 0.42f)
+    val midLow = surfaceColor.copy(alpha = 0.12f)
     val clear = surfaceColor.copy(alpha = 0f)
     return if (topEdge) {
       Brush.verticalGradient(listOf(opaque, midHigh, midLow, clear))

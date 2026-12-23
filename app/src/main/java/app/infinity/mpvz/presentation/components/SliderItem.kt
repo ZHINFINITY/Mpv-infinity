@@ -80,6 +80,7 @@ fun SliderItem(
           valueText = valueText,
           valueRange = min.toFloat()..max.toFloat(),
           steps = (max - min - 1).coerceAtLeast(0),
+          integerMode = true,
           stepSize = 1f,
           enabled = enabled,
           dialogTitle = label,
@@ -153,6 +154,7 @@ fun SliderItem(
           valueText = valueText,
           valueRange = min..max,
           steps = steps,
+          integerMode = false,
           enabled = enabled,
           dialogTitle = label,
           onValueCommit = { committed ->
@@ -174,7 +176,7 @@ fun SliderItem(
         valueRange = min..max,
         steps = steps,
         enabled = enabled,
-        valueTooltip = { PrecisionSliderPolicy.format(it, min..max, steps) },
+        valueTooltip = { PrecisionSliderPolicy.format(it, min..max, steps, integerMode = false) },
       )
     }
   }
