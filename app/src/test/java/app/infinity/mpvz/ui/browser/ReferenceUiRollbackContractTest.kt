@@ -209,8 +209,16 @@ private suspend fun frostGlassFrame(bitmap: Bitmap, strength: Float): Bitmap? = 
       """RuntimeShaderSupport.glassOpticsOrNull()""" to
         """runCatching { RuntimeShader(GLASS_OPTICS) }.getOrNull()""",
     )
+    val appContextPowerLookup =
+      "  val power = remember(context) { context.applicationContext.getSystemService(PowerManager::class.java) }"
+    assertEquals(1, current.split(appContextPowerLookup).size - 1)
+    assertEquals(
+      1,
+      read("app/src/main/java/app/infinity/mpvz/ui/theme/BrowserGlassScene.kt")
+        .split(appContextPowerLookup).size - 1,
+    )
     var film = current.replace(
-      "  val power = remember(context) { context.applicationContext.getSystemService(PowerManager::class.java) }",
+      appContextPowerLookup,
       "  val power = remember(context) { context.getSystemService(PowerManager::class.java) }",
     )
     // Frosted (Fast) mode: normalize the opt-in Telegram-style fast path before checking the

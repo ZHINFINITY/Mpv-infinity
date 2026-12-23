@@ -64,6 +64,17 @@ object CleanFrostedGlassPolicy {
   }
 
   /**
+   * Blur radius in dp applied once to a downscaled fast popup producer on API 31+.
+   * Preserves [GlassSurfacePolicy.browserPopupFrostDp]'s 14 dp 1x floor even when frost strength
+   * is 0 so sharp route content never leaks behind translucent popup text.
+   */
+  fun sharedPopupBlurDp(frostStrength: Float): Float {
+    val safeFrost = if (frostStrength.isFinite()) frostStrength else 0f
+    val floorDownscaled = GlassSurfacePolicy.browserPopupFrostDp(safeFrost) * DownscaleFactor
+    return maxOf(sharedBlurDp(safeFrost), floorDownscaled).coerceIn(MinBlurDp, MaxBlurDp)
+  }
+
+  /**
    * Resolves the neutral scrim colour. Selected pills borrow a subtle touch of [accentTint]
    * so active tabs keep theme identity without turning muddy or washed out.
    */
