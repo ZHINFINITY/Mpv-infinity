@@ -9,11 +9,11 @@ package app.infinity.mpvz.utils.media
 /**
  * Matches a subtitle sidecar to its video. An exact base name with a language/format suffix wins.
  * Different names are matched only when both files describe the same season and episode (or the
- * same special marker).
+ * same special marker) and no other video in the folder owns the subtitle.
  */
 object SubtitleFilenameMatcher {
   private val languageSuffix = Regex(
-    "^[a-z]{2,3}(?:[-_][a-z]{2,4})?(?:[._-](?:forced|default|sdh|cc|hi))?$",
+    "^(?:(?:forced|default|sdh|cc|hi)|[a-z]{2,3}(?:[-_][a-z]{2,4})?)(?:[._-](?:forced|default|sdh|cc|hi))*$",
   )
   private val namedLanguages = setOf("greek")
   private val knownLanguages = setOf(
@@ -35,19 +35,42 @@ object SubtitleFilenameMatcher {
   private val trailingFlagRegex =
     Regex("(?i)[._-](?:forced|default|sdh|cc|hi)$")
   private val trailingLanguageRegex =
-    Regex("(?i)[._-]([a-z]{2,3}(?:[-_][a-z]{2,4})?)$")
+    Regex("(?i)[._-]([A-Za-z]{2,20}(?:[-_][A-Za-z]{2,4})?)$")
 
-  fun matches(subtitleFileName: String, videoFileName: String): Boolean {
+  fun matches(subtitleFileName: String, videoFileName: String): Boolean =
+    matchesInFolder(subtitleFileName, videoFileName, listOf(videoFileName))
+
+  /**
+   * Matches against the video while checking all video names present in the folder. The episode
+   * fallback is accepted only when no other video matches the exact name and exactly one video
+   * matches by season/episode.
+   */
+  fun matchesInFolder(
+    subtitleFileName: String,
+    videoFileName: String,
+    folderVideoFileNames: Collection<String>,
+  ): Boolean {
     if (matchesStrict(subtitleFileName, videoFileName)) return true
-    val videoTag = EpisodeFilenameParser.parse(videoFileName)
     val subtitleTag = EpisodeFilenameParser.parse(subtitleFileName)
-    return EpisodeFilenameParser.compatible(videoTag, subtitleTag)
+    if (subtitleTag.episode == null && subtitleTag.special == null) return false
+    val otherVideos =
+      folderVideoFileNames.filter { !it.equals(videoFileName, ignoreCase = true) }.distinct()
+    if (otherVideos.any { matchesStrict(subtitleFileName, it) }) return false
+    val episodeMatches =
+      (listOf(videoFileName) + otherVideos)
+        .distinctBy { it.lowercase() }
+        .filter { name ->
+          EpisodeFilenameParser.compatible(EpisodeFilenameParser.parse(name), subtitleTag)
+        }
+    return episodeMatches.size == 1 &&
+      episodeMatches.single().equals(videoFileName, ignoreCase = true)
   }
 
   /** Matches only when the subtitle shares the video base name plus a language/format suffix. */
   fun matchesStrict(subtitleFileName: String, videoFileName: String): Boolean {
-    val subtitleBase = subtitleFileName.substringBeforeLast('.', subtitleFileName).trim().lowercase()
-    val videoBase = videoFileName.substringBeforeLast('.', videoFileName).trim().lowercase()
+    val subtitleBase =
+      EpisodeFilenameParser.withoutExtension(subtitleFileName).trim().lowercase()
+    val videoBase = EpisodeFilenameParser.withoutExtension(videoFileName).trim().lowercase()
     if (subtitleBase.isBlank() || videoBase.isBlank()) return false
     if (subtitleBase == videoBase) return true
 
@@ -61,8 +84,8 @@ object SubtitleFilenameMatcher {
 
   /** Returns the language/format suffix after the video base, including its leading separator. */
   fun strictSuffix(subtitleFileName: String, videoFileName: String): String? {
-    val subtitleBase = subtitleFileName.substringBeforeLast('.', subtitleFileName).trim()
-    val videoBase = videoFileName.substringBeforeLast('.', videoFileName).trim()
+    val subtitleBase = EpisodeFilenameParser.withoutExtension(subtitleFileName).trim()
+    val videoBase = EpisodeFilenameParser.withoutExtension(videoFileName).trim()
     if (!subtitleBase.startsWith(videoBase, ignoreCase = true)) return null
     return subtitleBase.substring(videoBase.length)
   }
@@ -72,7 +95,7 @@ object SubtitleFilenameMatcher {
    * name that does not share the video base name. Returns "" when no known tag is present.
    */
   fun languageSuffix(subtitleFileName: String): String {
-    val base = subtitleFileName.substringBeforeLast('.', subtitleFileName).trim()
+    val base = EpisodeFilenameParser.withoutExtension(subtitleFileName).trim()
     var cut = base.length
     while (true) {
       val flag = trailingFlagRegex.find(base.substring(0, cut)) ?: break

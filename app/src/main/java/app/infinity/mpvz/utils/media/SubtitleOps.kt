@@ -13,6 +13,7 @@ import app.infinity.mpvz.preferences.MpvConfigControlledFeatures
 import app.infinity.mpvz.preferences.MpvConfigOverridePolicy
 import app.infinity.mpvz.repository.NetworkRepository
 import app.infinity.mpvz.ui.player.PlaybackSession
+import app.infinity.mpvz.utils.storage.FileTypeUtils
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -122,10 +123,9 @@ object SubtitleOps : KoinComponent {
 
       Log.d(TAG, "Scanning directory: $directoryPath")
 
-      // Get base name without extension
-      val baseName =
-        normalizedVideoPath.segments.lastOrNull()?.substringBeforeLast('.')
-          ?: videoFileName.substringBeforeLast('.')
+      // Keep the complete video filename so matching can read season/episode markers.
+      val currentVideoName = normalizedVideoPath.segments.lastOrNull() ?: videoFileName
+      val baseName = currentVideoName.substringBeforeLast('.')
 
       // List files in the directory
       val filesResult = networkRepository.listFiles(connection, directoryPath)
@@ -137,12 +137,34 @@ object SubtitleOps : KoinComponent {
       val files = filesResult.getOrNull() ?: emptyList()
       if (!isGenerationCurrent(expectedGeneration)) return
 
-      // Filter for subtitle files that match the video base name
+      val folderVideoNames =
+        files
+          .filter { file ->
+            !file.isDirectory &&
+              FileTypeUtils.VIDEO_EXTENSIONS.contains(
+                file.name.substringAfterLast('.', "").lowercase(Locale.ROOT),
+              )
+          }
+          .map { it.name.substringAfterLast('/').substringAfterLast('\\') }
+          .let { names ->
+            if (names.none { it.equals(currentVideoName, ignoreCase = true) }) {
+              names + currentVideoName
+            } else {
+              names
+            }
+          }
+
+      // Filter for subtitle files owned by this video.
       val subtitles =
         files.filter { file ->
+          val subtitleName = file.name.substringAfterLast('/').substringAfterLast('\\')
           !file.isDirectory &&
-            isSubtitleFile(file.name) &&
-            SubtitleFilenameMatcher.matches(file.name, baseName)
+            isSubtitleFile(subtitleName) &&
+            SubtitleFilenameMatcher.matchesInFolder(
+              subtitleName,
+              currentVideoName,
+              folderVideoNames,
+            )
         }
 
       if (subtitles.isEmpty()) {
@@ -222,14 +244,33 @@ object SubtitleOps : KoinComponent {
   ) {
     val videoFile = File(videoFilePath)
     val videoDirectory = videoFile.parentFile ?: return
-    val baseName = videoFileName.substringBeforeLast('.')
+    val currentVideoName = videoFile.name.ifBlank { videoFileName }
+    val files = videoDirectory.listFiles() ?: emptyArray()
+    val folderVideoNames =
+      files
+        .filter { file ->
+          file.isFile &&
+            FileTypeUtils.VIDEO_EXTENSIONS.contains(file.extension.lowercase(Locale.ROOT))
+        }
+        .map { it.name }
+        .let { names ->
+          if (names.none { it.equals(currentVideoName, ignoreCase = true) }) {
+            names + currentVideoName
+          } else {
+            names
+          }
+        }
 
     val subtitles =
-      videoDirectory.listFiles()?.filter { file ->
+      files.filter { file ->
         file.isFile &&
           isSubtitleFile(file.name) &&
-          SubtitleFilenameMatcher.matches(file.name, baseName)
-      } ?: emptyList()
+          SubtitleFilenameMatcher.matchesInFolder(
+            file.name,
+            currentVideoName,
+            folderVideoNames,
+          )
+      }
 
     if (subtitles.isNotEmpty()) {
       withContext(Dispatchers.Main) {

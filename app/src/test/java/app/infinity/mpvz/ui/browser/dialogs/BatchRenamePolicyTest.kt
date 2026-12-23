@@ -266,17 +266,66 @@ class BatchRenamePolicyTest {
         baseName = "Show",
         format = BatchRenamePolicy.NameFormat.BASE_SXE,
       )
-    assertEquals(
-      listOf(
-        "Show - S03E05.mkv",
-        "Show - S03E06.mkv",
-        "Show - S03E07.mkv",
-        "Show - S03E08.mkv",
-        "Show - S03E09.mkv",
-        "Show - S03E10.mkv",
-      ),
-      plan.videos.map { it.newName },
-    )
+    val byOriginal = plan.videos.associate { it.originalName to it.newName }
+    assertEquals(6, byOriginal.size)
+    assertEquals("Show - S03E05.mkv", byOriginal.getValue("Show Season 3 Episode 5.mkv"))
+    assertEquals("Show - S03E06.mkv", byOriginal.getValue("Show 3x06.mkv"))
+    assertEquals("Show - S03E07.mkv", byOriginal.getValue("Show Season 3 EP 07 1080p x265 10bit.mkv"))
+    assertEquals("Show - S03E08.mkv", byOriginal.getValue("Show 3rd Season - 08 2024.mkv"))
+    assertEquals("Show - S03E09.mkv", byOriginal.getValue("Show الموسم 3 - 09.mkv"))
+    assertEquals("Show - S03E10.mkv", byOriginal.getValue("3Show - 10.mkv"))
+  }
+
+  @Test
+  fun reopensDefaultFormattedNamesIdempotently() {
+    val plan =
+      BatchRenamePolicy.buildPlan(
+        videos =
+          listOf(
+            video("05 - S1-Show.mkv"),
+            video("07 - Show.mkv"),
+          ),
+        subtitles = emptyList(),
+        baseName = "Show",
+      )
+    val byOriginal = plan.videos.associate { it.originalName to it.newName }
+    assertEquals("05 - S1-Show.mkv", byOriginal.getValue("05 - S1-Show.mkv"))
+    assertEquals("07 - Show.mkv", byOriginal.getValue("07 - Show.mkv"))
+    assertTrue(plan.videos.none { it.needsRename })
+  }
+
+  @Test
+  fun specialsDoNotShiftNormalFallbackNumbers() {
+    val plan =
+      BatchRenamePolicy.buildPlan(
+        videos =
+          listOf(
+            video("a NCOP.mkv"),
+            video("b.mkv"),
+            video("c.mkv"),
+          ),
+        subtitles = emptyList(),
+        baseName = "Show",
+      )
+    val byOriginal = plan.videos.associate { it.originalName to it.newName }
+    assertEquals("NCOP 01 - Show.mkv", byOriginal.getValue("a NCOP.mkv"))
+    assertEquals("01 - Show.mkv", byOriginal.getValue("b.mkv"))
+    assertEquals("02 - Show.mkv", byOriginal.getValue("c.mkv"))
+  }
+
+  @Test
+  fun keepsExplicitSeasonZeroDistinctFromSeasonOne() {
+    val plan =
+      BatchRenamePolicy.buildPlan(
+        videos = listOf(video("Show.S00E01.mkv"), video("Show.S01E01.mkv")),
+        subtitles = emptyList(),
+        baseName = "Show",
+      )
+    val byOriginal = plan.videos.associate { it.originalName to it }
+    assertEquals(0, byOriginal.getValue("Show.S00E01.mkv").season)
+    assertEquals("01 - S0-Show.mkv", byOriginal.getValue("Show.S00E01.mkv").newName)
+    assertEquals(1, byOriginal.getValue("Show.S01E01.mkv").season)
+    assertEquals("01 - S1-Show.mkv", byOriginal.getValue("Show.S01E01.mkv").newName)
   }
 
   @Test

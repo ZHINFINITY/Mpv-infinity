@@ -26,6 +26,12 @@ data class EpisodeTag(
  * The parser is shared by batch rename and subtitle matching so both use the same rules.
  */
 object EpisodeFilenameParser {
+  private val MEDIA_EXTENSIONS = setOf(
+    "mkv", "mp4", "avi", "mov", "m4v", "webm", "ts", "m2ts", "wmv", "flv", "mpg", "mpeg",
+    "ogm", "divx", "3gp", "srt", "vtt", "ass", "ssa", "sub", "idx", "sup", "xml", "ttml",
+    "dfxp", "itt", "ebu", "pgs",
+  )
+
   private val ARABIC_DIGITS =
     mapOf(
       '٠' to '0',
@@ -69,6 +75,8 @@ object EpisodeFilenameParser {
     Regex("""(?i)(?<![A-Za-z0-9])(?:Episode|Ep|E)[\s._-]*(\d{1,3})(?!\d)""")
   private val DASH_EPISODE_REGEX =
     Regex("""(?:^|[\s._])(?:-|–|—)\s*(\d{1,4})(?!\d|[pPiI])\b""")
+  private val LEADING_EPISODE_REGEX =
+    Regex("""^(\d{1,3})\s+[-–—]\s+""")
 
   private val SEASON_WORD_REGEX =
     Regex("""(?i)(?<![A-Za-z0-9])Season[\s._-]*(\d{1,2})(?!\d)""")
@@ -89,8 +97,16 @@ object EpisodeFilenameParser {
   private fun isNoiseNumber(number: Int): Boolean =
     number in 1900..2099 || number in NOISE_EPISODE_NUMBERS
 
+  /** Removes a known media extension while preserving dots inside base names. */
+  fun withoutExtension(fileName: String): String {
+    val dot = fileName.lastIndexOf('.')
+    if (dot <= 0) return fileName
+    val extension = fileName.substring(dot + 1).lowercase()
+    return if (extension in MEDIA_EXTENSIONS) fileName.substring(0, dot) else fileName
+  }
+
   fun parse(fileName: String): EpisodeTag {
-    val base = normalizeDigits(fileName.substringBeforeLast('.', fileName))
+    val base = normalizeDigits(withoutExtension(fileName))
     val specialMatch = SPECIAL_REGEX.find(base)
     val specialKind =
       when (specialMatch?.groupValues?.get(1)?.uppercase()) {
@@ -114,7 +130,7 @@ object EpisodeFilenameParser {
       val parsedSeason = match.groupValues[1].toIntOrNull()
       val parsedEpisode = match.groupValues[2].toIntOrNull()
       if (parsedSeason != null && parsedEpisode != null && parsedEpisode > 0) {
-        season = parsedSeason.takeIf { it > 0 }
+        season = parsedSeason.takeIf { it >= 0 }
         episode = parsedEpisode
       }
     }
@@ -123,7 +139,7 @@ object EpisodeFilenameParser {
         val parsedSeason = match.groupValues[1].toIntOrNull()
         val parsedEpisode = match.groupValues[2].toIntOrNull()
         if (parsedSeason != null && parsedEpisode != null && parsedEpisode > 0) {
-          season = parsedSeason.takeIf { it > 0 }
+          season = parsedSeason.takeIf { it >= 0 }
           episode = parsedEpisode
         }
       }
@@ -133,7 +149,7 @@ object EpisodeFilenameParser {
         val parsedSeason = match.groupValues[1].toIntOrNull()
         val parsedEpisode = match.groupValues[2].toIntOrNull()
         if (parsedSeason != null && parsedEpisode != null && parsedEpisode > 0) {
-          season = parsedSeason.takeIf { it > 0 }
+          season = parsedSeason.takeIf { it >= 0 }
           episode = parsedEpisode
         }
       }
@@ -154,6 +170,14 @@ object EpisodeFilenameParser {
         }
       }
     }
+    if (episode == null) {
+      LEADING_EPISODE_REGEX.find(base.trim())?.let { match ->
+        val value = match.groupValues[1].toIntOrNull()
+        if (value != null && value > 0 && !isNoiseNumber(value)) {
+          episode = value
+        }
+      }
+    }
 
     if (season == null) season = parseSeason(base)
     return EpisodeTag(season = season, episode = episode)
@@ -163,24 +187,24 @@ object EpisodeFilenameParser {
   fun parseSeason(name: String): Int? {
     val base = normalizeDigits(name)
     ORDINAL_SEASON_REGEX.find(base)?.let { match ->
-      match.groupValues[1].toIntOrNull()?.takeIf { it > 0 }?.let { return it }
+      match.groupValues[1].toIntOrNull()?.takeIf { it >= 0 }?.let { return it }
     }
     SEASON_WORD_REGEX.find(base)?.let { match ->
-      match.groupValues[1].toIntOrNull()?.takeIf { it > 0 }?.let { return it }
+      match.groupValues[1].toIntOrNull()?.takeIf { it >= 0 }?.let { return it }
     }
     ARABIC_SEASON_REGEX.find(base)?.let { match ->
       val value = match.groupValues[1]
       val parsed = value.toIntOrNull() ?: ARABIC_SEASONS[value]
-      parsed?.takeIf { it > 0 }?.let { return it }
+      parsed?.takeIf { it >= 0 }?.let { return it }
     }
     SEASON_EPISODE_REGEX.find(base)?.let { match ->
-      match.groupValues[1].toIntOrNull()?.takeIf { it > 0 }?.let { return it }
+      match.groupValues[1].toIntOrNull()?.takeIf { it >= 0 }?.let { return it }
     }
     SHORT_SEASON_REGEX.find(base)?.let { match ->
-      match.groupValues[1].toIntOrNull()?.takeIf { it > 0 }?.let { return it }
+      match.groupValues[1].toIntOrNull()?.takeIf { it >= 0 }?.let { return it }
     }
     LEADING_SEASON_REGEX.find(base.trim())?.let { match ->
-      match.groupValues[1].toIntOrNull()?.takeIf { it > 0 }?.let { return it }
+      match.groupValues[1].toIntOrNull()?.takeIf { it >= 0 }?.let { return it }
     }
     return null
   }

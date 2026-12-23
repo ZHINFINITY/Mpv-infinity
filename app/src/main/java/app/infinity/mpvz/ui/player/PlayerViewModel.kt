@@ -4607,6 +4607,7 @@ class PlayerViewModel(
       try {
         val sanitizedTitle = MediaInfoParser.parse(mediaTitle).title
         val fullTitle = mediaTitle.substringBeforeLast(".")
+        val matchName = mediaTitle
         val checksumTitle = ChecksumUtils.getCRC32(mediaTitle)
         val parentDirs = resolveSubtitleLookupDirectories(appContext, saveFolderUri)
         if (parentDirs.isEmpty()) return@launch
@@ -4622,7 +4623,7 @@ class PlayerViewModel(
             if (
               file.isFile &&
                 isValidSubtitleFile(file.name ?: "") &&
-                SubtitleFilenameMatcher.matches(file.name ?: "", fullTitle) &&
+                SubtitleFilenameMatcher.matches(file.name ?: "", matchName) &&
                 seenUris.add(uriStr)
             ) {
               addSubtitle(file.uri, select = false, silent = true)
@@ -4637,7 +4638,7 @@ class PlayerViewModel(
                 if (
                   file.isFile &&
                     isValidSubtitleFile(file.name ?: "") &&
-                    SubtitleFilenameMatcher.matches(file.name ?: "", fullTitle) &&
+                    SubtitleFilenameMatcher.matches(file.name ?: "", matchName) &&
                     seenUris.add(uriStr)
                 ) {
                   // Don't auto-select during scan, just make available.

@@ -99,8 +99,8 @@ object BatchRenamePolicy {
     var folder = first.substringAfterLast('/').substringAfterLast('\\')
     var folderCandidate = sanitizeBase(cleanTitleForBase(folder))
     if (folderCandidate.isEmpty()) {
-      val parent = first.substringBeforeLast('/', "").substringBeforeLast('\\', "")
-      folder = parent.substringAfterLast('/').substringAfterLast('\\')
+      val parent = parentPath(first).orEmpty()
+      folder = parent.trimEnd('/', '\\').substringAfterLast('/').substringAfterLast('\\')
       folderCandidate = sanitizeBase(cleanTitleForBase(folder))
     }
     if (folderCandidate.length >= 2 && folderCandidate.any { it.isLetter() }) return folderCandidate
@@ -138,14 +138,12 @@ object BatchRenamePolicy {
     val conflicts = mutableListOf<Conflict>()
 
     fun folderSeasonOf(directory: String): Int? {
-      var name = directory.trimEnd('/', '\\').substringAfterLast('/').substringAfterLast('\\')
-      var season = EpisodeFilenameParser.parseSeason(name)
-      if (season == null) {
-        val parent = directory.substringBeforeLast('/', "").substringBeforeLast('\\', "")
-        name = parent.trimEnd('/', '\\').substringAfterLast('/').substringAfterLast('\\')
-        season = EpisodeFilenameParser.parseSeason(name)
-      }
-      return season
+      val name = directory.trimEnd('/', '\\').substringAfterLast('/').substringAfterLast('\\')
+      val season = EpisodeFilenameParser.parseSeason(name)
+      if (season != null) return season
+      val parent = parentPath(directory).orEmpty()
+      val parentName = parent.trimEnd('/', '\\').substringAfterLast('/').substringAfterLast('\\')
+      return EpisodeFilenameParser.parseSeason(parentName)
     }
 
     val parsedTags = mutableMapOf<String, EpisodeTag>()
@@ -166,7 +164,8 @@ object BatchRenamePolicy {
     }
     val specialNumbers = mutableMapOf<String, Int>()
     val normalNumbers = mutableMapOf<String, Int>()
-    sortedVideos.forEachIndexed { index, video ->
+    var normalOrdinal = 0
+    sortedVideos.forEach { video ->
       val tag = parsedTags.getValue(video.key)
       val kind = tag.special
       if (kind != null) {
@@ -179,11 +178,12 @@ object BatchRenamePolicy {
           specialNumbers[video.key] = next
         }
       } else {
+        normalOrdinal++
         val raw =
           if (tag.episode != null && tag.episode > 0) {
             tag.episode + episodeOffset
           } else {
-            index + 1 + episodeOffset
+            normalOrdinal + episodeOffset
           }
         normalNumbers[video.key] = raw.coerceAtLeast(0)
       }
@@ -214,8 +214,18 @@ object BatchRenamePolicy {
             sortedVideos.none { it.fileName.equals(sibling, ignoreCase = true) } &&
               SubtitleFilenameMatcher.matchesStrict(subtitle.fileName, sibling)
           }
+        val strictMatches =
+          sortedVideos.filter { video ->
+            video.directory == subtitle.directory &&
+              SubtitleFilenameMatcher.matchesStrict(subtitle.fileName, video.fileName)
+          }
+        // Only use the episode fallback when no selected video matches the exact name.
+        // It must also not claim a subtitle that an unselected video would match.
         val externalEpisode =
-          if (subtitleTag.episode != null || subtitleTag.special != null) {
+          if (
+            strictMatches.isEmpty() &&
+              (subtitleTag.episode != null || subtitleTag.special != null)
+          ) {
             siblingNames.filter { sibling ->
               sortedVideos.none { it.fileName.equals(sibling, ignoreCase = true) } &&
                 EpisodeFilenameParser.compatible(
@@ -241,11 +251,6 @@ object BatchRenamePolicy {
           return@forEach
         }
 
-        val strictMatches =
-          sortedVideos.filter { video ->
-            video.directory == subtitle.directory &&
-              SubtitleFilenameMatcher.matchesStrict(subtitle.fileName, video.fileName)
-          }
         if (strictMatches.isNotEmpty()) {
           val video =
             strictMatches.maxWithOrNull(
@@ -515,6 +520,13 @@ object BatchRenamePolicy {
       .replace(Regex("""[./\\:*?"<>|]"""), " ")
       .replace(Regex("""\s+"""), " ")
       .trim(' ', '-', '–', '—', '.', ',')
+
+  private fun parentPath(directory: String): String? {
+    val trimmed = directory.trimEnd('/', '\\')
+    val separator = trimmed.indexOfLast { it == '/' || it == '\\' }
+    if (separator <= 0) return null
+    return trimmed.substring(0, separator)
+  }
 
   private fun baseNameOf(fileName: String): String = fileName.substringBeforeLast('.', fileName)
 

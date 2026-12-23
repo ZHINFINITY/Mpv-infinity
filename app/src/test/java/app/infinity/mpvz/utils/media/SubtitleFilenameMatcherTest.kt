@@ -31,6 +31,7 @@ class SubtitleFilenameMatcherTest {
   @Test
   fun matchesDifferentNamesWithSameSeasonAndEpisode() {
     assertTrue(SubtitleFilenameMatcher.matches("Other.Name.S01E05.ar.srt", "Show.S01E05.1080p.mkv"))
+    assertTrue(SubtitleFilenameMatcher.matches("Other.Name.S01E05.ar.srt", "Show.S01E05.mkv"))
     assertTrue(SubtitleFilenameMatcher.matches("Show - 05.ar.srt", "Show - 05.mkv"))
     assertFalse(SubtitleFilenameMatcher.matches("Other.Name.S01E06.ar.srt", "Show.S01E05.1080p.mkv"))
     assertFalse(SubtitleFilenameMatcher.matches("Other.Name.S02E05.ar.srt", "Show.S01E05.1080p.mkv"))
@@ -38,9 +39,48 @@ class SubtitleFilenameMatcherTest {
   }
 
   @Test
+  fun rejectsEpisodeFallbackWhenAnotherVideoOwnsSubtitle() {
+    assertFalse(
+      SubtitleFilenameMatcher.matchesInFolder(
+        "ShowB.S01E01.1080p.en.srt",
+        "ShowA.S01E01.1080p.mkv",
+        listOf("ShowA.S01E01.1080p.mkv", "ShowB.S01E01.1080p.mkv"),
+      ),
+    )
+    assertTrue(
+      SubtitleFilenameMatcher.matchesInFolder(
+        "Other.S01E05.ar.srt",
+        "Show.S01E05.mkv",
+        listOf("Show.S01E05.mkv"),
+      ),
+    )
+    assertFalse(
+      SubtitleFilenameMatcher.matchesInFolder(
+        "Other - 05.ar.srt",
+        "Show.S01E05.mkv",
+        listOf("Show.S01E05.mkv", "Show.S02E05.mkv"),
+      ),
+    )
+  }
+
+  @Test
+  fun acceptsFlagOnlyAndRepeatedFlagSuffixes() {
+    assertTrue(SubtitleFilenameMatcher.matchesStrict("05 - S1-Show.forced.srt", "05 - S1-Show.mkv"))
+    assertTrue(
+      SubtitleFilenameMatcher.matchesStrict(
+        "05 - S1-Show.ar.forced.sdh.srt",
+        "05 - S1-Show.mkv",
+      ),
+    )
+    assertFalse(SubtitleFilenameMatcher.matchesStrict("05 - S1-Show.comment.srt", "05 - S1-Show.mkv"))
+  }
+
+  @Test
   fun extractsKnownLanguageSuffixFromDifferentName() {
     assertTrue(SubtitleFilenameMatcher.languageSuffix("Other.Name.S01E05.ar.srt") == ".ar")
     assertTrue(SubtitleFilenameMatcher.languageSuffix("Other.Name.S01E05.ar.forced.srt") == ".ar.forced")
+    assertTrue(SubtitleFilenameMatcher.languageSuffix("Other.Name.S01E05.english.srt") == ".english")
+    assertTrue(SubtitleFilenameMatcher.languageSuffix("Other.Name.S01E05.forced.srt") == ".forced")
     assertTrue(SubtitleFilenameMatcher.languageSuffix("Other.Name.S01E05.srt") == "")
   }
 }

@@ -79,7 +79,12 @@ private data class PendingSubtitleMove(
 
 private data class UndoVideo(val video: Video, val oldName: String, val newName: String)
 
-private data class UndoSubtitle(val oldPath: String, val oldName: String, val newName: String)
+private data class UndoSubtitle(
+  val oldPath: String,
+  val oldName: String,
+  val newName: String,
+  val pairedVideoKey: String? = null,
+)
 
 private data class SiblingScan(
   val subtitleSources: List<BatchRenamePolicy.SourceFile> = emptyList(),
@@ -218,7 +223,9 @@ private suspend fun renameSubtitleSafely(
   try {
     val result = StorageOps.renameSidecarFile(context, path, newName)
     if (result.isSuccess) {
-      return if (wasMovedWithEvidence(path, directory, newName, fingerprint)) {
+      val target = File(directory, newName)
+      val sourceGone = path == target.absolutePath || !File(path).exists()
+      return if (target.isFile && sourceGone) {
         Result.success(Unit)
       } else {
         Result.failure(IllegalStateException("Subtitle rename could not be verified"))
@@ -349,7 +356,7 @@ fun BatchRenameScreen(
     plan.subtitles.filter { it.pairedVideoKey == videoRowKey }.map { it.key }.toSet()
 
   fun toggleRow(row: BatchRenamePolicy.Row) {
-    if (isRenaming) return
+    if (isRenaming || hasPendingRetry) return
     when (row.kind) {
       BatchRenamePolicy.Kind.VIDEO -> {
         val keys = setOf(row.key) + pairedSubtitleKeys(row.key)
@@ -417,7 +424,12 @@ fun BatchRenameScreen(
           succeeded++
           anyMutation = true
           completedSubtitles.add(
-            UndoSubtitle(pending.path, File(pending.path).name, pending.newName),
+            UndoSubtitle(
+              pending.path,
+              File(pending.path).name,
+              pending.newName,
+              pending.pairedVideoKey,
+            ),
           )
         } else {
           failedOperations++
@@ -457,6 +469,10 @@ fun BatchRenameScreen(
 
   fun startUndo() {
     if (isRenaming) return
+    // Forward retries are no longer valid once an undo starts.
+    pendingVideoRows = emptyList()
+    pendingSubtitles = emptyList()
+    reachedVideoKeys = emptySet()
     isRenaming = true
     scope.launch {
       var undone = 0
@@ -482,7 +498,14 @@ fun BatchRenameScreen(
             failedVideos.add(move)
           }
         }
+        val failedVideoKeys = failedVideos.map { videoKey(it.video) }.toSet()
         undoSubtitleMoves.asReversed().forEach { move ->
+          val pairedKey = move.pairedVideoKey
+          if (pairedKey != null && pairedKey in failedVideoKeys) {
+            failed++
+            failedSubtitles.add(move)
+            return@forEach
+          }
           val parent = runCatching { File(move.oldPath).parentFile }.getOrNull()
           val destination = parent?.let { File(it, move.oldName) }
           val currentPath = parent?.let { File(it, move.newName).absolutePath }
@@ -599,6 +622,7 @@ fun BatchRenameScreen(
             GlassDropdownMenu(expanded = settingsMenuOpen, onDismissRequest = { settingsMenuOpen = false }) {
               DropdownMenuItem(
                 text = { Text("Select all") },
+                enabled = !hasPendingRetry,
                 onClick = {
                   excludedKeys = emptySet()
                   settingsMenuOpen = false
@@ -606,6 +630,7 @@ fun BatchRenameScreen(
               )
               DropdownMenuItem(
                 text = { Text("Deselect all") },
+                enabled = !hasPendingRetry,
                 onClick = {
                   excludedKeys = plan.allRows.map { it.key }.toSet()
                   settingsMenuOpen = false
@@ -872,7 +897,7 @@ fun BatchRenameScreen(
                 BatchRenameListItem(
                   row = row,
                   checked = row.key !in excludedKeys,
-                  enabled = !isRenaming,
+                  enabled = !isRenaming && !hasPendingRetry,
                   onToggle = { toggleRow(row) },
                 )
                 if (index < displayedRows.lastIndex) {
