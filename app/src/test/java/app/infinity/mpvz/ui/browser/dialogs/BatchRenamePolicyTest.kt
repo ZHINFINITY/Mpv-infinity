@@ -465,6 +465,19 @@ class BatchRenamePolicyTest {
   }
 
   @Test
+  fun suggestBaseNameHandlesBracketGroups() {
+    assertEquals(
+      "Show",
+      BatchRenamePolicy.suggestBaseName(
+        listOf(
+          video("Show {2024} [1080p] S01E01.mkv"),
+          video("Show (WEB-DL) S01E02.mkv"),
+        ),
+      ),
+    )
+  }
+
+  @Test
   fun validatesBaseName() {
     assertEquals("Enter a base name", BatchRenamePolicy.validateBaseName("   "))
     assertEquals("Invalid base name", BatchRenamePolicy.validateBaseName(".."))

@@ -479,7 +479,7 @@ object BatchRenamePolicy {
 
   private fun cleanTitleForBase(fileName: String): String {
     var text = fileName.substringBeforeLast('.', fileName)
-    text = text.replace(Regex("""\[[^\]]*]|\([^)]*\)|\{[^}]*}"""), " ")
+    text = text.replace(Regex("""\[[^\]]*]|\([^)]*\)|[{][^}]*[}]"""), " ")
     text = text.replace(Regex("""(?i)(?<![A-Za-z0-9])S\d{1,2}[\s._-]*E\d{1,3}(?!\d)"""), " ")
     text = text.replace(Regex("""(?i)(?<![A-Za-z0-9])Season[\s._-]*\d{1,2}(?!\d)"""), " ")
     text = text.replace(Regex("""(?i)(?<![A-Za-z0-9])\d{1,2}(?:st|nd|rd|th)[\s._-]*Season(?!\w)"""), " ")
