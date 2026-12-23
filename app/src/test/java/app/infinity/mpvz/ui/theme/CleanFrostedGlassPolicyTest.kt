@@ -44,10 +44,10 @@ class CleanFrostedGlassPolicyTest {
     val darkRegular = CleanFrostedGlassPolicy.scrimAlpha(darkTheme = true, selected = false, hasScene = true, regular = true, opacity = 0.88f)
     val lightLive = CleanFrostedGlassPolicy.scrimAlpha(darkTheme = false, selected = false, hasScene = true, regular = false, opacity = 0.88f)
 
-    assertTrue("dark live scrim should stay around 48-58%", darkLive in 0.45f..0.60f)
+    assertTrue("dark live scrim should stay around 40-50%", darkLive in 0.40f..0.52f)
     assertTrue("no-scene fallback must be more opaque than live blur", darkFallback > darkLive)
     assertTrue("regular popups must be slightly more opaque than clear pills", darkRegular > darkLive)
-    assertTrue("light live scrim should stay crisp and readable", lightLive in 0.65f..0.80f)
+    assertTrue("light live scrim should stay crisp satin porcelain", lightLive in 0.72f..0.84f)
   }
 
   @Test
@@ -70,5 +70,8 @@ class CleanFrostedGlassPolicyTest {
     assertTrue(browser.contains("enabled = floating && !frostedFast"))
     assertTrue(player.contains("if (frostedFast) false else RuntimeShaderSupport.bindGlassOpticsOrNull("))
     assertTrue(player.contains("enabled = drawRim && !frostedFast"))
+    assertTrue(browser.contains("TelegramEdgeFadeOverlay"))
+    assertEquals(Color.Transparent, CleanFrostedGlassPolicy.outerStrokeColor(darkTheme = true))
+    assertTrue(CleanFrostedGlassPolicy.outerStrokeColor(darkTheme = false).alpha > 0f)
   }
 }

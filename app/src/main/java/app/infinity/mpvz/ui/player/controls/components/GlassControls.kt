@@ -11,6 +11,9 @@ import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
+import app.infinity.mpvz.ui.components.SliderDragTooltip
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.foundation.layout.offset
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderColors
@@ -390,6 +393,18 @@ fun GlassSwitch(
     rotationX = GlassSwitchDepthPolicy.rotationX(depthPress)
     scaleY = GlassSwitchDepthPolicy.scaleY(depthPress)
   }
+  if (glass) {
+    CrystalLensSwitch(
+      checked = checked,
+      onCheckedChange = if (enabled) handleToggle else null,
+      modifier = modifier,
+      enabled = enabled,
+      reducedMotion = reducedMotion,
+      interactionSource = switchInteraction,
+      thumbContent = thumbContent,
+    )
+    return
+  }
   val trackBackdrop = rememberLayerBackdrop()
   val trackOptics = Modifier.glassTrackOptics(opacity, highlight, 16.dp, height = GlassControlGeometryPolicy.switchTrackHeightDp.dp,
     checked = checked, overhang = GlassControlGeometryPolicy.switchTrackOverhangDp().dp)
@@ -436,6 +451,7 @@ fun GlassSlider(
   valueRange: ClosedFloatingPointRange<Float> = 0f..1f, steps: Int = 0,
   interactionSource: MutableInteractionSource = remember { MutableInteractionSource() },
   colors: SliderColors = SliderDefaults.colors(),
+  valueTooltip: ((Float) -> String)? = null,
 ) {
   val appearance = koinInject<AppearancePreferences>()
   val preferenceEnabled by appearance.liquidGlassSurfaces.collectAsState()
@@ -472,6 +488,22 @@ fun GlassSlider(
       if (lensEnabled && !reducedMotion && (pressed || touched)) 1f else 0f,
       lensMotionSpec, label = "sliderLens",
     )
+    CrystalLensSlider(
+      value = value,
+      onValueChange = report,
+      modifier = modifier,
+      enabled = enabled,
+      onValueChangeFinished = { lastBucket = null; onValueChangeFinished?.invoke() },
+      valueRange = valueRange,
+      steps = steps,
+      interactionSource = interactionSource,
+      accent = accent,
+      reducedMotion = reducedMotion,
+      pressed = pressed,
+      touched = touched,
+      valueTooltip = valueTooltip,
+    )
+    return
     // Recorded by the track (a sibling of the thumb in Slider's layout), never by the thumb.
     val trackBackdrop = rememberLayerBackdrop()
     Slider(
@@ -611,4 +643,262 @@ fun Modifier.playerGlassPane(enabled: Boolean, opacity: Float? = null, highlight
   }
   return clipped.liquidGlassPane(on, opacity ?: preferredOpacity,
     highlight ?: preferredHighlight, cornerRadius, drawRim = drawRim, thickSurface = true)
+}
+
+/**
+ * Option A (Crystal Lens Pill) toggle: sleek frosted capsule track with vibrant accent fill in
+ * both Dark and Light modes, and a glossy white circular thumb that morphs into a clear
+ * magnifying crystal lens while pressed or dragged.
+ */
+@Composable
+private fun CrystalLensSwitch(
+  checked: Boolean,
+  onCheckedChange: ((Boolean) -> Unit)?,
+  modifier: Modifier,
+  enabled: Boolean,
+  reducedMotion: Boolean,
+  interactionSource: MutableInteractionSource,
+  thumbContent: (@Composable () -> Unit)?,
+) {
+  val scheme = MaterialTheme.colorScheme
+  val dark = scheme.surface.luminance() < 0.5f
+  val accent = scheme.primary
+  val pressed by interactionSource.collectIsPressedAsState()
+  val dragged by interactionSource.collectIsDraggedAsState()
+  val activeLens = pressed || dragged
+  val morphSpec = if (reducedMotion) snap<Float>() else spring<Float>(dampingRatio = 0.62f, stiffness = Spring.StiffnessMediumLow)
+  val lensMorph by animateFloatAsState(if (activeLens) 1f else 0f, morphSpec, label = "crystalSwitchLens")
+  val transparent = SwitchDefaults.colors(
+    checkedThumbColor = Color.Transparent,
+    uncheckedThumbColor = Color.Transparent,
+    disabledCheckedThumbColor = Color.Transparent,
+    disabledUncheckedThumbColor = Color.Transparent,
+    checkedTrackColor = Color.Transparent,
+    uncheckedTrackColor = Color.Transparent,
+    disabledCheckedTrackColor = Color.Transparent,
+    disabledUncheckedTrackColor = Color.Transparent,
+    checkedBorderColor = Color.Transparent,
+    uncheckedBorderColor = Color.Transparent,
+  )
+  Switch(
+    checked = checked,
+    onCheckedChange = onCheckedChange,
+    enabled = enabled,
+    colors = transparent,
+    interactionSource = interactionSource,
+    modifier = modifier.crystalSwitchTrack(checked = checked, enabled = enabled, accent = accent, dark = dark),
+    thumbContent = {
+      val widthDp = 22f + 6f * lensMorph
+      Box(
+        modifier = Modifier
+          .size(width = widthDp.dp, height = 22.dp)
+          .crystalLensThumb(lensMorph = lensMorph, enabled = enabled),
+        contentAlignment = Alignment.Center,
+      ) {
+        thumbContent?.invoke()
+      }
+    },
+  )
+}
+
+private fun Modifier.crystalSwitchTrack(
+  checked: Boolean,
+  enabled: Boolean,
+  accent: Color,
+  dark: Boolean,
+): Modifier = drawWithCache {
+  val trackWidth = 52.dp.toPx()
+  val trackHeight = 28.dp.toPx()
+  val strokePx = 0.85.dp.toPx()
+  onDrawBehind {
+    val left = (size.width - trackWidth) / 2f
+    val top = (size.height - trackHeight) / 2f
+    val corner = CornerRadius(trackHeight / 2f, trackHeight / 2f)
+    val trackSize = androidx.compose.ui.geometry.Size(trackWidth, trackHeight)
+    val fillColor = when {
+      checked -> accent.copy(alpha = if (enabled) 0.94f else 0.40f)
+      dark -> Color.White.copy(alpha = if (enabled) 0.16f else 0.08f)
+      else -> Color(0xFF0F172A).copy(alpha = if (enabled) 0.14f else 0.07f)
+    }
+    drawRoundRect(color = fillColor, topLeft = Offset(left, top), size = trackSize, cornerRadius = corner)
+    if (checked) {
+      drawRoundRect(
+        brush = Brush.verticalGradient(
+          listOf(Color.White.copy(alpha = if (enabled) 0.22f else 0.08f), Color.Transparent),
+          startY = top,
+          endY = top + trackHeight,
+        ),
+        topLeft = Offset(left, top),
+        size = trackSize,
+        cornerRadius = corner,
+      )
+    }
+    val rimBrush = Brush.verticalGradient(
+      listOf(
+        Color.White.copy(alpha = if (checked) 0.34f else if (dark) 0.22f else 0.60f),
+        if (dark) Color.White.copy(alpha = 0.08f) else Color(0xFF0F172A).copy(alpha = 0.12f),
+      ),
+      startY = top,
+      endY = top + trackHeight,
+    )
+    drawRoundRect(
+      brush = rimBrush,
+      topLeft = Offset(left, top),
+      size = trackSize,
+      cornerRadius = corner,
+      style = Stroke(strokePx),
+    )
+  }
+}
+
+/**
+ * Redesigned Crystal Lens Slider: sleek 6dp frosted pill track with vibrant accent fill, glossy
+ * circular thumb morphing into a clear magnifying lens while dragging, and optional live floating
+ * value pill above the thumb.
+ */
+@Composable
+private fun CrystalLensSlider(
+  value: Float,
+  onValueChange: (Float) -> Unit,
+  modifier: Modifier,
+  enabled: Boolean,
+  onValueChangeFinished: () -> Unit,
+  valueRange: ClosedFloatingPointRange<Float>,
+  steps: Int,
+  interactionSource: MutableInteractionSource,
+  accent: Color,
+  reducedMotion: Boolean,
+  pressed: Boolean,
+  touched: Boolean,
+  valueTooltip: ((Float) -> String)?,
+) {
+  val dark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+  val activeLens = pressed || touched
+  val morphSpec = if (reducedMotion) snap<Float>() else spring<Float>(dampingRatio = 0.62f, stiffness = Spring.StiffnessMediumLow)
+  val lensMorph by animateFloatAsState(if (activeLens) 1f else 0f, morphSpec, label = "crystalSliderLens")
+  val glassColors = SliderDefaults.colors(
+    thumbColor = Color.Transparent,
+    activeTrackColor = Color.Transparent,
+    inactiveTrackColor = Color.Transparent,
+    disabledActiveTrackColor = Color.Transparent,
+    disabledInactiveTrackColor = Color.Transparent,
+  )
+  Slider(
+    value = value,
+    onValueChange = onValueChange,
+    modifier = modifier,
+    enabled = enabled,
+    onValueChangeFinished = onValueChangeFinished,
+    valueRange = valueRange,
+    steps = steps,
+    interactionSource = interactionSource,
+    colors = glassColors,
+    track = { sliderState ->
+      SliderDefaults.Track(
+        sliderState = sliderState,
+        enabled = enabled,
+        colors = glassColors,
+        modifier = Modifier
+          .height(6.dp)
+          .crystalSliderTrack(
+            fraction = sliderState.coercedValueAsFraction,
+            accent = accent,
+            dark = dark,
+            enabled = enabled,
+          ),
+      )
+    },
+    thumb = {
+      val widthDp = 20f + 6f * lensMorph
+      Box(contentAlignment = Alignment.Center) {
+        if (valueTooltip != null) {
+          SliderDragTooltip(
+            visible = activeLens && enabled,
+            text = valueTooltip(value),
+            modifier = Modifier.offset { IntOffset(0, (-28).dp.roundToPx()) },
+          )
+        }
+        Box(
+          modifier = Modifier
+            .size(width = widthDp.dp, height = 20.dp)
+            .crystalLensThumb(lensMorph = lensMorph, enabled = enabled),
+        )
+      }
+    },
+  )
+}
+
+private fun Modifier.crystalSliderTrack(
+  fraction: Float,
+  accent: Color,
+  dark: Boolean,
+  enabled: Boolean,
+): Modifier = drawWithCache {
+  val strokePx = 0.75.dp.toPx()
+  onDrawBehind {
+    val radius = size.height / 2f
+    val corner = CornerRadius(radius, radius)
+    val trackBg = if (dark) {
+      Color.White.copy(alpha = if (enabled) 0.15f else 0.08f)
+    } else {
+      Color(0xFF0F172A).copy(alpha = if (enabled) 0.11f else 0.06f)
+    }
+    drawRoundRect(color = trackBg, cornerRadius = corner)
+    val borderColor = if (dark) Color.White.copy(alpha = 0.14f) else Color(0xFF0F172A).copy(alpha = 0.09f)
+    drawRoundRect(color = borderColor, cornerRadius = corner, style = Stroke(strokePx))
+    val fillWidth = size.width * fraction.coerceIn(0f, 1f)
+    if (fillWidth > 0f) {
+      val fillSize = androidx.compose.ui.geometry.Size(fillWidth.coerceAtLeast(size.height), size.height)
+      drawRoundRect(
+        color = accent.copy(alpha = if (enabled) 0.94f else 0.38f),
+        size = fillSize,
+        cornerRadius = corner,
+      )
+      drawRoundRect(
+        brush = Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.24f), Color.Transparent)),
+        size = fillSize,
+        cornerRadius = corner,
+      )
+    }
+  }
+}
+
+private fun Modifier.crystalLensThumb(lensMorph: Float, enabled: Boolean): Modifier = drawWithCache {
+  val shadowOffset = 1.5.dp.toPx()
+  val borderPx = (0.9f + 0.45f * lensMorph).dp.toPx()
+  onDrawBehind {
+    val radius = size.height / 2f
+    val corner = CornerRadius(radius, radius)
+    drawRoundRect(
+      color = Color.Black.copy(alpha = if (enabled) (0.22f - 0.08f * lensMorph) else 0.10f),
+      topLeft = Offset(0f, shadowOffset),
+      size = size,
+      cornerRadius = corner,
+    )
+    // Solid glossy white at rest; smoothly morphs into a clear crystal magnifying lens when pressed.
+    val fillAlpha = (if (enabled) 0.98f else 0.55f) * (1f - 0.66f * lensMorph)
+    drawRoundRect(color = Color.White.copy(alpha = fillAlpha), cornerRadius = corner)
+    if (lensMorph > 0.01f) {
+      drawRoundRect(
+        brush = Brush.verticalGradient(
+          listOf(
+            Color.White.copy(alpha = 0.55f * lensMorph),
+            Color.Transparent,
+            Color.White.copy(alpha = 0.25f * lensMorph),
+          ),
+        ),
+        cornerRadius = corner,
+      )
+    }
+    drawRoundRect(
+      brush = Brush.verticalGradient(
+        listOf(
+          Color.White.copy(alpha = 0.92f),
+          Color.White.copy(alpha = 0.35f + 0.35f * lensMorph),
+        ),
+      ),
+      cornerRadius = corner,
+      style = Stroke(borderPx),
+    )
+  }
 }

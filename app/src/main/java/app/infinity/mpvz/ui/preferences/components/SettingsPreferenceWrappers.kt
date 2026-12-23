@@ -4,6 +4,8 @@
  */
 package app.infinity.mpvz.ui.preferences.components
 import app.infinity.mpvz.ui.components.GlassOptionSheet
+import app.infinity.mpvz.ui.components.PrecisionSliderPolicy
+import app.infinity.mpvz.ui.components.PrecisionSliderValueControl
 import app.infinity.mpvz.ui.theme.GlassDropdownMenu
 import app.infinity.mpvz.ui.theme.GlassExposedDropdownMenu
 
@@ -69,7 +71,6 @@ fun <T> ListPreference(
     if (type == ListPreferenceType.DROPDOWN_MENU) {
       GlassDropdownMenu(
         expanded = open, onDismissRequest = { open = false },
-        modifier = Modifier.settingsGlassSurface(cornerRadius = 12.dp, independent = true),
         containerColor = settingsGlassContainerColor(MaterialTheme.colorScheme.surfaceContainer),
       ) { values.forEach { drawOption(it) } }
     }
@@ -122,28 +123,57 @@ fun SliderPreference(
   summary: (@Composable () -> Unit)? = null, valueText: (@Composable () -> Unit)? = null,
 ) {
   var previousValue by remember { mutableFloatStateOf(value) }
+  var latest by remember { mutableFloatStateOf(sliderValue) }
+  var dragging by remember { mutableStateOf(false) }
   SideEffect {
     if (previousValue != value) {
       previousValue = value
+      if (!dragging) latest = value
       onSliderValueChange(value)
     }
   }
+  LaunchedEffect(sliderValue, dragging) {
+    if (!dragging) latest = sliderValue
+  }
   Preference(title, modifier, enabled, icon, summary = {
-    Column {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
       summary?.invoke()
       Row(verticalAlignment = Alignment.CenterVertically) {
-        // Keep drag state local: sampled-glass tuning is expensive, so persistence and
-        // app-wide resampling happen once on release rather than for every pointer pixel.
-        var latest by remember(sliderValue) { mutableFloatStateOf(sliderValue) }
         GlassSlider(
-          value = latest, onValueChange = { latest = it },
-          modifier = Modifier.weight(1f), enabled = enabled,
-          valueRange = valueRange, steps = valueSteps,
-          // The preference setter is the single commit point; SideEffect above
-          // synchronizes the visual slider state after the store emits.
-          onValueChangeFinished = { onValueChange(latest) },
+          value = latest,
+          onValueChange = { next ->
+            dragging = true
+            latest = next
+            onSliderValueChange(next)
+          },
+          modifier = Modifier.weight(1f),
+          enabled = enabled,
+          valueRange = valueRange,
+          steps = valueSteps,
+          onValueChangeFinished = {
+            dragging = false
+            onValueChange(latest)
+          },
+          valueTooltip = { v -> PrecisionSliderPolicy.format(v, valueRange, valueSteps) },
         )
-        if (valueText != null) Box(Modifier.padding(start = LocalPreferenceTheme.current.horizontalSpacing)) { valueText() }
+        Spacer(Modifier.width(8.dp))
+        if (valueText != null) {
+          Box(Modifier.padding(start = LocalPreferenceTheme.current.horizontalSpacing)) { valueText() }
+        } else {
+          PrecisionSliderValueControl(
+            value = latest,
+            valueText = PrecisionSliderPolicy.format(latest, valueRange, valueSteps),
+            valueRange = valueRange,
+            steps = valueSteps,
+            enabled = enabled,
+            onValueCommit = { committed ->
+              dragging = false
+              latest = committed
+              onSliderValueChange(committed)
+              onValueChange(committed)
+            },
+          )
+        }
       }
     }
   })
