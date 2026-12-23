@@ -81,13 +81,19 @@ internal data class PendingSubtitleMove(
   val pairedVideoKey: String?,
 )
 
-internal data class UndoVideo(val video: Video, val oldName: String, val newName: String)
+internal data class UndoVideo(
+  val video: Video,
+  val oldName: String,
+  val newName: String,
+  val fingerprint: String?,
+)
 
 internal data class UndoSubtitle(
   val oldPath: String,
   val oldName: String,
   val newName: String,
   val pairedVideoKey: String? = null,
+  val fingerprint: String? = null,
 )
 
 private data class SiblingScan(
@@ -354,18 +360,18 @@ internal class BatchRenameViewModel(application: Application) : AndroidViewModel
     val previousPendingSubtitles = pendingSubtitles
     isRenaming = true
     viewModelScope.launch {
-      var undone = 0
-      var failed = 0
-      val failedVideos = mutableListOf<UndoVideo>()
-      val failedSubtitles = mutableListOf<UndoSubtitle>()
-      val undoneVideoKeys = mutableSetOf<String>()
-      val callback = renameVideo
       try {
+        var undone = 0
+        var failed = 0
+        val failedVideos = mutableListOf<UndoVideo>()
+        val failedSubtitles = mutableListOf<UndoSubtitle>()
+        val undoneVideoKeys = mutableSetOf<String>()
+        val callback = renameVideo
         undoVideoMoves.asReversed().forEach { move ->
           val parent = runCatching { File(move.video.path).parentFile }.getOrNull()
           val destination = parent?.let { File(it, move.oldName) }
           val currentPath = parent?.let { File(it, move.newName).absolutePath } ?: move.video.path
-          val fingerprint = withContext(Dispatchers.IO) { fingerprintOf(File(currentPath)) }
+          val fingerprint = move.fingerprint
           if (destination == null || destination.exists() || callback == null || fingerprint == null) {
             failed++
             failedVideos.add(move)
@@ -397,13 +403,12 @@ internal class BatchRenameViewModel(application: Application) : AndroidViewModel
             failedSubtitles.add(move)
             return@forEach
           }
-          val fingerprint = withContext(Dispatchers.IO) { fingerprintOf(File(currentPath)) }
           val result =
             renameSubtitleSafely(
               getApplication<Application>(),
               currentPath,
               move.oldName,
-              fingerprint,
+              move.fingerprint,
             )
           if (result.isSuccess) {
             undone++
@@ -412,40 +417,35 @@ internal class BatchRenameViewModel(application: Application) : AndroidViewModel
             failedSubtitles.add(move)
           }
         }
+        undoVideoMoves = failedVideos.asReversed()
+        undoSubtitleMoves = failedSubtitles.asReversed()
+        pendingVideoRows = previousPendingVideos
+        pendingSubtitles =
+          previousPendingSubtitles.filter { pending ->
+            val pairedKey = pending.pairedVideoKey
+            pairedKey == null || pairedKey !in undoneVideoKeys
+          }
+        // Keep target paths even when a file is temporarily unavailable; each subtitle move
+        // validates the paired video identity again.
+        reachedVideoTargets = reachedVideoTargets.filterKeys { it !in undoneVideoKeys }
+        if (failed == 0 && !hasPendingRetry) {
+          Toast.makeText(
+            getApplication<Application>(),
+            "Undid $undone file" + if (undone == 1) "" else "s",
+            Toast.LENGTH_LONG,
+          ).show()
+          completionCount++
+        } else {
+          val message =
+            if (failed == 0) {
+              "Undid $undone. $pendingCount files still need retry."
+            } else {
+              "Undid $undone, failed $failed. You can retry undo or retry the remaining files."
+            }
+          Toast.makeText(getApplication<Application>(), message, Toast.LENGTH_LONG).show()
+        }
       } finally {
         isRenaming = false
-      }
-      undoVideoMoves = failedVideos.asReversed()
-      undoSubtitleMoves = failedSubtitles.asReversed()
-      pendingVideoRows = previousPendingVideos
-      pendingSubtitles =
-        previousPendingSubtitles.filter { pending ->
-          val pairedKey = pending.pairedVideoKey
-          pairedKey == null || pairedKey !in undoneVideoKeys
-        }
-      val remainingTargets = reachedVideoTargets.filterKeys { it !in undoneVideoKeys }
-      reachedVideoTargets =
-        withContext(Dispatchers.IO) {
-          remainingTargets.filter { (key, path) ->
-            val expected = videoFingerprints[key]
-            expected != null && File(path).isFile && fingerprintOf(File(path)) == expected
-          }
-        }
-      if (failed == 0 && !hasPendingRetry) {
-        Toast.makeText(
-          getApplication<Application>(),
-          "Undid $undone file" + if (undone == 1) "" else "s",
-          Toast.LENGTH_LONG,
-        ).show()
-        completionCount++
-      } else {
-        val message =
-          if (failed == 0) {
-            "Undid $undone. $pendingCount files still need retry."
-          } else {
-            "Undid $undone, failed $failed. You can retry undo or retry the remaining files."
-          }
-        Toast.makeText(getApplication<Application>(), message, Toast.LENGTH_LONG).show()
       }
     }
   }
@@ -492,7 +492,9 @@ internal class BatchRenameViewModel(application: Application) : AndroidViewModel
               reachedVideoTargets =
                 reachedVideoTargets + (row.key to File(parent, row.newName).absolutePath)
             }
-            undoVideoMoves = undoVideoMoves + UndoVideo(video, row.originalName, row.newName)
+            undoVideoMoves =
+              undoVideoMoves +
+                UndoVideo(video, row.originalName, row.newName, expectedFingerprint)
           }
         } else {
           failedOperations++
@@ -504,7 +506,6 @@ internal class BatchRenameViewModel(application: Application) : AndroidViewModel
         if (pairedKey != null && !pairedVideoIsValid(pairedKey)) {
           skippedSubtitles++
           failedSubtitles.add(pending)
-          reachedVideoTargets = reachedVideoTargets - pairedKey
           return@forEach
         }
         val result =
@@ -527,6 +528,7 @@ internal class BatchRenameViewModel(application: Application) : AndroidViewModel
                 File(pending.path).name,
                 pending.newName,
                 pending.pairedVideoKey,
+                pending.expectedFingerprint,
               )
         } else {
           failedOperations++
