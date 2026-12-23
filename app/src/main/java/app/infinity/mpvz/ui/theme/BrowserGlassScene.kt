@@ -557,6 +557,9 @@ fun BrowserGlassSurface(
         val fastRimTop = if (frostedFast) CleanFrostedGlassPolicy.rimTopAlpha(darkTheme, selected, glow, tuning.rimStrength) else 0f
         val fastRimBottom = if (frostedFast) CleanFrostedGlassPolicy.rimBottomAlpha(darkTheme, tuning.rimStrength) else 0f
         val fastHairlinePx = if (frostedFast) CleanFrostedGlassPolicy.rimWidthDp(tuning.rimWidthDp).dp.toPx() else 0f
+        val fastOuterStroke = if (frostedFast) CleanFrostedGlassPolicy.outerStrokeColor(darkTheme) else Color.Transparent
+        val fastCorner = CornerRadius(radius)
+        val fastStroke = if (frostedFast) Stroke(fastHairlinePx) else null
         val fastEdge = if (frostedFast) Brush.linearGradient(listOf(
           Color.White.copy(alpha = fastRimTop),
           Color.Transparent,
@@ -769,21 +772,20 @@ internal fun Modifier.browserGlassPane(
             if (edgeBar) {
               drawRoundRect(
                 tint.copy(alpha = if (hasScene) 0.78f else GlassSurfacePolicy.EdgeChromeNoSceneFilmAlpha),
-                cornerRadius = CornerRadius(radius),
+                cornerRadius = fastCorner,
               )
               return@onDrawBehind
             }
             val fastAlpha = CleanFrostedGlassPolicy.scrimAlpha(
               darkTheme = darkTheme, selected = selected, hasScene = hasScene, regular = regular, opacity = film,
             )
-            drawRoundRect(fastScrimColor.copy(alpha = fastAlpha), cornerRadius = CornerRadius(radius))
-            if (floating) {
-              val outerStroke = CleanFrostedGlassPolicy.outerStrokeColor(darkTheme)
-              if (outerStroke.alpha > 0.001f) {
-                drawRoundRect(outerStroke, cornerRadius = CornerRadius(radius), style = Stroke(fastHairlinePx))
+            drawRoundRect(fastScrimColor.copy(alpha = fastAlpha), cornerRadius = fastCorner)
+            if (floating && fastStroke != null) {
+              if (fastOuterStroke.alpha > 0.001f) {
+                drawRoundRect(fastOuterStroke, cornerRadius = fastCorner, style = fastStroke)
               }
               if (fastRimTop > 0.002f || fastRimBottom > 0.002f) {
-                drawRoundRect(fastEdge, cornerRadius = CornerRadius(radius), style = Stroke(fastHairlinePx))
+                drawRoundRect(fastEdge, cornerRadius = fastCorner, style = fastStroke)
               }
             }
             return@onDrawBehind
