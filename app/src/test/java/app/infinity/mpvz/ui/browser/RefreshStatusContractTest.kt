@@ -169,6 +169,27 @@ class RefreshStatusContractTest {
   }
 
   @Test
+  fun folderLoadsGuardInitialStateWritesByGeneration() {
+    val viewModel = read("app/src/main/java/app/infinity/mpvz/ui/browser/folderlist/FolderListViewModel.kt")
+    val audioInitialWrites =
+      Regex(
+        """synchronized\(publicationLock\) \{\s*if \(generation == loadGeneration\.get\(\)\) \{\s*_isLoading\.value = _allVideoFolders\.value\.isEmpty\(\)\s*_scanStatus\.value = "Reading music library\.\.\."\s*}\s*}""",
+      )
+    val videoInitialWrites =
+      Regex(
+        """synchronized\(publicationLock\) \{\s*val existing = _allVideoFolders\.value\.isNotEmpty\(\)\s*if \(generation == loadGeneration\.get\(\) && !existing\) \{\s*_isLoading\.value = true\s*_scanStatus\.value = "Reading media library\.\.\."\s*}\s*existing\s*}""",
+      )
+    val progressWrites =
+      Regex(
+        """synchronized\(publicationLock\) \{\s*if \(generation == loadGeneration\.get\(\)\) \{\s*_scanStatus\.value = "Found [^"]+ folders"\s*}\s*}""",
+      )
+
+    assertTrue(audioInitialWrites.containsMatchIn(viewModel))
+    assertTrue(videoInitialWrites.containsMatchIn(viewModel))
+    assertTrue(progressWrites.containsMatchIn(viewModel))
+  }
+
+  @Test
   fun folderLoadSetupAndSnapshotsAreSerialized() {
     val viewModel = read("app/src/main/java/app/infinity/mpvz/ui/browser/folderlist/FolderListViewModel.kt")
     val loadBody =
