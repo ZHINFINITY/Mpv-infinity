@@ -34,6 +34,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
@@ -42,6 +43,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -280,6 +282,8 @@ internal class BatchRenameViewModel(application: Application) : AndroidViewModel
     private set
   var completionCount by mutableIntStateOf(0)
     private set
+  var undoIncomplete by mutableStateOf(false)
+    private set
 
   private var reachedVideoTargets by mutableStateOf(mapOf<String, String>())
   private var restoredVideoTargets by mutableStateOf(mapOf<String, String>())
@@ -308,8 +312,10 @@ internal class BatchRenameViewModel(application: Application) : AndroidViewModel
 
   val needsBaselineRefresh: Boolean
     get() =
-      pendingVideoKeys.any { it !in videoFingerprints } ||
-        pendingSubtitles.any { it.expectedFingerprint == null }
+      pendingVideoKeys.any { it !in videoFingerprints } || hasMissingSubtitleBaselines
+
+  val hasMissingSubtitleBaselines: Boolean
+    get() = pendingSubtitles.any { it.expectedFingerprint == null }
 
   fun hasMissingVideoBaselines(keys: Set<String>): Boolean = keys.any { it !in videoFingerprints }
 
@@ -341,36 +347,48 @@ internal class BatchRenameViewModel(application: Application) : AndroidViewModel
     videoByKey = emptyMap()
     renameVideo = null
     completionCount = 0
+    undoIncomplete = false
   }
 
   fun refreshBaselines(videos: List<Video>) {
     if (isRenaming) return
     viewModelScope.launch {
       val keys = pendingVideoKeys
-      val missingVideos = videos.filter { videoKey(it) in keys && videoKey(it) !in videoFingerprints }
-      val missingSubtitles = pendingSubtitles.filter { it.expectedFingerprint == null }
-      if (missingVideos.isEmpty() && missingSubtitles.isEmpty()) return@launch
-      val capturedVideos =
+      val missing = videos.filter { videoKey(it) in keys && videoKey(it) !in videoFingerprints }
+      if (missing.isEmpty()) return@launch
+      val captured =
         withContext(Dispatchers.IO) {
-          missingVideos
+          missing
             .mapNotNull { video ->
               fingerprintOf(File(video.path))?.let { fingerprint -> videoKey(video) to fingerprint }
             }
             .toMap()
         }
-      val capturedSubtitles =
+      videoFingerprints = videoFingerprints + captured
+    }
+  }
+
+  /**
+   * Captures the current content of pending subtitles that had no readable baseline. Call only
+   * after the user confirms the listed files for the pending rename.
+   */
+  fun acceptPendingSubtitleBaselines() {
+    if (isRenaming) return
+    viewModelScope.launch {
+      val missing = pendingSubtitles.filter { it.expectedFingerprint == null }
+      if (missing.isEmpty()) return@launch
+      val captured =
         withContext(Dispatchers.IO) {
-          missingSubtitles
+          missing
             .mapNotNull { pending ->
               fingerprintOf(File(pending.path))?.let { fingerprint -> pending.key to fingerprint }
             }
             .toMap()
         }
-      videoFingerprints = videoFingerprints + capturedVideos
-      if (capturedSubtitles.isNotEmpty()) {
+      if (captured.isNotEmpty()) {
         pendingSubtitles =
           pendingSubtitles.map { pending ->
-            val fingerprint = capturedSubtitles[pending.key]
+            val fingerprint = captured[pending.key]
             if (pending.expectedFingerprint == null && fingerprint != null) {
               pending.copy(expectedFingerprint = fingerprint)
             } else {
@@ -401,6 +419,7 @@ internal class BatchRenameViewModel(application: Application) : AndroidViewModel
       restoredVideoTargets = emptyMap()
       undoVideoMoves = emptyList()
       undoSubtitleMoves = emptyList()
+      undoIncomplete = false
       anyMutation = false
       succeededCount = 0
     }
@@ -500,6 +519,7 @@ internal class BatchRenameViewModel(application: Application) : AndroidViewModel
     // Keep target paths even when a file is temporarily unavailable; each subtitle move
     // validates the paired video identity again.
     reachedVideoTargets = reachedVideoTargets.filterKeys { it !in undoneVideoKeys }
+    undoIncomplete = failedVideos.isNotEmpty() || failedSubtitles.isNotEmpty()
     if (failed == 0 && !hasPendingRetry) {
       Toast.makeText(
         getApplication<Application>(),
@@ -684,6 +704,8 @@ fun BatchRenameScreen(
   var baseName by remember { mutableStateOf("") }
   var selectedTab by remember { mutableIntStateOf(0) }
   var excludedKeys by remember { mutableStateOf(setOf<String>()) }
+  var showRefreshConfirm by remember { mutableStateOf(false) }
+  var showCloseConfirm by remember { mutableStateOf(false) }
   var showSearch by remember { mutableStateOf(false) }
   var searchQuery by remember { mutableStateOf("") }
   var sortAscending by remember { mutableStateOf(true) }
@@ -787,12 +809,26 @@ fun BatchRenameScreen(
     }
   }
 
-  fun closeScreen() {
+  fun closeScreen(confirmed: Boolean = false) {
     if (session.isRenaming) return
+    if (!confirmed && session.undoIncomplete) {
+      showCloseConfirm = true
+      return
+    }
     val mutated = session.anyMutation
     session.clear()
     if (mutated) onComplete() else onDismiss()
   }
+
+  fun refreshPendingBaselines() {
+    if (session.hasMissingSubtitleBaselines) {
+      showRefreshConfirm = true
+    } else {
+      session.refreshBaselines(initialVideos)
+    }
+  }
+
+  val pendingWithoutBaseline = session.pendingSubtitles.filter { it.expectedFingerprint == null }
 
   fun startUndo() {
     session.startUndo()
@@ -977,7 +1013,7 @@ fun BatchRenameScreen(
                   Button(
                     onClick = {
                       if (needsBaselineRefresh) {
-                        session.refreshBaselines(initialVideos)
+                        refreshPendingBaselines()
                       } else {
                         startRename()
                       }
@@ -1085,7 +1121,7 @@ fun BatchRenameScreen(
               Button(
                 onClick = {
                   if (hasPendingRetry && needsBaselineRefresh) {
-                    session.refreshBaselines(initialVideos)
+                    refreshPendingBaselines()
                   } else {
                     startRename()
                   }
@@ -1218,6 +1254,67 @@ fun BatchRenameScreen(
           }
         }
       }
+    }
+    if (showRefreshConfirm) {
+      AlertDialog(
+        onDismissRequest = { showRefreshConfirm = false },
+        title = { Text("Read pending files again?") },
+        text = {
+          val listed =
+            pendingWithoutBaseline.take(5).joinToString("\n") { pending ->
+              "${File(pending.path).name} → ${pending.newName}"
+            }
+          val more =
+            if (pendingWithoutBaseline.size > 5) {
+              "\n(+${pendingWithoutBaseline.size - 5} more)"
+            } else {
+              ""
+            }
+          Text(
+            "These files could not be read at preview. The file now at each path becomes the new baseline for this pending rename:\n\n" +
+              listed +
+              more,
+          )
+        },
+        confirmButton = {
+          TextButton(
+            onClick = {
+              showRefreshConfirm = false
+              session.refreshBaselines(initialVideos)
+              session.acceptPendingSubtitleBaselines()
+            },
+          ) {
+            Text("Continue")
+          }
+        },
+        dismissButton = {
+          TextButton(onClick = { showRefreshConfirm = false }) { Text("Cancel") }
+        },
+      )
+    }
+    if (showCloseConfirm) {
+      AlertDialog(
+        onDismissRequest = { showCloseConfirm = false },
+        title = { Text("Undo not finished") },
+        text = {
+          Text(
+            "Some files are not restored yet. If you close now, you cannot retry this undo. Close anyway?",
+          )
+        },
+        confirmButton = {
+          TextButton(
+            onClick = {
+              showCloseConfirm = false
+              closeScreen(confirmed = true)
+            },
+          ) {
+            Text("Close anyway")
+          }
+        },
+        dismissButton = {
+          TextButton(onClick = { showCloseConfirm = false }) { Text("Keep open") }
+        },
+      )
     }
   }
 }
