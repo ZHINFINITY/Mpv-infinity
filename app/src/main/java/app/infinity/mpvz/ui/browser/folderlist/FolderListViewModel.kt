@@ -21,11 +21,13 @@ import app.infinity.mpvz.repository.MediaFileRepository
 import app.infinity.mpvz.ui.browser.base.BaseBrowserViewModel
 import app.infinity.mpvz.ui.player.PlaybackIdentity
 import app.infinity.mpvz.utils.media.MediaLibraryEvents
+import app.infinity.mpvz.utils.media.MediaScanUtils
 import app.infinity.mpvz.utils.media.MetadataRetrieval
 import app.infinity.mpvz.utils.media.PlaybackStateEvents
 import app.infinity.mpvz.utils.permission.PermissionUtils.StorageOps
 import app.infinity.mpvz.utils.storage.FolderViewScanner
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -95,6 +97,7 @@ class FolderListViewModel(
   // The newest manual refresh wins. This prevents rapid gestures or repeated taps from starting
   // competing MediaStore/provider scans and emitting stale lists while Compose is animating.
   private var refreshJob: Job? = null
+  private var refreshGeneration = 0L
   private var newCountJob: Job? = null
   private var cacheWriteJob: Job? = null
   private var newCountGeneration = 0L
@@ -369,39 +372,84 @@ class FolderListViewModel(
   }
 
   override fun refresh() {
+    startFolderRefresh(awaitPublication = false)
+  }
+
+  /**
+   * Pull-to-refresh variant that suspends until the media scan finishes and the fresh folder
+   * snapshot is published, so the refresh indicator tracks real completion instead of a fixed
+   * delay while the stale list is still on screen.
+   */
+  suspend fun refreshAwait() {
+    startFolderRefresh(awaitPublication = true).join()
+  }
+
+  /**
+   * Light refresh for lifecycle resume/back navigation: re-query MediaStore after invalidating
+   * only the folder snapshot, keeping the current rows visible while loading.
+   */
+  fun softRefresh() {
+    MediaFileRepository.invalidateFolderCache()
+    loadVideoFolders(forceFileSystemCheck = false)
+  }
+
+  private fun startFolderRefresh(awaitPublication: Boolean): Job {
     Log.d(TAG, "Hard refreshing folder list")
 
     // Set loading state
-    _isLoading.value = true
     refreshJob?.cancel()
+    val generation = ++refreshGeneration
+    _isLoading.value = true
 
     // Cache invalidation and the root MediaStore scan both cross into Android's content-provider
     // service. Keep the complete refresh behavior, but never run those calls on the Compose/UI
     // thread; a slow provider transaction can otherwise stall the renderer.
-    refreshJob = viewModelScope.launch(Dispatchers.IO) {
-      // Clear all caches to force fresh data from filesystem
-      MediaFileRepository.clearCache()
-      FolderViewScanner.clearCache()
+    val job =
+      viewModelScope.launch(Dispatchers.IO) {
+        try {
+          // Clear all caches to force fresh data from filesystem
+          MediaFileRepository.clearCache()
+          FolderViewScanner.clearCache()
 
-      // Force the direct hidden index first; MediaScanner cannot see .nomedia trees.
-      loadVideoFolders(forceFileSystemCheck = true)
+          // Let MediaStore index external changes before reloading; querying first published the
+          // pre-scan counts and the scan callback never triggered a second load.
+          triggerMediaScanAndAwait()
 
-      // Preserve full Refresh semantics for ordinary files copied by other apps. Completion emits
-      // a debounced MediaLibraryEvents update, while this asynchronous pass never blocks the UI.
-      triggerMediaScan()
-    }
+          // Force the direct hidden index first; MediaScanner cannot see .nomedia trees.
+          if (awaitPublication) {
+            val published = CompletableDeferred<Unit>()
+            val loadJob =
+              loadVideoFolders(
+                forceFileSystemCheck = true,
+                onPublished = { published.complete(Unit) },
+              )
+            loadJob.invokeOnCompletion { published.complete(Unit) }
+            published.await()
+          } else {
+            loadVideoFolders(forceFileSystemCheck = true)
+          }
+        } catch (e: CancellationException) {
+          if (generation == refreshGeneration) _isLoading.value = false
+          throw e
+        }
+      }
+    refreshJob = job
+    return job
   }
 
-  private fun triggerMediaScan() {
+  private suspend fun triggerMediaScanAndAwait() {
     try {
       val externalStorage = android.os.Environment.getExternalStorageDirectory()
-      android.media.MediaScannerConnection.scanFile(
-        getApplication(),
-        arrayOf(externalStorage.absolutePath),
-        null,
-      ) { path, uri ->
-        Log.d(TAG, "Media scan completed for: $path -> $uri")
+      val completed =
+        MediaScanUtils.scanPathsAndAwait(
+          getApplication(),
+          listOf(externalStorage.absolutePath),
+        )
+      if (!completed) {
+        Log.w(TAG, "Media scan timed out; reloading folder list with current MediaStore state")
       }
+    } catch (e: CancellationException) {
+      throw e
     } catch (error: Exception) {
       Log.e(TAG, "Failed to trigger media scan", error)
     }
@@ -497,11 +545,14 @@ class FolderListViewModel(
   }
 
   /** Publishes MediaStore immediately, then merges indexed .nomedia folders in the background. */
-  private fun loadVideoFolders(forceFileSystemCheck: Boolean = false) {
+  private fun loadVideoFolders(
+    forceFileSystemCheck: Boolean = false,
+    onPublished: (() -> Unit)? = null,
+  ): Job {
     currentScanJob?.cancel()
 
     if (audioOnly) {
-      currentScanJob =
+      val job =
         viewModelScope.launch(Dispatchers.IO) {
           try {
             _isLoading.value = _allVideoFolders.value.isEmpty()
@@ -512,6 +563,7 @@ class FolderListViewModel(
                 minimumAudioDurationSeconds = browserPreferences.minimumAudioDurationSeconds.get(),
               )
             _allVideoFolders.value = folders
+            onPublished?.invoke()
             _isLoading.value = false
             _hasCompletedInitialLoad.value = true
           } catch (e: Exception) {
@@ -523,10 +575,11 @@ class FolderListViewModel(
             _scanStatus.value = null
           }
         }
-      return
+      currentScanJob = job
+      return job
     }
 
-    currentScanJob =
+    val job =
       viewModelScope.launch(Dispatchers.IO) {
         try {
           val hasExistingData = _allVideoFolders.value.isNotEmpty()
@@ -554,6 +607,7 @@ class FolderListViewModel(
           var visibleFolders = mergeFolders(mediaStoreFolders, indexedFolders)
           _allVideoFolders.value = visibleFolders
           Log.d(TAG, "Published ${mediaStoreFolders.size} MediaStore and ${indexedFolders.size} indexed folders")
+          onPublished?.invoke()
 
           if (foldersPreferences.includeNoMediaFolders.get()) {
             _scanStatus.value =
@@ -626,6 +680,8 @@ class FolderListViewModel(
           _scanStatus.value = null
         }
       }
+    currentScanJob = job
+    return job
   }
 
   private fun folderKey(folder: VideoFolder): String =

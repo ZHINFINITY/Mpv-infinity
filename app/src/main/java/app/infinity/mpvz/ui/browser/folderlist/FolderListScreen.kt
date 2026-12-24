@@ -139,6 +139,8 @@ import app.infinity.mpvz.ui.utils.LocalBackStack
 import app.infinity.mpvz.ui.utils.calculateResponsiveGridSpans
 import app.infinity.mpvz.utils.history.RecentlyPlayedOps
 import app.infinity.mpvz.utils.media.CopyPasteOps
+import app.infinity.mpvz.utils.media.MediaLibraryEvents
+import app.infinity.mpvz.utils.media.MediaScanUtils
 import app.infinity.mpvz.utils.media.MediaSearchEngine
 import app.infinity.mpvz.utils.media.MediaUtils
 import app.infinity.mpvz.utils.media.OpenDocumentTreeContract
@@ -390,6 +392,7 @@ object FolderListScreen : Screen {
     suspend fun deleteFolders(folders: List<VideoFolder>): Pair<Int, Int> {
       var deleted = 0
       var failed = 0
+      val deletedPaths = mutableListOf<String>()
       val deleteAll = browserPreferences.deleteFolderAllContents.get()
       // The audio-only folder browser must always be able to delete the audio files it shows,
       // regardless of the general "include audio in browser" preference (which only governs the
@@ -427,7 +430,10 @@ object FolderListScreen : Screen {
                   val isVideo = !audioOnly && ext in FileTypeUtils.VIDEO_EXTENSIONS
                   val isAudio = includeAudio && ext in FileTypeUtils.AUDIO_EXTENSIONS
                   if (isVideo || isAudio) {
-                    if (file.delete()) deletedAny = true
+                    if (file.delete()) {
+                      deletedAny = true
+                      deletedPaths += file.absolutePath
+                    }
                   }
                 }
               }
@@ -442,6 +448,12 @@ object FolderListScreen : Screen {
           Log.e("FolderListScreen", "Error deleting folder ${folder.path}", e)
           failed++
         }
+      }
+      if (deleted > 0) {
+        if (deletedPaths.isNotEmpty()) {
+          MediaScanUtils.scanPathsAndNotifyOnCompletion(context, deletedPaths)
+        }
+        MediaLibraryEvents.notifyChanged()
       }
       return Pair(deleted, failed)
     }
@@ -580,6 +592,7 @@ object FolderListScreen : Screen {
         LifecycleEventObserver { _, event ->
           if (event == Lifecycle.Event.ON_RESUME) {
             viewModel.recalculateNewVideoCounts()
+            viewModel.softRefresh()
           }
         }
       lifecycleOwner.lifecycle.addObserver(observer)
@@ -1015,7 +1028,7 @@ object FolderListScreen : Screen {
                   gridState = gridState,
                   isRefreshing = isRefreshing,
                   selectionManager = selectionManager,
-                  onRefresh = { viewModel.refresh() },
+                  onRefresh = { viewModel.refreshAwait() },
                   onFolderClick = { folder ->
                     if (selectionManager.isInSelectionMode) {
                       selectionManager.toggle(folder)
