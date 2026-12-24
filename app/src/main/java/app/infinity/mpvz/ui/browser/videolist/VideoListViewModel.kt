@@ -47,6 +47,7 @@ import kotlinx.coroutines.launch
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
 import java.io.File
+import java.util.concurrent.atomic.AtomicLong
 
 @Immutable
 data class VideoWithPlaybackInfo(
@@ -295,7 +296,7 @@ class VideoListViewModel(
   private var refreshJob: Job? = null
   private var refreshGeneration = 0L
   private var loadJob: Job? = null
-  private var loadGeneration = 0L
+  private val loadGeneration = AtomicLong(0L)
 
   init {
     loadVideos()
@@ -362,7 +363,7 @@ class VideoListViewModel(
 
     // Set loading state
     refreshJob?.cancel()
-    loadGeneration++
+    loadGeneration.incrementAndGet()
     loadJob?.cancel()
     val generation = ++refreshGeneration
     _isLoading.value = true
@@ -393,7 +394,7 @@ class VideoListViewModel(
     rescanIfEmpty: Boolean = true,
   ): Job {
     loadJob?.cancel()
-    val generation = ++loadGeneration
+    val generation = loadGeneration.incrementAndGet()
     val job =
       viewModelScope.launch(Dispatchers.IO) {
         try {
@@ -450,7 +451,7 @@ class VideoListViewModel(
             videoList = retryVideoList
           }
 
-          if (generation != loadGeneration) return@launch
+          if (generation != loadGeneration.get()) return@launch
 
           // Check if folder became empty after having videos
           if (previousVideoCount > 0 && videoList.isEmpty()) {
@@ -467,13 +468,13 @@ class VideoListViewModel(
         } catch (e: CancellationException) {
           throw e
         } catch (e: Exception) {
-          if (generation == loadGeneration) {
+          if (generation == loadGeneration.get()) {
             Log.e(tag, "Error loading videos for bucket $bucketId", e)
             _videos.value = emptyList()
             _videosWithPlaybackInfo.value = emptyList()
           }
         } finally {
-          if (generation == loadGeneration) _isLoading.value = false
+          if (generation == loadGeneration.get()) _isLoading.value = false
         }
       }
     loadJob = job
