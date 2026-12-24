@@ -487,32 +487,36 @@ object PermissionUtils {
             return@withContext Result.failure(FileAlreadyExistsException(newFile, null, "Target file already exists"))
           }
 
-          if (oldFile.exists() && moveFileNoReplace(oldFile, newFile).isSuccess) {
-            // The file has been moved; post-move bookkeeping failures must not report the
-            // rename itself as failed.
-            try {
-              RecentlyPlayedOps.onVideoRenamed(context, oldFile.absolutePath, newFile.absolutePath)
-              PlaybackStateOps.onVideoRenamed(oldFile.absolutePath, newFile.absolutePath)
-              MediaLibraryEvents.notifyChanged()
-              Log.d(TAG, "✓ Renamed: ${video.displayName} -> $newDisplayName")
-            } catch (e: Exception) {
-              Log.w(TAG, "Post-rename bookkeeping failed for $newDisplayName: ${e.message}")
-            }
-            try {
-              android.media.MediaScannerConnection.scanFile(
-                context,
-                arrayOf(oldFile.absolutePath, newFile.absolutePath),
-                null,
-                null,
-              )
-            } catch (e: Exception) {
-              Log.w(TAG, "Media scan failed after rename: ${e.message}")
-            }
-            Result.success(Unit)
-          } else {
+          if (!oldFile.exists()) {
             Log.w(TAG, "✗ Rename failed: ${video.displayName}")
-            Result.failure(IllegalStateException("Rename operation failed"))
+            return@withContext Result.failure(IllegalStateException("Rename operation failed"))
           }
+          val moved = moveFileNoReplace(oldFile, newFile)
+          if (moved.isFailure) {
+            Log.w(TAG, "✗ Rename failed: ${video.displayName}: ${moved.exceptionOrNull()?.message}")
+            return@withContext moved
+          }
+          // The file has been moved; post-move bookkeeping failures must not report the
+          // rename itself as failed.
+          try {
+            RecentlyPlayedOps.onVideoRenamed(context, oldFile.absolutePath, newFile.absolutePath)
+            PlaybackStateOps.onVideoRenamed(oldFile.absolutePath, newFile.absolutePath)
+            MediaLibraryEvents.notifyChanged()
+            Log.d(TAG, "✓ Renamed: ${video.displayName} -> $newDisplayName")
+          } catch (e: Exception) {
+            Log.w(TAG, "Post-rename bookkeeping failed for $newDisplayName: ${e.message}")
+          }
+          try {
+            android.media.MediaScannerConnection.scanFile(
+              context,
+              arrayOf(oldFile.absolutePath, newFile.absolutePath),
+              null,
+              null,
+            )
+          } catch (e: Exception) {
+            Log.w(TAG, "Media scan failed after rename: ${e.message}")
+          }
+          Result.success(Unit)
         } catch (e: Exception) {
           Log.e(TAG, "✗ Error renaming ${video.displayName}", e)
           Result.failure(e)
@@ -593,31 +597,37 @@ object PermissionUtils {
         val source = File(directory, ".mpvz-rename-probe-$token.src")
         val target = File(directory, ".mpvz-rename-probe-$token.dst")
         var createdSource = false
+        var tokenWritten = false
         var moved = false
         try {
           if (!source.createNewFile()) return@withContext false
           createdSource = true
           source.writeText(token)
+          tokenWritten = true
           moved = StorageRenameNative.renameNoReplace(source.absolutePath, target.absolutePath) == 0
           moved
         } catch (e: Exception) {
           false
         } finally {
-          // Delete only the entry this probe created, and only after its token still matches.
+          // Delete only the entry this probe created, and only after its content matches the
+          // probe token (or an empty/partial token when the write itself failed).
           if (moved) {
-            deleteProbeFileIfOwned(target, token)
+            deleteProbeFileIfOwned(target, token, allowPartialToken = false)
           } else if (createdSource) {
-            deleteProbeFileIfOwned(source, token)
+            deleteProbeFileIfOwned(source, token, allowPartialToken = !tokenWritten)
           }
         }
       }
 
-    private fun deleteProbeFileIfOwned(file: File, token: String) {
+    private fun deleteProbeFileIfOwned(file: File, token: String, allowPartialToken: Boolean) {
       runCatching {
         if (!file.isFile) return@runCatching
         val length = file.length()
-        if (length <= 0 || length > token.length.toLong() * 2L) return@runCatching
-        if (file.readText() == token) file.delete()
+        if (length > token.length.toLong() * 2L) return@runCatching
+        val content = file.readText()
+        val owned =
+          content == token || (allowPartialToken && token.startsWith(content))
+        if (owned) file.delete()
       }
     }
 

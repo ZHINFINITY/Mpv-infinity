@@ -867,7 +867,7 @@ fun BatchRenameScreen(
       initialReachedTargets = emptyMap()
     } else {
       if (validationError != null || renameCount == 0 || freshBaselinesMissing) return
-      if (unsupportedSidecarStorage || session.undoIncomplete) return
+      if (unsupportedSidecarStorage || session.undoIncomplete || session.hasUndo) return
       videosToRun = checkedVideos.toList()
       subtitlesToRun =
         checkedSubtitles.map { row ->
@@ -1155,6 +1155,7 @@ fun BatchRenameScreen(
                     !unsupportedSidecarStorage &&
                     !pendingSubtitleStorageBlocked &&
                     !session.undoIncomplete &&
+                    !session.hasUndo &&
                     (hasPendingRetry || (validationError == null && renameCount > 0)),
                 modifier = Modifier.fillMaxWidth(),
               ) {
