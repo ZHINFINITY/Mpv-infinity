@@ -89,12 +89,44 @@ class NativeEngineStartupHandoffWiringTest {
     assertInOrder(
       configure,
       "val engine = nativeEngine",
+      "constructedNativeEngine = engine",
       "if (!nativeEngineAttached)",
       "engine.attach(binding.media3Player)",
       "nativeEngineAttached = true",
       "engine.setVideoFilterConfig(",
       "nativeEngineConfigured = true",
       "nativeEngineBuilt.value = true",
+    )
+  }
+
+  @Test
+  fun partiallyConfiguredNativeEngineRemainsReachableForCleanup() {
+    assertTrue(
+      activity.contains(
+        "private fun nativeEngineForCleanup(): NativeMedia3Engine? =\n" +
+          "    if (nativeEngineConfigured) nativeEngine else constructedNativeEngine",
+      ),
+    )
+
+    val handoff = nativeHandoff()
+    assertInOrder(
+      handoff,
+      "catch (error: Exception)",
+      "nativeEngineForCleanup()?.stop()",
+      "restoreMpvAfterFailedNativeHandoff(outgoingPositionMs, outgoingPlaying)",
+    )
+
+    val initialLoad = activity.substringAfter("if (canUseNative) {")
+      .substringBefore("// If a web source cannot be resolved to a direct Media3 URL")
+    assertTrue(initialLoad.contains("nativeEngineForCleanup()?.stop()"))
+
+    val destroy = activity.substringAfter("override fun onDestroy()")
+    assertInOrder(
+      destroy,
+      "val cleanupNativeEngine = nativeEngineForCleanup()",
+      "cleanupNativeEngine?.onEnded = null",
+      "cleanupNativeEngine?.onPlaybackError = null",
+      "cleanupNativeEngine?.release()",
     )
   }
 
@@ -111,6 +143,7 @@ class NativeEngineStartupHandoffWiringTest {
       "catch (cancelled: CancellationException)",
       "throw cancelled",
       "catch (error: Exception)",
+      "nativeEngineForCleanup()?.stop()",
       "restoreMpvAfterFailedNativeHandoff(outgoingPositionMs, outgoingPlaying)",
       "engineHandoffJob = lifecycleScope.launch",
     )
@@ -150,7 +183,7 @@ class NativeEngineStartupHandoffWiringTest {
       "viewModel.setNativeEngineActive(false)",
       "viewModel.setAmbientLifecycleActive(false)",
       "setVideoAmbientPresentationActive(false)",
-      "nativeEngineOrNull()?.stop()",
+      "nativeEngineForCleanup()?.stop()",
       "MediaPlaybackService.setNativeRendererOwnership(false)",
       "setNativeVideoSurfaceVisible(false)",
       "showMpvSurfaceUnlessMusic()",

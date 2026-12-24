@@ -298,6 +298,8 @@ class PlayerActivity :
   }
   private var nativeEngineAttached = false
   private var nativeEngineConfigured = false
+  /** Engine created by lazy initialization, including a setup that failed before readiness. */
+  private var constructedNativeEngine: NativeMedia3Engine? = null
   /** Observable twin of [nativeEngineConfigured] for collectors that start before a video needs it. */
   private val nativeEngineBuilt = MutableStateFlow(false)
   private val idleNativePlaybackSnapshot = MutableStateFlow(NativePlaybackSnapshot())
@@ -603,6 +605,10 @@ class PlayerActivity :
   private fun nativeEngineOrNull(): NativeMedia3Engine? =
     if (nativeEngineConfigured) nativeEngine else null
 
+  /** Returns an already built engine for teardown without triggering lazy construction. */
+  private fun nativeEngineForCleanup(): NativeMedia3Engine? =
+    if (nativeEngineConfigured) nativeEngine else constructedNativeEngine
+
   private fun currentNativeEngineForClosedSession(
     generation: Long,
     currentItem: PlaybackItem,
@@ -658,6 +664,7 @@ class PlayerActivity :
       return
     }
     val engine = nativeEngine
+    constructedNativeEngine = engine
     if (!nativeEngineAttached) {
       startupPhaseTiming?.mark("nativeEngine_lazy_init")
       engine.attach(binding.media3Player)
@@ -2296,7 +2303,7 @@ class PlayerActivity :
               } catch (error: Exception) {
                 Log.e(TAG, "Failed to start Native playback during engine handoff; restoring MPV", error)
                 captureActiveJellyfinPosition()
-                nativeEngineOrNull()?.stop()
+                nativeEngineForCleanup()?.stop()
                 restoreMpvAfterFailedNativeHandoff(outgoingPositionMs, outgoingPlaying)
                 return@collect
               }
@@ -3842,20 +3849,21 @@ class PlayerActivity :
       cancelPlaybackLoadRecovery()
       if (::castPlaybackController.isInitialized) castPlaybackController.release()
       cancelSystemBarsAutoHide()
+      val cleanupNativeEngine = nativeEngineForCleanup()
       if ((playbackWasInitialized || nativeWasActive) && ownsPlaybackSession) {
         saveVideoPlaybackState(fileName, immediate = true)
       }
       val keepDetachedServiceAlive = keepBackgroundPlaybackAlive && !nativeWasActive
       if (!keepBackgroundPlaybackAlive && nativeWasActive) {
         captureActiveJellyfinPosition()
-        nativeEngineOrNull()?.setPlaying(false)
-        nativeEngineOrNull()?.stop()
+        cleanupNativeEngine?.setPlaying(false)
+        cleanupNativeEngine?.stop()
         MediaPlaybackService.setNativeRendererOwnership(false)
       }
       MediaPlaybackService.registerNativeController(null)
-      nativeEngineOrNull()?.onEnded = null
-      nativeEngineOrNull()?.onPlaybackError = null
-      nativeEngineOrNull()?.release()
+      cleanupNativeEngine?.onEnded = null
+      cleanupNativeEngine?.onPlaybackError = null
+      cleanupNativeEngine?.release()
       if (playbackWasInitialized && ownsPlaybackSession && !keepDetachedServiceAlive) {
         reportJellyfinStop()
       }
@@ -10088,7 +10096,7 @@ class PlayerActivity :
             viewModel.setNativeEngineActive(false)
             viewModel.setAmbientLifecycleActive(false)
             setVideoAmbientPresentationActive(false)
-            nativeEngineOrNull()?.stop()
+            nativeEngineForCleanup()?.stop()
             MediaPlaybackService.setNativeRendererOwnership(false)
             setNativeVideoSurfaceVisible(false)
             showMpvSurfaceUnlessMusic()
@@ -10110,7 +10118,7 @@ class PlayerActivity :
         // until the MPV surface is ready, avoiding a one-frame scale/deformation during startup.
         viewModel.setAmbientLifecycleActive(false)
         setVideoAmbientPresentationActive(false)
-        nativeEngineOrNull()?.stop()
+        nativeEngineForCleanup()?.stop()
         setNativeVideoSurfaceVisible(false)
         showMpvSurfaceUnlessMusic()
       }
