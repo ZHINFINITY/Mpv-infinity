@@ -9,6 +9,7 @@ package app.infinity.mpvz.ui.browser.videolist
 
 import android.app.Application
 import android.content.Context
+import android.os.Build
 import android.util.Log
 import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
@@ -29,6 +30,7 @@ import app.infinity.mpvz.utils.media.MediaLibraryEvents
 import app.infinity.mpvz.utils.media.MediaScanUtils
 import app.infinity.mpvz.utils.media.MetadataRetrieval
 import app.infinity.mpvz.utils.media.PlaybackStateEvents
+import app.infinity.mpvz.utils.storage.FileTypeUtils
 import app.infinity.mpvz.utils.storage.FolderViewScanner
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
@@ -902,9 +904,11 @@ class VideoListViewModel(
     )
 
   /**
-   * Ask MediaStore to rescan this bucket's directory and wait for the scanner callback. Scanning
-   * the directory (instead of only the files currently listed) lets deleted files drop out and
-   * lets files copied by other apps appear before the refresh reloads the list.
+   * Ask MediaStore to rescan this bucket's directory and wait for the scanner callback. On API 29
+   * and newer, scanning the directory lets deleted files drop out and lets files copied by other
+   * apps appear before the refresh reloads the list. Pre-Q MediaScanner treats a directory as a
+   * single file and does not index its children, so legacy versions submit the existing video
+   * paths instead, matching the previous per-file scan behavior.
    */
   private suspend fun scanBucketMediaAndAwait(
     timeoutMs: Long = MediaScanUtils.DEFAULT_TIMEOUT_MS,
@@ -916,15 +920,22 @@ class VideoListViewModel(
       } else {
         android.os.Environment.getExternalStorageDirectory().absolutePath
       }
+    val targetPaths =
+      if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q && folder.exists() && folder.isDirectory) {
+        val videoFiles = folder.listFiles { file -> file.isFile && FileTypeUtils.isVideoFile(file) }
+        if (videoFiles.isNullOrEmpty()) listOf(targetPath) else videoFiles.map { it.absolutePath }
+      } else {
+        listOf(targetPath)
+      }
     return try {
       val completed =
         MediaScanUtils.scanPathsAndAwait(
           context = getApplication(),
-          paths = listOf(targetPath),
+          paths = targetPaths,
           timeoutMs = timeoutMs,
         )
       if (!completed) {
-        Log.w(tag, "Media scan timed out for: $targetPath")
+        Log.w(tag, "Media scan timed out for: $targetPath (${targetPaths.size} path(s))")
       }
       completed
     } catch (e: CancellationException) {

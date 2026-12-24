@@ -369,6 +369,20 @@ class RefreshStatusContractTest {
   }
 
   @Test
+  fun videoLegacyScanSubmitsIndividualFilesBeforeQ() {
+    val viewModel = read("app/src/main/java/app/infinity/mpvz/ui/browser/videolist/VideoListViewModel.kt")
+    val scanBody =
+      viewModel
+        .substringAfter("private suspend fun scanBucketMediaAndAwait(")
+        .substringBefore("companion object")
+
+    assertTrue(scanBody.contains("Build.VERSION.SDK_INT < Build.VERSION_CODES.Q"))
+    assertTrue(scanBody.contains("folder.listFiles { file -> file.isFile && FileTypeUtils.isVideoFile(file) }"))
+    assertTrue(scanBody.contains("videoFiles.map { it.absolutePath }"))
+    assertTrue(scanBody.contains("paths = targetPaths"))
+  }
+
+  @Test
   fun mediaScanCompletionAndDeletesReloadObservers() {
     val scanUtils = read("app/src/main/java/app/infinity/mpvz/utils/media/MediaScanUtils.kt")
     val folderScreen = read("app/src/main/java/app/infinity/mpvz/ui/browser/folderlist/FolderListScreen.kt")
