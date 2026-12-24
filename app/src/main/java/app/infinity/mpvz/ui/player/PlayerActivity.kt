@@ -3040,6 +3040,10 @@ class PlayerActivity :
             (!nativeActive && transfer?.lowercase() in setOf("pq", "hlg", "st2084", "smpte2084"))
         if (hdrDetected) hdrLatched[0] = true
         val hdr = hdrMode != HdrScreenMode.OFF || hdrDetected || hdrLatched[0]
+        val isAudioEffective = audioOnly || hasPreclassifiedMusicLaunch()
+        LaunchedEffect(hdr, isAudioEffective) {
+          applyWindowHdrColorMode(hdr && !isAudioEffective)
+        }
         app.infinity.mpvz.ui.theme.LiquidGlassBackdropHost(
           surfaceView = surface,
           enabled = glass,
@@ -3090,8 +3094,17 @@ class PlayerActivity :
       val nativeFrameAvailable by nativeFirstFrame.collectAsState()
       val videoCrop by PlaybackSession.propString["video-crop"].collectAsState()
       val hdrScreenMode by viewModel.hdrScreenMode.collectAsState()
+      val ambientTransfer by PlaybackSession.propString["video-params/gamma"].collectAsState()
       val orientation = LocalConfiguration.current.orientation
       val nativeActive = glassEngineMode == PlaybackEngineMode.NATIVE
+      val ambientHdrActive =
+        hdrScreenMode != HdrScreenMode.OFF ||
+          playbackState.currentItem?.hdrMetadata == true ||
+          (nativeActive &&
+            (nativeSnapshot.videoDynamicRange != "SDR" ||
+              nativeSnapshot.videoHasHdrStaticMetadata == true)) ||
+          (!nativeActive &&
+            ambientTransfer?.lowercase() in setOf("pq", "hlg", "st2084", "smpte2084"))
       // A seek briefly leaves Media3 in BUFFERING/IDLE even though its video Surface is still
       // valid. Keep using the native surface after the first frame instead of tearing down the
       // ambient pipeline and exposing a black background during that transient state.
@@ -3141,7 +3154,9 @@ class PlayerActivity :
           playbackReady &&
           !active &&
           videoZoom < 0f
-      val captureActive = active || revealsAmbientBackdrop
+      // Skip PixelCopy ambient capture on HDR surfaces so SurfaceFlinger/HWC keeps the video on
+      // the zero-copy hardware HDR overlay plane instead of falling back to SDR GPU composition.
+      val captureActive = !ambientHdrActive && (active || revealsAmbientBackdrop)
       val ambientSurface = if (nativeActive) {
         binding.media3Player.videoSurfaceView as? android.view.SurfaceView
       } else {
@@ -4516,6 +4531,19 @@ class PlayerActivity :
     )
     window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
     window.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS)
+  }
+
+  private fun applyWindowHdrColorMode(hdrActive: Boolean) {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+    val desiredMode =
+      if (hdrActive) {
+        ActivityInfo.COLOR_MODE_HDR
+      } else {
+        ActivityInfo.COLOR_MODE_DEFAULT
+      }
+    if (window.colorMode != desiredMode) {
+      window.colorMode = desiredMode
+    }
   }
 
   private fun setLayoutInDisplayCutoutModeIfSupported(shortEdges: Boolean) {

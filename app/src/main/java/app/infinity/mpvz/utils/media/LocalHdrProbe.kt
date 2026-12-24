@@ -19,6 +19,7 @@ import java.util.Locale
  */
 object LocalHdrProbe {
   private val HDR_TRANSFERS = setOf(MediaFormat.COLOR_TRANSFER_ST2084, MediaFormat.COLOR_TRANSFER_HLG)
+  private const val MIME_DOLBY_VISION = MediaFormat.MIMETYPE_VIDEO_DOLBY_VISION
 
   fun isHdr(context: Context, uri: Uri): Boolean {
     val scheme = uri.scheme?.lowercase(Locale.ROOT) ?: return false
@@ -29,10 +30,13 @@ object LocalHdrProbe {
         extractor.setDataSource(context, uri, null)
         for (index in 0 until extractor.trackCount) {
           val format = extractor.getTrackFormat(index)
-          val mime = format.getString(MediaFormat.KEY_MIME) ?: continue
+          val mime = format.getString(MediaFormat.KEY_MIME)?.lowercase(Locale.ROOT) ?: continue
           if (!mime.startsWith("video/")) continue
-          // Wide gamut alone (BT.2020) can carry SDR content; require an HDR transfer curve.
+          if (mime == MIME_DOLBY_VISION) return true
+          // Wide gamut alone (BT.2020) can carry SDR content; require an HDR transfer curve or
+          // explicit HDR static metadata (which some MKVs populate without KEY_COLOR_TRANSFER).
           if (format.intOrNull(MediaFormat.KEY_COLOR_TRANSFER) in HDR_TRANSFERS) return true
+          if (format.hasNonEmptyByteBuffer(MediaFormat.KEY_HDR_STATIC_INFO)) return true
         }
         false
       } finally {
@@ -43,4 +47,11 @@ object LocalHdrProbe {
 
   private fun MediaFormat.intOrNull(key: String): Int? =
     runCatching { if (containsKey(key)) getInteger(key) else null }.getOrNull()
+
+  private fun MediaFormat.hasNonEmptyByteBuffer(key: String): Boolean =
+    runCatching {
+      if (!containsKey(key)) return false
+      val buffer = getByteBuffer(key) ?: return false
+      buffer.remaining() > 0
+    }.getOrDefault(false)
 }

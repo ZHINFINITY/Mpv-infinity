@@ -959,9 +959,10 @@ class NativeMedia3Engine internal constructor(
     subtitleOverlay?.visibility = View.GONE
     view.subtitleView?.withAssSupport(assHandler)
     ensureLibassRenderer()
-    // SurfaceView is composed in a separate layer and can cover normal sibling Views. Mark it as
-    // a media layer so the standalone libass bitmap remains visible above the video surface.
-    (view.videoSurfaceView as? SurfaceView)?.setZOrderMediaOverlay(true)
+    // Keep Media3's SurfaceView on the default bottom hardware video-overlay plane so HWC can
+    // promote 10-bit HDR surfaces to zero-copy DEVICE composition. MPVView is GONE while Native
+    // is active, and normal sibling Views (SubtitleView, Compose overlays) draw above this plane.
+    (view.videoSurfaceView as? SurfaceView)?.setZOrderMediaOverlay(false)
     view.useController = false
     applyVideoViewport(view)
     view.player = player
@@ -1346,7 +1347,12 @@ class NativeMedia3Engine internal constructor(
       }
     }
     if (media3FlowSink == null && shouldInvokeMedia3) {
-      runCatching { player.setVideoEffects(emptyList()) }
+      runCatching {
+        player.setVideoEffects(emptyList())
+        if (player.playbackState == Player.STATE_IDLE) {
+          media3EffectsPipelineInitialized = false
+        }
+      }
     }
     if (requiresHdrPassthrough) {
       if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -1442,11 +1448,19 @@ class NativeMedia3Engine internal constructor(
     configureSubtitleView()
   }
 
+  private fun hasActiveLibassOverlayTrack(): Boolean {
+    val hasRendererTracks = runCatching {
+      libassRenderer?.getTrackIds()?.isNotEmpty() == true
+    }.getOrDefault(false)
+    return hasRendererTracks || externalAssEnabled.values.any { it }
+  }
+
   /** Hide/show subtitle presentation only; keep the selected Media3 text track active. */
   fun setSubtitlePresentationVisible(visible: Boolean) {
     subtitlePresentationVisible = visible
     attachedView?.subtitleView?.visibility = if (visible) View.VISIBLE else View.GONE
-    subtitleOverlay?.visibility = if (visible) View.VISIBLE else View.GONE
+    val showLibassOverlay = visible && hasActiveLibassOverlayTrack()
+    subtitleOverlay?.visibility = if (showLibassOverlay) View.VISIBLE else View.GONE
   }
 
   fun addExternalSubtitle(uri: Uri, select: Boolean): Boolean {
@@ -1879,8 +1893,9 @@ class NativeMedia3Engine internal constructor(
         .coerceIn(-height * 0.5f, height * 0.5f)
       setBottomPaddingFraction(0f)
     }
+    val showLibassOverlay = subtitlePresentationVisible && hasActiveLibassOverlayTrack()
     subtitleOverlay?.apply {
-      visibility = if (subtitlePresentationVisible) View.VISIBLE else View.GONE
+      visibility = if (showLibassOverlay) View.VISIBLE else View.GONE
       pivotX = width / 2f
       pivotY = height.toFloat()
       scaleX = subtitleScale
@@ -2513,6 +2528,10 @@ class NativeMedia3Engine internal constructor(
     _renderedFirstFrameToken.value = null
     player.stop()
     player.clearMediaItems()
+    if (media3FlowSink == null && media3EffectsPipelineInitialized) {
+      runCatching { player.setVideoEffects(emptyList()) }
+      media3EffectsPipelineInitialized = false
+    }
     currentVideoFormat = null
     currentVideoSize = null
     videoDecoderName = null
