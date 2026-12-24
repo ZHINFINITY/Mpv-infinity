@@ -304,7 +304,9 @@ class VideoListViewModel(
     // Listen for global media library changes and refresh this list when they occur
     viewModelScope.launch(Dispatchers.IO) {
       MediaLibraryEvents.changes.collectLatest {
-        loadVideos()
+        // Scan-completion events must only reload. Starting another empty-bucket rescan here turns
+        // a slow scan into a self-sustaining loop because its late callback emits another event.
+        loadVideos(rescanIfEmpty = false)
       }
     }
 

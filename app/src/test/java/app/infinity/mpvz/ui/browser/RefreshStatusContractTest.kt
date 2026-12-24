@@ -115,6 +115,19 @@ class RefreshStatusContractTest {
   }
 
   @Test
+  fun libraryEventsReloadVideosWithoutRestartingEmptyBucketScans() {
+    val viewModel = read("app/src/main/java/app/infinity/mpvz/ui/browser/videolist/VideoListViewModel.kt")
+    val libraryCollector =
+      viewModel
+        .substringAfter("MediaLibraryEvents.changes.collectLatest {")
+        .substringBefore("\n      }")
+
+    assertTrue(libraryCollector.contains("loadVideos(rescanIfEmpty = false)"))
+    assertTrue(viewModel.contains("if (videoList.isEmpty() && rescanIfEmpty)"))
+    assertTrue(viewModel.contains("loadVideos(forceFileSystemCheck = true, rescanIfEmpty = false)"))
+  }
+
+  @Test
   fun mediaScanCompletionAndDeletesReloadObservers() {
     val scanUtils = read("app/src/main/java/app/infinity/mpvz/utils/media/MediaScanUtils.kt")
     val folderScreen = read("app/src/main/java/app/infinity/mpvz/ui/browser/folderlist/FolderListScreen.kt")
