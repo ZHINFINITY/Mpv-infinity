@@ -17,6 +17,8 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -124,13 +126,15 @@ fun QuickPlayFab(
   val lastPlayedEntity by RecentlyPlayedOps.observeLastPlayedEntity().collectAsState(initial = null)
   val hasRecentlyPlayed = lastPlayedEntity != null
   var isPressed by remember { mutableStateOf(false) }
+  val fabInteraction = remember { MutableInteractionSource() }
+  val fingerPressed by fabInteraction.collectIsPressedAsState()
 
-  // Pulse animation scale
+  // Tactile Telegram-style spring press scale (responds immediately on finger-down)
   val scale by animateFloatAsState(
-    targetValue = if (isPressed) 0.9f else 1f,
+    targetValue = if (fingerPressed || isPressed) 0.91f else 1f,
     animationSpec = spring(
-      dampingRatio = Spring.DampingRatioMediumBouncy,
-      stiffness = Spring.StiffnessMedium,
+      dampingRatio = 0.68f,
+      stiffness = 620f,
     ),
     label = "quick_play_scale",
   )
@@ -153,6 +157,7 @@ fun QuickPlayFab(
   ) {
     FloatingActionButton(
       shape = RoundedCornerShape(20.dp),
+      interactionSource = fabInteraction,
       onClick = {
         isPressed = true
         coroutineScope.launch {

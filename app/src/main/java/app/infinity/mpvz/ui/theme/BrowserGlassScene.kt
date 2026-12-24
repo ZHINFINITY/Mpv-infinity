@@ -478,37 +478,40 @@ fun BrowserGlassRouteContentHost(
                   popupScene.isRecording = false
                 }
               } else if (!popupsOpen) popupScene.invalidate()
-              navContentScene.isRecording = true
-              try {
-                // Match the reference pill's bottom-384-pixel source, but keep
-                // its producer separate from every navigation glass consumer.
-                val stripHeight = size.height.toInt().coerceAtMost(BrowserGlassStripHeight)
-                val stripTop = size.height - stripHeight
-                if (routeFrostedFast) {
-                  val downscale = CleanFrostedGlassPolicy.DownscaleFactor
-                  val capW = CleanFrostedGlassPolicy.scaledCaptureDimension(size.width.toInt())
-                  val capH = CleanFrostedGlassPolicy.scaledCaptureDimension(stripHeight)
-                  navContentScene.captureScale = downscale
-                  if (navLayer.renderEffect !== routeSharedBlur) navLayer.renderEffect = routeSharedBlur
-                  navLayer.record(size = IntSize(capW, capH)) {
-                    clipRect {
-                      scale(downscale, downscale, pivot = Offset.Zero) {
+              val skipRedundantNavRecord = popupsOpen && routeFrostedFast && popupScene.hasValidDisplayList
+              if (!skipRedundantNavRecord) {
+                navContentScene.isRecording = true
+                try {
+                  // Match the reference pill's bottom-384-pixel source, but keep
+                  // its producer separate from every navigation glass consumer.
+                  val stripHeight = size.height.toInt().coerceAtMost(BrowserGlassStripHeight)
+                  val stripTop = size.height - stripHeight
+                  if (routeFrostedFast) {
+                    val downscale = CleanFrostedGlassPolicy.DownscaleFactor
+                    val capW = CleanFrostedGlassPolicy.scaledCaptureDimension(size.width.toInt())
+                    val capH = CleanFrostedGlassPolicy.scaledCaptureDimension(stripHeight)
+                    navContentScene.captureScale = downscale
+                    if (navLayer.renderEffect !== routeSharedBlur) navLayer.renderEffect = routeSharedBlur
+                    navLayer.record(size = IntSize(capW, capH)) {
+                      clipRect {
+                        scale(downscale, downscale, pivot = Offset.Zero) {
+                          translate(top = -stripTop) { this@drawWithContent.drawContent() }
+                        }
+                      }
+                    }
+                  } else {
+                    navContentScene.captureScale = 1f
+                    if (navLayer.renderEffect != null) navLayer.renderEffect = null
+                    navLayer.record(size = IntSize(size.width.toInt(), stripHeight)) {
+                      clipRect {
                         translate(top = -stripTop) { this@drawWithContent.drawContent() }
                       }
                     }
                   }
-                } else {
-                  navContentScene.captureScale = 1f
-                  if (navLayer.renderEffect != null) navLayer.renderEffect = null
-                  navLayer.record(size = IntSize(size.width.toInt(), stripHeight)) {
-                    clipRect {
-                      translate(top = -stripTop) { this@drawWithContent.drawContent() }
-                    }
-                  }
+                  navContentScene.hasValidDisplayList = true
+                } finally {
+                  navContentScene.isRecording = false
                 }
-                navContentScene.hasValidDisplayList = true
-              } finally {
-                navContentScene.isRecording = false
               }
               drawContent()
             }
