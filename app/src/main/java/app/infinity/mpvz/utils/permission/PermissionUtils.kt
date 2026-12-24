@@ -610,7 +610,7 @@ object PermissionUtils {
           false
         } finally {
           // Delete only the entry this probe created, and only after its content matches the
-          // probe token (or an empty/partial token when the write itself failed).
+          // probe token (or a non-empty partial token when the write itself failed).
           if (moved) {
             deleteProbeFileIfOwned(target, token, allowPartialToken = false)
           } else if (createdSource) {
@@ -626,7 +626,8 @@ object PermissionUtils {
         if (length > token.length.toLong() * 2L) return@runCatching
         val content = file.readText()
         val owned =
-          content == token || (allowPartialToken && token.startsWith(content))
+          content == token ||
+            (allowPartialToken && content.isNotEmpty() && token.startsWith(content))
         if (owned) file.delete()
       }
     }
