@@ -161,6 +161,7 @@ object FolderViewScanner {
     options: MediaScanOptions,
     dao: DirectoryScanDao,
     forceDiscovery: Boolean = false,
+    forceVerification: Boolean = false,
   ): Flow<List<VideoFolder>> =
     flow {
       if (!options.includeNoMediaFolders) return@flow
@@ -224,7 +225,7 @@ object FolderViewScanner {
         cached.values
           .asSequence()
           .filter { entry -> scanEntryKey(entry.rootPath) == rootKey }
-          .filter { entry -> forceDiscovery || entry.lastScanned <= staleBefore }
+          .filter { entry -> forceVerification || entry.lastScanned <= staleBefore }
           .forEach { entry ->
             enqueue(
               DirectoryWork(

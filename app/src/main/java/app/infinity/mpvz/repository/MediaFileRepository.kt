@@ -320,12 +320,14 @@ object MediaFileRepository : KoinComponent {
   fun scanNoMediaFoldersIncrementally(
     context: Context,
     forceDiscovery: Boolean = false,
+    forceVerification: Boolean = false,
   ): Flow<List<VideoFolder>> =
     FolderViewScanner.scanNoMediaFoldersIncrementally(
       context = context,
       options = currentScanOptions(),
       dao = database.directoryScanDao(),
       forceDiscovery = forceDiscovery,
+      forceVerification = forceVerification,
     )
 
   /**
