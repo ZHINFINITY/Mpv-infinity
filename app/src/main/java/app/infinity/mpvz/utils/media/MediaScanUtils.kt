@@ -13,6 +13,7 @@ import android.util.Log
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.InternalCoroutinesApi
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -43,6 +44,7 @@ object MediaScanUtils {
    * the scan finishes after the caller stopped waiting, observers are notified so the list still
    * reloads once MediaStore catches up.
    */
+  @OptIn(InternalCoroutinesApi::class)
   suspend fun scanPathsAndAwait(
     context: Context,
     paths: Collection<String>,
