@@ -619,7 +619,6 @@ class FolderListViewModel(
           var visibleFolders = mergeFolders(mediaStoreFolders, indexedFolders)
           _allVideoFolders.value = visibleFolders
           Log.d(TAG, "Published ${mediaStoreFolders.size} MediaStore and ${indexedFolders.size} indexed folders")
-          notifyFolderSnapshotPublished(onPublished)
 
           if (foldersPreferences.includeNoMediaFolders.get()) {
             _scanStatus.value =
@@ -642,6 +641,9 @@ class FolderListViewModel(
             visibleFolders = mergeFolders(mediaStoreFolders, MediaFileRepository.getIndexedNoMediaFolders())
             _allVideoFolders.value = visibleFolders
           }
+          // Hidden-folder counts are part of the refreshed folder snapshot; signal completion after
+          // the scan replaces stale .nomedia counts, while metadata enrichment stays in background.
+          notifyFolderSnapshotPublished(onPublished)
 
           if (visibleFolders.isEmpty()) return@launch
 
