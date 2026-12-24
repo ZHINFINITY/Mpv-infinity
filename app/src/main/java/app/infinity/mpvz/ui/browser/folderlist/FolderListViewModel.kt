@@ -515,7 +515,12 @@ class FolderListViewModel(
         refreshVerificationPending = false
         return null
       }
-      return loadVideoFoldersLocked(forceFileSystemCheck = true)
+      // Only the refresh's own load restarts hidden-folder discovery; replacement loads inherit
+      // forced filesystem verification without discarding the persisted discovery checkpoint.
+      return loadVideoFoldersLocked(
+        forceFileSystemCheck = true,
+        forceHiddenDiscovery = true,
+      )
     }
   }
 
@@ -693,10 +698,12 @@ class FolderListViewModel(
 
   /**
    * Must be called while holding [publicationLock], which also serializes load generation
-   * allocation, replacement of [currentScanJob], and inherited forced discovery.
+   * allocation, replacement of [currentScanJob], and inherited forced verification. Only
+   * [forceHiddenDiscovery] restarts hidden-folder discovery from an empty checkpoint.
    */
   private fun loadVideoFoldersLocked(
     forceFileSystemCheck: Boolean = false,
+    forceHiddenDiscovery: Boolean = false,
     onPublished: (() -> Unit)? = null,
   ): Job {
     val generation = loadGeneration.incrementAndGet()
@@ -789,7 +796,7 @@ class FolderListViewModel(
 
             if (foldersPreferences.includeNoMediaFolders.get()) {
               _scanStatus.value =
-                if (effectiveForceFileSystemCheck || indexedFolders.isEmpty()) {
+                if (forceHiddenDiscovery || indexedFolders.isEmpty()) {
                   "Discovering hidden folders..."
                 } else {
                   "Checking hidden folders..."
@@ -797,7 +804,7 @@ class FolderListViewModel(
               MediaFileRepository
                 .scanNoMediaFoldersIncrementally(
                   context = getApplication(),
-                  forceDiscovery = effectiveForceFileSystemCheck,
+                  forceDiscovery = forceHiddenDiscovery,
                 ).collect { batch ->
                   visibleFolders = mergeFolders(visibleFolders, batch)
                   if (!publishFoldersIfCurrent(generation, visibleFolders)) {
