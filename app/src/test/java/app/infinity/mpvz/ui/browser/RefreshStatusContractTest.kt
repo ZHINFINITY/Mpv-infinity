@@ -90,6 +90,7 @@ class RefreshStatusContractTest {
     assertTrue(viewModel.contains("private val loadGeneration = AtomicLong(0L)"))
     assertTrue(viewModel.contains("private var refreshScanPending = false"))
     assertTrue(viewModel.contains("private var refreshScanConfirmed = false"))
+    assertTrue(viewModel.contains("private var refreshVerificationPending = false"))
     assertTrue(
       viewModel.contains("private val folderPublicationWaiters = mutableListOf<FolderPublicationWaiter>()"),
     )
@@ -116,6 +117,7 @@ class RefreshStatusContractTest {
     )
     assertTrue(startBody.contains("refreshScanPending = true"))
     assertTrue(startBody.contains("refreshScanConfirmed = false"))
+    assertTrue(startBody.contains("refreshVerificationPending = false"))
     assertTrue(
       startBody.indexOf("refreshScanPending = true") in
         0 until startBody.indexOf("folderPublicationWaiters.add("),
@@ -128,18 +130,21 @@ class RefreshStatusContractTest {
     assertTrue(helperBody.contains("if (refreshGeneration != this.refreshGeneration) return null"))
     assertTrue(helperBody.contains("refreshScanPending = false"))
     assertTrue(helperBody.contains("refreshScanConfirmed = scanConfirmed"))
+    assertTrue(helperBody.contains("refreshVerificationPending = true"))
     assertTrue(
       helperBody.indexOf("refreshScanPending = false") in
         0 until helperBody.indexOf("loadVideoFoldersLocked"),
     )
-    assertTrue(helperBody.contains("if (publicationWaiter?.isCompleted == true) return null"))
+    assertTrue(helperBody.contains("if (publicationWaiter?.isCompleted == true)"))
     assertTrue(completeBody.contains("if (refreshScanPending) return"))
     assertTrue(completeBody.contains("if (generation != loadGeneration.get()) return"))
+    assertTrue(completeBody.contains("refreshVerificationPending = false"))
     assertTrue(completeBody.contains("it.minimumGeneration <= generation"))
     assertTrue(completeBody.contains("scanConfirmed = refreshScanConfirmed"))
     assertTrue(completeBody.contains("it.deferred.complete(scanConfirmed)"))
     assertFalse(completeBody.contains("it.deferred.complete(Unit)"))
     assertTrue(failBody.contains("if (refreshScanPending) return"))
+    assertTrue(failBody.contains("refreshVerificationPending = false"))
     assertTrue(failBody.contains("it.deferred.completeExceptionally(error)"))
     assertTrue(clearedBody.contains("folderPublicationWaiters.clear()"))
     assertTrue(clearedBody.contains("pending.forEach { it.deferred.cancel() }"))
@@ -157,7 +162,7 @@ class RefreshStatusContractTest {
     assertTrue(viewModel.contains("val effectiveForceFileSystemCheck ="))
     assertTrue(
       viewModel.contains(
-        "forceFileSystemCheck || folderPublicationWaiters.isNotEmpty()",
+        "forceFileSystemCheck || refreshVerificationPending || folderPublicationWaiters.isNotEmpty()",
       ),
     )
     assertTrue(
@@ -319,6 +324,7 @@ class RefreshStatusContractTest {
     assertTrue(viewModel.contains("val minimumGeneration: Long"))
     assertTrue(viewModel.contains("private var refreshScanPending = false"))
     assertTrue(viewModel.contains("private var refreshScanConfirmed = false"))
+    assertTrue(viewModel.contains("private var refreshVerificationPending = false"))
     assertTrue(
       viewModel.contains("private val videoPublicationWaiters = mutableListOf<VideoPublicationWaiter>()"),
     )
@@ -340,6 +346,7 @@ class RefreshStatusContractTest {
     )
     assertTrue(startBody.contains("refreshScanPending = true"))
     assertTrue(startBody.contains("refreshScanConfirmed = false"))
+    assertTrue(startBody.contains("refreshVerificationPending = false"))
     assertTrue(
       startBody.indexOf("refreshScanPending = true") in
         0 until startBody.indexOf("videoPublicationWaiters.add("),
@@ -352,23 +359,31 @@ class RefreshStatusContractTest {
     assertTrue(helperBody.contains("if (refreshGeneration != this.refreshGeneration) return null"))
     assertTrue(helperBody.contains("refreshScanPending = false"))
     assertTrue(helperBody.contains("refreshScanConfirmed = scanConfirmed"))
+    assertTrue(helperBody.contains("refreshVerificationPending = true"))
     assertTrue(
       helperBody.indexOf("refreshScanPending = false") in
         0 until helperBody.indexOf("loadVideosLocked(forceFileSystemCheck = true"),
     )
-    assertTrue(helperBody.contains("if (publicationWaiter?.isCompleted == true) return null"))
+    assertTrue(helperBody.contains("if (publicationWaiter?.isCompleted == true)"))
     assertTrue(completeBody.contains("if (refreshScanPending) return"))
     assertTrue(completeBody.contains("if (generation != loadGeneration.get()) return"))
+    assertTrue(completeBody.contains("refreshVerificationPending = false"))
     assertTrue(completeBody.contains("it.minimumGeneration <= generation"))
     assertTrue(completeBody.contains("scanConfirmed = refreshScanConfirmed"))
     assertTrue(completeBody.contains("it.deferred.complete(scanConfirmed)"))
     assertFalse(completeBody.contains("it.deferred.complete(Unit)"))
     assertTrue(failBody.contains("if (refreshScanPending) return"))
+    assertTrue(failBody.contains("refreshVerificationPending = false"))
     assertTrue(failBody.contains("it.deferred.completeExceptionally(error)"))
     assertTrue(clearedBody.contains("videoPublicationWaiters.clear()"))
     assertTrue(clearedBody.contains("pending.forEach { it.deferred.cancel() }"))
-    assertTrue(viewModel.contains("forceFileSystemCheck || videoPublicationWaiters.isNotEmpty()"))
+    assertTrue(
+      viewModel.contains(
+        "forceFileSystemCheck || refreshVerificationPending || videoPublicationWaiters.isNotEmpty()",
+      ),
+    )
     assertTrue(loadBody.contains("forceFileSystemCheck = effectiveForceFileSystemCheck"))
+    assertTrue(loadBody.contains("refreshVerificationPending = false"))
     assertTrue(loadBody.contains("failVideoPublicationWaiters(generation, e)"))
     assertFalse(viewModel.contains("videoPublicationWaiter.set("))
     assertFalse(viewModel.contains("startRefresh(awaitCompletion"))

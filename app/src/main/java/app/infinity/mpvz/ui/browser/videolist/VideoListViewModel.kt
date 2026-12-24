@@ -314,6 +314,9 @@ class VideoListViewModel(
   private var refreshScanPending = false
   // Whether the newest manual refresh scan completed before its post-scan snapshot publishes.
   private var refreshScanConfirmed = false
+  // Keeps forced filesystem verification for the post-scan refresh load across replacement loads
+  // even when no screen is awaiting it.
+  private var refreshVerificationPending = false
   // Completed by the first qualifying video snapshot published at or after each waiter's minimum
   // generation, including by a replacement load that superseded an awaiting refresh.
   private val videoPublicationWaiters = mutableListOf<VideoPublicationWaiter>()
@@ -408,6 +411,7 @@ class VideoListViewModel(
       synchronized(publishLock) {
         if (refreshScanPending) return
         if (generation != loadGeneration.get()) return
+        refreshVerificationPending = false
         val ready = videoPublicationWaiters.filter { it.minimumGeneration <= generation }
         if (ready.isEmpty()) return
         videoPublicationWaiters.removeAll(ready)
@@ -425,6 +429,7 @@ class VideoListViewModel(
       synchronized(publishLock) {
         if (refreshScanPending) return
         if (generation != loadGeneration.get()) return
+        refreshVerificationPending = false
         val eligible = videoPublicationWaiters.filter { it.minimumGeneration <= generation }
         if (eligible.isEmpty()) return
         videoPublicationWaiters.removeAll(eligible)
@@ -443,6 +448,7 @@ class VideoListViewModel(
       val generation = ++refreshGeneration
       refreshScanPending = true
       refreshScanConfirmed = false
+      refreshVerificationPending = false
       if (publicationWaiter != null) {
         videoPublicationWaiters.add(
           VideoPublicationWaiter(loadGeneration.get() + 1, publicationWaiter),
@@ -502,7 +508,11 @@ class VideoListViewModel(
       if (refreshGeneration != this.refreshGeneration) return null
       refreshScanPending = false
       refreshScanConfirmed = scanConfirmed
-      if (publicationWaiter?.isCompleted == true) return null
+      refreshVerificationPending = true
+      if (publicationWaiter?.isCompleted == true) {
+        refreshVerificationPending = false
+        return null
+      }
       return loadVideosLocked(forceFileSystemCheck = true, rescanIfEmpty = false)
     }
   }
@@ -525,10 +535,10 @@ class VideoListViewModel(
   ): Job {
     loadJob?.cancel()
     val generation = loadGeneration.incrementAndGet()
-    // Preserve forced filesystem verification across replacement loads (such as a library event
-    // or soft refresh) until pending refresh waiters receive a qualifying published snapshot.
+    // Preserve forced verification for the refresh itself and any carried waiters across
+    // replacement loads until a qualifying snapshot publishes or the load fails.
     val effectiveForceFileSystemCheck =
-      forceFileSystemCheck || videoPublicationWaiters.isNotEmpty()
+      forceFileSystemCheck || refreshVerificationPending || videoPublicationWaiters.isNotEmpty()
     val job =
       viewModelScope.launch(Dispatchers.IO) {
         try {
@@ -599,6 +609,7 @@ class VideoListViewModel(
               }
               previousVideoCount = videoList.size
               _videos.value = videoList
+              refreshVerificationPending = false
               _videos.value
             }
           loadPlaybackInfo(publishedVideos, generation)

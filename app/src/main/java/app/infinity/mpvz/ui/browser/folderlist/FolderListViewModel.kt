@@ -111,6 +111,9 @@ class FolderListViewModel(
   private var refreshScanPending = false
   // Whether the newest manual refresh scan completed before its post-scan snapshot publishes.
   private var refreshScanConfirmed = false
+  // Keeps forced filesystem verification for the post-scan refresh load across replacement loads
+  // even when no screen is awaiting it.
+  private var refreshVerificationPending = false
   // Completed by the first qualifying folder snapshot published at or after each waiter's minimum
   // generation, including by a replacement scan/load that superseded the awaiting refresh.
   private val folderPublicationWaiters = mutableListOf<FolderPublicationWaiter>()
@@ -446,6 +449,7 @@ class FolderListViewModel(
       val generation = ++refreshGeneration
       refreshScanPending = true
       refreshScanConfirmed = false
+      refreshVerificationPending = false
       if (publicationWaiter != null) {
         folderPublicationWaiters.add(
           FolderPublicationWaiter(loadGeneration.get() + 1, publicationWaiter),
@@ -506,7 +510,11 @@ class FolderListViewModel(
       if (refreshGeneration != this.refreshGeneration) return null
       refreshScanPending = false
       refreshScanConfirmed = scanConfirmed
-      if (publicationWaiter?.isCompleted == true) return null
+      refreshVerificationPending = true
+      if (publicationWaiter?.isCompleted == true) {
+        refreshVerificationPending = false
+        return null
+      }
       return loadVideoFoldersLocked(forceFileSystemCheck = true)
     }
   }
@@ -639,6 +647,7 @@ class FolderListViewModel(
       synchronized(publicationLock) {
         if (refreshScanPending) return
         if (generation != loadGeneration.get()) return
+        refreshVerificationPending = false
         val ready = folderPublicationWaiters.filter { it.minimumGeneration <= generation }
         if (ready.isEmpty()) return
         folderPublicationWaiters.removeAll(ready)
@@ -656,6 +665,7 @@ class FolderListViewModel(
       synchronized(publicationLock) {
         if (refreshScanPending) return
         if (generation != loadGeneration.get()) return
+        refreshVerificationPending = false
         val eligible = folderPublicationWaiters.filter { it.minimumGeneration <= generation }
         if (eligible.isEmpty()) return
         folderPublicationWaiters.removeAll(eligible)
@@ -690,10 +700,10 @@ class FolderListViewModel(
     onPublished: (() -> Unit)? = null,
   ): Job {
     val generation = loadGeneration.incrementAndGet()
-    // Preserve forced hidden-folder discovery across replacement loads (such as softRefresh on
-    // resume) until pending waiters receive a qualifying published snapshot.
+    // Preserve forced verification for the refresh itself and any carried waiters across
+    // replacement loads until a qualifying snapshot publishes or the load fails.
     val effectiveForceFileSystemCheck =
-      forceFileSystemCheck || folderPublicationWaiters.isNotEmpty()
+      forceFileSystemCheck || refreshVerificationPending || folderPublicationWaiters.isNotEmpty()
     currentScanJob?.cancel()
 
     return if (audioOnly) {
