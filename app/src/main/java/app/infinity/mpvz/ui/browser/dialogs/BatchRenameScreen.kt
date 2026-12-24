@@ -108,6 +108,7 @@ private data class SiblingScan(
   val subtitlePathByKey: Map<String, String> = emptyMap(),
   val subtitleFingerprintByKey: Map<String, String?> = emptyMap(),
   val siblingVideoNamesByDirectory: Map<String, Set<String>> = emptyMap(),
+  val sidecarMoveSupportedByDirectory: Map<String, Boolean> = emptyMap(),
 )
 
 private fun videoKey(video: Video): String = "video:${video.id}"
@@ -122,6 +123,7 @@ private suspend fun scanSiblingFiles(directories: Set<String>): SiblingScan =
     val paths = mutableMapOf<String, String>()
     val fingerprints = mutableMapOf<String, String?>()
     val siblingVideos = mutableMapOf<String, Set<String>>()
+    val sidecarMoveSupported = mutableMapOf<String, Boolean>()
     directories.filter { it.isNotBlank() }.forEach { directory ->
       val files = File(directory).listFiles()?.filter { it.isFile }.orEmpty()
       existing[directory] = files.map { it.name }.toSet()
@@ -130,8 +132,10 @@ private suspend fun scanSiblingFiles(directories: Set<String>): SiblingScan =
           .filter { FileTypeUtils.VIDEO_EXTENSIONS.contains(it.extension.lowercase()) }
           .map { it.name }
           .toSet()
+      var hasSubtitle = false
       files.forEach { file ->
         if (SubtitleOps.isConfirmedSubtitleFile(file.name)) {
+          hasSubtitle = true
           val key = file.absolutePath
           sources.add(
             BatchRenamePolicy.SourceFile(
@@ -144,8 +148,11 @@ private suspend fun scanSiblingFiles(directories: Set<String>): SiblingScan =
           fingerprints[key] = fingerprintOf(file)
         }
       }
+      if (hasSubtitle) {
+        sidecarMoveSupported[directory] = StorageOps.supportsSidecarMove(directory)
+      }
     }
-    SiblingScan(sources, existing, paths, fingerprints, siblingVideos)
+    SiblingScan(sources, existing, paths, fingerprints, siblingVideos, sidecarMoveSupported)
   }
 
 private const val FINGERPRINT_SAMPLE_BYTES = 64 * 1024
@@ -761,6 +768,14 @@ fun BatchRenameScreen(
   val freshBaselinesMissing =
     !hasPendingRetry && session.hasMissingVideoBaselines(freshRequiredVideoKeys)
   val needsBaselineRefresh = hasPendingRetry && session.needsBaselineRefresh
+  val unsupportedSidecarStorage =
+    checkedSubtitles.any { row -> scan.sidecarMoveSupportedByDirectory[row.directory] == false }
+  val pendingSubtitleStorageBlocked =
+    hasPendingRetry &&
+      session.pendingSubtitles.any { pending ->
+        val directory = runCatching { File(pending.path).parentFile?.absolutePath }.getOrNull()
+        directory != null && scan.sidecarMoveSupportedByDirectory[directory] == false
+      }
   val includedConflicts = plan.conflicts.filter { it.key !in excludedKeys }
 
   val activeRows = if (selectedTab == 0) plan.videos else plan.subtitles
@@ -839,6 +854,7 @@ fun BatchRenameScreen(
 
   fun startRename() {
     if (session.isRenaming || !scanned) return
+    if (pendingSubtitleStorageBlocked) return
     val freshBatch = !session.hasPendingRetry
     val videosToRun: List<BatchRenamePolicy.Row>
     val subtitlesToRun: List<PendingSubtitleMove>
@@ -849,6 +865,7 @@ fun BatchRenameScreen(
       initialReachedTargets = emptyMap()
     } else {
       if (validationError != null || renameCount == 0 || freshBaselinesMissing) return
+      if (unsupportedSidecarStorage) return
       videosToRun = checkedVideos.toList()
       subtitlesToRun =
         checkedSubtitles.map { row ->
@@ -1133,6 +1150,8 @@ fun BatchRenameScreen(
                   scanned &&
                     !isRenaming &&
                     !freshBaselinesMissing &&
+                    !unsupportedSidecarStorage &&
+                    !pendingSubtitleStorageBlocked &&
                     (hasPendingRetry || (validationError == null && renameCount > 0)),
                 modifier = Modifier.fillMaxWidth(),
               ) {
@@ -1178,6 +1197,17 @@ fun BatchRenameScreen(
                   }
                 Text(
                   text = conflictText,
+                  style = MaterialTheme.typography.bodySmall,
+                  color = MaterialTheme.colorScheme.error,
+                  maxLines = 2,
+                  overflow = TextOverflow.Ellipsis,
+                )
+              }
+              if (unsupportedSidecarStorage || pendingSubtitleStorageBlocked) {
+                Spacer(Modifier.height(4.dp))
+                Text(
+                  text =
+                    "This storage cannot rename subtitle files safely. Uncheck subtitles to rename videos only.",
                   style = MaterialTheme.typography.bodySmall,
                   color = MaterialTheme.colorScheme.error,
                   maxLines = 2,

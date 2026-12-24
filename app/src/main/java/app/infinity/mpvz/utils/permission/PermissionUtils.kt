@@ -14,6 +14,7 @@ import android.content.Context
 import android.net.Uri
 import android.os.Build
 import android.provider.MediaStore
+import android.system.OsConstants
 import android.util.Log
 import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.IntentSenderRequest
@@ -44,6 +45,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.io.IOException
 
 /**
  * Simplified storage permission utilities with MANAGE_EXTERNAL_STORAGE support.
@@ -62,6 +64,7 @@ object PermissionUtils {
   private var mediaRequestLauncher: ActivityResultLauncher<IntentSenderRequest>? = null
   private val mediaAccessQueue = ArrayDeque<MediaAccessRequest>()
   private var activeMediaAccessRequest: MediaAccessRequest? = null
+  private var orphanedMediaAccessResult = false
 
   /**
    * Set the media access launcher from MainActivity.
@@ -71,7 +74,15 @@ object PermissionUtils {
     pumpMediaAccessRequests()
   }
 
-  fun clearMediaAccessLauncher(launcher: ActivityResultLauncher<IntentSenderRequest>) {
+  /**
+   * Clears the launcher when its activity goes away. When the activity is recreated for a
+   * configuration change, [keepPendingResult] keeps the outstanding prompt's ownership so its
+   * late result is consumed by a tombstone instead of completing a newer request.
+   */
+  fun clearMediaAccessLauncher(
+    launcher: ActivityResultLauncher<IntentSenderRequest>,
+    keepPendingResult: Boolean = false,
+  ) {
     if (mediaRequestLauncher === launcher) {
       mediaRequestLauncher = null
       // Complete every wait so shielded callers are not stranded when the activity that owns
@@ -79,6 +90,12 @@ object PermissionUtils {
       activeMediaAccessRequest?.let { request ->
         activeMediaAccessRequest = null
         completeMediaAccess(request, false)
+        if (keepPendingResult) {
+          orphanedMediaAccessResult = true
+        }
+      }
+      if (!keepPendingResult) {
+        orphanedMediaAccessResult = false
       }
       while (mediaAccessQueue.isNotEmpty()) {
         completeMediaAccess(mediaAccessQueue.removeFirst(), false)
@@ -90,6 +107,12 @@ object PermissionUtils {
    * Handle result from MainActivity's launcher callback.
    */
   fun handleMediaAccessResult(resultCode: Int) {
+    if (orphanedMediaAccessResult) {
+      // Result belongs to the request that was abandoned across activity recreation.
+      orphanedMediaAccessResult = false
+      pumpMediaAccessRequests()
+      return
+    }
     val request = activeMediaAccessRequest ?: return
     activeMediaAccessRequest = null
     completeMediaAccess(request, resultCode == Activity.RESULT_OK)
@@ -107,7 +130,7 @@ object PermissionUtils {
    * result arrives, even when its caller is cancelled, so a result never completes another waiter.
    */
   private fun pumpMediaAccessRequests() {
-    if (activeMediaAccessRequest != null) return
+    if (activeMediaAccessRequest != null || orphanedMediaAccessResult) return
     while (mediaAccessQueue.isNotEmpty()) {
       val request = mediaAccessQueue.removeFirst()
       if (request.cancelled) continue
@@ -542,36 +565,43 @@ object PermissionUtils {
       }
 
     private fun moveSidecarNoReplace(source: File, destination: File): Result<Unit> {
-      val sourcePath = source.toPath()
-      val destinationPath = destination.toPath()
-      return try {
-        // link(2) fails atomically when the destination appears; rename(2) would replace it.
-        java.nio.file.Files.createLink(destinationPath, sourcePath)
-        try {
-          java.nio.file.Files.delete(sourcePath)
-        } catch (e: Exception) {
-          runCatching { java.nio.file.Files.deleteIfExists(destinationPath) }
-          throw e
-        }
-        Result.success(Unit)
-      } catch (e: java.nio.file.FileAlreadyExistsException) {
-        Result.failure(FileAlreadyExistsException(destination, null, "Target file already exists"))
-      } catch (e: UnsupportedOperationException) {
-        Result.failure(
-          IllegalStateException("Storage does not support atomic no-overwrite rename", e),
-        )
-      } catch (e: java.nio.file.FileSystemException) {
-        if (destination.exists()) {
+      // renameat2(RENAME_NOREPLACE) makes the whole transition atomic: no partial link state
+      // and no pathname-based delete that could remove another writer's replacement.
+      val error = StorageRenameNative.renameNoReplace(source.absolutePath, destination.absolutePath)
+      return when (error) {
+        0 -> Result.success(Unit)
+        OsConstants.EEXIST ->
           Result.failure(FileAlreadyExistsException(destination, null, "Target file already exists"))
-        } else {
+        OsConstants.EINVAL,
+        OsConstants.ENOSYS,
+        OsConstants.EOPNOTSUPP,
+        OsConstants.EPERM ->
           Result.failure(
-            IllegalStateException("Storage does not support atomic no-overwrite rename", e),
+            IllegalStateException("Storage does not support atomic no-overwrite rename"),
           )
-        }
-      } catch (e: Exception) {
-        Result.failure(e)
+        else -> Result.failure(IOException("Atomic rename failed (errno=$error)"))
       }
     }
+
+    /** Probes the atomic no-overwrite rename on the target directory with temporary files. */
+    suspend fun supportsSidecarMove(directoryPath: String): Boolean =
+      withContext(Dispatchers.IO) {
+        if (directoryPath.isBlank()) return@withContext false
+        val directory = File(directoryPath)
+        if (!directory.isDirectory) return@withContext false
+        val token = System.nanoTime().toString()
+        val source = File(directory, ".mpvz-rename-probe-$token.src")
+        val target = File(directory, ".mpvz-rename-probe-$token.dst")
+        try {
+          if (!source.createNewFile()) return@withContext false
+          StorageRenameNative.renameNoReplace(source.absolutePath, target.absolutePath) == 0
+        } catch (e: Exception) {
+          false
+        } finally {
+          runCatching { source.delete() }
+          runCatching { target.delete() }
+        }
+      }
 
     suspend fun renameFolder(
       context: Context,
