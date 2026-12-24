@@ -297,6 +297,9 @@ class VideoListViewModel(
   private var refreshGeneration = 0L
   private var loadJob: Job? = null
   private val loadGeneration = AtomicLong(0L)
+  // Serializes generation validation with snapshot publication so superseded loads cannot write
+  // after newer rows are visible.
+  private val publishLock = Any()
 
   init {
     loadVideos()
@@ -328,7 +331,8 @@ class VideoListViewModel(
       ) { _, _, _ -> Unit }
         .drop(1)
         .collectLatest {
-          if (_videos.value.isNotEmpty()) loadPlaybackInfo(_videos.value)
+          val (generation, videos) = snapshotVideosForPlaybackInfo()
+          if (videos.isNotEmpty()) loadPlaybackInfo(videos, generation)
         }
     }
   }
@@ -453,27 +457,30 @@ class VideoListViewModel(
             videoList = retryVideoList
           }
 
-          if (generation != loadGeneration.get()) return@launch
+          synchronized(publishLock) {
+            if (generation != loadGeneration.get()) return@launch
 
-          // Check if folder became empty after having videos
-          if (previousVideoCount > 0 && videoList.isEmpty()) {
-            _videosWereDeletedOrMoved.value = true
-            Log.d(tag, "Folder became empty (had $previousVideoCount videos before)")
-          } else if (videoList.isNotEmpty()) {
-            // Reset flag if folder now has videos
-            _videosWereDeletedOrMoved.value = false
+            // Check if folder became empty after having videos
+            if (previousVideoCount > 0 && videoList.isEmpty()) {
+              _videosWereDeletedOrMoved.value = true
+              Log.d(tag, "Folder became empty (had $previousVideoCount videos before)")
+            } else if (videoList.isNotEmpty()) {
+              // Reset flag if folder now has videos
+              _videosWereDeletedOrMoved.value = false
+            }
+            previousVideoCount = videoList.size
+            _videos.value = videoList
           }
-          previousVideoCount = videoList.size
-
-          _videos.value = videoList
-          loadPlaybackInfo(videoList)
+          loadPlaybackInfo(videoList, generation)
         } catch (e: CancellationException) {
           throw e
         } catch (e: Exception) {
-          if (generation == loadGeneration.get()) {
-            Log.e(tag, "Error loading videos for bucket $bucketId", e)
-            _videos.value = emptyList()
-            _videosWithPlaybackInfo.value = emptyList()
+          synchronized(publishLock) {
+            if (generation == loadGeneration.get()) {
+              Log.e(tag, "Error loading videos for bucket $bucketId", e)
+              _videos.value = emptyList()
+              _videosWithPlaybackInfo.value = emptyList()
+            }
           }
         } finally {
           if (generation == loadGeneration.get()) _isLoading.value = false
@@ -504,12 +511,18 @@ class VideoListViewModel(
 
   private fun canonicalPlaybackIdentifier(video: Video): String = PlaybackIdentity.forLocalPath(video.path)
 
-  private suspend fun loadPlaybackInfo(videos: List<Video>) {
+  private fun snapshotVideosForPlaybackInfo(): Pair<Long, List<Video>> =
+    synchronized(publishLock) { loadGeneration.get() to _videos.value }
+
+  private suspend fun loadPlaybackInfo(
+    videos: List<Video>,
+    expectedGeneration: Long,
+  ) {
     val playbackByIdentifier = playbackStateRepository.getAllPlaybackStates().associateBy { it.mediaTitle }
     val watchedThreshold = browserPreferences.watchedThreshold.get()
     val newLabelDays = appearancePreferences.unplayedOldVideoDays.get()
     val now = System.currentTimeMillis()
-    playbackIndexByIdentifier =
+    val playbackIndex =
       buildMap(videos.size * 4) {
         videos.forEachIndexed { index, video ->
           videoPlaybackIdentifiers(video).forEach { identifier -> put(identifier, index) }
@@ -532,26 +545,40 @@ class VideoListViewModel(
           forgotten = manualMark == ExplicitVideoMark.Forgotten,
         )
       }
-    _videosWithPlaybackInfo.value = videosWithInfo
+    synchronized(publishLock) {
+      if (expectedGeneration != loadGeneration.get()) return
+      if (_videos.value !== videos) return
+      playbackIndexByIdentifier = playbackIndex
+      _videosWithPlaybackInfo.value = videosWithInfo
+    }
   }
 
   private suspend fun updatePlaybackInfo(mediaIdentifier: String) {
     if (mediaIdentifier.isBlank()) {
-      loadPlaybackInfo(_videos.value)
+      val (generation, videos) = snapshotVideosForPlaybackInfo()
+      loadPlaybackInfo(videos, generation)
       return
     }
 
-    val index =
-      playbackIndexByIdentifier[mediaIdentifier]
-        ?: _videos.value.indexOfFirst { video ->
-          videoPlaybackIdentifiers(video).any { it == mediaIdentifier }
-        }
+    val (generation, videos, index) =
+      synchronized(publishLock) {
+        val currentVideos = _videos.value
+        val currentIndex =
+          playbackIndexByIdentifier[mediaIdentifier]
+            ?: currentVideos.indexOfFirst { video ->
+              videoPlaybackIdentifiers(video).any { it == mediaIdentifier }
+            }
+        Triple(loadGeneration.get(), currentVideos, currentIndex)
+      }
     if (index < 0) return
-    val videos = _videos.value
     val video = videos.getOrNull(index) ?: return
-    val currentItems = _videosWithPlaybackInfo.value
+    val currentItems =
+      synchronized(publishLock) {
+        if (generation != loadGeneration.get() || _videos.value !== videos) return
+        _videosWithPlaybackInfo.value
+      }
     if (currentItems.size != videos.size || currentItems.getOrNull(index)?.video?.path != video.path) {
-      loadPlaybackInfo(videos)
+      loadPlaybackInfo(videos, generation)
       return
     }
 
@@ -570,12 +597,16 @@ class VideoListViewModel(
         explicitlyMarkedNotNew = manualMark == ExplicitVideoMark.NotNew,
         forgotten = manualMark == ExplicitVideoMark.Forgotten,
       )
-    if (currentItems[index] == updatedItem) return
-
-    _videosWithPlaybackInfo.value =
-      currentItems.toMutableList().apply {
-        this[index] = updatedItem
-      }
+    synchronized(publishLock) {
+      if (generation != loadGeneration.get() || _videos.value !== videos) return
+      val items = _videosWithPlaybackInfo.value
+      val currentIndex = items.indexOfFirst { it.video.path == video.path }
+      if (currentIndex < 0 || items[currentIndex] == updatedItem) return
+      _videosWithPlaybackInfo.value =
+        items.toMutableList().apply {
+          this[currentIndex] = updatedItem
+        }
+    }
   }
 
   fun setWatched(
@@ -622,7 +653,8 @@ class VideoListViewModel(
         MediaLibraryEvents.notifyChanged()
       }.onFailure { error ->
         Log.e(tag, "Failed to update watched state for ${video.displayName}", error)
-        loadPlaybackInfo(_videos.value)
+        val (generation, videos) = snapshotVideosForPlaybackInfo()
+        loadPlaybackInfo(videos, generation)
       }
     }
   }
@@ -686,7 +718,8 @@ class VideoListViewModel(
         updatePlaybackInfo(canonicalIdentifier)
       }.onFailure { error ->
         Log.e(tag, "Failed to mark ${video.displayName} as $markAs", error)
-        loadPlaybackInfo(_videos.value)
+        val (generation, videos) = snapshotVideosForPlaybackInfo()
+        loadPlaybackInfo(videos, generation)
       }
     }
   }
