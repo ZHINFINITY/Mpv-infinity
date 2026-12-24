@@ -25,7 +25,8 @@ class SceneStabilityContracts(unittest.TestCase):
         self.assertNotIn('settingsGlassPreferenceRow', settings + wrappers + switch)
         self.assertNotIn('SettingsGlassPolicy.geometry(enabled)', settings)
         self.assertIn('if (!enabled) return this', settings)
-        self.assertGreaterEqual(wrappers.count('independent = true'), 3)
+        self.assertGreaterEqual(wrappers.count('independent = true'), 2)
+        self.assertIn('GlassDropdownMenu(', wrappers)
 
     def test_all_six_appearance_sliders_commit_only_on_release(self):
         appearance = source('ui/preferences/AppearancePreferencesScreen.kt')
@@ -37,8 +38,8 @@ class SceneStabilityContracts(unittest.TestCase):
         # map but never writes a preference itself.
         self.assertNotRegex(glass, r'onSliderValueChange\s*=\s*\{[^}]*preferences\.[^}]*\.set')
         self.assertNotRegex(appearance + glass, r'onSliderValueChange\s*=\s*\{[^}]*glassSurface(?:Opacity|Highlight)\.set')
-        self.assertIn('value = latest, onValueChange = { latest = it }', wrappers)
-        self.assertIn('onValueChangeFinished = { onValueChange(latest) }', wrappers)
+        self.assertRegex(wrappers, r'value\s*=\s*latest,\s*onValueChange\s*=\s*\{[^}]*latest\s*=')
+        self.assertRegex(wrappers, r'onValueChangeFinished\s*=\s*\{[^}]*onValueChange\(latest\)')
 
     def test_transient_failures_recover_without_cross_media_or_lifecycle_retention(self):
         renderer = source('ui/theme/LiquidGlassBackdrop.kt')

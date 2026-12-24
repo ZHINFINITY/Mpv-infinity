@@ -44,7 +44,8 @@ class SettingsOptionsGlassContract(unittest.TestCase):
         # Conditional: transparent over glass, the opaque Material fill when glass is off.
         self.assertGreaterEqual(source.count('containerColor = settingsGlassContainerColor(MaterialTheme.colorScheme.surfaceContainer'), 3)
         self.assertNotIn('containerColor = Color.Transparent', source)
-        self.assertGreaterEqual(source.count('Modifier.settingsGlassSurface(cornerRadius ='), 3)
+        self.assertGreaterEqual(source.count('Modifier.settingsGlassSurface(cornerRadius ='), 2)
+        self.assertIn('GlassDropdownMenu(', source)
         # Keep the existing preference-library row and local wrappers (including
         # tuning sliders) as the semantic/persistence contract; glass is only
         # presentation and must not remove those features.
@@ -52,7 +53,7 @@ class SettingsOptionsGlassContract(unittest.TestCase):
         for original in ('fun <T> ListPreference(', 'fun SliderPreference(',
                          'fun <T> TextFieldPreference('):
             self.assertIn(original, source)
-        self.assertIn('onValueChangeFinished = { onValueChange(latest) }', source)
+        self.assertRegex(source, r'onValueChangeFinished\s*=\s*\{[^}]*onValueChange\(latest\)')
         self.assertIn('heightIn(min = 48.dp)', source)
         self.assertIn('Role.RadioButton', source)
         self.assertIn('TextFieldValue.Saver', source)

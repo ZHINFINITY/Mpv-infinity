@@ -2541,4 +2541,7 @@
 <string name="home_empty_audiobook_message">اختر مجلد كتاب صوتي لعرض مجلداته وملفاته هنا</string>
 <string name="home_empty_audio_message">أضِف بعض ملفات الصوت إلى جهازك لتظهر هنا</string>
 <string name="home_empty_video_message">أضِف بعض ملفات الفيديو إلى جهازك لتظهر هنا</string>
+    <string name="pref_glass_status_frosted_fast">مفعّل — وضع الزجاج المصنفر (السريع) نشط</string>
+    <string name="pref_glass_frosted_fast">مصنفر (سريع)</string>
+    <string name="pref_glass_frosted_fast_summary">تمويه مصنفر نظيف بأسلوب Telegram بحافة دقيقة واحدة واستهلاك أقل لمعالج الرسوميات</string>
 </resources>

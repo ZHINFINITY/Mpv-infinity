@@ -2537,4 +2537,7 @@
 <string name="home_empty_audiobook_message">选择一个有声读物文件夹，其文件夹和文件将显示在这里</string>
 <string name="home_empty_audio_message">向设备添加一些音频文件即可在这里查看</string>
 <string name="home_empty_video_message">向设备添加一些视频文件即可在这里查看</string>
+    <string name="pref_glass_status_frosted_fast">开启 — 磨砂（快速）模式已启用</string>
+    <string name="pref_glass_frosted_fast">磨砂（快速）</string>
+    <string name="pref_glass_frosted_fast_summary">Telegram 风格的简洁磨砂模糊，单细描边且 GPU 占用更低</string>
 </resources>

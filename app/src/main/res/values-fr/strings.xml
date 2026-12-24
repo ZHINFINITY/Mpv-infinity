@@ -2537,4 +2537,7 @@ Veuillez redémarrer l’application pour appliquer toutes les modifications.</s
 <string name="home_empty_audiobook_message">Choisissez un dossier de livre audio pour voir ses dossiers et fichiers ici</string>
 <string name="home_empty_audio_message">Ajoutez des fichiers audio à votre appareil pour les voir ici</string>
 <string name="home_empty_video_message">Ajoutez des fichiers vidéo à votre appareil pour les voir ici</string>
+    <string name="pref_glass_status_frosted_fast">Activé — Mode dépoli (rapide) actif</string>
+    <string name="pref_glass_frosted_fast">Dépoli (rapide)</string>
+    <string name="pref_glass_frosted_fast_summary">Flou dépoli épuré de style Telegram avec une bordure fine et une charge GPU réduite</string>
 </resources>

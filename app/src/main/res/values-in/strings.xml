@@ -2522,4 +2522,7 @@
 <string name="home_empty_audiobook_message">Pilih folder buku audio untuk melihat folder dan file di sini</string>
 <string name="home_empty_audio_message">Tambahkan beberapa file audio ke perangkat Anda agar tampil di sini</string>
 <string name="home_empty_video_message">Tambahkan beberapa file video ke perangkat Anda agar tampil di sini</string>
+    <string name="pref_glass_status_frosted_fast">Aktif — Mode buram (cepat) aktif</string>
+    <string name="pref_glass_frosted_fast">Buram (Cepat)</string>
+    <string name="pref_glass_frosted_fast_summary">Blur buram bersih bergaya Telegram dengan garis tepi tipis dan penggunaan GPU lebih rendah</string>
 </resources>

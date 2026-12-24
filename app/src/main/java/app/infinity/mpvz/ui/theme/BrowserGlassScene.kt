@@ -238,11 +238,11 @@ fun BrowserGlassSceneHost(
         ) {
           val hostScratch = remember { IntArray(4) }
           val hostBgColor = MaterialTheme.colorScheme.background
-          Box(Modifier.matchParentSize().onGloballyPositioned { coordinates ->
-            if (coordinates.isAttached) {
-              val origin = coordinates.localToWindow(Offset.Zero) + windowScreenOffset(hostView, hostScratch)
+          Box(Modifier.matchParentSize().onGloballyPositioned {
+            if (it.isAttached) {
+              val origin = it.localToWindow(Offset.Zero) + windowScreenOffset(hostView, hostScratch)
               val nextBounds = Rect(origin.x, origin.y,
-                origin.x + coordinates.size.width, origin.y + coordinates.size.height)
+                origin.x + it.size.width, origin.y + it.size.height)
               if (scene.stripBounds != nextBounds) scene.stripBounds = nextBounds
             } else scene.invalidate()
           }.drawWithContent {
@@ -268,28 +268,29 @@ fun BrowserGlassSceneHost(
                 scene.invalidate()
                 scene.isRecording = true
                 try {
-                  if (scene.isFlatStaticSolid && hostFrostedFast) {
-                    scene.captureScale = 1f
-                    if (scene.layer.renderEffect != null) scene.layer.renderEffect = null
-                    scene.layer.record(size = IntSize(widthPx, heightPx)) {
-                      drawRect(Color.Black)
+                  val useFlatStatic = scene.isFlatStaticSolid && hostFrostedFast
+                  val downscale =
+                    if (hostFrostedFast && !useFlatStatic) CleanFrostedGlassPolicy.DownscaleFactor else 1f
+                  val recordSize =
+                    if (downscale != 1f) {
+                      IntSize(
+                        CleanFrostedGlassPolicy.scaledCaptureDimension(widthPx),
+                        CleanFrostedGlassPolicy.scaledCaptureDimension(heightPx),
+                      )
+                    } else {
+                      IntSize(widthPx, heightPx)
                     }
-                  } else if (hostFrostedFast) {
-                    val downscale = CleanFrostedGlassPolicy.DownscaleFactor
-                    val capW = CleanFrostedGlassPolicy.scaledCaptureDimension(widthPx)
-                    val capH = CleanFrostedGlassPolicy.scaledCaptureDimension(heightPx)
-                    scene.captureScale = downscale
-                    if (scene.layer.renderEffect !== hostSharedBlur) scene.layer.renderEffect = hostSharedBlur
-                    scene.layer.record(size = IntSize(capW, capH)) {
+                  scene.captureScale = downscale
+                  val targetEffect = if (downscale != 1f) hostSharedBlur else null
+                  if (scene.layer.renderEffect !== targetEffect) scene.layer.renderEffect = targetEffect
+                  scene.layer.record(size = recordSize) {
+                    if (useFlatStatic) {
+                      drawRect(Color.Black)
+                    } else if (downscale != 1f) {
                       scale(downscale, downscale, pivot = Offset.Zero) {
                         this@drawWithContent.drawContent()
                       }
-                    }
-                  } else {
-                    scene.captureScale = 1f
-                    if (scene.layer.renderEffect != null) scene.layer.renderEffect = null
-                    scene.layer.record(size = IntSize(widthPx, heightPx)) {
-                      // This draws the isolated BACKGROUND sibling, never content().
+                    } else {
                       this@drawWithContent.drawContent()
                     }
                   }
@@ -855,7 +856,11 @@ internal fun Modifier.browserGlassPane(
         }
         var lastFastMotion: Float? = if (fastRefractHandle != null) 0f else null
         var lastFastEffect = fastRefractHandle?.effect
-        lens.renderEffect = if (frostedFast) fastRefractHandle?.effect else (lensHandle?.effect ?: blurFallback)
+        if (frostedFast) {
+          lens.renderEffect = fastRefractHandle?.effect
+        } else {
+          lens.renderEffect = lensHandle?.effect ?: blurFallback
+        }
         var lastAppliedMotion: Float? = if (lensHandle?.effect != null) 0f else null
         var lastAppliedEffect = lensHandle?.effect
         // Like the navigation pill, the refracted sample fully replaces what is behind the
@@ -944,22 +949,21 @@ internal fun Modifier.browserGlassPane(
                 tint.copy(alpha = if (hasScene) 0.78f else GlassSurfacePolicy.EdgeChromeNoSceneFilmAlpha),
                 cornerRadius = fastCorner,
               )
-              return@onDrawBehind
-            }
-            val fastAlpha = CleanFrostedGlassPolicy.scrimAlpha(
-              darkTheme = darkTheme, selected = selected, hasScene = hasScene, regular = regular, opacity = film,
-            )
-            drawRoundRect(fastScrimColor.copy(alpha = fastAlpha), cornerRadius = fastCorner)
-            if (floating && fastStroke != null) {
-              if (fastOuterStroke.alpha > 0.001f) {
-                drawRoundRect(fastOuterStroke, cornerRadius = fastCorner, style = fastStroke)
+            } else {
+              val fastAlpha = CleanFrostedGlassPolicy.scrimAlpha(
+                darkTheme = darkTheme, selected = selected, hasScene = hasScene, regular = regular, opacity = film,
+              )
+              drawRoundRect(fastScrimColor.copy(alpha = fastAlpha), cornerRadius = fastCorner)
+              if (floating && fastStroke != null) {
+                if (fastOuterStroke.alpha > 0.001f) {
+                  drawRoundRect(fastOuterStroke, cornerRadius = fastCorner, style = fastStroke)
+                }
+                if (fastRimTop > 0.002f || fastRimBottom > 0.002f) {
+                  drawRoundRect(fastEdge, cornerRadius = fastCorner, style = fastStroke)
+                }
               }
-              if (fastRimTop > 0.002f || fastRimBottom > 0.002f) {
-                drawRoundRect(fastEdge, cornerRadius = fastCorner, style = fastStroke)
-              }
             }
-            return@onDrawBehind
-          }
+          } else {
           if (hasScene) {
             val motion = deformation.takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: 0f
             val updatedEffect =
@@ -1005,6 +1009,7 @@ internal fun Modifier.browserGlassPane(
             drawRoundRect(Color.Black.copy(alpha = 0.10f), topLeft = Offset(rimPx, rimPx),
               size = androidx.compose.ui.geometry.Size(size.width - rimPx * 2, size.height - rimPx * 2),
               cornerRadius = CornerRadius((radius - rimPx).coerceAtLeast(0f)), style = Stroke(rimPx))
+          }
           }
         }
       } else Modifier)

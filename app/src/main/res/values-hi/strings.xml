@@ -2522,4 +2522,7 @@
 <string name="home_empty_audiobook_message">यहाँ उसके फ़ोल्डर और फ़ाइलें देखने के लिए एक ऑडियोबुक फ़ोल्डर चुनें</string>
 <string name="home_empty_audio_message">यहाँ देखने के लिए अपने डिवाइस में कुछ ऑडियो फ़ाइलें जोड़ें</string>
 <string name="home_empty_video_message">यहाँ देखने के लिए अपने डिवाइस में कुछ वीडियो फ़ाइलें जोड़ें</string>
+    <string name="pref_glass_status_frosted_fast">चालू — फ्रॉस्टेड (फ़ास्ट) मोड सक्रिय है</string>
+    <string name="pref_glass_frosted_fast">फ्रॉस्टेड (फ़ास्ट)</string>
+    <string name="pref_glass_frosted_fast_summary">एक पतली किनारी और कम GPU उपयोग के साथ साफ़ Telegram-शैली का फ्रॉस्टेड ब्लर</string>
 </resources>

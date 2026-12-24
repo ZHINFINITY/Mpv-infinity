@@ -2522,4 +2522,7 @@
 <string name="home_empty_audiobook_message">یک پوشه کتاب صوتی انتخاب کنید تا پوشه‌ها و فایل‌هایش اینجا نمایش داده شود</string>
 <string name="home_empty_audio_message">چند فایل صوتی به دستگاه خود اضافه کنید تا اینجا نمایش داده شوند</string>
 <string name="home_empty_video_message">چند فایل ویدیویی به دستگاه خود اضافه کنید تا اینجا نمایش داده شوند</string>
+    <string name="pref_glass_status_frosted_fast">روشن — حالت مات (سریع) فعال است</string>
+    <string name="pref_glass_frosted_fast">مات (سریع)</string>
+    <string name="pref_glass_frosted_fast_summary">تاری مات و تمیز به سبک تلگرام با حاشیه ظریف و مصرف کمتر پردازنده گرافیکی</string>
 </resources>

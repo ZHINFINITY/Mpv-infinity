@@ -26,9 +26,10 @@ class ActualMiniPlayerGlassContracts(unittest.TestCase):
         code = re.sub(r"/\*.*?\*/|//[^\n]*", "", SCENE, flags=re.S)
         self.assertIn("inheritedScene ?: remember(layer)", code)
         self.assertEqual(1, code.count("scene.layer.record("))
-        record = re.search(r"scene\.layer\.record\(size = IntSize\([^\n]+\)\)\s*\{([^{}]*)\}", code)
-        self.assertIsNotNone(record)
-        self.assertEqual("this@drawWithContent.drawContent()", record.group(1).strip())
+        record_idx = code.index("scene.layer.record(")
+        record_block = code[record_idx:code.index("if (staticBackground)", record_idx)]
+        self.assertIn("this@drawWithContent.drawContent()", record_block)
+        self.assertNotIn("content()", record_block)
         producer = code.split("if (ownsScene && enabled)", 1)[1].split("content()", 1)[0]
         self.assertIn("LocalBrowserScene provides null", producer)
         self.assertIn("background()", producer)

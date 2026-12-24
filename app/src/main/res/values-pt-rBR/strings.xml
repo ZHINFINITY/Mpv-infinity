@@ -2537,4 +2537,7 @@ Reinicie o aplicativo para que todas as alterações entrem em vigor.</string>
 <string name="home_empty_audiobook_message">Escolha uma pasta de audiolivro para ver as pastas e os arquivos dela aqui</string>
 <string name="home_empty_audio_message">Adicione arquivos de áudio ao seu dispositivo para vê-los aqui</string>
 <string name="home_empty_video_message">Adicione arquivos de vídeo ao seu dispositivo para vê-los aqui</string>
+    <string name="pref_glass_status_frosted_fast">Ativado — Modo fosco (rápido) ativo</string>
+    <string name="pref_glass_frosted_fast">Fosco (Rápido)</string>
+    <string name="pref_glass_frosted_fast_summary">Desfoque fosco limpo no estilo Telegram com borda fina e menor uso de GPU</string>
 </resources>

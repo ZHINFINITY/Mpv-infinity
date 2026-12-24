@@ -2536,4 +2536,7 @@
 <string name="home_empty_audiobook_message">Wybierz folder audiobooka, aby zobaczyć jego foldery i pliki tutaj</string>
 <string name="home_empty_audio_message">Dodaj pliki audio na urządzenie, aby zobaczyć je tutaj</string>
 <string name="home_empty_video_message">Dodaj pliki wideo na urządzenie, aby zobaczyć je tutaj</string>
+    <string name="pref_glass_status_frosted_fast">Włączone — Tryb matowy (szybki) aktywny</string>
+    <string name="pref_glass_frosted_fast">Matowy (szybki)</string>
+    <string name="pref_glass_frosted_fast_summary">Czyste matowe rozmycie w stylu Telegrama z cienką krawędzią i mniejszym obciążeniem GPU</string>
 </resources>

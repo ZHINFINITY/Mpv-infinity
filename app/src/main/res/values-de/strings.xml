@@ -2537,4 +2537,7 @@ Bitte starten Sie die App neu, damit alle Änderungen wirksam werden.</string>
 <string name="home_empty_audiobook_message">Wähle einen Hörbuchordner, um seine Ordner und Dateien hier zu sehen</string>
 <string name="home_empty_audio_message">Füge deinem Gerät Audiodateien hinzu, um sie hier zu sehen</string>
 <string name="home_empty_video_message">Füge deinem Gerät Videodateien hinzu, um sie hier zu sehen</string>
+    <string name="pref_glass_status_frosted_fast">Ein — Mattiert (Schnell) aktiv</string>
+    <string name="pref_glass_frosted_fast">Mattiert (Schnell)</string>
+    <string name="pref_glass_frosted_fast_summary">Klares mattiertes Glas im Telegram-Stil mit feinem Rand und geringerer GPU-Last</string>
 </resources>
