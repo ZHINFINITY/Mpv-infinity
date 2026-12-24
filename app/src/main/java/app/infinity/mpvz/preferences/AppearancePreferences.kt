@@ -73,16 +73,17 @@ class AppearancePreferences(
   val frostedFastGlass = preferenceStore.getBoolean("frosted_fast_glass", true)
 
   init {
-    // Preserve legacy lens-glass settings for existing users upgrading from before
-    // frosted_fast_glass defaulted to true, while keeping fast glass for fresh installs.
-    if (!frostedFastGlass.isSet() &&
-      ((liquidGlassSurfaces.isSet() && liquidGlassSurfaces.get()) ||
-        betterLiquidGlass.isSet() ||
-        lensRefraction.isSet() ||
-        lensDepth.isSet() ||
-        colourEdge.isSet())
-    ) {
-      frostedFastGlass.set(false)
+    // Persist the initial frosted_fast_glass decision once on startup: upgrading users with
+    // existing liquid/lens glass keys keep the legacy lens path (false), while fresh installs
+    // persist true so later toggling liquid_glass_surfaces never misclassifies them as legacy.
+    if (!frostedFastGlass.isSet()) {
+      val hasLegacyGlassPrefs =
+        (liquidGlassSurfaces.isSet() && liquidGlassSurfaces.get()) ||
+          betterLiquidGlass.isSet() ||
+          lensRefraction.isSet() ||
+          lensDepth.isSet() ||
+          colourEdge.isSet()
+      frostedFastGlass.set(!hasLegacyGlassPrefs)
     }
   }
   val useSystemFont = preferenceStore.getBoolean("use_system_font", false)

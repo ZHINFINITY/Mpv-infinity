@@ -816,10 +816,9 @@ internal fun Modifier.browserGlassPane(
   return this
     // Cheap baked depth/rim replaces per-pane elevation shadows in dense lists.
     // Reference geometry (the navigation pill remains unchanged): (if (selected) 7.dp else 12.dp) * tuning.depth
-    .then(GlassPaneOriginElement(hostView, paneOrigin, posScratch))
     .clip(shape)
     .then(if (!enabled) Modifier.background(tint, shape) else Modifier)
-    .then(if (enabled) Modifier.drawWithCache {
+    .then(if (enabled) Modifier.then(GlassPaneOriginElement(hostView, paneOrigin, posScratch)).drawWithCache {
         val radius = cornerRadius.toPx().coerceAtMost(size.height / 2f).coerceAtMost(size.width / 2f)
         val refraction = !frostedFast && enabled && !edgeBar && capabilities.refraction && RuntimeShaderSupport.available()
         val lensHandle = if (refraction) RuntimeShaderSupport.browserLensHandleOrNull(
