@@ -106,6 +106,9 @@ class FolderListViewModel(
   // Serializes refresh/load setup and snapshot publication so an older refresh cannot install a
   // job after a newer one, overwrite a newer waiter, or write newer rows with a stale snapshot.
   private val publicationLock = Any()
+  // A manual refresh settles waiters only after its MediaStore scan returns. Pre-scan loads from
+  // softRefresh or library events still publish rows but leave waiters for the post-scan snapshot.
+  private var refreshScanPending = false
   // Completed by the first qualifying folder snapshot published at or after each waiter's minimum
   // generation, including by a replacement scan/load that superseded the awaiting refresh.
   private val folderPublicationWaiters = mutableListOf<FolderPublicationWaiter>()
@@ -439,6 +442,7 @@ class FolderListViewModel(
       loadGeneration.incrementAndGet()
       currentScanJob?.cancel()
       val generation = ++refreshGeneration
+      refreshScanPending = true
       if (publicationWaiter != null) {
         folderPublicationWaiters.add(
           FolderPublicationWaiter(loadGeneration.get() + 1, publicationWaiter),
@@ -462,7 +466,10 @@ class FolderListViewModel(
             loadVideoFoldersForRefresh(generation, publicationWaiter)
           } catch (e: CancellationException) {
             synchronized(publicationLock) {
-              if (generation == refreshGeneration) _isLoading.value = false
+              if (generation == refreshGeneration) {
+                refreshScanPending = false
+                _isLoading.value = false
+              }
             }
             throw e
           } catch (e: Exception) {
@@ -470,6 +477,7 @@ class FolderListViewModel(
             val pending =
               synchronized(publicationLock) {
                 if (generation == refreshGeneration) {
+                  refreshScanPending = false
                   _isLoading.value = false
                   val waiters = folderPublicationWaiters.toList()
                   folderPublicationWaiters.clear()
@@ -492,6 +500,7 @@ class FolderListViewModel(
   ): Job? {
     synchronized(publicationLock) {
       if (refreshGeneration != this.refreshGeneration) return null
+      refreshScanPending = false
       if (publicationWaiter?.isCompleted == true) return null
       return loadVideoFoldersLocked(forceFileSystemCheck = true)
     }
@@ -620,6 +629,7 @@ class FolderListViewModel(
   private fun completeFolderPublicationWaiters(generation: Long) {
     val completed =
       synchronized(publicationLock) {
+        if (refreshScanPending) return
         if (generation != loadGeneration.get()) return
         val ready = folderPublicationWaiters.filter { it.minimumGeneration <= generation }
         if (ready.isEmpty()) return
@@ -635,6 +645,7 @@ class FolderListViewModel(
   ) {
     val failed =
       synchronized(publicationLock) {
+        if (refreshScanPending) return
         if (generation != loadGeneration.get()) return
         val eligible = folderPublicationWaiters.filter { it.minimumGeneration <= generation }
         if (eligible.isEmpty()) return
