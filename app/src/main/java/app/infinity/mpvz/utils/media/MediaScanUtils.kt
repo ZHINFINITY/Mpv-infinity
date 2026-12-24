@@ -79,6 +79,7 @@ object MediaScanUtils {
                   }
                 }
               }
+              true
             }
           if (completed == true) {
             true
