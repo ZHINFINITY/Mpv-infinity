@@ -43,6 +43,7 @@ import kotlinx.coroutines.launch
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
 import java.util.Locale
+import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
 
 data class FolderWithNewCount(
@@ -93,11 +94,18 @@ class FolderListViewModel(
   private val _isEnriching = MutableStateFlow(false)
   val isEnriching: StateFlow<Boolean> = _isEnriching.asStateFlow()
 
+  private data class FolderPublicationWaiter(
+    val minimumGeneration: Long,
+    val deferred: CompletableDeferred<Unit>,
+  )
+
   // Track the current scan job to prevent concurrent scans
   private var currentScanJob: Job? = null
-  // Completed by the next folder snapshot publication, including one from a replacement scan that
-  // superseded the load started by refreshAwait().
-  private val folderPublicationWaiter = AtomicReference<CompletableDeferred<Unit>?>(null)
+  // The newest folder load owns loading-state cleanup; older cancelled loads must not clear it.
+  private val loadGeneration = AtomicLong(0L)
+  // Completed by the first folder snapshot published at or after its minimum eligible generation,
+  // including by a replacement scan that superseded the load started by refreshAwait().
+  private val folderPublicationWaiter = AtomicReference<FolderPublicationWaiter?>(null)
   // The newest manual refresh wins. This prevents rapid gestures or repeated taps from starting
   // competing MediaStore/provider scans and emitting stale lists while Compose is animating.
   private var refreshJob: Job? = null
@@ -422,8 +430,10 @@ class FolderListViewModel(
           // Force the direct hidden index first; MediaScanner cannot see .nomedia trees.
           if (awaitPublication) {
             val published = CompletableDeferred<Unit>()
-            folderPublicationWaiter.set(published)
-            loadVideoFolders(forceFileSystemCheck = true)
+            loadVideoFolders(
+              forceFileSystemCheck = true,
+              publicationWaiter = published,
+            )
             published.await()
           } else {
             loadVideoFolders(forceFileSystemCheck = true)
@@ -544,20 +554,36 @@ class FolderListViewModel(
     return ok
   }
 
-  private fun completeFolderPublicationWaiter() {
-    folderPublicationWaiter.getAndSet(null)?.complete(Unit)
+  private fun completeFolderPublicationWaiter(generation: Long) {
+    val waiter = folderPublicationWaiter.get() ?: return
+    if (generation < waiter.minimumGeneration) return
+    if (folderPublicationWaiter.compareAndSet(waiter, null)) {
+      waiter.deferred.complete(Unit)
+    }
   }
 
-  private fun notifyFolderSnapshotPublished(onPublished: (() -> Unit)?) {
+  private fun notifyFolderSnapshotPublished(
+    generation: Long,
+    onPublished: (() -> Unit)?,
+  ) {
     onPublished?.invoke()
-    completeFolderPublicationWaiter()
+    completeFolderPublicationWaiter(generation)
   }
 
   /** Publishes MediaStore immediately, then merges indexed .nomedia folders in the background. */
   private fun loadVideoFolders(
     forceFileSystemCheck: Boolean = false,
     onPublished: (() -> Unit)? = null,
+    publicationWaiter: CompletableDeferred<Unit>? = null,
   ): Job {
+    val generation = loadGeneration.incrementAndGet()
+    if (publicationWaiter != null) {
+      folderPublicationWaiter.set(FolderPublicationWaiter(generation, publicationWaiter))
+    }
+    // Preserve forced hidden-folder discovery across replacement loads (such as softRefresh on
+    // resume) until the waiting refresh receives a qualifying published snapshot.
+    val effectiveForceFileSystemCheck =
+      forceFileSystemCheck || publicationWaiter != null || folderPublicationWaiter.get() != null
     currentScanJob?.cancel()
 
     if (audioOnly) {
@@ -572,7 +598,7 @@ class FolderListViewModel(
                 minimumAudioDurationSeconds = browserPreferences.minimumAudioDurationSeconds.get(),
               )
             _allVideoFolders.value = folders
-            notifyFolderSnapshotPublished(onPublished)
+            notifyFolderSnapshotPublished(generation, onPublished)
             _isLoading.value = false
             _hasCompletedInitialLoad.value = true
           } catch (e: CancellationException) {
@@ -580,11 +606,13 @@ class FolderListViewModel(
           } catch (e: Exception) {
             Log.e(TAG, "Error loading audio folders", e)
             _hasCompletedInitialLoad.value = true
-            completeFolderPublicationWaiter()
+            completeFolderPublicationWaiter(generation)
           } finally {
-            _isLoading.value = false
-            _isEnriching.value = false
-            _scanStatus.value = null
+            if (generation == loadGeneration.get()) {
+              _isLoading.value = false
+              _isEnriching.value = false
+              _scanStatus.value = null
+            }
           }
         }
       currentScanJob = job
@@ -607,7 +635,7 @@ class FolderListViewModel(
               onProgress = { count ->
                 if (!hasExistingData) _scanStatus.value = "Found $count folders"
               },
-              forceFileSystemCheck = forceFileSystemCheck,
+              forceFileSystemCheck = effectiveForceFileSystemCheck,
               includeAudioOverride = browserPreferences.includeAudioBrowser.get(),
             )
           // This is the important latency boundary: never wait for a filesystem walk.
@@ -622,7 +650,7 @@ class FolderListViewModel(
 
           if (foldersPreferences.includeNoMediaFolders.get()) {
             _scanStatus.value =
-              if (forceFileSystemCheck || indexedFolders.isEmpty()) {
+              if (effectiveForceFileSystemCheck || indexedFolders.isEmpty()) {
                 "Discovering hidden folders..."
               } else {
                 "Checking hidden folders..."
@@ -630,7 +658,7 @@ class FolderListViewModel(
             MediaFileRepository
               .scanNoMediaFoldersIncrementally(
                 context = getApplication(),
-                forceDiscovery = forceFileSystemCheck,
+                forceDiscovery = effectiveForceFileSystemCheck,
               ).collect { batch ->
                 visibleFolders = mergeFolders(visibleFolders, batch)
                 _allVideoFolders.value = visibleFolders
@@ -643,7 +671,7 @@ class FolderListViewModel(
           }
           // Hidden-folder counts are part of the refreshed folder snapshot; signal completion after
           // the scan replaces stale .nomedia counts, while metadata enrichment stays in background.
-          notifyFolderSnapshotPublished(onPublished)
+          notifyFolderSnapshotPublished(generation, onPublished)
 
           if (visibleFolders.isEmpty()) return@launch
 
@@ -688,11 +716,13 @@ class FolderListViewModel(
         } catch (e: Exception) {
           Log.e(TAG, "Error loading video folders", e)
           _hasCompletedInitialLoad.value = true
-          completeFolderPublicationWaiter()
+          completeFolderPublicationWaiter(generation)
         } finally {
-          _isLoading.value = false
-          _isEnriching.value = false
-          _scanStatus.value = null
+          if (generation == loadGeneration.get()) {
+            _isLoading.value = false
+            _isEnriching.value = false
+            _scanStatus.value = null
+          }
         }
       }
     currentScanJob = job

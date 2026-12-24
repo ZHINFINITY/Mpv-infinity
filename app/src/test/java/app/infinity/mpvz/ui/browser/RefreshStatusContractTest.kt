@@ -8,6 +8,7 @@
 package app.infinity.mpvz.ui.browser
 
 import java.io.File
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -49,19 +50,70 @@ class RefreshStatusContractTest {
       viewModel
         .substringAfter("private fun startFolderRefresh(")
         .substringBefore("private suspend fun triggerMediaScanAndAwait(")
+    val waiterBody =
+      viewModel
+        .substringAfter("private fun completeFolderPublicationWaiter(")
+        .substringBefore("private fun notifyFolderSnapshotPublished(")
 
+    assertTrue(viewModel.contains("private data class FolderPublicationWaiter("))
+    assertTrue(viewModel.contains("val minimumGeneration: Long"))
+    assertTrue(viewModel.contains("private val loadGeneration = AtomicLong(0L)"))
     assertTrue(
       viewModel.contains(
-        "private val folderPublicationWaiter = AtomicReference<CompletableDeferred<Unit>?>(null)",
+        "private val folderPublicationWaiter = AtomicReference<FolderPublicationWaiter?>(null)",
       ),
     )
-    assertTrue(viewModel.contains("folderPublicationWaiter.getAndSet(null)?.complete(Unit)"))
+    assertTrue(
+      viewModel.contains(
+        "folderPublicationWaiter.set(FolderPublicationWaiter(generation, publicationWaiter))",
+      ),
+    )
+    assertTrue(waiterBody.contains("if (generation < waiter.minimumGeneration) return"))
+    assertTrue(waiterBody.contains("folderPublicationWaiter.compareAndSet(waiter, null)"))
     assertFalse(refreshBody.contains("loadJob.invokeOnCompletion { published.complete(Unit) }"))
     assertTrue(
-      refreshBody.indexOf("folderPublicationWaiter.set(published)") in
-        0 until refreshBody.indexOf("loadVideoFolders(forceFileSystemCheck = true)"),
+      refreshBody.indexOf("publicationWaiter = published") in
+        0 until refreshBody.indexOf("published.await()"),
     )
     assertTrue(refreshBody.contains("published.await()"))
+    assertTrue(viewModel.contains("notifyFolderSnapshotPublished(generation, onPublished)"))
+    assertTrue(viewModel.contains("completeFolderPublicationWaiter(generation)"))
+  }
+
+  @Test
+  fun folderRefreshPreservesForcedDiscoveryAcrossReplacementLoads() {
+    val viewModel = read("app/src/main/java/app/infinity/mpvz/ui/browser/folderlist/FolderListViewModel.kt")
+    val loadBody =
+      viewModel
+        .substringAfter("private fun loadVideoFolders(")
+        .substringBefore("private fun folderKey(")
+
+    assertTrue(viewModel.contains("val effectiveForceFileSystemCheck ="))
+    assertTrue(
+      viewModel.contains(
+        "forceFileSystemCheck || publicationWaiter != null || folderPublicationWaiter.get() != null",
+      ),
+    )
+    assertTrue(
+      loadBody.indexOf("val effectiveForceFileSystemCheck =") in
+        0 until loadBody.indexOf("currentScanJob?.cancel()"),
+    )
+    assertTrue(loadBody.contains("forceFileSystemCheck = effectiveForceFileSystemCheck"))
+    assertTrue(loadBody.contains("if (effectiveForceFileSystemCheck || indexedFolders.isEmpty())"))
+    assertTrue(loadBody.contains("forceDiscovery = effectiveForceFileSystemCheck"))
+    assertTrue(viewModel.contains("loadVideoFolders(forceFileSystemCheck = false)"))
+  }
+
+  @Test
+  fun cancelledFolderLoadsDoNotClearReplacementLoadingState() {
+    val viewModel = read("app/src/main/java/app/infinity/mpvz/ui/browser/folderlist/FolderListViewModel.kt")
+    val guardedCleanup =
+      Regex(
+        """finally \{\s*if \(generation == loadGeneration\.get\(\)\) \{\s*_isLoading\.value = false\s*_isEnriching\.value = false\s*_scanStatus\.value = null\s*}""",
+      )
+
+    assertEquals(2, guardedCleanup.findAll(viewModel).count())
+    assertFalse(Regex("""finally \{\s*_isLoading\.value = false""").containsMatchIn(viewModel))
   }
 
   @Test
@@ -73,7 +125,7 @@ class RefreshStatusContractTest {
         .substringAfter("scanNoMediaFoldersIncrementally(")
     val finalHiddenMerge =
       hiddenScanBody.indexOf("mediaStoreFolders, MediaFileRepository.getIndexedNoMediaFolders()")
-    val published = hiddenScanBody.indexOf("notifyFolderSnapshotPublished(onPublished)")
+    val published = hiddenScanBody.indexOf("notifyFolderSnapshotPublished(generation, onPublished)")
     val enrichment = hiddenScanBody.indexOf("MetadataRetrieval.enrichFoldersIfNeeded(")
 
     assertTrue(finalHiddenMerge >= 0)
@@ -112,6 +164,41 @@ class RefreshStatusContractTest {
     assertTrue(viewModel.contains("if (generation == loadGeneration.get()) _isLoading.value = false"))
     assertFalse(viewModel.contains("++loadGeneration"))
     assertFalse(viewModel.contains("loadGeneration++"))
+  }
+
+  @Test
+  fun videoSnapshotsPublishAtomicallyWithMatchingGenerations() {
+    val viewModel = read("app/src/main/java/app/infinity/mpvz/ui/browser/videolist/VideoListViewModel.kt")
+    val loadBody =
+      viewModel
+        .substringAfter("private fun loadVideos(")
+        .substringBefore("fun setVideosWereDeletedOrMoved(")
+    val publishBody =
+      loadBody
+        .substringAfter("synchronized(publishLock) {")
+        .substringBefore("loadPlaybackInfo(videoList, generation)")
+    val playbackBody =
+      viewModel
+        .substringAfter("private suspend fun loadPlaybackInfo(")
+        .substringBefore("private suspend fun updatePlaybackInfo(")
+
+    assertTrue(viewModel.contains("private val publishLock = Any()"))
+    assertTrue(viewModel.contains("private fun snapshotVideosForPlaybackInfo(): Pair<Long, List<Video>>"))
+    assertTrue(loadBody.contains("loadPlaybackInfo(videoList, generation)"))
+    assertTrue(
+      publishBody.indexOf("if (generation != loadGeneration.get()) return@launch") in
+        0 until publishBody.indexOf("_videos.value = videoList"),
+    )
+    assertTrue(playbackBody.contains("expectedGeneration: Long"))
+    assertTrue(
+      playbackBody.indexOf("if (expectedGeneration != loadGeneration.get()) return") in
+        0 until playbackBody.indexOf("_videosWithPlaybackInfo.value = videosWithInfo"),
+    )
+    assertTrue(playbackBody.contains("if (_videos.value !== videos) return"))
+    assertTrue(viewModel.contains("loadPlaybackInfo(videos, generation)"))
+    assertFalse(viewModel.contains("loadPlaybackInfo(_videos.value)"))
+    assertFalse(viewModel.contains("loadPlaybackInfo(videos)"))
+    assertTrue(viewModel.contains("if (generation != loadGeneration.get() || _videos.value !== videos) return"))
   }
 
   @Test
