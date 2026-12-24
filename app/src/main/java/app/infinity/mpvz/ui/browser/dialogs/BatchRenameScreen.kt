@@ -282,8 +282,8 @@ internal class BatchRenameViewModel(application: Application) : AndroidViewModel
     private set
 
   private var reachedVideoTargets by mutableStateOf(mapOf<String, String>())
+  private var restoredVideoTargets by mutableStateOf(mapOf<String, String>())
   private var videoFingerprints by mutableStateOf(mapOf<String, String>())
-  private var batchVideoKeys by mutableStateOf(setOf<String>())
   private var baselinesPrepared = false
   private var succeededCount = 0
   private var videoByKey: Map<String, Video> = emptyMap()
@@ -301,12 +301,20 @@ internal class BatchRenameViewModel(application: Application) : AndroidViewModel
   val undoCount: Int
     get() = undoVideoMoves.size + undoSubtitleMoves.size
 
+  private val pendingVideoKeys: Set<String>
+    get() =
+      pendingVideoRows.map { it.key }.toSet() +
+        pendingSubtitles.mapNotNull { it.pairedVideoKey }.toSet()
+
   val needsBaselineRefresh: Boolean
-    get() = batchVideoKeys.any { it !in videoFingerprints }
+    get() =
+      pendingVideoKeys.any { it !in videoFingerprints } ||
+        pendingSubtitles.any { it.expectedFingerprint == null }
+
+  fun hasMissingVideoBaselines(keys: Set<String>): Boolean = keys.any { it !in videoFingerprints }
 
   suspend fun prepareBaselines(videos: List<Video>) {
     if (baselinesPrepared) return
-    batchVideoKeys = videos.map { videoKey(it) }.toSet()
     videoFingerprints =
       withContext(Dispatchers.IO) {
         videos
@@ -324,8 +332,8 @@ internal class BatchRenameViewModel(application: Application) : AndroidViewModel
     undoVideoMoves = emptyList()
     undoSubtitleMoves = emptyList()
     reachedVideoTargets = emptyMap()
+    restoredVideoTargets = emptyMap()
     videoFingerprints = emptyMap()
-    batchVideoKeys = emptySet()
     baselinesPrepared = false
     succeededCount = 0
     anyMutation = false
@@ -338,17 +346,38 @@ internal class BatchRenameViewModel(application: Application) : AndroidViewModel
   fun refreshBaselines(videos: List<Video>) {
     if (isRenaming) return
     viewModelScope.launch {
-      val missing = videos.filter { videoKey(it) !in videoFingerprints }
-      if (missing.isEmpty()) return@launch
-      val captured =
+      val keys = pendingVideoKeys
+      val missingVideos = videos.filter { videoKey(it) in keys && videoKey(it) !in videoFingerprints }
+      val missingSubtitles = pendingSubtitles.filter { it.expectedFingerprint == null }
+      if (missingVideos.isEmpty() && missingSubtitles.isEmpty()) return@launch
+      val capturedVideos =
         withContext(Dispatchers.IO) {
-          missing
+          missingVideos
             .mapNotNull { video ->
               fingerprintOf(File(video.path))?.let { fingerprint -> videoKey(video) to fingerprint }
             }
             .toMap()
         }
-      videoFingerprints = videoFingerprints + captured
+      val capturedSubtitles =
+        withContext(Dispatchers.IO) {
+          missingSubtitles
+            .mapNotNull { pending ->
+              fingerprintOf(File(pending.path))?.let { fingerprint -> pending.key to fingerprint }
+            }
+            .toMap()
+        }
+      videoFingerprints = videoFingerprints + capturedVideos
+      if (capturedSubtitles.isNotEmpty()) {
+        pendingSubtitles =
+          pendingSubtitles.map { pending ->
+            val fingerprint = capturedSubtitles[pending.key]
+            if (pending.expectedFingerprint == null && fingerprint != null) {
+              pending.copy(expectedFingerprint = fingerprint)
+            } else {
+              pending
+            }
+          }
+      }
     }
   }
 
@@ -369,6 +398,7 @@ internal class BatchRenameViewModel(application: Application) : AndroidViewModel
     pendingSubtitles = subtitlesToRename
     if (freshBatch) {
       reachedVideoTargets = initialReachedTargets
+      restoredVideoTargets = emptyMap()
       undoVideoMoves = emptyList()
       undoSubtitleMoves = emptyList()
       anyMutation = false
@@ -398,7 +428,6 @@ internal class BatchRenameViewModel(application: Application) : AndroidViewModel
     val failedVideos = mutableListOf<UndoVideo>()
     val failedSubtitles = mutableListOf<UndoSubtitle>()
     val undoneVideoKeys = mutableSetOf<String>()
-    val undoVideoKeys = undoVideoMoves.map { videoKey(it.video) }.toSet()
     val callback = renameVideo
     undoVideoMoves.asReversed().forEach { move ->
       val parent = runCatching { File(move.video.path).parentFile }.getOrNull()
@@ -414,7 +443,9 @@ internal class BatchRenameViewModel(application: Application) : AndroidViewModel
       val result = renameVideoSafely(currentVideo, move.oldName, callback, fingerprint)
       if (result.isSuccess) {
         undone++
-        undoneVideoKeys.add(videoKey(move.video))
+        val key = videoKey(move.video)
+        undoneVideoKeys.add(key)
+        restoredVideoTargets = restoredVideoTargets + (key to destination.absolutePath)
       } else {
         failed++
         failedVideos.add(move)
@@ -426,7 +457,11 @@ internal class BatchRenameViewModel(application: Application) : AndroidViewModel
       if (
         pairedKey != null &&
           (pairedKey in failedVideoKeys ||
-            (pairedKey !in undoVideoKeys && !pairedVideoIsValid(pairedKey)))
+            if (pairedKey in undoneVideoKeys || pairedKey in restoredVideoTargets) {
+              !restoredVideoIsValid(pairedKey)
+            } else {
+              !pairedVideoIsValid(pairedKey)
+            })
       ) {
         failed++
         failedSubtitles.add(move)
@@ -485,9 +520,18 @@ internal class BatchRenameViewModel(application: Application) : AndroidViewModel
 
   private suspend fun pairedVideoIsValid(key: String): Boolean {
     val targetPath = reachedVideoTargets[key] ?: return false
+    return videoMatchesFingerprint(targetPath, key)
+  }
+
+  private suspend fun restoredVideoIsValid(key: String): Boolean {
+    val targetPath = restoredVideoTargets[key] ?: return false
+    return videoMatchesFingerprint(targetPath, key)
+  }
+
+  private suspend fun videoMatchesFingerprint(path: String, key: String): Boolean {
     val expected = videoFingerprints[key] ?: return false
     return withContext(Dispatchers.IO) {
-      val target = File(targetPath)
+      val target = File(path)
       target.isFile && fingerprintOf(target) == expected
     }
   }
@@ -654,7 +698,6 @@ fun BatchRenameScreen(
   val pendingCount = session.pendingCount
   val undoCount = session.undoCount
   val hasUndo = session.hasUndo
-  val needsBaselineRefresh = session.needsBaselineRefresh
   val manualSeason = seasonInput.trim().toIntOrNull()
   val episodeOffset = offsetInput.trim().toIntOrNull() ?: 0
 
@@ -688,6 +731,11 @@ fun BatchRenameScreen(
       !videoRow.needsRename || videoRow.key !in excludedKeys
     }
   val renameCount = checkedVideos.size + checkedSubtitles.size
+  val freshRequiredVideoKeys =
+    checkedVideos.map { it.key }.toSet() + checkedSubtitles.mapNotNull { it.pairedVideoKey }.toSet()
+  val freshBaselinesMissing =
+    !hasPendingRetry && session.hasMissingVideoBaselines(freshRequiredVideoKeys)
+  val needsBaselineRefresh = hasPendingRetry && session.needsBaselineRefresh
   val includedConflicts = plan.conflicts.filter { it.key !in excludedKeys }
 
   val activeRows = if (selectedTab == 0) plan.videos else plan.subtitles
@@ -761,7 +809,7 @@ fun BatchRenameScreen(
       subtitlesToRun = session.pendingSubtitles
       initialReachedTargets = emptyMap()
     } else {
-      if (validationError != null || renameCount == 0) return
+      if (validationError != null || renameCount == 0 || freshBaselinesMissing) return
       videosToRun = checkedVideos.toList()
       subtitlesToRun =
         checkedSubtitles.map { row ->
@@ -1036,7 +1084,7 @@ fun BatchRenameScreen(
               Spacer(Modifier.height(10.dp))
               Button(
                 onClick = {
-                  if (needsBaselineRefresh) {
+                  if (hasPendingRetry && needsBaselineRefresh) {
                     session.refreshBaselines(initialVideos)
                   } else {
                     startRename()
@@ -1045,6 +1093,7 @@ fun BatchRenameScreen(
                 enabled =
                   scanned &&
                     !isRenaming &&
+                    !freshBaselinesMissing &&
                     (hasPendingRetry || (validationError == null && renameCount > 0)),
                 modifier = Modifier.fillMaxWidth(),
               ) {
@@ -1090,6 +1139,17 @@ fun BatchRenameScreen(
                   }
                 Text(
                   text = conflictText,
+                  style = MaterialTheme.typography.bodySmall,
+                  color = MaterialTheme.colorScheme.error,
+                  maxLines = 2,
+                  overflow = TextOverflow.Ellipsis,
+                )
+              }
+              if (freshBaselinesMissing) {
+                Spacer(Modifier.height(4.dp))
+                Text(
+                  text =
+                    "Some files could not be read. Go back and reopen Batch Rename to scan them again.",
                   style = MaterialTheme.typography.bodySmall,
                   color = MaterialTheme.colorScheme.error,
                   maxLines = 2,
