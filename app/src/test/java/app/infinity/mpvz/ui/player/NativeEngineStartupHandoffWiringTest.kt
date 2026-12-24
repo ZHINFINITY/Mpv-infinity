@@ -78,6 +78,87 @@ class NativeEngineStartupHandoffWiringTest {
   }
 
   @Test
+  fun nativeReadinessIsPublishedAfterLazyInitializationCompletes() {
+    val initializer = activity.substringAfter("private val nativeEngine by lazy")
+      .substringBefore("private var nativeEngineAttached")
+    assertFalse(initializer.contains("nativeEngineConfigured = true"))
+    assertFalse(initializer.contains("nativeEngineBuilt.value = true"))
+
+    val configure = activity.substringAfter("private fun configureNativeEngineIfNeeded")
+      .substringBefore("\n  override fun isNativePlaying()")
+    assertInOrder(
+      configure,
+      "val engine = nativeEngine",
+      "if (!nativeEngineAttached)",
+      "engine.attach(binding.media3Player)",
+      "nativeEngineAttached = true",
+      "engine.setVideoFilterConfig(",
+      "nativeEngineConfigured = true",
+      "nativeEngineBuilt.value = true",
+    )
+  }
+
+  @Test
+  fun synchronousNativeSetupFailureRestoresMpvDuringHandoff() {
+    val handoff = nativeHandoff()
+    assertInOrder(
+      handoff,
+      "try {",
+      "setNativeVideoSurfaceVisible(false)",
+      "PlaybackSession.setPropertyBoolean(\"mute\", true)",
+      "configureNativeEngineIfNeeded(force = true)",
+      "nativeEngine.play(",
+      "catch (cancelled: CancellationException)",
+      "throw cancelled",
+      "catch (error: Exception)",
+      "restoreMpvAfterFailedNativeHandoff(outgoingPositionMs, outgoingPlaying)",
+      "engineHandoffJob = lifecycleScope.launch",
+    )
+
+    val restore = activity.substringAfter("private fun restoreMpvAfterFailedNativeHandoff(")
+      .substringBefore("private fun restoreMpvSurfaceForVideo()")
+    assertInOrder(
+      restore,
+      "activeEngineMode = PlaybackEngineMode.MPV",
+      "viewModel.setNativeEngineActive(false)",
+      "PlaybackSession.restoreRetainedNetworkStreamForMpv()",
+      "PlaybackSession.setPropertyBoolean(\"mute\", false)",
+      "PlaybackSession.setPropertyDouble(\"time-pos\"",
+      "PlaybackSession.setPropertyBoolean(\"pause\"",
+      "PlaybackSession.command(\"play\")",
+      "MediaPlaybackService.setNativeRendererOwnership(false)",
+      "setNativeVideoSurfaceVisible(false)",
+      "showMpvSurfaceUnlessMusic()",
+    )
+  }
+
+  @Test
+  fun synchronousNativeSetupFailureFallsBackToMpvForDirectLoad() {
+    val initialLoad = activity.substringAfter("if (canUseNative) {")
+      .substringBefore("// If a web source cannot be resolved to a direct Media3 URL")
+    assertInOrder(
+      initialLoad,
+      "val nativeStarted =",
+      "try {",
+      "configureNativeEngineIfNeeded(force = true)",
+      "nativeEngine.clearPreviousSubtitleTracks()",
+      "nativeEngine.play(",
+      "catch (cancelled: CancellationException)",
+      "throw cancelled",
+      "catch (error: Exception)",
+      "activeEngineMode = PlaybackEngineMode.MPV",
+      "viewModel.setNativeEngineActive(false)",
+      "viewModel.setAmbientLifecycleActive(false)",
+      "setVideoAmbientPresentationActive(false)",
+      "nativeEngineOrNull()?.stop()",
+      "MediaPlaybackService.setNativeRendererOwnership(false)",
+      "setNativeVideoSurfaceVisible(false)",
+      "showMpvSurfaceUnlessMusic()",
+      "if (nativeStarted) return",
+    )
+  }
+
+  @Test
   fun playerViewSkipsUnusedMedia3ControllerInflation() {
     val root = File("src/main").takeIf { it.exists() } ?: File("app/src/main")
     val layout = File(root, "res/layout/player_layout.xml").readText()
