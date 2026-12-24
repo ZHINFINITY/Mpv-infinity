@@ -43,6 +43,28 @@ class RefreshStatusContractTest {
   }
 
   @Test
+  fun folderRefreshWaitsForNextPublicationWhenAwaitedLoadIsSuperseded() {
+    val viewModel = read("app/src/main/java/app/infinity/mpvz/ui/browser/folderlist/FolderListViewModel.kt")
+    val refreshBody =
+      viewModel
+        .substringAfter("private fun startFolderRefresh(")
+        .substringBefore("private suspend fun triggerMediaScanAndAwait(")
+
+    assertTrue(
+      viewModel.contains(
+        "private val folderPublicationWaiter = AtomicReference<CompletableDeferred<Unit>?>(null)",
+      ),
+    )
+    assertTrue(viewModel.contains("folderPublicationWaiter.getAndSet(null)?.complete(Unit)"))
+    assertFalse(refreshBody.contains("loadJob.invokeOnCompletion { published.complete(Unit) }"))
+    assertTrue(
+      refreshBody.indexOf("folderPublicationWaiter.set(published)") in
+        0 until refreshBody.indexOf("loadVideoFolders(forceFileSystemCheck = true)"),
+    )
+    assertTrue(refreshBody.contains("published.await()"))
+  }
+
+  @Test
   fun videoListPullRefreshAwaitsScanAndReloadWithoutFixedDelay() {
     val viewModel = read("app/src/main/java/app/infinity/mpvz/ui/browser/videolist/VideoListViewModel.kt")
     val screen = read("app/src/main/java/app/infinity/mpvz/ui/browser/videolist/VideoListScreen.kt")
