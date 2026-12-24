@@ -802,7 +802,7 @@ half4 main(float2 p) {
     // Owner-requested removal of the legacy streaming screen changes this navigation-only fingerprint.
     // mpvRx Profile tab: a fifth navigation entry joins the pill, changing the fingerprint again.
     // Glass nav contrast fix: use onSurface on the translucent glass pill (black in light, white in dark).
-    assertEquals("e6eed8a2b4c5383122fb66fb8c6bb9dbd58b79d1cb100773f87df83e51e99ffa", sha(navBody))
+    assertEquals("e6a0d4bd044cd04ba2a387132463e906d0c0e823e61a52fd2b53a9db7e836ae3", sha(navBody))
     val scene = read("app/src/main/java/app/infinity/mpvz/ui/theme/BrowserGlassScene.kt")
     val lensStart = scene.indexOf("internal const val BROWSER_LENS")
     val q = scene.indexOf("\"\"\"", lensStart)
