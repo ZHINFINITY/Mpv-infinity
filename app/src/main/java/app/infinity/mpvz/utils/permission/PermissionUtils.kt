@@ -51,29 +51,37 @@ import java.io.File
 object PermissionUtils {
   private const val FILE_ACCESS_TAG = "FileAccessRequest"
 
+  private class MediaAccessRequest(
+    val uris: List<Uri>,
+    val createRequest: (List<Uri>) -> PendingIntent,
+    val continuation: CancellableContinuation<Boolean>,
+  ) {
+    @Volatile var cancelled = false
+  }
+
   private var mediaRequestLauncher: ActivityResultLauncher<IntentSenderRequest>? = null
-  private var resultOkCallback: () -> Unit = {}
-  private var resultCancelledCallback: () -> Unit = {}
-  private var pendingMediaAccessContinuation: CancellableContinuation<Boolean>? = null
+  private val mediaAccessQueue = ArrayDeque<MediaAccessRequest>()
+  private var activeMediaAccessRequest: MediaAccessRequest? = null
 
   /**
    * Set the media access launcher from MainActivity.
    */
   fun setMediaAccessLauncher(launcher: ActivityResultLauncher<IntentSenderRequest>) {
     mediaRequestLauncher = launcher
+    pumpMediaAccessRequests()
   }
 
   fun clearMediaAccessLauncher(launcher: ActivityResultLauncher<IntentSenderRequest>) {
     if (mediaRequestLauncher === launcher) {
       mediaRequestLauncher = null
-      val pending = pendingMediaAccessContinuation
-      pendingMediaAccessContinuation = null
-      resultOkCallback = {}
-      resultCancelledCallback = {}
-      // Complete the wait so a caller shielded from cancellation is not stranded when the
-      // activity that owns the approval prompt goes away.
-      if (pending != null && pending.isActive) {
-        pending.resumeWith(Result.success(false))
+      // Complete every wait so shielded callers are not stranded when the activity that owns
+      // the approval prompt goes away.
+      activeMediaAccessRequest?.let { request ->
+        activeMediaAccessRequest = null
+        completeMediaAccess(request, false)
+      }
+      while (mediaAccessQueue.isNotEmpty()) {
+        completeMediaAccess(mediaAccessQueue.removeFirst(), false)
       }
     }
   }
@@ -82,10 +90,42 @@ object PermissionUtils {
    * Handle result from MainActivity's launcher callback.
    */
   fun handleMediaAccessResult(resultCode: Int) {
-    if (resultCode == Activity.RESULT_OK) {
-      resultOkCallback()
-    } else {
-      resultCancelledCallback()
+    val request = activeMediaAccessRequest ?: return
+    activeMediaAccessRequest = null
+    completeMediaAccess(request, resultCode == Activity.RESULT_OK)
+    pumpMediaAccessRequests()
+  }
+
+  private fun completeMediaAccess(request: MediaAccessRequest, granted: Boolean) {
+    if (!request.cancelled && request.continuation.isActive) {
+      request.continuation.resumeWith(Result.success(granted))
+    }
+  }
+
+  /**
+   * Launches queued approval prompts one at a time. The active slot stays owned until the system
+   * result arrives, even when its caller is cancelled, so a result never completes another waiter.
+   */
+  private fun pumpMediaAccessRequests() {
+    if (activeMediaAccessRequest != null) return
+    while (mediaAccessQueue.isNotEmpty()) {
+      val request = mediaAccessQueue.removeFirst()
+      if (request.cancelled) continue
+      val launcher = mediaRequestLauncher
+      if (launcher == null) {
+        completeMediaAccess(request, false)
+        continue
+      }
+      activeMediaAccessRequest = request
+      try {
+        val pendingIntent = request.createRequest(request.uris)
+        launcher.launch(IntentSenderRequest.Builder(pendingIntent).build())
+      } catch (e: Exception) {
+        activeMediaAccessRequest = null
+        completeMediaAccess(request, false)
+        continue
+      }
+      return
     }
   }
 
@@ -103,7 +143,7 @@ object PermissionUtils {
     context: Context,
     uris: List<Uri>,
   ): Boolean =
-    requestMediaAccess(context, uris) { requested ->
+    requestMediaAccess(uris) { requested ->
       MediaStore.createWriteRequest(context.contentResolver, requested)
     }
 
@@ -111,52 +151,21 @@ object PermissionUtils {
     context: Context,
     uris: List<Uri>,
   ): Boolean =
-    requestMediaAccess(context, uris) { requested ->
+    requestMediaAccess(uris) { requested ->
       MediaStore.createDeleteRequest(context.contentResolver, requested)
     }
 
   private suspend fun requestMediaAccess(
-    context: Context,
     uris: List<Uri>,
     createRequest: (List<Uri>) -> PendingIntent,
   ): Boolean {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R || uris.isEmpty()) return true
-    return withContext(Dispatchers.Main) {
+    return withContext(Dispatchers.Main.immediate) {
       suspendCancellableCoroutine { continuation ->
-        val launcher =
-          mediaRequestLauncher ?: run {
-            continuation.resumeWith(Result.success(false))
-            return@suspendCancellableCoroutine
-          }
-
-        pendingMediaAccessContinuation?.let { previous ->
-          if (previous.isActive) previous.resumeWith(Result.success(false))
-        }
-        pendingMediaAccessContinuation = continuation
-        val complete: (Boolean) -> Unit = { granted ->
-          if (pendingMediaAccessContinuation === continuation) {
-            pendingMediaAccessContinuation = null
-            resultOkCallback = {}
-            resultCancelledCallback = {}
-          }
-          if (continuation.isActive) continuation.resumeWith(Result.success(granted))
-        }
-        resultOkCallback = { complete(true) }
-        resultCancelledCallback = { complete(false) }
-        continuation.invokeOnCancellation {
-          if (pendingMediaAccessContinuation === continuation) {
-            pendingMediaAccessContinuation = null
-            resultOkCallback = {}
-            resultCancelledCallback = {}
-          }
-        }
-
-        try {
-          val pendingIntent = createRequest(uris)
-          launcher.launch(IntentSenderRequest.Builder(pendingIntent).build())
-        } catch (e: Exception) {
-          complete(false)
-        }
+        val request = MediaAccessRequest(uris, createRequest, continuation)
+        continuation.invokeOnCancellation { request.cancelled = true }
+        mediaAccessQueue.addLast(request)
+        pumpMediaAccessRequests()
       }
     }
   }
@@ -548,33 +557,20 @@ object PermissionUtils {
       } catch (e: java.nio.file.FileAlreadyExistsException) {
         Result.failure(FileAlreadyExistsException(destination, null, "Target file already exists"))
       } catch (e: UnsupportedOperationException) {
-        moveSidecarByReservation(source, destination)
+        Result.failure(
+          IllegalStateException("Storage does not support atomic no-overwrite rename", e),
+        )
       } catch (e: java.nio.file.FileSystemException) {
         if (destination.exists()) {
           Result.failure(FileAlreadyExistsException(destination, null, "Target file already exists"))
         } else {
-          moveSidecarByReservation(source, destination)
+          Result.failure(
+            IllegalStateException("Storage does not support atomic no-overwrite rename", e),
+          )
         }
       } catch (e: Exception) {
         Result.failure(e)
       }
-    }
-
-    private fun moveSidecarByReservation(source: File, destination: File): Result<Unit> {
-      val reserved =
-        try {
-          destination.createNewFile()
-        } catch (e: Exception) {
-          return Result.failure(e)
-        }
-      if (!reserved) {
-        return Result.failure(FileAlreadyExistsException(destination, null, "Target file already exists"))
-      }
-      if (!source.renameTo(destination)) {
-        runCatching { destination.delete() }
-        return Result.failure(IllegalStateException("Rename operation failed"))
-      }
-      return Result.success(Unit)
     }
 
     suspend fun renameFolder(
