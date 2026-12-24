@@ -309,6 +309,9 @@ class VideoListViewModel(
   // Serializes refresh/load setup, generation validation and snapshot publication so a
   // superseded refresh/load cannot install over a newer one or write after newer rows are visible.
   private val publishLock = Any()
+  // A manual refresh can settle its waiters only after its MediaStore scan returns; pre-scan
+  // loads from library events may update rows but must leave waiters for the post-scan reload.
+  private var refreshScanPending = false
   // Completed by the first qualifying video snapshot published at or after each waiter's minimum
   // generation, including by a replacement load that superseded an awaiting refresh.
   private val videoPublicationWaiters = mutableListOf<VideoPublicationWaiter>()
@@ -400,6 +403,7 @@ class VideoListViewModel(
   private fun completeVideoPublicationWaiters(generation: Long) {
     val completed =
       synchronized(publishLock) {
+        if (refreshScanPending) return
         if (generation != loadGeneration.get()) return
         val ready = videoPublicationWaiters.filter { it.minimumGeneration <= generation }
         if (ready.isEmpty()) return
@@ -415,6 +419,7 @@ class VideoListViewModel(
   ) {
     val failed =
       synchronized(publishLock) {
+        if (refreshScanPending) return
         if (generation != loadGeneration.get()) return
         val eligible = videoPublicationWaiters.filter { it.minimumGeneration <= generation }
         if (eligible.isEmpty()) return
@@ -432,6 +437,7 @@ class VideoListViewModel(
       loadGeneration.incrementAndGet()
       loadJob?.cancel()
       val generation = ++refreshGeneration
+      refreshScanPending = true
       if (publicationWaiter != null) {
         videoPublicationWaiters.add(
           VideoPublicationWaiter(loadGeneration.get() + 1, publicationWaiter),
@@ -454,7 +460,10 @@ class VideoListViewModel(
             loadVideosForRefresh(generation, publicationWaiter)
           } catch (e: CancellationException) {
             synchronized(publishLock) {
-              if (generation == refreshGeneration) _isLoading.value = false
+              if (generation == refreshGeneration) {
+                refreshScanPending = false
+                _isLoading.value = false
+              }
             }
             throw e
           } catch (e: Exception) {
@@ -462,6 +471,7 @@ class VideoListViewModel(
             val pending =
               synchronized(publishLock) {
                 if (generation == refreshGeneration) {
+                  refreshScanPending = false
                   _isLoading.value = false
                   val waiters = videoPublicationWaiters.toList()
                   videoPublicationWaiters.clear()
@@ -484,6 +494,7 @@ class VideoListViewModel(
   ): Job? {
     synchronized(publishLock) {
       if (refreshGeneration != this.refreshGeneration) return null
+      refreshScanPending = false
       if (publicationWaiter?.isCompleted == true) return null
       return loadVideosLocked(forceFileSystemCheck = true, rescanIfEmpty = false)
     }
