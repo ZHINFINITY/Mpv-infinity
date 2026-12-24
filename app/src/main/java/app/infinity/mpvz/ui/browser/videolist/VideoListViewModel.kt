@@ -31,6 +31,7 @@ import app.infinity.mpvz.utils.media.MetadataRetrieval
 import app.infinity.mpvz.utils.media.PlaybackStateEvents
 import app.infinity.mpvz.utils.storage.FolderViewScanner
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -48,6 +49,7 @@ import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
 import java.io.File
 import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.atomic.AtomicReference
 
 @Immutable
 data class VideoWithPlaybackInfo(
@@ -292,14 +294,22 @@ class VideoListViewModel(
   private var previousVideoCount = 0
   private var playbackIndexByIdentifier: Map<String, Int> = emptyMap()
 
+  private data class VideoPublicationWaiter(
+    val minimumGeneration: Long,
+    val deferred: CompletableDeferred<Unit>,
+  )
+
   private val tag = "VideoListViewModel"
   private var refreshJob: Job? = null
   private var refreshGeneration = 0L
   private var loadJob: Job? = null
   private val loadGeneration = AtomicLong(0L)
-  // Serializes generation validation with snapshot publication so superseded loads cannot write
-  // after newer rows are visible.
+  // Serializes load setup, generation validation and snapshot publication so a superseded load
+  // cannot install over a newer load or write after newer rows are visible.
   private val publishLock = Any()
+  // Completed by the first video snapshot published at or after its minimum eligible generation,
+  // including by a replacement load that superseded the load started by refreshAwait().
+  private val videoPublicationWaiter = AtomicReference<VideoPublicationWaiter?>(null)
 
   init {
     loadVideos()
@@ -364,15 +374,38 @@ class VideoListViewModel(
     startRefresh(awaitCompletion = true).join()
   }
 
+  private fun completeVideoPublicationWaiter(generation: Long) {
+    val completedWaiter =
+      synchronized(publishLock) {
+        val waiter = videoPublicationWaiter.get() ?: return
+        if (generation < waiter.minimumGeneration) return
+        if (generation != loadGeneration.get()) return
+        if (videoPublicationWaiter.compareAndSet(waiter, null)) waiter else null
+      }
+    completedWaiter?.deferred?.complete(Unit)
+  }
+
+  private fun abandonVideoPublicationWaiter(deferred: CompletableDeferred<Unit>) {
+    synchronized(publishLock) {
+      val current = videoPublicationWaiter.get()
+      if (current?.deferred === deferred) {
+        videoPublicationWaiter.compareAndSet(current, null)
+      }
+    }
+  }
+
   private fun startRefresh(awaitCompletion: Boolean): Job {
     Log.d(tag, "Hard refreshing video list for bucket: $bucketId")
 
     // Set loading state
     refreshJob?.cancel()
-    loadGeneration.incrementAndGet()
-    loadJob?.cancel()
+    synchronized(publishLock) {
+      loadGeneration.incrementAndGet()
+      loadJob?.cancel()
+    }
     val generation = ++refreshGeneration
     _isLoading.value = true
+    val published = if (awaitCompletion) CompletableDeferred<Unit>() else null
     val job =
       viewModelScope.launch(Dispatchers.IO) {
         try {
@@ -384,9 +417,18 @@ class VideoListViewModel(
           // pre-scan snapshot and left deleted or added files stale until another event.
           scanBucketMediaAndAwait()
 
-          val load = loadVideos(forceFileSystemCheck = true, rescanIfEmpty = false)
-          if (awaitCompletion) load.join()
+          if (published != null) {
+            loadVideos(
+              forceFileSystemCheck = true,
+              rescanIfEmpty = false,
+              publicationWaiter = published,
+            )
+            published.await()
+          } else {
+            loadVideos(forceFileSystemCheck = true, rescanIfEmpty = false)
+          }
         } catch (e: CancellationException) {
+          if (published != null) abandonVideoPublicationWaiter(published)
           if (generation == refreshGeneration) _isLoading.value = false
           throw e
         }
@@ -398,97 +440,110 @@ class VideoListViewModel(
   private fun loadVideos(
     forceFileSystemCheck: Boolean = false,
     rescanIfEmpty: Boolean = true,
-  ): Job {
-    loadJob?.cancel()
-    val generation = loadGeneration.incrementAndGet()
-    val job =
-      viewModelScope.launch(Dispatchers.IO) {
-        try {
-          // First attempt to load videos (basic info from MediaStore)
-          var videoList =
-            MediaFileRepository.getVideosInFolder(
-              getApplication(),
-              bucketId,
-              forceFileSystemCheck = forceFileSystemCheck,
-              includeAudioOverride = if (includeAudio) true else null,
-            )
-          if (includeAudio) {
-            videoList = videoList.filter { it.isAudio }
-          }
-
-          // Enrich with metadata only if chips are enabled
-          if (MetadataRetrieval.isVideoMetadataNeeded(browserPreferences)) {
-            Log.d(tag, "Metadata chips enabled, enriching ${videoList.size} videos")
-            videoList =
-              MetadataRetrieval.enrichVideosIfNeeded(
-                context = getApplication(),
-                videos = videoList,
-                browserPreferences = browserPreferences,
-                metadataCache = metadataCache,
-              )
-          } else {
-            Log.d(tag, "Metadata chips disabled, skipping metadata extraction")
-          }
-
-          if (videoList.isEmpty() && rescanIfEmpty) {
-            Log.d(tag, "No videos found for bucket $bucketId - attempting media rescan")
-            scanBucketMediaAndAwait(timeoutMs = EMPTY_RETRY_SCAN_TIMEOUT_MS)
-            var retryVideoList =
+    publicationWaiter: CompletableDeferred<Unit>? = null,
+  ): Job =
+    synchronized(publishLock) {
+      loadJob?.cancel()
+      val generation = loadGeneration.incrementAndGet()
+      if (publicationWaiter != null) {
+        videoPublicationWaiter.set(VideoPublicationWaiter(generation, publicationWaiter))
+      }
+      // Preserve forced filesystem verification across replacement loads (such as a library event
+      // or soft refresh) until the waiting refresh receives a qualifying published snapshot.
+      val effectiveForceFileSystemCheck =
+        forceFileSystemCheck || publicationWaiter != null || videoPublicationWaiter.get() != null
+      val job =
+        viewModelScope.launch(Dispatchers.IO) {
+          try {
+            // First attempt to load videos (basic info from MediaStore)
+            var videoList =
               MediaFileRepository.getVideosInFolder(
                 getApplication(),
                 bucketId,
-                forceFileSystemCheck = true,
+                forceFileSystemCheck = effectiveForceFileSystemCheck,
                 includeAudioOverride = if (includeAudio) true else null,
               )
             if (includeAudio) {
-              retryVideoList = retryVideoList.filter { it.isAudio }
+              videoList = videoList.filter { it.isAudio }
             }
 
-            // Enrich retry list if needed
+            // Enrich with metadata only if chips are enabled
             if (MetadataRetrieval.isVideoMetadataNeeded(browserPreferences)) {
-              retryVideoList =
+              Log.d(tag, "Metadata chips enabled, enriching ${videoList.size} videos")
+              videoList =
                 MetadataRetrieval.enrichVideosIfNeeded(
                   context = getApplication(),
-                  videos = retryVideoList,
+                  videos = videoList,
                   browserPreferences = browserPreferences,
                   metadataCache = metadataCache,
                 )
+            } else {
+              Log.d(tag, "Metadata chips disabled, skipping metadata extraction")
             }
-            videoList = retryVideoList
-          }
 
-          synchronized(publishLock) {
-            if (generation != loadGeneration.get()) return@launch
+            if (videoList.isEmpty() && rescanIfEmpty) {
+              Log.d(tag, "No videos found for bucket $bucketId - attempting media rescan")
+              scanBucketMediaAndAwait(timeoutMs = EMPTY_RETRY_SCAN_TIMEOUT_MS)
+              var retryVideoList =
+                MediaFileRepository.getVideosInFolder(
+                  getApplication(),
+                  bucketId,
+                  forceFileSystemCheck = true,
+                  includeAudioOverride = if (includeAudio) true else null,
+                )
+              if (includeAudio) {
+                retryVideoList = retryVideoList.filter { it.isAudio }
+              }
 
-            // Check if folder became empty after having videos
-            if (previousVideoCount > 0 && videoList.isEmpty()) {
-              _videosWereDeletedOrMoved.value = true
-              Log.d(tag, "Folder became empty (had $previousVideoCount videos before)")
-            } else if (videoList.isNotEmpty()) {
-              // Reset flag if folder now has videos
-              _videosWereDeletedOrMoved.value = false
+              // Enrich retry list if needed
+              if (MetadataRetrieval.isVideoMetadataNeeded(browserPreferences)) {
+                retryVideoList =
+                  MetadataRetrieval.enrichVideosIfNeeded(
+                    context = getApplication(),
+                    videos = retryVideoList,
+                    browserPreferences = browserPreferences,
+                    metadataCache = metadataCache,
+                  )
+              }
+              videoList = retryVideoList
             }
-            previousVideoCount = videoList.size
-            _videos.value = videoList
-          }
-          loadPlaybackInfo(videoList, generation)
-        } catch (e: CancellationException) {
-          throw e
-        } catch (e: Exception) {
-          synchronized(publishLock) {
-            if (generation == loadGeneration.get()) {
-              Log.e(tag, "Error loading videos for bucket $bucketId", e)
-              _videos.value = emptyList()
-              _videosWithPlaybackInfo.value = emptyList()
+
+            val publishedVideos =
+              synchronized(publishLock) {
+                if (generation != loadGeneration.get()) return@launch
+
+                // Check if folder became empty after having videos
+                if (previousVideoCount > 0 && videoList.isEmpty()) {
+                  _videosWereDeletedOrMoved.value = true
+                  Log.d(tag, "Folder became empty (had $previousVideoCount videos before)")
+                } else if (videoList.isNotEmpty()) {
+                  // Reset flag if folder now has videos
+                  _videosWereDeletedOrMoved.value = false
+                }
+                previousVideoCount = videoList.size
+                _videos.value = videoList
+                _videos.value
+              }
+            loadPlaybackInfo(publishedVideos, generation)
+            completeVideoPublicationWaiter(generation)
+          } catch (e: CancellationException) {
+            throw e
+          } catch (e: Exception) {
+            synchronized(publishLock) {
+              if (generation == loadGeneration.get()) {
+                Log.e(tag, "Error loading videos for bucket $bucketId", e)
+                _videos.value = emptyList()
+                _videosWithPlaybackInfo.value = emptyList()
+              }
             }
+            completeVideoPublicationWaiter(generation)
+          } finally {
+            if (generation == loadGeneration.get()) _isLoading.value = false
           }
-        } finally {
-          if (generation == loadGeneration.get()) _isLoading.value = false
         }
-      }
-    loadJob = job
-    return job
-  }
+      loadJob = job
+      job
+    }
 
   /**
    * Set flag indicating videos were deleted or moved
