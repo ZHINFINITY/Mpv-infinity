@@ -128,7 +128,7 @@ private suspend fun scanSiblingFiles(directories: Set<String>): SiblingScan =
           .map { it.name }
           .toSet()
       files.forEach { file ->
-        if (SubtitleOps.isSubtitleFile(file.name)) {
+        if (SubtitleOps.isConfirmedSubtitleFile(file.name)) {
           val key = file.absolutePath
           sources.add(
             BatchRenamePolicy.SourceFile(

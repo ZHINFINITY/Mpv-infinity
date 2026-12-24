@@ -8,6 +8,7 @@
 package app.infinity.mpvz.utils.permission
 
 import android.app.Activity
+import android.app.PendingIntent
 import android.content.ContentValues
 import android.content.Context
 import android.net.Uri
@@ -38,6 +39,7 @@ import com.google.accompanist.permissions.PermissionState
 import com.google.accompanist.permissions.PermissionStatus
 import com.google.accompanist.permissions.rememberPermissionState
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CancellableContinuation
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
@@ -52,6 +54,7 @@ object PermissionUtils {
   private var mediaRequestLauncher: ActivityResultLauncher<IntentSenderRequest>? = null
   private var resultOkCallback: () -> Unit = {}
   private var resultCancelledCallback: () -> Unit = {}
+  private var pendingMediaAccessContinuation: CancellableContinuation<Boolean>? = null
 
   /**
    * Set the media access launcher from MainActivity.
@@ -63,8 +66,15 @@ object PermissionUtils {
   fun clearMediaAccessLauncher(launcher: ActivityResultLauncher<IntentSenderRequest>) {
     if (mediaRequestLauncher === launcher) {
       mediaRequestLauncher = null
+      val pending = pendingMediaAccessContinuation
+      pendingMediaAccessContinuation = null
       resultOkCallback = {}
       resultCancelledCallback = {}
+      // Complete the wait so a caller shielded from cancellation is not stranded when the
+      // activity that owns the approval prompt goes away.
+      if (pending != null && pending.isActive) {
+        pending.resumeWith(Result.success(false))
+      }
     }
   }
 
@@ -92,28 +102,23 @@ object PermissionUtils {
   private suspend fun requestWriteAccess(
     context: Context,
     uris: List<Uri>,
-  ): Boolean {
-    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R || uris.isEmpty()) return true
-    return withContext(Dispatchers.Main) {
-      suspendCancellableCoroutine { continuation ->
-        val launcher =
-          mediaRequestLauncher ?: run {
-            continuation.resumeWith(Result.success(false))
-            return@suspendCancellableCoroutine
-          }
-
-        resultOkCallback = { continuation.resumeWith(Result.success(true)) }
-        resultCancelledCallback = { continuation.resumeWith(Result.success(false)) }
-
-        val pendingIntent = MediaStore.createWriteRequest(context.contentResolver, uris)
-        launcher.launch(IntentSenderRequest.Builder(pendingIntent).build())
-      }
+  ): Boolean =
+    requestMediaAccess(context, uris) { requested ->
+      MediaStore.createWriteRequest(context.contentResolver, requested)
     }
-  }
 
   private suspend fun requestDeleteAccess(
     context: Context,
     uris: List<Uri>,
+  ): Boolean =
+    requestMediaAccess(context, uris) { requested ->
+      MediaStore.createDeleteRequest(context.contentResolver, requested)
+    }
+
+  private suspend fun requestMediaAccess(
+    context: Context,
+    uris: List<Uri>,
+    createRequest: (List<Uri>) -> PendingIntent,
   ): Boolean {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R || uris.isEmpty()) return true
     return withContext(Dispatchers.Main) {
@@ -124,11 +129,34 @@ object PermissionUtils {
             return@suspendCancellableCoroutine
           }
 
-        resultOkCallback = { continuation.resumeWith(Result.success(true)) }
-        resultCancelledCallback = { continuation.resumeWith(Result.success(false)) }
+        pendingMediaAccessContinuation?.let { previous ->
+          if (previous.isActive) previous.resumeWith(Result.success(false))
+        }
+        pendingMediaAccessContinuation = continuation
+        val complete: (Boolean) -> Unit = { granted ->
+          if (pendingMediaAccessContinuation === continuation) {
+            pendingMediaAccessContinuation = null
+            resultOkCallback = {}
+            resultCancelledCallback = {}
+          }
+          if (continuation.isActive) continuation.resumeWith(Result.success(granted))
+        }
+        resultOkCallback = { complete(true) }
+        resultCancelledCallback = { complete(false) }
+        continuation.invokeOnCancellation {
+          if (pendingMediaAccessContinuation === continuation) {
+            pendingMediaAccessContinuation = null
+            resultOkCallback = {}
+            resultCancelledCallback = {}
+          }
+        }
 
-        val pendingIntent = MediaStore.createDeleteRequest(context.contentResolver, uris)
-        launcher.launch(IntentSenderRequest.Builder(pendingIntent).build())
+        try {
+          val pendingIntent = createRequest(uris)
+          launcher.launch(IntentSenderRequest.Builder(pendingIntent).build())
+        } catch (e: Exception) {
+          complete(false)
+        }
       }
     }
   }

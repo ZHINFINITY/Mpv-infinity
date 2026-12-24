@@ -299,6 +299,17 @@ object SubtitleOps : KoinComponent {
     }
   }
 
+  private val AMBIGUOUS_SUBTITLE_EXTENSIONS = setOf("xml", "json", "txt")
+
+  /**
+   * True only for subtitle extensions that do not collide with common metadata and text files.
+   * Use this before moving files; [isSubtitleFile] stays broad for playback discovery.
+   */
+  fun isConfirmedSubtitleFile(fileName: String): Boolean {
+    val extension = fileName.substringAfterLast('.', "").lowercase(Locale.ROOT)
+    return isSubtitleFile(fileName) && extension !in AMBIGUOUS_SUBTITLE_EXTENSIONS
+  }
+
   fun isSubtitleFile(fileName: String): Boolean {
     val extension = fileName.substringAfterLast('.', "").lowercase(Locale.ROOT)
     return extension in
