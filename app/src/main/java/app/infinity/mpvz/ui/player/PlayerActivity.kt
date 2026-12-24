@@ -3180,7 +3180,7 @@ class PlayerActivity :
         hdrScreenMode != HdrScreenMode.OFF ||
           playbackState.currentItem?.hdrMetadata == true ||
           (nativeActive &&
-            (nativeSnapshot.videoDynamicRange != "SDR" ||
+            (nativeSnapshot.videoDynamicRange in setOf("HDR10", "HLG", "Dolby Vision") ||
               nativeSnapshot.videoHasHdrStaticMetadata == true)) ||
           (!nativeActive &&
             ambientTransfer?.lowercase() in setOf("pq", "hlg", "st2084", "smpte2084"))
