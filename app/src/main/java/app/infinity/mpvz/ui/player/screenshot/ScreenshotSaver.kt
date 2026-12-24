@@ -819,14 +819,15 @@ object ScreenshotTemplate {
     path: String? = null,
     positionSeconds: Double = 0.0,
   ): String {
+    val resolvedMediaTitle = mediaTitle.normalizedName()
     val resolvedFilename =
-      filename?.ifBlank { null }
-        ?: path?.substringAfterLast('/')?.ifBlank { null }
-        ?: mediaTitle?.ifBlank { null }
+      filename.normalizedFileCandidate()
+        ?: path?.substringAfterLast('/').normalizedFileCandidate()
+        ?: resolvedMediaTitle
         ?: "video"
 
     val resolvedFilenameNoExt =
-      filenameNoExt?.ifBlank { null }
+      filenameNoExt.normalizedFileCandidate()
         ?: resolvedFilename.substringBeforeLast('.')
 
     val posSec = positionSeconds.coerceAtLeast(0.0)
@@ -871,6 +872,16 @@ object ScreenshotTemplate {
         .ifBlank { "mpv_snapshot" }
     return "${sanitized.lowercaseExtension(extension)}.${extension.lowercase(Locale.US)}"
   }
+
+  private fun String?.normalizedName(): String? =
+    this?.trim()?.takeIf { it.isNotEmpty() }
+
+  /**
+   * MPV exposes the file descriptor number as filename/filename-no-ext/path leaf when playing
+   * SAF content through fdclose://, so a purely numeric candidate is not a usable display name.
+   */
+  private fun String?.normalizedFileCandidate(): String? =
+    normalizedName()?.takeUnless { candidate -> candidate.all { it.isDigit() } }
 
   private fun String.lowercaseExtension(extension: String): String =
     removeSuffix(".${extension.lowercase(Locale.US)}")
