@@ -19,6 +19,7 @@ import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
@@ -29,6 +30,7 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -80,7 +82,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -117,6 +124,7 @@ import app.infinity.mpvz.ui.browser.recentlyplayed.RecentlyPlayedScreen
 import app.infinity.mpvz.ui.icons.Icon
 import app.infinity.mpvz.ui.icons.Icons
 import app.infinity.mpvz.ui.theme.AppMotion
+import app.infinity.mpvz.ui.theme.CleanFrostedGlassPolicy
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
@@ -591,7 +599,10 @@ private fun ExpressivePillNavigationBar(
   // While the pill is dragged the hovered tab opens like it does during a pager swipe, so its
   // label has room. The gesture itself maps the finger against centres frozen at drag start.
   var dragPosition by remember { mutableStateOf<Float?>(null) }
-  val glassMotion = app.infinity.mpvz.ui.theme.LocalGlassCustomization.current.motion
+  val glassTuning = app.infinity.mpvz.ui.theme.LocalGlassCustomization.current
+  val glassMotion = glassTuning.motion
+  val telegramFastGlass = liquidGlassSurfaces && glassTuning.frostedFast
+  val darkTheme = MaterialTheme.colorScheme.surface.luminance() < 0.5f
   val motionAllowed = liquidGlassSurfaces && rememberBrowserGlassMotionAllowed()
   val fingerDragging = pagerState?.interactionSource?.collectIsDraggedAsState()?.value == true
   val lastIndex = (visibleTabs.size - 1).coerceAtLeast(0)
@@ -619,6 +630,13 @@ private fun ExpressivePillNavigationBar(
     when {
       !motionAllowed -> lensPosition.snapTo(targetIndex)
       fingerDragging -> lensPosition.snapTo(position)
+      telegramFastGlass -> lensPosition.animateTo(
+        targetIndex,
+        spring(
+          stiffness = 520f,
+          dampingRatio = (0.78f - 0.08f * (glassMotion - 1f).coerceIn(-0.5f, 1f)).coerceIn(0.66f, 0.92f),
+        ),
+      )
       else -> lensPosition.animateTo(targetIndex, spring(stiffness = 440f, dampingRatio = 1f - 0.26f * glassMotion))
     }
   }
@@ -685,19 +703,55 @@ private fun ExpressivePillNavigationBar(
             .clipToBounds()
           .padding(horizontal = startPadding, vertical = 6.dp),
     ) {
-      // The selected lens is its own glass surface; icons and labels remain in the hit boxes.
-      BrowserGlassSurface(
-        enabled = liquidGlassSurfaces,
-        opacity = glassOpacity,
-        highlight = glassHighlight,
-        cornerRadius = 1000.dp,
-        selected = true,
-        deformation = kotlin.math.abs(lensGeometry.deformation),
-        modifier = Modifier
-          .offset(x = with(density) { lensGeometry.left.toDp() } - startPadding, y = 0.dp)
-          .width(with(density) { lensGeometry.width.toDp() })
-          .height(44.dp),
-      ) {}
+      // In Telegram fast-glass mode, render the sliding droplet as a single zero-layer-record
+      // specular liquid pill over the outer refracted capsule (no nested GraphicsLayer/shader).
+      if (telegramFastGlass) {
+        val dragBulge by animateFloatAsState(
+          targetValue = if (dragPosition != null && motionAllowed) 1.055f else 1f,
+          animationSpec = spring(stiffness = 580f, dampingRatio = 0.72f),
+          label = "nav_droplet_bulge",
+        )
+        val deformMag = kotlin.math.abs(lensGeometry.deformation).coerceIn(0f, 1f)
+        val accentTint = CleanFrostedGlassPolicy.vibrantAccent(MaterialTheme.colorScheme.primary, darkTheme)
+        val dropletFillTop = if (darkTheme) Color.White.copy(alpha = 0.16f) else Color.White.copy(alpha = 0.72f)
+        val dropletFillBottom = if (darkTheme) accentTint.copy(alpha = 0.18f) else accentTint.copy(alpha = 0.12f)
+        val dropletRimTop = Color.White.copy(alpha = if (darkTheme) 0.34f else 0.90f)
+        val dropletRimBottom = Color.White.copy(alpha = if (darkTheme) 0.08f else 0.30f)
+        Box(
+          modifier = Modifier
+            .offset(x = with(density) { lensGeometry.left.toDp() } - startPadding, y = 0.dp)
+            .width(with(density) { lensGeometry.width.toDp() })
+            .height(44.dp)
+            .graphicsLayer {
+              scaleX = dragBulge + 0.045f * deformMag
+              scaleY = dragBulge - 0.025f * deformMag
+            }
+            .drawWithCache {
+              val corner = CornerRadius(size.height / 2f)
+              val fillBrush = Brush.verticalGradient(listOf(dropletFillTop, dropletFillBottom))
+              val rimBrush = Brush.verticalGradient(listOf(dropletRimTop, Color.Transparent, dropletRimBottom))
+              val rimStroke = Stroke(0.75.dp.toPx())
+              onDrawBehind {
+                drawRoundRect(fillBrush, cornerRadius = corner)
+                drawRoundRect(rimBrush, cornerRadius = corner, style = rimStroke)
+              }
+            },
+        )
+      } else {
+        // Legacy multi-layer glass path when Frosted (Fast) is turned off.
+        BrowserGlassSurface(
+          enabled = liquidGlassSurfaces,
+          opacity = glassOpacity,
+          highlight = glassHighlight,
+          cornerRadius = 1000.dp,
+          selected = true,
+          deformation = kotlin.math.abs(lensGeometry.deformation),
+          modifier = Modifier
+            .offset(x = with(density) { lensGeometry.left.toDp() } - startPadding, y = 0.dp)
+            .width(with(density) { lensGeometry.width.toDp() })
+            .height(44.dp),
+        ) {}
+      }
 
       // Tab buttons row positioned directly on top of the track
       Row(
@@ -722,19 +776,30 @@ private fun ExpressivePillNavigationBar(
               tabFraction,
             )
 
+          val tabInteraction = remember { MutableInteractionSource() }
+          val tabPressed by tabInteraction.collectIsPressedAsState()
+          val tabPressScale by animateFloatAsState(
+            targetValue = if (tabPressed && motionAllowed) 0.92f else 1f,
+            animationSpec = spring(stiffness = 700f, dampingRatio = 0.65f),
+            label = "nav_tab_press_scale",
+          )
           Box(
             modifier =
             Modifier
                 .width(tabWidth)
                 .height(44.dp)
+                .graphicsLayer {
+                  scaleX = tabPressScale
+                  scaleY = tabPressScale
+                }
                 .clip(CircleShape)
                 .semantics {
                   role = Role.Tab
                   selected = if (dragPosition != null) hoveredTab == index else index == targetIndex.toInt()
                 }
                 .clickable(
-                  interactionSource = remember { MutableInteractionSource() },
-                  indication = androidx.compose.material3.ripple(bounded = true),
+                  interactionSource = tabInteraction,
+                  indication = if (telegramFastGlass) null else androidx.compose.material3.ripple(bounded = true),
                 ) {
                   haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                   onTabSelected(tab)
