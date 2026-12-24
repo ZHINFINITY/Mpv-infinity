@@ -283,7 +283,9 @@ class RefreshStatusContractTest {
     assertTrue(viewModel.contains("MediaScanUtils.scanPathsAndAwait("))
     assertTrue(
       refreshBody.indexOf("scanBucketMediaAndAwait()") in
-        0 until refreshBody.indexOf("loadVideosForRefresh(generation, publicationWaiter)"),
+        0 until refreshBody.indexOf(
+          "loadVideosForRefresh(generation, publicationWaiter, scanConfirmed)",
+        ),
     )
     assertTrue(refreshBody.contains("if (!isActive) return@launch"))
     assertFalse(viewModel.contains("delay(1000)"))
