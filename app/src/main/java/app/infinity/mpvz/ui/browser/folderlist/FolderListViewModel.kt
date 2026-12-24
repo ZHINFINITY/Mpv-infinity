@@ -43,6 +43,7 @@ import kotlinx.coroutines.launch
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
 import java.util.Locale
+import java.util.concurrent.atomic.AtomicReference
 
 data class FolderWithNewCount(
   val folder: VideoFolder,
@@ -94,6 +95,9 @@ class FolderListViewModel(
 
   // Track the current scan job to prevent concurrent scans
   private var currentScanJob: Job? = null
+  // Completed by the next folder snapshot publication, including one from a replacement scan that
+  // superseded the load started by refreshAwait().
+  private val folderPublicationWaiter = AtomicReference<CompletableDeferred<Unit>?>(null)
   // The newest manual refresh wins. This prevents rapid gestures or repeated taps from starting
   // competing MediaStore/provider scans and emitting stale lists while Compose is animating.
   private var refreshJob: Job? = null
@@ -418,12 +422,8 @@ class FolderListViewModel(
           // Force the direct hidden index first; MediaScanner cannot see .nomedia trees.
           if (awaitPublication) {
             val published = CompletableDeferred<Unit>()
-            val loadJob =
-              loadVideoFolders(
-                forceFileSystemCheck = true,
-                onPublished = { published.complete(Unit) },
-              )
-            loadJob.invokeOnCompletion { published.complete(Unit) }
+            folderPublicationWaiter.set(published)
+            loadVideoFolders(forceFileSystemCheck = true)
             published.await()
           } else {
             loadVideoFolders(forceFileSystemCheck = true)
@@ -544,6 +544,15 @@ class FolderListViewModel(
     return ok
   }
 
+  private fun completeFolderPublicationWaiter() {
+    folderPublicationWaiter.getAndSet(null)?.complete(Unit)
+  }
+
+  private fun notifyFolderSnapshotPublished(onPublished: (() -> Unit)?) {
+    onPublished?.invoke()
+    completeFolderPublicationWaiter()
+  }
+
   /** Publishes MediaStore immediately, then merges indexed .nomedia folders in the background. */
   private fun loadVideoFolders(
     forceFileSystemCheck: Boolean = false,
@@ -563,12 +572,15 @@ class FolderListViewModel(
                 minimumAudioDurationSeconds = browserPreferences.minimumAudioDurationSeconds.get(),
               )
             _allVideoFolders.value = folders
-            onPublished?.invoke()
+            notifyFolderSnapshotPublished(onPublished)
             _isLoading.value = false
             _hasCompletedInitialLoad.value = true
+          } catch (e: CancellationException) {
+            throw e
           } catch (e: Exception) {
             Log.e(TAG, "Error loading audio folders", e)
             _hasCompletedInitialLoad.value = true
+            completeFolderPublicationWaiter()
           } finally {
             _isLoading.value = false
             _isEnriching.value = false
@@ -607,7 +619,7 @@ class FolderListViewModel(
           var visibleFolders = mergeFolders(mediaStoreFolders, indexedFolders)
           _allVideoFolders.value = visibleFolders
           Log.d(TAG, "Published ${mediaStoreFolders.size} MediaStore and ${indexedFolders.size} indexed folders")
-          onPublished?.invoke()
+          notifyFolderSnapshotPublished(onPublished)
 
           if (foldersPreferences.includeNoMediaFolders.get()) {
             _scanStatus.value =
@@ -674,6 +686,7 @@ class FolderListViewModel(
         } catch (e: Exception) {
           Log.e(TAG, "Error loading video folders", e)
           _hasCompletedInitialLoad.value = true
+          completeFolderPublicationWaiter()
         } finally {
           _isLoading.value = false
           _isEnriching.value = false
