@@ -170,8 +170,11 @@ class RefreshStatusContractTest {
         0 until loadBody.indexOf("currentScanJob?.cancel()"),
     )
     assertTrue(loadBody.contains("forceFileSystemCheck = effectiveForceFileSystemCheck"))
-    assertTrue(loadBody.contains("if (effectiveForceFileSystemCheck || indexedFolders.isEmpty())"))
-    assertTrue(loadBody.contains("forceDiscovery = effectiveForceFileSystemCheck"))
+    assertTrue(loadBody.contains("forceHiddenDiscovery: Boolean = false"))
+    assertTrue(loadBody.contains("if (forceHiddenDiscovery || indexedFolders.isEmpty())"))
+    assertTrue(loadBody.contains("forceDiscovery = forceHiddenDiscovery"))
+    assertFalse(viewModel.contains("forceDiscovery = effectiveForceFileSystemCheck"))
+    assertTrue(viewModel.contains("forceHiddenDiscovery = true"))
     assertTrue(viewModel.contains("loadVideoFolders(forceFileSystemCheck = false)"))
   }
 
