@@ -131,6 +131,22 @@ class NativeEngineStartupHandoffWiringTest {
   }
 
   @Test
+  fun deferredNativeSetupUsesItsOwnTimingObject() {
+    val configure = activity.substringAfter("private fun configureNativeEngineIfNeeded")
+      .substringBefore("\n  override fun isNativePlaying()")
+    assertTrue(
+      configure.contains(
+        "val nativeSetupTiming = startupPhaseTiming ?: StartupTiming(\"PlayerActivityNative\")",
+      ),
+    )
+    assertTrue(configure.contains("nativeSetupTiming.mark(\"probe_known_audio_launch\")"))
+    assertTrue(configure.contains("nativeSetupTiming.mark(\"nativeEngine_lazy_init\")"))
+    assertTrue(configure.contains("nativeSetupTiming.mark(\"nativeEngine_attach\")"))
+    assertTrue(configure.contains("nativeSetupTiming.mark(\"nativeEngine_video_filter_config\")"))
+    assertFalse(configure.contains("startupPhaseTiming?.mark("))
+  }
+
+  @Test
   fun synchronousNativeSetupFailureRestoresMpvDuringHandoff() {
     val handoff = nativeHandoff()
     assertInOrder(

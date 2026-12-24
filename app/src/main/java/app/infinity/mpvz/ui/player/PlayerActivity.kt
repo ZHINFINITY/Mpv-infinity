@@ -640,14 +640,15 @@ class PlayerActivity :
   }
 
   private fun configureNativeEngineIfNeeded(force: Boolean = false) {
+    val nativeSetupTiming = startupPhaseTiming ?: StartupTiming("PlayerActivityNative")
     val knownAudioLaunch = isKnownAudioLaunch(intent)
-    startupPhaseTiming?.mark("probe_known_audio_launch")
+    nativeSetupTiming.mark("probe_known_audio_launch")
     val audioOnly =
       if (knownAudioLaunch) {
         false
       } else {
         val value = viewModel.isAudioOnly.value
-        startupPhaseTiming?.mark("probe_viewModel_init")
+        nativeSetupTiming.mark("probe_viewModel_init")
         value
       }
     val currentMediaKnownAudio =
@@ -655,22 +656,22 @@ class PlayerActivity :
         false
       } else {
         val value = isCurrentMediaKnownAudio()
-        startupPhaseTiming?.mark("probe_current_media_known_audio")
+        nativeSetupTiming.mark("probe_current_media_known_audio")
         value
       }
     val isAudioLaunch = knownAudioLaunch || audioOnly || currentMediaKnownAudio
     if (!force && !PlayerLifecyclePolicy.shouldInitializeNativeMedia3Engine(isAudioLaunch)) {
-      startupPhaseTiming?.mark("engine_skipped_audio_launch")
+      nativeSetupTiming.mark("engine_skipped_audio_launch")
       return
     }
     val engine = nativeEngine
     constructedNativeEngine = engine
     if (!nativeEngineAttached) {
-      startupPhaseTiming?.mark("nativeEngine_lazy_init")
+      nativeSetupTiming.mark("nativeEngine_lazy_init")
       engine.attach(binding.media3Player)
-      startupPhaseTiming?.mark("nativeEngine_attach")
+      nativeSetupTiming.mark("nativeEngine_attach")
       configureNativeVideoSurfaceCallback()
-      startupPhaseTiming?.mark("native_surface_callback")
+      nativeSetupTiming.mark("native_surface_callback")
       engine.setSubtitleStyle(
         textColor = subtitlesPreferences.textColor.get(),
         backgroundColor = assBackColourOverride(subtitlesPreferences) ?: 0,
@@ -682,17 +683,17 @@ class PlayerActivity :
         italic = subtitlesPreferences.italic.get(),
         fieldMask = subtitleStyleFieldMask(subtitlesPreferences),
       )
-      startupPhaseTiming?.mark("nativeEngine_subtitle_style")
+      nativeSetupTiming.mark("nativeEngine_subtitle_style")
       engine.setSubtitleScale(subtitlesPreferences.subScale.get())
       engine.setSubtitlePosition(subtitlesPreferences.subPos.get())
       engine.setHorizontalFlip(viewModel.transformState.value.isMirrored)
       engine.setVerticalFlip(viewModel.transformState.value.isVerticalFlipped)
       nativeEngineAttached = true
-      startupPhaseTiming?.mark("nativeEngine_subtitle_scale_position_flip")
+      nativeSetupTiming.mark("nativeEngine_subtitle_scale_position_flip")
     }
     // Always re-apply current filter preferences on activation (e.g. after switching Native -> MPV -> Native).
     engine.setVideoFilterConfig(NativeVideoFilterConfig.fromPreferences(decoderPreferences))
-    startupPhaseTiming?.mark("nativeEngine_video_filter_config")
+    nativeSetupTiming.mark("nativeEngine_video_filter_config")
     nativeEngineConfigured = true
     nativeEngineBuilt.value = true
   }
