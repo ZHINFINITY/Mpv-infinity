@@ -859,6 +859,7 @@ object ScreenshotTemplate {
         .replace("%F", resolvedFilenameNoExt)
         .replace("%P", "$wHStr:$wMStr:$wSStr.$wTStr")
         .replace("%p", "$wHStr:$wMStr:$wSStr")
+        .replace("%{media-title}", resolvedMediaTitle ?: resolvedFilename)
 
     val sanitized =
       rendered

@@ -1265,10 +1265,13 @@ object PlayerPreferencesScreen : Screen {
                   app.infinity.mpvz.R.string.ui_use_placeholders_to_customize_the_screenshot_filename_n,
                 ) +
                   "• %f — Video title or filename\n" +
-                  "• %p — Playback position (seconds)\n" +
+                  "• %F — Video title or filename without extension\n" +
+                  "• %p — Playback position (HH:MM:SS)\n" +
+                  "• %P — Playback position (HH:MM:SS.mmm)\n" +
                   "• %Y, %m, %d — Year, Month, Day\n" +
-                  "• %H, %M, %S — Hour, Minute, Second\n" +
-                  "• %wH, %wM, %wS, %wT — Wall-clock time (hour, min, sec, ms)",
+                  "• %H, %M, %S — Wall-clock time (hour, minute, second)\n" +
+                  "• %wH, %wM, %wS, %wT — Playback position (hour, min, sec, ms)\n" +
+                  "• %{media-title} — Media title",
               style = MaterialTheme.typography.bodySmall,
               color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

@@ -59,4 +59,31 @@ class ScreenshotTemplateTest {
 
     assertEquals("Holiday.png", actual)
   }
+
+  @Test
+  fun mediaTitlePlaceholderExpandsAndFallsBackToResolvedFilename() {
+    val withTitle =
+      ScreenshotTemplate.buildFileName(
+        template = "%{media-title}",
+        extension = "jpg",
+        now = fixedNow,
+        filename = "343",
+        filenameNoExt = "343",
+        mediaTitle = "My Movie",
+        path = "fdclose://329",
+      )
+
+    assertEquals("My Movie.jpg", withTitle)
+
+    val withoutTitle =
+      ScreenshotTemplate.buildFileName(
+        template = "%{media-title}",
+        extension = "jpg",
+        now = fixedNow,
+        filename = "clip.mp4",
+        filenameNoExt = "clip",
+      )
+
+    assertEquals("clip.mp4.jpg", withoutTitle)
+  }
 }
