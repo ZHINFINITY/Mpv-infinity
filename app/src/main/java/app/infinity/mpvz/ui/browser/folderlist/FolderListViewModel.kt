@@ -691,8 +691,12 @@ class FolderListViewModel(
       val job =
         viewModelScope.launch(Dispatchers.IO) {
           try {
-            _isLoading.value = _allVideoFolders.value.isEmpty()
-            _scanStatus.value = "Reading music library..."
+            synchronized(publicationLock) {
+              if (generation == loadGeneration.get()) {
+                _isLoading.value = _allVideoFolders.value.isEmpty()
+                _scanStatus.value = "Reading music library..."
+              }
+            }
             val folders =
               MediaFileRepository.getAllAudioFolders(
                 context = getApplication(),
@@ -726,18 +730,28 @@ class FolderListViewModel(
       val job =
         viewModelScope.launch(Dispatchers.IO) {
           try {
-            val hasExistingData = _allVideoFolders.value.isNotEmpty()
-            if (!hasExistingData) {
-              _isLoading.value = true
-              _scanStatus.value = "Reading media library..."
-            }
+            val hasExistingData =
+              synchronized(publicationLock) {
+                val existing = _allVideoFolders.value.isNotEmpty()
+                if (generation == loadGeneration.get() && !existing) {
+                  _isLoading.value = true
+                  _scanStatus.value = "Reading media library..."
+                }
+                existing
+              }
 
             val previousFolders = _allVideoFolders.value.associateBy(::folderKey)
             val mediaStoreFolders =
               MediaFileRepository.getAllVideoFoldersFast(
                 context = getApplication(),
                 onProgress = { count ->
-                  if (!hasExistingData) _scanStatus.value = "Found $count folders"
+                  if (!hasExistingData) {
+                    synchronized(publicationLock) {
+                      if (generation == loadGeneration.get()) {
+                        _scanStatus.value = "Found $count folders"
+                      }
+                    }
+                  }
                 },
                 forceFileSystemCheck = effectiveForceFileSystemCheck,
                 includeAudioOverride = browserPreferences.includeAudioBrowser.get(),
