@@ -154,11 +154,34 @@ class RefreshStatusContractTest {
   @Test
   fun folderRefreshPreservesForcedDiscoveryAcrossReplacementLoads() {
     val viewModel = read("app/src/main/java/app/infinity/mpvz/ui/browser/folderlist/FolderListViewModel.kt")
+    val scanner = read("app/src/main/java/app/infinity/mpvz/utils/storage/FolderViewScanner.kt")
+    val repository = read("app/src/main/java/app/infinity/mpvz/repository/MediaFileRepository.kt")
+    val startBody =
+      viewModel
+        .substringAfter("private fun startFolderRefresh(")
+        .substringBefore("private fun loadVideoFoldersForRefresh(")
+    val helperBody =
+      viewModel
+        .substringAfter("private fun loadVideoFoldersForRefresh(")
+        .substringBefore("private suspend fun triggerMediaScanAndAwait(")
+    val completeBody =
+      viewModel
+        .substringAfter("private fun completeFolderPublicationWaiters(")
+        .substringBefore("private fun failFolderPublicationWaiters(")
+    val failBody =
+      viewModel
+        .substringAfter("private fun failFolderPublicationWaiters(")
+        .substringBefore("private fun notifyFolderSnapshotPublished(")
     val loadBody =
       viewModel
         .substringAfter("private fun loadVideoFoldersLocked(")
         .substringBefore("override fun onCleared()")
 
+    assertTrue(viewModel.contains("private var refreshHiddenVerificationPending = false"))
+    assertTrue(startBody.contains("refreshHiddenVerificationPending = false"))
+    assertTrue(helperBody.contains("refreshHiddenVerificationPending = true"))
+    assertTrue(completeBody.contains("refreshHiddenVerificationPending = false"))
+    assertTrue(failBody.contains("refreshHiddenVerificationPending = false"))
     assertTrue(viewModel.contains("val effectiveForceFileSystemCheck ="))
     assertTrue(
       viewModel.contains(
@@ -170,11 +193,19 @@ class RefreshStatusContractTest {
         0 until loadBody.indexOf("currentScanJob?.cancel()"),
     )
     assertTrue(loadBody.contains("forceFileSystemCheck = effectiveForceFileSystemCheck"))
+    assertTrue(viewModel.contains("val effectiveForceHiddenVerification ="))
+    assertTrue(viewModel.contains("forceHiddenVerification || refreshHiddenVerificationPending"))
     assertTrue(loadBody.contains("forceHiddenDiscovery: Boolean = false"))
+    assertTrue(loadBody.contains("forceHiddenVerification: Boolean = false"))
     assertTrue(loadBody.contains("if (forceHiddenDiscovery || indexedFolders.isEmpty())"))
     assertTrue(loadBody.contains("forceDiscovery = forceHiddenDiscovery"))
+    assertTrue(loadBody.contains("forceVerification = effectiveForceHiddenVerification"))
     assertFalse(viewModel.contains("forceDiscovery = effectiveForceFileSystemCheck"))
     assertTrue(viewModel.contains("forceHiddenDiscovery = true"))
+    assertTrue(viewModel.contains("forceHiddenVerification = true"))
+    assertTrue(scanner.contains("forceVerification: Boolean = false"))
+    assertTrue(scanner.contains("entry -> forceVerification || entry.lastScanned <= staleBefore"))
+    assertTrue(repository.contains("forceVerification = forceVerification"))
     assertTrue(viewModel.contains("loadVideoFolders(forceFileSystemCheck = false)"))
   }
 

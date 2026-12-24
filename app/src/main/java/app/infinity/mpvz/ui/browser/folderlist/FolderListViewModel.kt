@@ -114,6 +114,9 @@ class FolderListViewModel(
   // Keeps forced filesystem verification for the post-scan refresh load across replacement loads
   // even when no screen is awaiting it.
   private var refreshVerificationPending = false
+  // Keeps forced verification of known hidden folders across replacement loads without resetting
+  // the persisted discovery checkpoint again.
+  private var refreshHiddenVerificationPending = false
   // Completed by the first qualifying folder snapshot published at or after each waiter's minimum
   // generation, including by a replacement scan/load that superseded the awaiting refresh.
   private val folderPublicationWaiters = mutableListOf<FolderPublicationWaiter>()
@@ -450,6 +453,7 @@ class FolderListViewModel(
       refreshScanPending = true
       refreshScanConfirmed = false
       refreshVerificationPending = false
+      refreshHiddenVerificationPending = false
       if (publicationWaiter != null) {
         folderPublicationWaiters.add(
           FolderPublicationWaiter(loadGeneration.get() + 1, publicationWaiter),
@@ -511,15 +515,18 @@ class FolderListViewModel(
       refreshScanPending = false
       refreshScanConfirmed = scanConfirmed
       refreshVerificationPending = true
+      refreshHiddenVerificationPending = true
       if (publicationWaiter?.isCompleted == true) {
         refreshVerificationPending = false
+        refreshHiddenVerificationPending = false
         return null
       }
       // Only the refresh's own load restarts hidden-folder discovery; replacement loads inherit
-      // forced filesystem verification without discarding the persisted discovery checkpoint.
+      // verification of known hidden folders without discarding the persisted discovery checkpoint.
       return loadVideoFoldersLocked(
         forceFileSystemCheck = true,
         forceHiddenDiscovery = true,
+        forceHiddenVerification = true,
       )
     }
   }
@@ -653,6 +660,7 @@ class FolderListViewModel(
         if (refreshScanPending) return
         if (generation != loadGeneration.get()) return
         refreshVerificationPending = false
+        refreshHiddenVerificationPending = false
         val ready = folderPublicationWaiters.filter { it.minimumGeneration <= generation }
         if (ready.isEmpty()) return
         folderPublicationWaiters.removeAll(ready)
@@ -671,6 +679,7 @@ class FolderListViewModel(
         if (refreshScanPending) return
         if (generation != loadGeneration.get()) return
         refreshVerificationPending = false
+        refreshHiddenVerificationPending = false
         val eligible = folderPublicationWaiters.filter { it.minimumGeneration <= generation }
         if (eligible.isEmpty()) return
         folderPublicationWaiters.removeAll(eligible)
@@ -699,11 +708,13 @@ class FolderListViewModel(
   /**
    * Must be called while holding [publicationLock], which also serializes load generation
    * allocation, replacement of [currentScanJob], and inherited forced verification. Only
-   * [forceHiddenDiscovery] restarts hidden-folder discovery from an empty checkpoint.
+   * [forceHiddenDiscovery] restarts hidden-folder discovery from an empty checkpoint;
+   * [forceHiddenVerification] revisits known hidden entries regardless of their scan age.
    */
   private fun loadVideoFoldersLocked(
     forceFileSystemCheck: Boolean = false,
     forceHiddenDiscovery: Boolean = false,
+    forceHiddenVerification: Boolean = false,
     onPublished: (() -> Unit)? = null,
   ): Job {
     val generation = loadGeneration.incrementAndGet()
@@ -711,6 +722,8 @@ class FolderListViewModel(
     // replacement loads until a qualifying snapshot publishes or the load fails.
     val effectiveForceFileSystemCheck =
       forceFileSystemCheck || refreshVerificationPending || folderPublicationWaiters.isNotEmpty()
+    val effectiveForceHiddenVerification =
+      forceHiddenVerification || refreshHiddenVerificationPending
     currentScanJob?.cancel()
 
     return if (audioOnly) {
@@ -805,6 +818,7 @@ class FolderListViewModel(
                 .scanNoMediaFoldersIncrementally(
                   context = getApplication(),
                   forceDiscovery = forceHiddenDiscovery,
+                  forceVerification = effectiveForceHiddenVerification,
                 ).collect { batch ->
                   visibleFolders = mergeFolders(visibleFolders, batch)
                   if (!publishFoldersIfCurrent(generation, visibleFolders)) {
