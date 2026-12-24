@@ -766,7 +766,9 @@ fun BatchRenameScreen(
   val freshRequiredVideoKeys =
     checkedVideos.map { it.key }.toSet() + checkedSubtitles.mapNotNull { it.pairedVideoKey }.toSet()
   val freshBaselinesMissing =
-    !hasPendingRetry && session.hasMissingVideoBaselines(freshRequiredVideoKeys)
+    !hasPendingRetry &&
+      (session.hasMissingVideoBaselines(freshRequiredVideoKeys) ||
+        checkedSubtitles.any { row -> scan.subtitleFingerprintByKey[row.key] == null })
   val needsBaselineRefresh = hasPendingRetry && session.needsBaselineRefresh
   val unsupportedSidecarStorage =
     checkedSubtitles.any { row -> scan.sidecarMoveSupportedByDirectory[row.directory] == false }
@@ -865,7 +867,7 @@ fun BatchRenameScreen(
       initialReachedTargets = emptyMap()
     } else {
       if (validationError != null || renameCount == 0 || freshBaselinesMissing) return
-      if (unsupportedSidecarStorage) return
+      if (unsupportedSidecarStorage || session.undoIncomplete) return
       videosToRun = checkedVideos.toList()
       subtitlesToRun =
         checkedSubtitles.map { row ->
@@ -1152,6 +1154,7 @@ fun BatchRenameScreen(
                     !freshBaselinesMissing &&
                     !unsupportedSidecarStorage &&
                     !pendingSubtitleStorageBlocked &&
+                    !session.undoIncomplete &&
                     (hasPendingRetry || (validationError == null && renameCount > 0)),
                 modifier = Modifier.fillMaxWidth(),
               ) {

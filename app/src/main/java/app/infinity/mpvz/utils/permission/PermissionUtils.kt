@@ -487,7 +487,7 @@ object PermissionUtils {
             return@withContext Result.failure(FileAlreadyExistsException(newFile, null, "Target file already exists"))
           }
 
-          if (oldFile.exists() && oldFile.renameTo(newFile)) {
+          if (oldFile.exists() && moveFileNoReplace(oldFile, newFile).isSuccess) {
             // The file has been moved; post-move bookkeeping failures must not report the
             // rename itself as failed.
             try {
@@ -543,7 +543,7 @@ object PermissionUtils {
           if (!source.exists()) {
             return@withContext Result.failure(IllegalStateException("Source file does not exist"))
           }
-          val moved = moveSidecarNoReplace(source, destination)
+          val moved = moveFileNoReplace(source, destination)
           if (moved.isFailure) {
             return@withContext moved
           }
@@ -564,7 +564,7 @@ object PermissionUtils {
         }
       }
 
-    private fun moveSidecarNoReplace(source: File, destination: File): Result<Unit> {
+    private fun moveFileNoReplace(source: File, destination: File): Result<Unit> {
       // renameat2(RENAME_NOREPLACE) makes the whole transition atomic: no partial link state
       // and no pathname-based delete that could remove another writer's replacement.
       val error = StorageRenameNative.renameNoReplace(source.absolutePath, destination.absolutePath)
@@ -589,19 +589,37 @@ object PermissionUtils {
         if (directoryPath.isBlank()) return@withContext false
         val directory = File(directoryPath)
         if (!directory.isDirectory) return@withContext false
-        val token = System.nanoTime().toString()
+        val token = java.util.UUID.randomUUID().toString()
         val source = File(directory, ".mpvz-rename-probe-$token.src")
         val target = File(directory, ".mpvz-rename-probe-$token.dst")
+        var createdSource = false
+        var moved = false
         try {
           if (!source.createNewFile()) return@withContext false
-          StorageRenameNative.renameNoReplace(source.absolutePath, target.absolutePath) == 0
+          createdSource = true
+          source.writeText(token)
+          moved = StorageRenameNative.renameNoReplace(source.absolutePath, target.absolutePath) == 0
+          moved
         } catch (e: Exception) {
           false
         } finally {
-          runCatching { source.delete() }
-          runCatching { target.delete() }
+          // Delete only the entry this probe created, and only after its token still matches.
+          if (moved) {
+            deleteProbeFileIfOwned(target, token)
+          } else if (createdSource) {
+            deleteProbeFileIfOwned(source, token)
+          }
         }
       }
+
+    private fun deleteProbeFileIfOwned(file: File, token: String) {
+      runCatching {
+        if (!file.isFile) return@runCatching
+        val length = file.length()
+        if (length <= 0 || length > token.length.toLong() * 2L) return@runCatching
+        if (file.readText() == token) file.delete()
+      }
+    }
 
     suspend fun renameFolder(
       context: Context,
