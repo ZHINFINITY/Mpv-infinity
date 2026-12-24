@@ -30,6 +30,7 @@ import app.infinity.mpvz.utils.storage.StorageVolumeUtils
 import app.infinity.mpvz.utils.storage.TreeViewScanner
 import app.infinity.mpvz.utils.storage.VideoScanUtils
 import app.infinity.mpvz.utils.storage.mediaPathKey
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.withContext
@@ -354,17 +355,37 @@ object MediaFileRepository : KoinComponent {
     forceFileSystemCheck: Boolean = false,
     includeAudioOverride: Boolean? = null,
   ): List<Video> =
+    getVideosInFolderResult(
+      context = context,
+      bucketId = bucketId,
+      forceFileSystemCheck = forceFileSystemCheck,
+      includeAudioOverride = includeAudioOverride,
+    ).getOrDefault(emptyList())
+
+  /**
+   * Like [getVideosInFolder], but keeps listing failures separate from a verified empty folder.
+   */
+  suspend fun getVideosInFolderResult(
+    context: Context,
+    bucketId: String,
+    forceFileSystemCheck: Boolean = false,
+    includeAudioOverride: Boolean? = null,
+  ): Result<List<Video>> =
     withContext(Dispatchers.IO) {
       try {
-        VideoScanUtils.getVideosInFolder(
-          context,
-          bucketId,
-          currentScanOptions(includeAudioOverride),
-          forceFileSystemCheck,
+        Result.success(
+          VideoScanUtils.getVideosInFolder(
+            context,
+            bucketId,
+            currentScanOptions(includeAudioOverride),
+            forceFileSystemCheck,
+          ),
         )
+      } catch (e: CancellationException) {
+        throw e
       } catch (e: Exception) {
         Log.e(TAG, "Error getting videos for bucket $bucketId", e)
-        emptyList()
+        Result.failure(e)
       }
     }
 
