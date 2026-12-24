@@ -65,6 +65,22 @@ class RefreshStatusContractTest {
   }
 
   @Test
+  fun folderRefreshSignalsPublicationAfterHiddenFolderScan() {
+    val viewModel = read("app/src/main/java/app/infinity/mpvz/ui/browser/folderlist/FolderListViewModel.kt")
+    val hiddenScanBody =
+      viewModel
+        .substringAfter("private fun loadVideoFolders(")
+        .substringAfter("scanNoMediaFoldersIncrementally(")
+    val finalHiddenMerge =
+      hiddenScanBody.indexOf("mediaStoreFolders, MediaFileRepository.getIndexedNoMediaFolders()")
+    val published = hiddenScanBody.indexOf("notifyFolderSnapshotPublished(onPublished)")
+    val enrichment = hiddenScanBody.indexOf("MetadataRetrieval.enrichFoldersIfNeeded(")
+
+    assertTrue(finalHiddenMerge >= 0)
+    assertTrue(published in (finalHiddenMerge + 1) until enrichment)
+  }
+
+  @Test
   fun videoListPullRefreshAwaitsScanAndReloadWithoutFixedDelay() {
     val viewModel = read("app/src/main/java/app/infinity/mpvz/ui/browser/videolist/VideoListViewModel.kt")
     val screen = read("app/src/main/java/app/infinity/mpvz/ui/browser/videolist/VideoListScreen.kt")
