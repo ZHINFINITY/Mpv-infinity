@@ -1347,6 +1347,12 @@ class NativeMedia3Engine internal constructor(
     if (media3FlowSink == null && shouldInvokeMedia3) {
       runCatching { player.setVideoEffects(emptyList()) }
     }
+    if (requiresHdrPassthrough) {
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        attachedView?.setRenderEffect(null)
+      }
+      return
+    }
     applyViewColorFilterFallback(config)
   }
 
