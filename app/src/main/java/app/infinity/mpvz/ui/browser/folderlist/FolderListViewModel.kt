@@ -39,12 +39,12 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.merge
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicLong
-import java.util.concurrent.atomic.AtomicReference
 
 data class FolderWithNewCount(
   val folder: VideoFolder,
@@ -103,12 +103,12 @@ class FolderListViewModel(
   private var currentScanJob: Job? = null
   // The newest folder load owns loading-state cleanup; older cancelled loads must not clear it.
   private val loadGeneration = AtomicLong(0L)
-  // Serializes load setup and snapshot publication so an older load cannot install a job after a
-  // newer one or overwrite newer rows with a stale snapshot.
+  // Serializes refresh/load setup and snapshot publication so an older refresh cannot install a
+  // job after a newer one, overwrite a newer waiter, or write newer rows with a stale snapshot.
   private val publicationLock = Any()
-  // Completed by the first folder snapshot published at or after its minimum eligible generation,
-  // including by a replacement scan that superseded the load started by refreshAwait().
-  private val folderPublicationWaiter = AtomicReference<FolderPublicationWaiter?>(null)
+  // Completed by the first qualifying folder snapshot published at or after each waiter's minimum
+  // generation, including by a replacement scan/load that superseded the awaiting refresh.
+  private val folderPublicationWaiters = mutableListOf<FolderPublicationWaiter>()
   // The newest manual refresh wins. This prevents rapid gestures or repeated taps from starting
   // competing MediaStore/provider scans and emitting stale lists while Compose is animating.
   private var refreshJob: Job? = null
@@ -387,16 +387,36 @@ class FolderListViewModel(
   }
 
   override fun refresh() {
-    startFolderRefresh(awaitPublication = false)
+    startFolderRefresh()
   }
 
   /**
-   * Pull-to-refresh variant that suspends until the media scan finishes and the fresh folder
+   * Pull-to-refresh variant that suspends until the media scan finishes and a fresh folder
    * snapshot is published, so the refresh indicator tracks real completion instead of a fixed
-   * delay while the stale list is still on screen.
+   * delay while the stale list is still on screen. If a later refresh supersedes this one, the
+   * waiter carries forward to the qualifying successor snapshot instead of ending early. Returns
+   * false when no snapshot could be published; cancellation is propagated.
    */
-  suspend fun refreshAwait() {
-    startFolderRefresh(awaitPublication = true).join()
+  suspend fun refreshAwait(): Boolean {
+    val published = CompletableDeferred<Unit>()
+    startFolderRefresh(publicationWaiter = published)
+    return try {
+      published.await()
+      true
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      Log.w(TAG, "Folder refresh did not publish a fresh snapshot", e)
+      false
+    } finally {
+      abandonFolderPublicationWaiter(published)
+    }
+  }
+
+  private fun abandonFolderPublicationWaiter(deferred: CompletableDeferred<Unit>) {
+    synchronized(publicationLock) {
+      folderPublicationWaiters.removeAll { it.deferred === deferred }
+    }
   }
 
   /**
@@ -408,46 +428,73 @@ class FolderListViewModel(
     loadVideoFolders(forceFileSystemCheck = false)
   }
 
-  private fun startFolderRefresh(awaitPublication: Boolean): Job {
+  private fun startFolderRefresh(publicationWaiter: CompletableDeferred<Unit>? = null): Job {
     Log.d(TAG, "Hard refreshing folder list")
-
-    // Set loading state
-    refreshJob?.cancel()
-    val generation = ++refreshGeneration
-    _isLoading.value = true
 
     // Cache invalidation and the root MediaStore scan both cross into Android's content-provider
     // service. Keep the complete refresh behavior, but never run those calls on the Compose/UI
     // thread; a slow provider transaction can otherwise stall the renderer.
-    val job =
-      viewModelScope.launch(Dispatchers.IO) {
-        try {
-          // Clear all caches to force fresh data from filesystem
-          MediaFileRepository.clearCache()
-          FolderViewScanner.clearCache()
-
-          // Let MediaStore index external changes before reloading; querying first published the
-          // pre-scan counts and the scan callback never triggered a second load.
-          triggerMediaScanAndAwait()
-
-          // Force the direct hidden index first; MediaScanner cannot see .nomedia trees.
-          if (awaitPublication) {
-            val published = CompletableDeferred<Unit>()
-            loadVideoFolders(
-              forceFileSystemCheck = true,
-              publicationWaiter = published,
-            )
-            published.await()
-          } else {
-            loadVideoFolders(forceFileSystemCheck = true)
-          }
-        } catch (e: CancellationException) {
-          if (generation == refreshGeneration) _isLoading.value = false
-          throw e
-        }
+    return synchronized(publicationLock) {
+      refreshJob?.cancel()
+      loadGeneration.incrementAndGet()
+      currentScanJob?.cancel()
+      val generation = ++refreshGeneration
+      if (publicationWaiter != null) {
+        folderPublicationWaiters.add(
+          FolderPublicationWaiter(loadGeneration.get() + 1, publicationWaiter),
+        )
       }
-    refreshJob = job
-    return job
+      _isLoading.value = true
+
+      val job =
+        viewModelScope.launch(Dispatchers.IO) {
+          try {
+            // Clear all caches to force fresh data from filesystem
+            MediaFileRepository.clearCache()
+            FolderViewScanner.clearCache()
+
+            // Let MediaStore index external changes before reloading; querying first published the
+            // pre-scan counts and the scan callback never triggered a second load.
+            triggerMediaScanAndAwait()
+
+            // Force the direct hidden index first; MediaScanner cannot see .nomedia trees.
+            if (!isActive) return@launch
+            loadVideoFoldersForRefresh(generation, publicationWaiter)
+          } catch (e: CancellationException) {
+            synchronized(publicationLock) {
+              if (generation == refreshGeneration) _isLoading.value = false
+            }
+            throw e
+          } catch (e: Exception) {
+            Log.e(TAG, "Error refreshing folder list", e)
+            val pending =
+              synchronized(publicationLock) {
+                if (generation == refreshGeneration) {
+                  _isLoading.value = false
+                  val waiters = folderPublicationWaiters.toList()
+                  folderPublicationWaiters.clear()
+                  waiters
+                } else {
+                  null
+                }
+              }
+            pending?.forEach { it.deferred.completeExceptionally(e) }
+          }
+        }
+      refreshJob = job
+      job
+    }
+  }
+
+  private fun loadVideoFoldersForRefresh(
+    refreshGeneration: Long,
+    publicationWaiter: CompletableDeferred<Unit>?,
+  ): Job? {
+    synchronized(publicationLock) {
+      if (refreshGeneration != this.refreshGeneration) return null
+      if (publicationWaiter?.isCompleted == true) return null
+      return loadVideoFoldersLocked(forceFileSystemCheck = true)
+    }
   }
 
   private suspend fun triggerMediaScanAndAwait() {
@@ -570,13 +617,31 @@ class FolderListViewModel(
       }
     }
 
-  private fun completeFolderPublicationWaiter(generation: Long) {
-    val waiter = folderPublicationWaiter.get() ?: return
-    if (generation < waiter.minimumGeneration) return
-    if (generation != loadGeneration.get()) return
-    if (folderPublicationWaiter.compareAndSet(waiter, null)) {
-      waiter.deferred.complete(Unit)
-    }
+  private fun completeFolderPublicationWaiters(generation: Long) {
+    val completed =
+      synchronized(publicationLock) {
+        if (generation != loadGeneration.get()) return
+        val ready = folderPublicationWaiters.filter { it.minimumGeneration <= generation }
+        if (ready.isEmpty()) return
+        folderPublicationWaiters.removeAll(ready)
+        ready
+      }
+    completed.forEach { it.deferred.complete(Unit) }
+  }
+
+  private fun failFolderPublicationWaiters(
+    generation: Long,
+    error: Throwable,
+  ) {
+    val failed =
+      synchronized(publicationLock) {
+        if (generation != loadGeneration.get()) return
+        val eligible = folderPublicationWaiters.filter { it.minimumGeneration <= generation }
+        if (eligible.isEmpty()) return
+        folderPublicationWaiters.removeAll(eligible)
+        eligible
+      }
+    failed.forEach { it.deferred.completeExceptionally(error) }
   }
 
   private fun notifyFolderSnapshotPublished(
@@ -584,170 +649,197 @@ class FolderListViewModel(
     onPublished: (() -> Unit)?,
   ) {
     onPublished?.invoke()
-    completeFolderPublicationWaiter(generation)
+    completeFolderPublicationWaiters(generation)
   }
 
   /** Publishes MediaStore immediately, then merges indexed .nomedia folders in the background. */
   private fun loadVideoFolders(
     forceFileSystemCheck: Boolean = false,
     onPublished: (() -> Unit)? = null,
-    publicationWaiter: CompletableDeferred<Unit>? = null,
   ): Job =
     synchronized(publicationLock) {
-      val generation = loadGeneration.incrementAndGet()
-      if (publicationWaiter != null) {
-        folderPublicationWaiter.set(FolderPublicationWaiter(generation, publicationWaiter))
-      }
-      // Preserve forced hidden-folder discovery across replacement loads (such as softRefresh on
-      // resume) until the waiting refresh receives a qualifying published snapshot.
-      val effectiveForceFileSystemCheck =
-        forceFileSystemCheck || publicationWaiter != null || folderPublicationWaiter.get() != null
-      currentScanJob?.cancel()
-
-      if (audioOnly) {
-        val job =
-          viewModelScope.launch(Dispatchers.IO) {
-            try {
-              _isLoading.value = _allVideoFolders.value.isEmpty()
-              _scanStatus.value = "Reading music library..."
-              val folders =
-                MediaFileRepository.getAllAudioFolders(
-                  context = getApplication(),
-                  minimumAudioDurationSeconds = browserPreferences.minimumAudioDurationSeconds.get(),
-                )
-              if (!publishFoldersIfCurrent(generation, folders)) return@launch
-              notifyFolderSnapshotPublished(generation, onPublished)
-              _isLoading.value = false
-              _hasCompletedInitialLoad.value = true
-            } catch (e: CancellationException) {
-              throw e
-            } catch (e: Exception) {
-              Log.e(TAG, "Error loading audio folders", e)
-              _hasCompletedInitialLoad.value = true
-              completeFolderPublicationWaiter(generation)
-            } finally {
-              if (generation == loadGeneration.get()) {
-                _isLoading.value = false
-                _isEnriching.value = false
-                _scanStatus.value = null
-              }
-            }
-          }
-        currentScanJob = job
-        job
-      } else {
-        val job =
-          viewModelScope.launch(Dispatchers.IO) {
-            try {
-              val hasExistingData = _allVideoFolders.value.isNotEmpty()
-              if (!hasExistingData) {
-                _isLoading.value = true
-                _scanStatus.value = "Reading media library..."
-              }
-
-              val previousFolders = _allVideoFolders.value.associateBy(::folderKey)
-              val mediaStoreFolders =
-                MediaFileRepository.getAllVideoFoldersFast(
-                  context = getApplication(),
-                  onProgress = { count ->
-                    if (!hasExistingData) _scanStatus.value = "Found $count folders"
-                  },
-                  forceFileSystemCheck = effectiveForceFileSystemCheck,
-                  includeAudioOverride = browserPreferences.includeAudioBrowser.get(),
-                )
-              // This is the important latency boundary: never wait for a filesystem walk.
-              if (!publishFoldersIfCurrent(generation, mediaStoreFolders)) return@launch
-              _isLoading.value = false
-              _hasCompletedInitialLoad.value = true
-
-              val indexedFolders = MediaFileRepository.getIndexedNoMediaFolders()
-              var visibleFolders = mergeFolders(mediaStoreFolders, indexedFolders)
-              if (!publishFoldersIfCurrent(generation, visibleFolders)) return@launch
-              Log.d(TAG, "Published ${mediaStoreFolders.size} MediaStore and ${indexedFolders.size} indexed folders")
-
-              if (foldersPreferences.includeNoMediaFolders.get()) {
-                _scanStatus.value =
-                  if (effectiveForceFileSystemCheck || indexedFolders.isEmpty()) {
-                    "Discovering hidden folders..."
-                  } else {
-                    "Checking hidden folders..."
-                  }
-                MediaFileRepository
-                  .scanNoMediaFoldersIncrementally(
-                    context = getApplication(),
-                    forceDiscovery = effectiveForceFileSystemCheck,
-                  ).collect { batch ->
-                    visibleFolders = mergeFolders(visibleFolders, batch)
-                    if (!publishFoldersIfCurrent(generation, visibleFolders)) {
-                      throw CancellationException("Folder load superseded")
-                    }
-                    _scanStatus.value = "Found ${visibleFolders.size} folders"
-                  }
-
-                // Replace the old indexed snapshot after the scan, removing deleted/stale folders.
-                visibleFolders = mergeFolders(mediaStoreFolders, MediaFileRepository.getIndexedNoMediaFolders())
-                if (!publishFoldersIfCurrent(generation, visibleFolders)) return@launch
-              }
-              // Hidden-folder counts are part of the refreshed folder snapshot; signal completion after
-              // the scan replaces stale .nomedia counts, while metadata enrichment stays in background.
-              notifyFolderSnapshotPublished(generation, onPublished)
-
-              if (visibleFolders.isEmpty()) return@launch
-
-              var needsEnrichment = false
-              val foldersForEnrichment =
-                visibleFolders.map { folder ->
-                  val cached = previousFolders[folderKey(folder)]
-                  val cachedIsComplete = cached != null && (cached.videoCount == 0 || cached.totalDuration > 0)
-                  if (cached != null &&
-                    cached.videoCount == folder.videoCount &&
-                    cached.lastModified == folder.lastModified &&
-                    cachedIsComplete
-                  ) {
-                    cached
-                  } else {
-                    needsEnrichment = true
-                    folder
-                  }
-                }
-              if (!publishFoldersIfCurrent(generation, foldersForEnrichment)) return@launch
-
-              val needsDurationEnrichment = needsEnrichment && MetadataRetrieval.isFolderMetadataNeeded(browserPreferences)
-              if (!needsDurationEnrichment) return@launch
-
-              _isEnriching.value = true
-              _scanStatus.value = "Processing metadata..."
-              val enrichedFolders =
-                MetadataRetrieval.enrichFoldersIfNeeded(
-                  context = getApplication(),
-                  folders = foldersForEnrichment,
-                  browserPreferences = browserPreferences,
-                  metadataCache = metadataCache,
-                  onProgress = { processed, total ->
-                    _scanStatus.value = "Processing metadata $processed/$total"
-                  },
-                )
-
-              if (!publishFoldersIfCurrent(generation, enrichedFolders)) return@launch
-            } catch (e: kotlinx.coroutines.CancellationException) {
-              Log.d(TAG, "Scan cancelled (new scan started)")
-              throw e
-            } catch (e: Exception) {
-              Log.e(TAG, "Error loading video folders", e)
-              _hasCompletedInitialLoad.value = true
-              completeFolderPublicationWaiter(generation)
-            } finally {
-              if (generation == loadGeneration.get()) {
-                _isLoading.value = false
-                _isEnriching.value = false
-                _scanStatus.value = null
-              }
-            }
-          }
-        currentScanJob = job
-        job
-      }
+      loadVideoFoldersLocked(forceFileSystemCheck = forceFileSystemCheck, onPublished = onPublished)
     }
+
+  /**
+   * Must be called while holding [publicationLock], which also serializes load generation
+   * allocation, replacement of [currentScanJob], and inherited forced discovery.
+   */
+  private fun loadVideoFoldersLocked(
+    forceFileSystemCheck: Boolean = false,
+    onPublished: (() -> Unit)? = null,
+  ): Job {
+    val generation = loadGeneration.incrementAndGet()
+    // Preserve forced hidden-folder discovery across replacement loads (such as softRefresh on
+    // resume) until pending waiters receive a qualifying published snapshot.
+    val effectiveForceFileSystemCheck =
+      forceFileSystemCheck || folderPublicationWaiters.isNotEmpty()
+    currentScanJob?.cancel()
+
+    return if (audioOnly) {
+      val job =
+        viewModelScope.launch(Dispatchers.IO) {
+          try {
+            _isLoading.value = _allVideoFolders.value.isEmpty()
+            _scanStatus.value = "Reading music library..."
+            val folders =
+              MediaFileRepository.getAllAudioFolders(
+                context = getApplication(),
+                minimumAudioDurationSeconds = browserPreferences.minimumAudioDurationSeconds.get(),
+              )
+            if (!publishFoldersIfCurrent(generation, folders)) return@launch
+            notifyFolderSnapshotPublished(generation, onPublished)
+            synchronized(publicationLock) {
+              if (generation == loadGeneration.get()) _isLoading.value = false
+            }
+            _hasCompletedInitialLoad.value = true
+          } catch (e: CancellationException) {
+            throw e
+          } catch (e: Exception) {
+            Log.e(TAG, "Error loading audio folders", e)
+            _hasCompletedInitialLoad.value = true
+            failFolderPublicationWaiters(generation, e)
+          } finally {
+            synchronized(publicationLock) {
+              if (generation == loadGeneration.get()) {
+                _isLoading.value = false
+                _isEnriching.value = false
+                _scanStatus.value = null
+              }
+            }
+          }
+        }
+      currentScanJob = job
+      job
+    } else {
+      val job =
+        viewModelScope.launch(Dispatchers.IO) {
+          try {
+            val hasExistingData = _allVideoFolders.value.isNotEmpty()
+            if (!hasExistingData) {
+              _isLoading.value = true
+              _scanStatus.value = "Reading media library..."
+            }
+
+            val previousFolders = _allVideoFolders.value.associateBy(::folderKey)
+            val mediaStoreFolders =
+              MediaFileRepository.getAllVideoFoldersFast(
+                context = getApplication(),
+                onProgress = { count ->
+                  if (!hasExistingData) _scanStatus.value = "Found $count folders"
+                },
+                forceFileSystemCheck = effectiveForceFileSystemCheck,
+                includeAudioOverride = browserPreferences.includeAudioBrowser.get(),
+              )
+            // This is the important latency boundary: never wait for a filesystem walk.
+            if (!publishFoldersIfCurrent(generation, mediaStoreFolders)) return@launch
+            synchronized(publicationLock) {
+              if (generation == loadGeneration.get()) _isLoading.value = false
+            }
+            _hasCompletedInitialLoad.value = true
+
+            val indexedFolders = MediaFileRepository.getIndexedNoMediaFolders()
+            var visibleFolders = mergeFolders(mediaStoreFolders, indexedFolders)
+            if (!publishFoldersIfCurrent(generation, visibleFolders)) return@launch
+            Log.d(TAG, "Published ${mediaStoreFolders.size} MediaStore and ${indexedFolders.size} indexed folders")
+
+            if (foldersPreferences.includeNoMediaFolders.get()) {
+              _scanStatus.value =
+                if (effectiveForceFileSystemCheck || indexedFolders.isEmpty()) {
+                  "Discovering hidden folders..."
+                } else {
+                  "Checking hidden folders..."
+                }
+              MediaFileRepository
+                .scanNoMediaFoldersIncrementally(
+                  context = getApplication(),
+                  forceDiscovery = effectiveForceFileSystemCheck,
+                ).collect { batch ->
+                  visibleFolders = mergeFolders(visibleFolders, batch)
+                  if (!publishFoldersIfCurrent(generation, visibleFolders)) {
+                    throw CancellationException("Folder load superseded")
+                  }
+                  _scanStatus.value = "Found ${visibleFolders.size} folders"
+                }
+
+              // Replace the old indexed snapshot after the scan, removing deleted/stale folders.
+              visibleFolders = mergeFolders(mediaStoreFolders, MediaFileRepository.getIndexedNoMediaFolders())
+              if (!publishFoldersIfCurrent(generation, visibleFolders)) return@launch
+            }
+            // Hidden-folder counts are part of the refreshed folder snapshot; signal completion after
+            // the scan replaces stale .nomedia counts, while metadata enrichment stays in background.
+            notifyFolderSnapshotPublished(generation, onPublished)
+
+            if (visibleFolders.isEmpty()) return@launch
+
+            var needsEnrichment = false
+            val foldersForEnrichment =
+              visibleFolders.map { folder ->
+                val cached = previousFolders[folderKey(folder)]
+                val cachedIsComplete = cached != null && (cached.videoCount == 0 || cached.totalDuration > 0)
+                if (cached != null &&
+                  cached.videoCount == folder.videoCount &&
+                  cached.lastModified == folder.lastModified &&
+                  cachedIsComplete
+                ) {
+                  cached
+                } else {
+                  needsEnrichment = true
+                  folder
+                }
+              }
+            if (!publishFoldersIfCurrent(generation, foldersForEnrichment)) return@launch
+
+            val needsDurationEnrichment =
+              needsEnrichment && MetadataRetrieval.isFolderMetadataNeeded(browserPreferences)
+            if (!needsDurationEnrichment) return@launch
+
+            _isEnriching.value = true
+            _scanStatus.value = "Processing metadata..."
+            val enrichedFolders =
+              MetadataRetrieval.enrichFoldersIfNeeded(
+                context = getApplication(),
+                folders = foldersForEnrichment,
+                browserPreferences = browserPreferences,
+                metadataCache = metadataCache,
+                onProgress = { processed, total ->
+                  _scanStatus.value = "Processing metadata $processed/$total"
+                },
+              )
+
+            if (!publishFoldersIfCurrent(generation, enrichedFolders)) return@launch
+          } catch (e: kotlinx.coroutines.CancellationException) {
+            Log.d(TAG, "Scan cancelled (new scan started)")
+            throw e
+          } catch (e: Exception) {
+            Log.e(TAG, "Error loading video folders", e)
+            _hasCompletedInitialLoad.value = true
+            failFolderPublicationWaiters(generation, e)
+          } finally {
+            synchronized(publicationLock) {
+              if (generation == loadGeneration.get()) {
+                _isLoading.value = false
+                _isEnriching.value = false
+                _scanStatus.value = null
+              }
+            }
+          }
+        }
+      currentScanJob = job
+      job
+    }
+  }
+
+  override fun onCleared() {
+    val pending =
+      synchronized(publicationLock) {
+        val waiters = folderPublicationWaiters.toList()
+        folderPublicationWaiters.clear()
+        waiters
+      }
+    pending.forEach { it.deferred.cancel() }
+    super.onCleared()
+  }
 
   private fun folderKey(folder: VideoFolder): String =
     folder.path

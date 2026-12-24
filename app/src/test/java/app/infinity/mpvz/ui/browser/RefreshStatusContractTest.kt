@@ -25,59 +25,98 @@ class RefreshStatusContractTest {
   fun folderListPullRefreshAwaitsScanAndPublication() {
     val viewModel = read("app/src/main/java/app/infinity/mpvz/ui/browser/folderlist/FolderListViewModel.kt")
     val screen = read("app/src/main/java/app/infinity/mpvz/ui/browser/folderlist/FolderListScreen.kt")
+    val refreshAwaitBody =
+      viewModel
+        .substringAfter("suspend fun refreshAwait()")
+        .substringBefore("private fun abandonFolderPublicationWaiter(")
     val refreshBody =
       viewModel
         .substringAfter("private fun startFolderRefresh(")
-        .substringBefore("private suspend fun triggerMediaScanAndAwait(")
+        .substringBefore("private fun loadVideoFoldersForRefresh(")
 
     assertTrue(viewModel.contains("suspend fun refreshAwait()"))
-    assertTrue(viewModel.contains("startFolderRefresh(awaitPublication = true).join()"))
+    assertTrue(refreshAwaitBody.contains("startFolderRefresh(publicationWaiter = published)"))
+    assertTrue(
+      refreshAwaitBody.indexOf("startFolderRefresh(publicationWaiter = published)") in
+        0 until refreshAwaitBody.indexOf("published.await()"),
+    )
+    assertFalse(refreshAwaitBody.contains(".join()"))
     assertTrue(viewModel.contains("fun softRefresh()"))
     assertTrue(viewModel.contains("onPublished?.invoke()"))
     assertTrue(
       refreshBody.indexOf("triggerMediaScanAndAwait()") in
-        0 until refreshBody.indexOf("loadVideoFolders(forceFileSystemCheck = true)"),
+        0 until refreshBody.indexOf("loadVideoFoldersForRefresh(generation, publicationWaiter)"),
     )
-    assertTrue(refreshBody.contains("published.await()"))
+    assertTrue(refreshBody.contains("if (!isActive) return@launch"))
     assertTrue(screen.contains("onRefresh = { viewModel.refreshAwait() }"))
     assertTrue(screen.contains("viewModel.recalculateNewVideoCounts()\n            viewModel.softRefresh()"))
   }
 
   @Test
-  fun folderRefreshWaitsForNextPublicationWhenAwaitedLoadIsSuperseded() {
+  fun folderRefreshCarriesWaiterAcrossSupersedingRefreshes() {
     val viewModel = read("app/src/main/java/app/infinity/mpvz/ui/browser/folderlist/FolderListViewModel.kt")
-    val refreshBody =
+    val refreshAwaitBody =
+      viewModel
+        .substringAfter("suspend fun refreshAwait()")
+        .substringBefore("private fun abandonFolderPublicationWaiter(")
+    val startBody =
       viewModel
         .substringAfter("private fun startFolderRefresh(")
-        .substringBefore("private suspend fun triggerMediaScanAndAwait(")
-    val waiterBody =
+        .substringBefore("private fun loadVideoFoldersForRefresh(")
+    val helperBody =
       viewModel
-        .substringAfter("private fun completeFolderPublicationWaiter(")
+        .substringAfter("private fun loadVideoFoldersForRefresh(")
+        .substringBefore("private suspend fun triggerMediaScanAndAwait(")
+    val completeBody =
+      viewModel
+        .substringAfter("private fun completeFolderPublicationWaiters(")
+        .substringBefore("private fun failFolderPublicationWaiters(")
+    val failBody =
+      viewModel
+        .substringAfter("private fun failFolderPublicationWaiters(")
         .substringBefore("private fun notifyFolderSnapshotPublished(")
+    val clearedBody =
+      viewModel
+        .substringAfter("override fun onCleared()")
+        .substringBefore("private fun folderKey(")
 
     assertTrue(viewModel.contains("private data class FolderPublicationWaiter("))
     assertTrue(viewModel.contains("val minimumGeneration: Long"))
     assertTrue(viewModel.contains("private val loadGeneration = AtomicLong(0L)"))
     assertTrue(
-      viewModel.contains(
-        "private val folderPublicationWaiter = AtomicReference<FolderPublicationWaiter?>(null)",
-      ),
+      viewModel.contains("private val folderPublicationWaiters = mutableListOf<FolderPublicationWaiter>()"),
+    )
+    assertTrue(viewModel.contains("FolderPublicationWaiter(loadGeneration.get() + 1, publicationWaiter)"))
+    assertTrue(viewModel.contains("suspend fun refreshAwait(): Boolean"))
+    assertTrue(refreshAwaitBody.indexOf("published.await()") in 0 until refreshAwaitBody.indexOf("finally"))
+    assertTrue(refreshAwaitBody.contains("} catch (e: CancellationException) {"))
+    assertTrue(refreshAwaitBody.contains("Folder refresh did not publish a fresh snapshot"))
+    assertTrue(refreshAwaitBody.contains("      true"))
+    assertTrue(refreshAwaitBody.contains("      false"))
+    assertTrue(refreshAwaitBody.contains("abandonFolderPublicationWaiter(published)"))
+    assertTrue(startBody.contains("return synchronized(publicationLock) {"))
+    assertTrue(
+      startBody.indexOf("refreshJob?.cancel()") in
+        0 until startBody.indexOf("val generation = ++refreshGeneration"),
     )
     assertTrue(
-      viewModel.contains(
-        "folderPublicationWaiter.set(FolderPublicationWaiter(generation, publicationWaiter))",
-      ),
+      startBody.indexOf("loadGeneration.incrementAndGet()") in
+        0 until startBody.indexOf("val generation = ++refreshGeneration"),
     )
-    assertTrue(waiterBody.contains("if (generation < waiter.minimumGeneration) return"))
-    assertTrue(waiterBody.contains("folderPublicationWaiter.compareAndSet(waiter, null)"))
-    assertFalse(refreshBody.contains("loadJob.invokeOnCompletion { published.complete(Unit) }"))
     assertTrue(
-      refreshBody.indexOf("publicationWaiter = published") in
-        0 until refreshBody.indexOf("published.await()"),
+      startBody.indexOf("currentScanJob?.cancel()") in
+        0 until startBody.indexOf("val generation = ++refreshGeneration"),
     )
-    assertTrue(refreshBody.contains("published.await()"))
-    assertTrue(viewModel.contains("notifyFolderSnapshotPublished(generation, onPublished)"))
-    assertTrue(viewModel.contains("completeFolderPublicationWaiter(generation)"))
+    assertTrue(startBody.contains("folderPublicationWaiters.add("))
+    assertTrue(helperBody.contains("if (refreshGeneration != this.refreshGeneration) return null"))
+    assertTrue(helperBody.contains("if (publicationWaiter?.isCompleted == true) return null"))
+    assertTrue(completeBody.contains("if (generation != loadGeneration.get()) return"))
+    assertTrue(completeBody.contains("it.minimumGeneration <= generation"))
+    assertTrue(completeBody.contains("it.deferred.complete(Unit)"))
+    assertTrue(failBody.contains("it.deferred.completeExceptionally(error)"))
+    assertTrue(clearedBody.contains("folderPublicationWaiters.clear()"))
+    assertTrue(clearedBody.contains("pending.forEach { it.deferred.cancel() }"))
+    assertFalse(viewModel.contains("folderPublicationWaiter.set("))
   }
 
   @Test
@@ -85,13 +124,13 @@ class RefreshStatusContractTest {
     val viewModel = read("app/src/main/java/app/infinity/mpvz/ui/browser/folderlist/FolderListViewModel.kt")
     val loadBody =
       viewModel
-        .substringAfter("private fun loadVideoFolders(")
-        .substringBefore("private fun folderKey(")
+        .substringAfter("private fun loadVideoFoldersLocked(")
+        .substringBefore("override fun onCleared()")
 
     assertTrue(viewModel.contains("val effectiveForceFileSystemCheck ="))
     assertTrue(
       viewModel.contains(
-        "forceFileSystemCheck || publicationWaiter != null || folderPublicationWaiter.get() != null",
+        "forceFileSystemCheck || folderPublicationWaiters.isNotEmpty()",
       ),
     )
     assertTrue(
@@ -109,7 +148,7 @@ class RefreshStatusContractTest {
     val viewModel = read("app/src/main/java/app/infinity/mpvz/ui/browser/folderlist/FolderListViewModel.kt")
     val guardedCleanup =
       Regex(
-        """finally \{\s*if \(generation == loadGeneration\.get\(\)\) \{\s*_isLoading\.value = false\s*_isEnriching\.value = false\s*_scanStatus\.value = null\s*}""",
+        """finally \{\s*synchronized\(publicationLock\) \{\s*if \(generation == loadGeneration\.get\(\)\) \{\s*_isLoading\.value = false\s*_isEnriching\.value = false\s*_scanStatus\.value = null\s*}\s*}\s*}""",
       )
 
     assertEquals(2, guardedCleanup.findAll(viewModel).count())
@@ -121,15 +160,20 @@ class RefreshStatusContractTest {
     val viewModel = read("app/src/main/java/app/infinity/mpvz/ui/browser/folderlist/FolderListViewModel.kt")
     val loadBody =
       viewModel
-        .substringAfter("private fun loadVideoFolders(")
-        .substringBefore("private fun folderKey(")
+        .substringAfter("private fun loadVideoFoldersLocked(")
+        .substringBefore("override fun onCleared()")
     val publishBody =
       viewModel
         .substringAfter("private fun publishFoldersIfCurrent(")
-        .substringBefore("private fun completeFolderPublicationWaiter(")
+        .substringBefore("private fun completeFolderPublicationWaiters(")
 
     assertTrue(viewModel.contains("private val publicationLock = Any()"))
-    assertTrue(Regex("""\): Job =\s+synchronized\(publicationLock\) \{""").containsMatchIn(loadBody))
+    assertTrue(
+      Regex(
+        """private fun loadVideoFolders\(\s*forceFileSystemCheck: Boolean = false,\s*onPublished: \(\(\) -> Unit\)\? = null,\s*\): Job =\s*synchronized\(publicationLock\) \{""",
+      ).containsMatchIn(viewModel),
+    )
+    assertTrue(viewModel.contains("private fun loadVideoFoldersLocked("))
     assertTrue(
       loadBody.indexOf("val generation = loadGeneration.incrementAndGet()") in
         0 until loadBody.indexOf("currentScanJob?.cancel()"),
@@ -149,7 +193,7 @@ class RefreshStatusContractTest {
     val viewModel = read("app/src/main/java/app/infinity/mpvz/ui/browser/folderlist/FolderListViewModel.kt")
     val hiddenScanBody =
       viewModel
-        .substringAfter("private fun loadVideoFolders(")
+        .substringAfter("private fun loadVideoFoldersLocked(")
         .substringAfter("scanNoMediaFoldersIncrementally(")
     val finalHiddenMerge =
       hiddenScanBody.indexOf("mediaStoreFolders, MediaFileRepository.getIndexedNoMediaFolders()")
@@ -164,25 +208,28 @@ class RefreshStatusContractTest {
   fun videoListPullRefreshAwaitsScanAndReloadWithoutFixedDelay() {
     val viewModel = read("app/src/main/java/app/infinity/mpvz/ui/browser/videolist/VideoListViewModel.kt")
     val screen = read("app/src/main/java/app/infinity/mpvz/ui/browser/videolist/VideoListScreen.kt")
+    val refreshAwaitBody =
+      viewModel
+        .substringAfter("suspend fun refreshAwait()")
+        .substringBefore("private fun abandonVideoPublicationWaiter(")
     val refreshBody =
       viewModel
         .substringAfter("private fun startRefresh(")
-        .substringBefore("private fun loadVideos(")
+        .substringBefore("private fun loadVideosForRefresh(")
 
     assertTrue(viewModel.contains("suspend fun refreshAwait()"))
-    assertTrue(viewModel.contains("startRefresh(awaitCompletion = true).join()"))
+    assertTrue(refreshAwaitBody.contains("startRefresh(publicationWaiter = published)"))
+    assertTrue(
+      refreshAwaitBody.indexOf("startRefresh(publicationWaiter = published)") in
+        0 until refreshAwaitBody.indexOf("published.await()"),
+    )
+    assertFalse(refreshAwaitBody.contains(".join()"))
     assertTrue(viewModel.contains("MediaScanUtils.scanPathsAndAwait("))
     assertTrue(
       refreshBody.indexOf("scanBucketMediaAndAwait()") in
-        0 until refreshBody.indexOf("loadVideos(forceFileSystemCheck = true, rescanIfEmpty = false)"),
+        0 until refreshBody.indexOf("loadVideosForRefresh(generation, publicationWaiter)"),
     )
-    assertTrue(refreshBody.contains("publicationWaiter = published"))
-    assertTrue(
-      refreshBody.indexOf("publicationWaiter = published") in
-        0 until refreshBody.indexOf("published.await()"),
-    )
-    assertTrue(refreshBody.contains("published.await()"))
-    assertFalse(refreshBody.contains("load.join()"))
+    assertTrue(refreshBody.contains("if (!isActive) return@launch"))
     assertFalse(viewModel.contains("delay(1000)"))
     assertTrue(screen.contains("onRefresh = { viewModel.refreshAwait() }"))
   }
@@ -190,46 +237,70 @@ class RefreshStatusContractTest {
   @Test
   fun videoRefreshWaitsForReplacementPublicationAndKeepsForcedVerification() {
     val viewModel = read("app/src/main/java/app/infinity/mpvz/ui/browser/videolist/VideoListViewModel.kt")
-    val refreshBody =
+    val startBody =
       viewModel
         .substringAfter("private fun startRefresh(")
+        .substringBefore("private fun loadVideosForRefresh(")
+    val helperBody =
+      viewModel
+        .substringAfter("private fun loadVideosForRefresh(")
         .substringBefore("private fun loadVideos(")
     val loadBody =
       viewModel
-        .substringAfter("private fun loadVideos(")
-        .substringBefore("fun setVideosWereDeletedOrMoved(")
-    val waiterBody =
+        .substringAfter("private fun loadVideosLocked(")
+        .substringBefore("override fun onCleared()")
+    val completeBody =
       viewModel
-        .substringAfter("private fun completeVideoPublicationWaiter(")
+        .substringAfter("private fun completeVideoPublicationWaiters(")
+        .substringBefore("private fun failVideoPublicationWaiters(")
+    val failBody =
+      viewModel
+        .substringAfter("private fun failVideoPublicationWaiters(")
+        .substringBefore("private fun startRefresh(")
+    val refreshAwaitBody =
+      viewModel
+        .substringAfter("suspend fun refreshAwait()")
         .substringBefore("private fun abandonVideoPublicationWaiter(")
+    val clearedBody =
+      viewModel
+        .substringAfter("override fun onCleared()")
+        .substringBefore("/**\n   * Set flag indicating videos were deleted or moved")
 
     assertTrue(viewModel.contains("private data class VideoPublicationWaiter("))
     assertTrue(viewModel.contains("val minimumGeneration: Long"))
     assertTrue(
-      viewModel.contains(
-        "private val videoPublicationWaiter = AtomicReference<VideoPublicationWaiter?>(null)",
-      ),
+      viewModel.contains("private val videoPublicationWaiters = mutableListOf<VideoPublicationWaiter>()"),
     )
-    assertTrue(viewModel.contains("videoPublicationWaiter.set(VideoPublicationWaiter(generation, publicationWaiter))"))
-    assertTrue(waiterBody.contains("if (generation < waiter.minimumGeneration) return"))
-    assertTrue(waiterBody.contains("if (generation != loadGeneration.get()) return"))
-    assertTrue(waiterBody.contains("videoPublicationWaiter.compareAndSet(waiter, null)"))
-    assertTrue(refreshBody.contains("publicationWaiter = published"))
+    assertTrue(viewModel.contains("VideoPublicationWaiter(loadGeneration.get() + 1, publicationWaiter)"))
+    assertTrue(viewModel.contains("suspend fun refreshAwait(): Boolean"))
+    assertTrue(refreshAwaitBody.indexOf("published.await()") in 0 until refreshAwaitBody.indexOf("finally"))
+    assertTrue(refreshAwaitBody.contains("} catch (e: CancellationException) {"))
+    assertTrue(refreshAwaitBody.contains("Video refresh did not publish a fresh snapshot"))
+    assertTrue(refreshAwaitBody.contains("      true"))
+    assertTrue(refreshAwaitBody.contains("      false"))
+    assertTrue(startBody.contains("return synchronized(publishLock) {"))
     assertTrue(
-      refreshBody.indexOf("loadVideos(") in
-        0 until refreshBody.indexOf("published.await()"),
+      startBody.indexOf("refreshJob?.cancel()") in
+        0 until startBody.indexOf("val generation = ++refreshGeneration"),
     )
-    assertTrue(refreshBody.contains("abandonVideoPublicationWaiter(published)"))
-    assertFalse(refreshBody.contains("load.join()"))
-    assertTrue(Regex("""\): Job =\s+synchronized\(publishLock\) \{""").containsMatchIn(loadBody))
-    assertTrue(loadBody.contains("val effectiveForceFileSystemCheck ="))
     assertTrue(
-      viewModel.contains(
-        "forceFileSystemCheck || publicationWaiter != null || videoPublicationWaiter.get() != null",
-      ),
+      startBody.indexOf("loadGeneration.incrementAndGet()") in
+        0 until startBody.indexOf("val generation = ++refreshGeneration"),
     )
+    assertTrue(startBody.contains("videoPublicationWaiters.add("))
+    assertTrue(helperBody.contains("if (refreshGeneration != this.refreshGeneration) return null"))
+    assertTrue(helperBody.contains("if (publicationWaiter?.isCompleted == true) return null"))
+    assertTrue(completeBody.contains("if (generation != loadGeneration.get()) return"))
+    assertTrue(completeBody.contains("it.minimumGeneration <= generation"))
+    assertTrue(completeBody.contains("it.deferred.complete(Unit)"))
+    assertTrue(failBody.contains("it.deferred.completeExceptionally(error)"))
+    assertTrue(clearedBody.contains("videoPublicationWaiters.clear()"))
+    assertTrue(clearedBody.contains("pending.forEach { it.deferred.cancel() }"))
+    assertTrue(viewModel.contains("forceFileSystemCheck || videoPublicationWaiters.isNotEmpty()"))
     assertTrue(loadBody.contains("forceFileSystemCheck = effectiveForceFileSystemCheck"))
-    assertEquals(2, Regex("""completeVideoPublicationWaiter\(generation\)""").findAll(loadBody).count())
+    assertTrue(loadBody.contains("failVideoPublicationWaiters(generation, e)"))
+    assertFalse(viewModel.contains("videoPublicationWaiter.set("))
+    assertFalse(viewModel.contains("startRefresh(awaitCompletion"))
   }
 
   @Test
@@ -294,7 +365,7 @@ class RefreshStatusContractTest {
 
     assertTrue(libraryCollector.contains("loadVideos(rescanIfEmpty = false)"))
     assertTrue(viewModel.contains("if (videoList.isEmpty() && rescanIfEmpty)"))
-    assertTrue(viewModel.contains("loadVideos(forceFileSystemCheck = true, rescanIfEmpty = false)"))
+    assertTrue(viewModel.contains("loadVideosLocked(forceFileSystemCheck = true, rescanIfEmpty = false)"))
   }
 
   @Test
@@ -323,6 +394,8 @@ class RefreshStatusContractTest {
   fun mediaScanCallbackHandsOffBetweenWaiterAndObservers() {
     val scanUtils = read("app/src/main/java/app/infinity/mpvz/utils/media/MediaScanUtils.kt")
 
+    assertTrue(scanUtils.contains("import kotlinx.coroutines.InternalCoroutinesApi"))
+    assertTrue(scanUtils.contains("@OptIn(InternalCoroutinesApi::class)"))
     assertTrue(scanUtils.contains("private fun abandonScan(state: AtomicInteger)"))
     assertTrue(scanUtils.contains("scanState.compareAndSet(SCAN_WAITING, SCAN_RESUMED)"))
     assertTrue(scanUtils.contains("continuation.tryResume(Unit)"))
