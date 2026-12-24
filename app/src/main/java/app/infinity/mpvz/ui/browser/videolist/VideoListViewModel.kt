@@ -298,7 +298,7 @@ class VideoListViewModel(
 
   private data class VideoPublicationWaiter(
     val minimumGeneration: Long,
-    val deferred: CompletableDeferred<Unit>,
+    val deferred: CompletableDeferred<Boolean>,
   )
 
   private val tag = "VideoListViewModel"
@@ -312,6 +312,8 @@ class VideoListViewModel(
   // A manual refresh can settle its waiters only after its MediaStore scan returns; pre-scan
   // loads from library events may update rows but must leave waiters for the post-scan reload.
   private var refreshScanPending = false
+  // Whether the newest manual refresh scan completed before its post-scan snapshot publishes.
+  private var refreshScanConfirmed = false
   // Completed by the first qualifying video snapshot published at or after each waiter's minimum
   // generation, including by a replacement load that superseded an awaiting refresh.
   private val videoPublicationWaiters = mutableListOf<VideoPublicationWaiter>()
@@ -376,14 +378,14 @@ class VideoListViewModel(
    * snapshot is published, so the indicator does not disappear while stale rows are still on
    * screen. If a later refresh or load supersedes this one, the waiter carries forward to the
    * qualifying successor publication instead of ending early when the scan job is cancelled.
-   * Returns false when no snapshot could be published; cancellation is propagated.
+   * Returns whether the scan completed before publishing; false on timeout/error or when no
+   * snapshot could be published. Cancellation is propagated.
    */
   suspend fun refreshAwait(): Boolean {
-    val published = CompletableDeferred<Unit>()
+    val published = CompletableDeferred<Boolean>()
     startRefresh(publicationWaiter = published)
     return try {
       published.await()
-      true
     } catch (e: CancellationException) {
       throw e
     } catch (e: Exception) {
@@ -394,13 +396,14 @@ class VideoListViewModel(
     }
   }
 
-  private fun abandonVideoPublicationWaiter(deferred: CompletableDeferred<Unit>) {
+  private fun abandonVideoPublicationWaiter(deferred: CompletableDeferred<Boolean>) {
     synchronized(publishLock) {
       videoPublicationWaiters.removeAll { it.deferred === deferred }
     }
   }
 
   private fun completeVideoPublicationWaiters(generation: Long) {
+    var scanConfirmed = false
     val completed =
       synchronized(publishLock) {
         if (refreshScanPending) return
@@ -408,9 +411,10 @@ class VideoListViewModel(
         val ready = videoPublicationWaiters.filter { it.minimumGeneration <= generation }
         if (ready.isEmpty()) return
         videoPublicationWaiters.removeAll(ready)
+        scanConfirmed = refreshScanConfirmed
         ready
       }
-    completed.forEach { it.deferred.complete(Unit) }
+    completed.forEach { it.deferred.complete(scanConfirmed) }
   }
 
   private fun failVideoPublicationWaiters(
@@ -429,7 +433,7 @@ class VideoListViewModel(
     failed.forEach { it.deferred.completeExceptionally(error) }
   }
 
-  private fun startRefresh(publicationWaiter: CompletableDeferred<Unit>? = null): Job {
+  private fun startRefresh(publicationWaiter: CompletableDeferred<Boolean>? = null): Job {
     Log.d(tag, "Hard refreshing video list for bucket: $bucketId")
 
     return synchronized(publishLock) {
@@ -438,6 +442,7 @@ class VideoListViewModel(
       loadJob?.cancel()
       val generation = ++refreshGeneration
       refreshScanPending = true
+      refreshScanConfirmed = false
       if (publicationWaiter != null) {
         videoPublicationWaiters.add(
           VideoPublicationWaiter(loadGeneration.get() + 1, publicationWaiter),
@@ -454,10 +459,10 @@ class VideoListViewModel(
 
             // Wait for MediaStore to index changes before loading; querying first published the
             // pre-scan snapshot and left deleted or added files stale until another event.
-            scanBucketMediaAndAwait()
+            val scanConfirmed = scanBucketMediaAndAwait()
 
             if (!isActive) return@launch
-            loadVideosForRefresh(generation, publicationWaiter)
+            loadVideosForRefresh(generation, publicationWaiter, scanConfirmed)
           } catch (e: CancellationException) {
             synchronized(publishLock) {
               if (generation == refreshGeneration) {
@@ -490,11 +495,13 @@ class VideoListViewModel(
 
   private fun loadVideosForRefresh(
     refreshGeneration: Long,
-    publicationWaiter: CompletableDeferred<Unit>?,
+    publicationWaiter: CompletableDeferred<Boolean>?,
+    scanConfirmed: Boolean,
   ): Job? {
     synchronized(publishLock) {
       if (refreshGeneration != this.refreshGeneration) return null
       refreshScanPending = false
+      refreshScanConfirmed = scanConfirmed
       if (publicationWaiter?.isCompleted == true) return null
       return loadVideosLocked(forceFileSystemCheck = true, rescanIfEmpty = false)
     }

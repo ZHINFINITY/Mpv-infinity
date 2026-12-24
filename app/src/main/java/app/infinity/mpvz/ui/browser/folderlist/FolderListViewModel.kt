@@ -96,7 +96,7 @@ class FolderListViewModel(
 
   private data class FolderPublicationWaiter(
     val minimumGeneration: Long,
-    val deferred: CompletableDeferred<Unit>,
+    val deferred: CompletableDeferred<Boolean>,
   )
 
   // Track the current scan job to prevent concurrent scans
@@ -109,6 +109,8 @@ class FolderListViewModel(
   // A manual refresh settles waiters only after its MediaStore scan returns. Pre-scan loads from
   // softRefresh or library events still publish rows but leave waiters for the post-scan snapshot.
   private var refreshScanPending = false
+  // Whether the newest manual refresh scan completed before its post-scan snapshot publishes.
+  private var refreshScanConfirmed = false
   // Completed by the first qualifying folder snapshot published at or after each waiter's minimum
   // generation, including by a replacement scan/load that superseded the awaiting refresh.
   private val folderPublicationWaiters = mutableListOf<FolderPublicationWaiter>()
@@ -398,14 +400,14 @@ class FolderListViewModel(
    * snapshot is published, so the refresh indicator tracks real completion instead of a fixed
    * delay while the stale list is still on screen. If a later refresh supersedes this one, the
    * waiter carries forward to the qualifying successor snapshot instead of ending early. Returns
-   * false when no snapshot could be published; cancellation is propagated.
+   * whether the scan completed before publishing; false on timeout/error or when no snapshot
+   * could be published. Cancellation is propagated.
    */
   suspend fun refreshAwait(): Boolean {
-    val published = CompletableDeferred<Unit>()
+    val published = CompletableDeferred<Boolean>()
     startFolderRefresh(publicationWaiter = published)
     return try {
       published.await()
-      true
     } catch (e: CancellationException) {
       throw e
     } catch (e: Exception) {
@@ -416,7 +418,7 @@ class FolderListViewModel(
     }
   }
 
-  private fun abandonFolderPublicationWaiter(deferred: CompletableDeferred<Unit>) {
+  private fun abandonFolderPublicationWaiter(deferred: CompletableDeferred<Boolean>) {
     synchronized(publicationLock) {
       folderPublicationWaiters.removeAll { it.deferred === deferred }
     }
@@ -431,7 +433,7 @@ class FolderListViewModel(
     loadVideoFolders(forceFileSystemCheck = false)
   }
 
-  private fun startFolderRefresh(publicationWaiter: CompletableDeferred<Unit>? = null): Job {
+  private fun startFolderRefresh(publicationWaiter: CompletableDeferred<Boolean>? = null): Job {
     Log.d(TAG, "Hard refreshing folder list")
 
     // Cache invalidation and the root MediaStore scan both cross into Android's content-provider
@@ -443,6 +445,7 @@ class FolderListViewModel(
       currentScanJob?.cancel()
       val generation = ++refreshGeneration
       refreshScanPending = true
+      refreshScanConfirmed = false
       if (publicationWaiter != null) {
         folderPublicationWaiters.add(
           FolderPublicationWaiter(loadGeneration.get() + 1, publicationWaiter),
@@ -459,11 +462,11 @@ class FolderListViewModel(
 
             // Let MediaStore index external changes before reloading; querying first published the
             // pre-scan counts and the scan callback never triggered a second load.
-            triggerMediaScanAndAwait()
+            val scanConfirmed = triggerMediaScanAndAwait()
 
             // Force the direct hidden index first; MediaScanner cannot see .nomedia trees.
             if (!isActive) return@launch
-            loadVideoFoldersForRefresh(generation, publicationWaiter)
+            loadVideoFoldersForRefresh(generation, publicationWaiter, scanConfirmed)
           } catch (e: CancellationException) {
             synchronized(publicationLock) {
               if (generation == refreshGeneration) {
@@ -496,17 +499,19 @@ class FolderListViewModel(
 
   private fun loadVideoFoldersForRefresh(
     refreshGeneration: Long,
-    publicationWaiter: CompletableDeferred<Unit>?,
+    publicationWaiter: CompletableDeferred<Boolean>?,
+    scanConfirmed: Boolean,
   ): Job? {
     synchronized(publicationLock) {
       if (refreshGeneration != this.refreshGeneration) return null
       refreshScanPending = false
+      refreshScanConfirmed = scanConfirmed
       if (publicationWaiter?.isCompleted == true) return null
       return loadVideoFoldersLocked(forceFileSystemCheck = true)
     }
   }
 
-  private suspend fun triggerMediaScanAndAwait() {
+  private suspend fun triggerMediaScanAndAwait(): Boolean {
     try {
       val externalStorage = android.os.Environment.getExternalStorageDirectory()
       val completed =
@@ -517,10 +522,12 @@ class FolderListViewModel(
       if (!completed) {
         Log.w(TAG, "Media scan timed out; reloading folder list with current MediaStore state")
       }
+      return completed
     } catch (e: CancellationException) {
       throw e
     } catch (error: Exception) {
       Log.e(TAG, "Failed to trigger media scan", error)
+      return false
     }
   }
 
@@ -627,6 +634,7 @@ class FolderListViewModel(
     }
 
   private fun completeFolderPublicationWaiters(generation: Long) {
+    var scanConfirmed = false
     val completed =
       synchronized(publicationLock) {
         if (refreshScanPending) return
@@ -634,9 +642,10 @@ class FolderListViewModel(
         val ready = folderPublicationWaiters.filter { it.minimumGeneration <= generation }
         if (ready.isEmpty()) return
         folderPublicationWaiters.removeAll(ready)
+        scanConfirmed = refreshScanConfirmed
         ready
       }
-    completed.forEach { it.deferred.complete(Unit) }
+    completed.forEach { it.deferred.complete(scanConfirmed) }
   }
 
   private fun failFolderPublicationWaiters(
