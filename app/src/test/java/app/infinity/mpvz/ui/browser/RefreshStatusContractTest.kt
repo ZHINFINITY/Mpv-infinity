@@ -478,6 +478,30 @@ class RefreshStatusContractTest {
   }
 
   @Test
+  fun videoRefreshListingFailuresDoNotPublishEmptySnapshots() {
+    val viewModel = read("app/src/main/java/app/infinity/mpvz/ui/browser/videolist/VideoListViewModel.kt")
+    val repository = read("app/src/main/java/app/infinity/mpvz/repository/MediaFileRepository.kt")
+    val loadBody =
+      viewModel
+        .substringAfter("private fun loadVideosLocked(")
+        .substringBefore("override fun onCleared()")
+    val catchBody =
+      loadBody
+        .substringAfter("} catch (e: Exception) {")
+        .substringBefore("} finally {")
+
+    assertTrue(repository.contains("suspend fun getVideosInFolderResult("))
+    assertTrue(repository.contains("Result.failure(e)"))
+    assertTrue(repository.contains("throw e"))
+    assertTrue(repository.contains("getOrDefault(emptyList())"))
+    assertTrue(loadBody.contains("MediaFileRepository.getVideosInFolderResult("))
+    assertEquals(2, Regex("""\.getOrThrow\(\)""").findAll(loadBody).count())
+    assertTrue(catchBody.contains("failVideoPublicationWaiters(generation, e)"))
+    assertFalse(catchBody.contains("_videos.value = emptyList()"))
+    assertFalse(catchBody.contains("_videosWithPlaybackInfo.value = emptyList()"))
+  }
+
+  @Test
   fun libraryEventsReloadVideosWithoutRestartingEmptyBucketScans() {
     val viewModel = read("app/src/main/java/app/infinity/mpvz/ui/browser/videolist/VideoListViewModel.kt")
     val libraryCollector =

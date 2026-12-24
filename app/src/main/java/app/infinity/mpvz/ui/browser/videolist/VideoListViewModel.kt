@@ -544,12 +544,12 @@ class VideoListViewModel(
         try {
           // First attempt to load videos (basic info from MediaStore)
           var videoList =
-            MediaFileRepository.getVideosInFolder(
+            MediaFileRepository.getVideosInFolderResult(
               getApplication(),
               bucketId,
               forceFileSystemCheck = effectiveForceFileSystemCheck,
               includeAudioOverride = if (includeAudio) true else null,
-            )
+            ).getOrThrow()
           if (includeAudio) {
             videoList = videoList.filter { it.isAudio }
           }
@@ -572,12 +572,12 @@ class VideoListViewModel(
             Log.d(tag, "No videos found for bucket $bucketId - attempting media rescan")
             scanBucketMediaAndAwait(timeoutMs = EMPTY_RETRY_SCAN_TIMEOUT_MS)
             var retryVideoList =
-              MediaFileRepository.getVideosInFolder(
+              MediaFileRepository.getVideosInFolderResult(
                 getApplication(),
                 bucketId,
                 forceFileSystemCheck = true,
                 includeAudioOverride = if (includeAudio) true else null,
-              )
+              ).getOrThrow()
             if (includeAudio) {
               retryVideoList = retryVideoList.filter { it.isAudio }
             }
@@ -620,8 +620,6 @@ class VideoListViewModel(
           synchronized(publishLock) {
             if (generation == loadGeneration.get()) {
               Log.e(tag, "Error loading videos for bucket $bucketId", e)
-              _videos.value = emptyList()
-              _videosWithPlaybackInfo.value = emptyList()
             }
           }
           failVideoPublicationWaiters(generation, e)
