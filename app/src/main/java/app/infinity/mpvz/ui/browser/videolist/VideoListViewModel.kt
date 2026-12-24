@@ -26,11 +26,13 @@ import app.infinity.mpvz.ui.player.PlaybackStateSaveCoordinator
 import app.infinity.mpvz.ui.player.isPlaybackStateWatched
 import app.infinity.mpvz.utils.history.RecentlyPlayedOps
 import app.infinity.mpvz.utils.media.MediaLibraryEvents
+import app.infinity.mpvz.utils.media.MediaScanUtils
 import app.infinity.mpvz.utils.media.MetadataRetrieval
 import app.infinity.mpvz.utils.media.PlaybackStateEvents
 import app.infinity.mpvz.utils.storage.FolderViewScanner
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -290,6 +292,10 @@ class VideoListViewModel(
   private var playbackIndexByIdentifier: Map<String, Int> = emptyMap()
 
   private val tag = "VideoListViewModel"
+  private var refreshJob: Job? = null
+  private var refreshGeneration = 0L
+  private var loadJob: Job? = null
+  private var loadGeneration = 0L
 
   init {
     loadVideos()
@@ -340,111 +346,138 @@ class VideoListViewModel(
   }
 
   override fun refresh() {
+    startRefresh(awaitCompletion = false)
+  }
+
+  /**
+   * Pull-to-refresh variant that suspends until the media scan and reload finish, so the
+   * indicator does not disappear while the stale folder snapshot is still on screen.
+   */
+  suspend fun refreshAwait() {
+    startRefresh(awaitCompletion = true).join()
+  }
+
+  private fun startRefresh(awaitCompletion: Boolean): Job {
     Log.d(tag, "Hard refreshing video list for bucket: $bucketId")
 
     // Set loading state
+    refreshJob?.cancel()
+    loadGeneration++
+    loadJob?.cancel()
+    val generation = ++refreshGeneration
     _isLoading.value = true
-    viewModelScope.launch(Dispatchers.IO) {
-      // Clear cache to force fresh data from filesystem
-      MediaFileRepository.clearCache()
-      FolderViewScanner.clearCache()
+    val job =
+      viewModelScope.launch(Dispatchers.IO) {
+        try {
+          // Clear cache to force fresh data from filesystem
+          MediaFileRepository.clearCache()
+          FolderViewScanner.clearCache()
 
-      // Trigger media scan before loading to ensure MediaStore is up-to-date
-      triggerMediaScan()
+          // Wait for MediaStore to index changes before loading; querying first published the
+          // pre-scan snapshot and left deleted or added files stale until another event.
+          scanBucketMediaAndAwait()
 
-      loadVideos(forceFileSystemCheck = true)
-    }
+          val load = loadVideos(forceFileSystemCheck = true, rescanIfEmpty = false)
+          if (awaitCompletion) load.join()
+        } catch (e: CancellationException) {
+          if (generation == refreshGeneration) _isLoading.value = false
+          throw e
+        }
+      }
+    refreshJob = job
+    return job
   }
 
-  private fun loadVideos(forceFileSystemCheck: Boolean = false) {
-    viewModelScope.launch(Dispatchers.IO) {
-      try {
-        // First attempt to load videos (basic info from MediaStore)
-        var videoList =
-          MediaFileRepository.getVideosInFolder(
-            getApplication(),
-            bucketId,
-            forceFileSystemCheck = forceFileSystemCheck,
-            includeAudioOverride = if (includeAudio) true else null,
-          )
-        if (includeAudio) {
-          videoList = videoList.filter { it.isAudio }
-        }
-
-        // Enrich with metadata only if chips are enabled
-        if (MetadataRetrieval.isVideoMetadataNeeded(browserPreferences)) {
-          Log.d(tag, "Metadata chips enabled, enriching ${videoList.size} videos")
-          videoList =
-            MetadataRetrieval.enrichVideosIfNeeded(
-              context = getApplication(),
-              videos = videoList,
-              browserPreferences = browserPreferences,
-              metadataCache = metadataCache,
-            )
-        } else {
-          Log.d(tag, "Metadata chips disabled, skipping metadata extraction")
-        }
-
-        // Check if folder became empty after having videos
-        if (previousVideoCount > 0 && videoList.isEmpty()) {
-          _videosWereDeletedOrMoved.value = true
-          Log.d(tag, "Folder became empty (had $previousVideoCount videos before)")
-        } else if (videoList.isNotEmpty()) {
-          // Reset flag if folder now has videos
-          _videosWereDeletedOrMoved.value = false
-        }
-
-        // Update previous count
-        previousVideoCount = videoList.size
-
-        if (videoList.isEmpty()) {
-          Log.d(tag, "No videos found for bucket $bucketId - attempting media rescan")
-          triggerMediaScan()
-          delay(1000)
-          var retryVideoList =
+  private fun loadVideos(
+    forceFileSystemCheck: Boolean = false,
+    rescanIfEmpty: Boolean = true,
+  ): Job {
+    loadJob?.cancel()
+    val generation = ++loadGeneration
+    val job =
+      viewModelScope.launch(Dispatchers.IO) {
+        try {
+          // First attempt to load videos (basic info from MediaStore)
+          var videoList =
             MediaFileRepository.getVideosInFolder(
               getApplication(),
               bucketId,
-              forceFileSystemCheck = true,
+              forceFileSystemCheck = forceFileSystemCheck,
               includeAudioOverride = if (includeAudio) true else null,
             )
           if (includeAudio) {
-            retryVideoList = retryVideoList.filter { it.isAudio }
+            videoList = videoList.filter { it.isAudio }
           }
 
-          // Enrich retry list if needed
+          // Enrich with metadata only if chips are enabled
           if (MetadataRetrieval.isVideoMetadataNeeded(browserPreferences)) {
-            retryVideoList =
+            Log.d(tag, "Metadata chips enabled, enriching ${videoList.size} videos")
+            videoList =
               MetadataRetrieval.enrichVideosIfNeeded(
                 context = getApplication(),
-                videos = retryVideoList,
+                videos = videoList,
                 browserPreferences = browserPreferences,
                 metadataCache = metadataCache,
               )
+          } else {
+            Log.d(tag, "Metadata chips disabled, skipping metadata extraction")
           }
 
-          // Update count after retry
-          if (previousVideoCount > 0 && retryVideoList.isEmpty()) {
+          if (videoList.isEmpty() && rescanIfEmpty) {
+            Log.d(tag, "No videos found for bucket $bucketId - attempting media rescan")
+            scanBucketMediaAndAwait(timeoutMs = EMPTY_RETRY_SCAN_TIMEOUT_MS)
+            var retryVideoList =
+              MediaFileRepository.getVideosInFolder(
+                getApplication(),
+                bucketId,
+                forceFileSystemCheck = true,
+                includeAudioOverride = if (includeAudio) true else null,
+              )
+            if (includeAudio) {
+              retryVideoList = retryVideoList.filter { it.isAudio }
+            }
+
+            // Enrich retry list if needed
+            if (MetadataRetrieval.isVideoMetadataNeeded(browserPreferences)) {
+              retryVideoList =
+                MetadataRetrieval.enrichVideosIfNeeded(
+                  context = getApplication(),
+                  videos = retryVideoList,
+                  browserPreferences = browserPreferences,
+                  metadataCache = metadataCache,
+                )
+            }
+            videoList = retryVideoList
+          }
+
+          if (generation != loadGeneration) return@launch
+
+          // Check if folder became empty after having videos
+          if (previousVideoCount > 0 && videoList.isEmpty()) {
             _videosWereDeletedOrMoved.value = true
-          } else if (retryVideoList.isNotEmpty()) {
+            Log.d(tag, "Folder became empty (had $previousVideoCount videos before)")
+          } else if (videoList.isNotEmpty()) {
+            // Reset flag if folder now has videos
             _videosWereDeletedOrMoved.value = false
           }
-          previousVideoCount = retryVideoList.size
+          previousVideoCount = videoList.size
 
-          _videos.value = retryVideoList
-          loadPlaybackInfo(retryVideoList)
-        } else {
           _videos.value = videoList
           loadPlaybackInfo(videoList)
+        } catch (e: CancellationException) {
+          throw e
+        } catch (e: Exception) {
+          if (generation == loadGeneration) {
+            Log.e(tag, "Error loading videos for bucket $bucketId", e)
+            _videos.value = emptyList()
+            _videosWithPlaybackInfo.value = emptyList()
+          }
+        } finally {
+          if (generation == loadGeneration) _isLoading.value = false
         }
-      } catch (e: Exception) {
-        Log.e(tag, "Error loading videos for bucket $bucketId", e)
-        _videos.value = emptyList()
-        _videosWithPlaybackInfo.value = emptyList()
-      } finally {
-        _isLoading.value = false
       }
-    }
+    loadJob = job
+    return job
   }
 
   /**
@@ -707,67 +740,43 @@ class VideoListViewModel(
       hasBeenWatched = false,
     )
 
-  private fun triggerMediaScan() {
-    try {
-      // Trigger a targeted media scan for the specific folder
-      val folder = File(bucketId)
-
+  /**
+   * Ask MediaStore to rescan this bucket's directory and wait for the scanner callback. Scanning
+   * the directory (instead of only the files currently listed) lets deleted files drop out and
+   * lets files copied by other apps appear before the refresh reloads the list.
+   */
+  private suspend fun scanBucketMediaAndAwait(
+    timeoutMs: Long = MediaScanUtils.DEFAULT_TIMEOUT_MS,
+  ): Boolean {
+    val folder = File(bucketId)
+    val targetPath =
       if (folder.exists() && folder.isDirectory) {
-        // Scan all video files in the folder
-        val videoFiles =
-          folder.listFiles { file ->
-            file.isFile &&
-              file.extension.lowercase() in
-              listOf(
-                "mp4",
-                "mkv",
-                "avi",
-                "mov",
-                "wmv",
-                "flv",
-                "webm",
-                "m4v",
-                "3gp",
-                "mpg",
-                "mpeg",
-                "ts",
-                "m2ts",
-              )
-          }
-
-        if (!videoFiles.isNullOrEmpty()) {
-          val filePaths = videoFiles.map { it.absolutePath }.toTypedArray()
-
-          android.media.MediaScannerConnection.scanFile(
-            getApplication(),
-            filePaths,
-            null, // Let MediaScanner detect MIME types
-          ) { path, uri ->
-            Log.d(tag, "Media scan completed for: $path -> $uri")
-          }
-
-          Log.d(tag, "Triggered media scan for ${filePaths.size} files in: $bucketId")
-        } else {
-          Log.d(tag, "No video files found in folder: $bucketId")
-        }
+        folder.absolutePath
       } else {
-        // Fallback to scanning external storage root
-        val externalStorage = android.os.Environment.getExternalStorageDirectory()
-        android.media.MediaScannerConnection.scanFile(
-          getApplication(),
-          arrayOf(externalStorage.absolutePath),
-          arrayOf("video/*"),
-        ) { path, uri ->
-          Log.d(tag, "Media scan completed for: $path -> $uri")
-        }
-        Log.d(tag, "Triggered media scan for: ${externalStorage.absolutePath}")
+        android.os.Environment.getExternalStorageDirectory().absolutePath
       }
+    return try {
+      val completed =
+        MediaScanUtils.scanPathsAndAwait(
+          context = getApplication(),
+          paths = listOf(targetPath),
+          timeoutMs = timeoutMs,
+        )
+      if (!completed) {
+        Log.w(tag, "Media scan timed out for: $targetPath")
+      }
+      completed
+    } catch (e: CancellationException) {
+      throw e
     } catch (e: Exception) {
       Log.e(tag, "Failed to trigger media scan", e)
+      false
     }
   }
 
   companion object {
+    private const val EMPTY_RETRY_SCAN_TIMEOUT_MS = 1500L
+
     fun factory(
       application: Application,
       bucketId: String,
