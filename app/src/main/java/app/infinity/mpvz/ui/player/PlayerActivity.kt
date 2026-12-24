@@ -3033,7 +3033,9 @@ class PlayerActivity :
         val hdrLatched =
           androidx.compose.runtime.remember(state.generation, state.currentItem?.stableId) { booleanArrayOf(false) }
         val hdrDetected =
-          (nativeActive && native.videoDynamicRange in setOf("HDR10", "HLG")) ||
+          state.currentItem?.hdrMetadata == true ||
+            (nativeActive &&
+              (native.videoDynamicRange != "SDR" || native.videoHasHdrStaticMetadata == true)) ||
             (!nativeActive && transfer?.lowercase() in setOf("pq", "hlg", "st2084", "smpte2084"))
         if (hdrDetected) hdrLatched[0] = true
         val hdr = hdrMode != HdrScreenMode.OFF || hdrDetected || hdrLatched[0]
