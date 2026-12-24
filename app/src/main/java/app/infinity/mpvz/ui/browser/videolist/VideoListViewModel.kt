@@ -608,8 +608,8 @@ class VideoListViewModel(
                 _videosWereDeletedOrMoved.value = false
               }
               previousVideoCount = videoList.size
-              _videos.value = videoList
               refreshVerificationPending = false
+              _videos.value = videoList
               _videos.value
             }
           loadPlaybackInfo(publishedVideos, generation)
