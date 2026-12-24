@@ -48,6 +48,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ClipOp
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.asComposeRenderEffect
+import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.clipPath
@@ -56,7 +57,13 @@ import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.node.DrawModifierNode
+import androidx.compose.ui.node.GlobalPositionAwareModifierNode
+import androidx.compose.ui.node.ModifierNodeElement
+import androidx.compose.ui.node.invalidateDraw
+import androidx.compose.ui.platform.InspectorInfo
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
@@ -257,14 +264,17 @@ fun BrowserGlassSceneHost(
                   scene.cachedStaticBgColor == hostBgColor.value.toLong() &&
                   scene.cachedStaticTopColor == producerTop.value.toLong() &&
                   scene.cachedStaticBottomColor == producerBottom.value.toLong()
-              if (scene.isFlatStaticSolid && hostFrostedFast) {
-                scene.captureScale = 1f
-                scene.hasValidDisplayList = true
-              } else if (!staticUnchanged) {
+              if (!staticUnchanged) {
                 scene.invalidate()
                 scene.isRecording = true
                 try {
-                  if (hostFrostedFast) {
+                  if (scene.isFlatStaticSolid && hostFrostedFast) {
+                    scene.captureScale = 1f
+                    if (scene.layer.renderEffect != null) scene.layer.renderEffect = null
+                    scene.layer.record(size = IntSize(widthPx, heightPx)) {
+                      drawRect(Color.Black)
+                    }
+                  } else if (hostFrostedFast) {
                     val downscale = CleanFrostedGlassPolicy.DownscaleFactor
                     val capW = CleanFrostedGlassPolicy.scaledCaptureDimension(widthPx)
                     val capH = CleanFrostedGlassPolicy.scaledCaptureDimension(heightPx)
@@ -291,6 +301,9 @@ fun BrowserGlassSceneHost(
                     scene.cachedStaticBgColor = hostBgColor.value.toLong()
                     scene.cachedStaticTopColor = producerTop.value.toLong()
                     scene.cachedStaticBottomColor = producerBottom.value.toLong()
+                  } else {
+                    scene.cachedStaticWidth = 0
+                    scene.cachedStaticHeight = 0
                   }
                   scene.hasValidDisplayList = true
                 } finally {
@@ -478,40 +491,37 @@ fun BrowserGlassRouteContentHost(
                   popupScene.isRecording = false
                 }
               } else if (!popupsOpen) popupScene.invalidate()
-              val skipRedundantNavRecord = popupsOpen && routeFrostedFast && popupScene.hasValidDisplayList
-              if (!skipRedundantNavRecord) {
-                navContentScene.isRecording = true
-                try {
-                  // Match the reference pill's bottom-384-pixel source, but keep
-                  // its producer separate from every navigation glass consumer.
-                  val stripHeight = size.height.toInt().coerceAtMost(BrowserGlassStripHeight)
-                  val stripTop = size.height - stripHeight
-                  if (routeFrostedFast) {
-                    val downscale = CleanFrostedGlassPolicy.DownscaleFactor
-                    val capW = CleanFrostedGlassPolicy.scaledCaptureDimension(size.width.toInt())
-                    val capH = CleanFrostedGlassPolicy.scaledCaptureDimension(stripHeight)
-                    navContentScene.captureScale = downscale
-                    if (navLayer.renderEffect !== routeSharedBlur) navLayer.renderEffect = routeSharedBlur
-                    navLayer.record(size = IntSize(capW, capH)) {
-                      clipRect {
-                        scale(downscale, downscale, pivot = Offset.Zero) {
-                          translate(top = -stripTop) { this@drawWithContent.drawContent() }
-                        }
-                      }
-                    }
-                  } else {
-                    navContentScene.captureScale = 1f
-                    if (navLayer.renderEffect != null) navLayer.renderEffect = null
-                    navLayer.record(size = IntSize(size.width.toInt(), stripHeight)) {
-                      clipRect {
+              navContentScene.isRecording = true
+              try {
+                // Match the reference pill's bottom-384-pixel source, but keep
+                // its producer separate from every navigation glass consumer.
+                val stripHeight = size.height.toInt().coerceAtMost(BrowserGlassStripHeight)
+                val stripTop = size.height - stripHeight
+                if (routeFrostedFast) {
+                  val downscale = CleanFrostedGlassPolicy.DownscaleFactor
+                  val capW = CleanFrostedGlassPolicy.scaledCaptureDimension(size.width.toInt())
+                  val capH = CleanFrostedGlassPolicy.scaledCaptureDimension(stripHeight)
+                  navContentScene.captureScale = downscale
+                  if (navLayer.renderEffect !== routeSharedBlur) navLayer.renderEffect = routeSharedBlur
+                  navLayer.record(size = IntSize(capW, capH)) {
+                    clipRect {
+                      scale(downscale, downscale, pivot = Offset.Zero) {
                         translate(top = -stripTop) { this@drawWithContent.drawContent() }
                       }
                     }
                   }
-                  navContentScene.hasValidDisplayList = true
-                } finally {
-                  navContentScene.isRecording = false
+                } else {
+                  navContentScene.captureScale = 1f
+                  if (navLayer.renderEffect != null) navLayer.renderEffect = null
+                  navLayer.record(size = IntSize(size.width.toInt(), stripHeight)) {
+                    clipRect {
+                      translate(top = -stripTop) { this@drawWithContent.drawContent() }
+                    }
+                  }
                 }
+                navContentScene.hasValidDisplayList = true
+              } finally {
+                navContentScene.isRecording = false
               }
               drawContent()
             }
@@ -576,17 +586,14 @@ fun BrowserGlassSurface(
   val lens = rememberGraphicsLayer()
   Box(modifier
     .shadow(if (enabled && !frostedFast) (if (selected) 7.dp else 12.dp) * tuning.depth else if (enabled) 4.dp else 0.dp, shape, clip = false)
-    .onGloballyPositioned {
-      if (it.isAttached) {
-        val origin = it.localToWindow(Offset.Zero) + windowScreenOffset(hostView, posScratch)
-        paneOrigin[0] = origin.x
-        paneOrigin[1] = origin.y
-      }
-    }
     .clip(shape)
     .then(if (!enabled) Modifier.background(tint, shape) else Modifier)) {
     if (enabled) {
-      Box(Modifier.matchParentSize().drawWithCache {
+      Box(
+        Modifier
+          .matchParentSize()
+          .then(GlassPaneOriginElement(hostView, paneOrigin, posScratch))
+          .drawWithCache {
         val radius = cornerRadius.toPx().coerceAtMost(size.height / 2f).coerceAtMost(size.width / 2f)
         // The route scene is a sibling producer; never self-sample. The lens
         // shader is additionally gated by the shared API/device/user verdict.
@@ -809,13 +816,7 @@ internal fun Modifier.browserGlassPane(
   return this
     // Cheap baked depth/rim replaces per-pane elevation shadows in dense lists.
     // Reference geometry (the navigation pill remains unchanged): (if (selected) 7.dp else 12.dp) * tuning.depth
-    .onGloballyPositioned {
-      if (it.isAttached) {
-        val origin = it.localToWindow(Offset.Zero) + windowScreenOffset(hostView, posScratch)
-        paneOrigin[0] = origin.x
-        paneOrigin[1] = origin.y
-      }
-    }
+    .then(GlassPaneOriginElement(hostView, paneOrigin, posScratch))
     .clip(shape)
     .then(if (!enabled) Modifier.background(tint, shape) else Modifier)
     .then(if (enabled) Modifier.drawWithCache {
@@ -1099,4 +1100,59 @@ private fun BoxScope.TelegramEdgeFadeOverlay(enabled: Boolean) {
       .height(CleanFrostedGlassPolicy.EdgeFadeBottomDp.dp)
       .background(bottomBrush),
   )
+}
+
+/**
+ * Tracks a pane's window-space origin without allocating or writing Compose snapshot state,
+ * invalidating only the draw phase when the pane actually moves.
+ */
+private class GlassPaneOriginElement(
+  private val hostView: android.view.View,
+  private val originOut: FloatArray,
+  private val scratch: IntArray,
+) : ModifierNodeElement<GlassPaneOriginNode>() {
+  override fun create(): GlassPaneOriginNode = GlassPaneOriginNode(hostView, originOut, scratch)
+
+  override fun update(node: GlassPaneOriginNode) {
+    node.hostView = hostView
+    node.originOut = originOut
+    node.scratch = scratch
+  }
+
+  override fun InspectorInfo.inspectableProperties() {
+    name = "glassPaneOrigin"
+  }
+
+  override fun equals(other: Any?): Boolean =
+    other is GlassPaneOriginElement &&
+      hostView === other.hostView &&
+      originOut === other.originOut &&
+      scratch === other.scratch
+
+  override fun hashCode(): Int {
+    var result = System.identityHashCode(hostView)
+    result = 31 * result + System.identityHashCode(originOut)
+    result = 31 * result + System.identityHashCode(scratch)
+    return result
+  }
+}
+
+private class GlassPaneOriginNode(
+  var hostView: android.view.View,
+  var originOut: FloatArray,
+  var scratch: IntArray,
+) : Modifier.Node(), GlobalPositionAwareModifierNode, DrawModifierNode {
+  override fun onGloballyPositioned(coordinates: LayoutCoordinates) {
+    if (!coordinates.isAttached) return
+    val origin = coordinates.localToWindow(Offset.Zero) + windowScreenOffset(hostView, scratch)
+    if (originOut[0] != origin.x || originOut[1] != origin.y) {
+      originOut[0] = origin.x
+      originOut[1] = origin.y
+      invalidateDraw()
+    }
+  }
+
+  override fun ContentDrawScope.draw() {
+    drawContent()
+  }
 }

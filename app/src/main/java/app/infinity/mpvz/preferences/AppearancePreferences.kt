@@ -71,6 +71,20 @@ class AppearancePreferences(
   val colourEdge = preferenceStore.getBoolean("lens_colour_edge", true)
   val betterLiquidGlass = preferenceStore.getBoolean("better_liquid_glass", false)
   val frostedFastGlass = preferenceStore.getBoolean("frosted_fast_glass", true)
+
+  init {
+    // Preserve legacy lens-glass settings for existing users upgrading from before
+    // frosted_fast_glass defaulted to true, while keeping fast glass for fresh installs.
+    if (!frostedFastGlass.isSet() &&
+      ((liquidGlassSurfaces.isSet() && liquidGlassSurfaces.get()) ||
+        betterLiquidGlass.isSet() ||
+        lensRefraction.isSet() ||
+        lensDepth.isSet() ||
+        colourEdge.isSet())
+    ) {
+      frostedFastGlass.set(false)
+    }
+  }
   val useSystemFont = preferenceStore.getBoolean("use_system_font", false)
   val animateInfinityLogo = preferenceStore.getBoolean("animate_infinity_logo", true)
   val unlimitedNameLines = preferenceStore.getBoolean("unlimited_name_lines", false)

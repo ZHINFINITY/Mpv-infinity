@@ -799,7 +799,7 @@ private fun ExpressivePillNavigationBar(
                 }
                 .clickable(
                   interactionSource = tabInteraction,
-                  indication = if (telegramFastGlass) null else androidx.compose.material3.ripple(bounded = true),
+                  indication = if (telegramFastGlass && motionAllowed) null else androidx.compose.material3.ripple(bounded = true),
                 ) {
                   haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                   onTabSelected(tab)
