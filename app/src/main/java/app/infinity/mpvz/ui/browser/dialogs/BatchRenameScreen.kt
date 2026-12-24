@@ -26,14 +26,17 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenuItem
@@ -1260,21 +1263,17 @@ fun BatchRenameScreen(
         onDismissRequest = { showRefreshConfirm = false },
         title = { Text("Read pending files again?") },
         text = {
-          val listed =
-            pendingWithoutBaseline.take(5).joinToString("\n") { pending ->
-              "${File(pending.path).name} → ${pending.newName}"
+          Column(
+            modifier = Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState()),
+          ) {
+            Text(
+              "These files could not be read at preview. The file now at each path becomes the new baseline for this pending rename:",
+            )
+            Spacer(Modifier.height(8.dp))
+            pendingWithoutBaseline.forEach { pending ->
+              Text("${File(pending.path).name} → ${pending.newName}")
             }
-          val more =
-            if (pendingWithoutBaseline.size > 5) {
-              "\n(+${pendingWithoutBaseline.size - 5} more)"
-            } else {
-              ""
-            }
-          Text(
-            "These files could not be read at preview. The file now at each path becomes the new baseline for this pending rename:\n\n" +
-              listed +
-              more,
-          )
+          }
         },
         confirmButton = {
           TextButton(
