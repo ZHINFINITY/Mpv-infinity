@@ -574,12 +574,15 @@ class VideoListViewModel(
             Log.d(tag, "Metadata chips disabled, skipping metadata extraction")
           }
 
-          // A failed listing is unusable regardless of caller, so retry it once. Empty successful
-          // lists only rescan on cold loads; library events and post-refresh loads already ran a
-          // scan and must not start a self-sustaining empty-bucket scan loop.
+          // A failed listing is unusable regardless of caller, so retry its read once. Event-driven
+          // reloads skip the rescan because its late callback emits the event that starts the
+          // reload again; cold loads and manual refresh loads keep it.
+          val libraryEventReload = !rescanIfEmpty && !forceFileSystemCheck
           if (initialScan == null || (videoList.isEmpty() && rescanIfEmpty)) {
             Log.d(tag, "No usable videos found for bucket $bucketId - attempting media rescan")
-            scanBucketMediaAndAwait(timeoutMs = EMPTY_RETRY_SCAN_TIMEOUT_MS)
+            if (!libraryEventReload) {
+              scanBucketMediaAndAwait(timeoutMs = EMPTY_RETRY_SCAN_TIMEOUT_MS)
+            }
             val retryScan =
               MediaFileRepository.getVideosInFolderScanResult(
                 getApplication(),
