@@ -48,6 +48,16 @@ data class VideoFolderScanResult(
     get() =
       providerReadSucceeded &&
         (filesystemVerificationSucceeded || !filesystemVerificationAttempted)
+
+  /**
+   * True when an empty result was confirmed by filesystem verification, even if the provider
+   * read failed. This local emptiness is publishable while [verifiedFresh] stays false.
+   */
+  val filesystemConfirmedEmpty: Boolean
+    get() =
+      videos.isEmpty() &&
+        filesystemVerificationAttempted &&
+        filesystemVerificationSucceeded
 }
 
 /**

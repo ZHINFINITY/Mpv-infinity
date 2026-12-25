@@ -668,6 +668,16 @@ class RefreshStatusContractTest {
     assertTrue(scanUtils.contains("val verifiedFresh: Boolean"))
     assertTrue(scanUtils.contains("providerReadSucceeded &&"))
     assertTrue(scanUtils.contains("filesystemVerificationSucceeded || !filesystemVerificationAttempted"))
+    assertTrue(scanUtils.contains("val filesystemConfirmedEmpty: Boolean"))
+    assertTrue(
+      Regex(
+        """val filesystemConfirmedEmpty: Boolean\s*""" +
+          """get\(\) =\s*""" +
+          """videos\.isEmpty\(\) &&\s*""" +
+          """filesystemVerificationAttempted &&\s*""" +
+          """filesystemVerificationSucceeded""",
+      ).containsMatchIn(scanUtils),
+    )
     assertTrue(scanUtils.contains("suspend fun getVideosInFolderScan("))
     assertTrue(scanUtils.contains("if (!result.isUsable)"))
     assertTrue(scanUtils.contains("throw IOException(\"Unable to read videos in folder:"))
@@ -1282,10 +1292,16 @@ class RefreshStatusContractTest {
         .substringAfter("val publishedVideos =")
         .substringBefore("loadPlaybackInfo(publishedVideos, generation)")
 
+    assertTrue(viewModel.contains("var scanFilesystemConfirmedEmpty ="))
+    assertTrue(viewModel.contains("initialScan?.filesystemConfirmedEmpty ?: false"))
+    assertTrue(viewModel.contains("scanFilesystemConfirmedEmpty = retryScan.filesystemConfirmedEmpty"))
     assertTrue(
       Regex(
         """val retainUnverifiedEmpty =\s*""" +
-          """videoList\.isEmpty\(\) && !scanFresh && _videos\.value\.isNotEmpty\(\)\s*""" +
+          """videoList\.isEmpty\(\) &&\s*""" +
+          """!scanFresh &&\s*""" +
+          """!scanFilesystemConfirmedEmpty &&\s*""" +
+          """_videos\.value\.isNotEmpty\(\)\s*""" +
           """if \(!retainUnverifiedEmpty\) \{\s*""" +
           """// Check if folder became empty after having videos\s*""" +
           """if \(previousVideoCount > 0 && videoList\.isEmpty\(\)\) \{\s*""" +
