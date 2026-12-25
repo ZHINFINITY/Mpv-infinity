@@ -763,7 +763,14 @@ class RefreshStatusContractTest {
     assertTrue(scanner.contains("onVerificationIncomplete: () -> Unit = {}"))
     assertTrue(scanBody.contains("failOnIncomplete = forceDiscovery || forceVerification"))
     assertTrue(scanBody.contains("onVerificationIncomplete = onVerificationIncomplete"))
-    assertTrue(scanBody.contains("if (root.exists() && !root.canRead() && forceVerification) {"))
+    assertTrue(
+      Regex(
+        """if \(root\.exists\(\) && !root\.canRead\(\) && forceVerification\) \{\s*""" +
+          """onVerificationIncomplete\(\)\s*""" +
+          """roots\[scanEntryKey\(rootPath\)\] = root\s*""" +
+          """}""",
+      ).containsMatchIn(scanBody),
+    )
     assertTrue(scanBody.contains("forceVerification = forceVerification"))
     assertTrue(scanBody.contains("if (forceVerification && File(missingPath).exists()) {"))
     assertTrue(
