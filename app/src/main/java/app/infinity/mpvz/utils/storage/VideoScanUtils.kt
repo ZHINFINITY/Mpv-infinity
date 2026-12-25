@@ -156,40 +156,37 @@ object VideoScanUtils : KoinComponent {
       // even before MediaStore catches up. A failed verification does not discard provider rows.
       var filesystemVerificationAttempted = false
       var filesystemVerificationSucceeded = false
-      if (folder.exists()) {
-        val fullFilesystemScan =
-          shouldRunFilesystemVideoCheck(
-            forceFileSystemCheck = forceFileSystemCheck,
-            mediaStoreResultCount = videosMap.size,
-            providerReadSucceeded = providerReadSucceeded,
-          )
-        if (fullFilesystemScan) {
-          filesystemVerificationAttempted = true
-          filesystemVerificationSucceeded =
-            if (!folder.isDirectory || !folder.canRead()) {
-              Log.w(TAG, "Folder is not readable: ${folder.absolutePath}")
-              false
-            } else {
-              scanVideosFromFileSystem(
-                context = context,
-                folder = folder,
-                videosMap = videosMap,
-                options = options,
-                noMediaPathFilter = noMediaPathFilter,
-              )
-            }
-        } else if (folder.isDirectory && folder.canRead()) {
-          // MediaStore often leaves VCD .dat files unindexed. Even when MediaStore returned other
-          // videos, do a cheap direct-folder pass for .dat files only.
-          scanVideosFromFileSystem(
-            context = context,
-            folder = folder,
-            videosMap = videosMap,
-            options = options,
-            noMediaPathFilter = noMediaPathFilter,
-            vcdDatOnly = true,
-          )
-        }
+      val shouldVerifyFileSystem =
+        shouldRunFilesystemVideoCheck(forceFileSystemCheck, videosMap.size, providerReadSucceeded)
+      if (shouldVerifyFileSystem) {
+        filesystemVerificationAttempted = true
+        filesystemVerificationSucceeded =
+          if (!folder.exists()) {
+            Log.w(TAG, "Folder no longer exists: ${folder.absolutePath}")
+            false
+          } else if (!folder.isDirectory || !folder.canRead()) {
+            Log.w(TAG, "Folder is not readable: ${folder.absolutePath}")
+            false
+          } else {
+            scanVideosFromFileSystem(
+              context = context,
+              folder = folder,
+              videosMap = videosMap,
+              options = options,
+              noMediaPathFilter = noMediaPathFilter,
+            )
+          }
+      } else if (folder.exists() && folder.isDirectory && folder.canRead()) {
+        // MediaStore often leaves VCD .dat files unindexed. Even when MediaStore returned other
+        // videos, do a cheap direct-folder pass for .dat files only.
+        scanVideosFromFileSystem(
+          context = context,
+          folder = folder,
+          videosMap = videosMap,
+          options = options,
+          noMediaPathFilter = noMediaPathFilter,
+          vcdDatOnly = true,
+        )
       }
 
       VideoFolderScanResult(

@@ -403,9 +403,10 @@ class RefreshStatusContractTest {
     assertTrue(helperBody.contains("if (publicationWaiter?.isCompleted == true)"))
     assertTrue(completeBody.contains("if (refreshScanPending) return"))
     assertTrue(completeBody.contains("if (generation != loadGeneration.get()) return"))
+    assertTrue(completeBody.contains("snapshotVerified: Boolean"))
     assertTrue(completeBody.contains("refreshVerificationPending = false"))
     assertTrue(completeBody.contains("it.minimumGeneration <= generation"))
-    assertTrue(completeBody.contains("scanConfirmed = refreshScanConfirmed"))
+    assertTrue(completeBody.contains("scanConfirmed = refreshScanConfirmed && snapshotVerified"))
     assertTrue(completeBody.contains("it.deferred.complete(scanConfirmed)"))
     assertFalse(completeBody.contains("it.deferred.complete(Unit)"))
     assertTrue(failBody.contains("if (refreshScanPending) return"))
@@ -497,8 +498,15 @@ class RefreshStatusContractTest {
     assertTrue(repository.contains("getOrDefault(emptyList())"))
     assertTrue(loadBody.contains("MediaFileRepository.getVideosInFolderScanResult("))
     assertEquals(2, Regex("""\.getOrThrow\(\)""").findAll(loadBody).count())
-    assertTrue(loadBody.contains("var scanFresh = initialScan.verifiedFresh"))
-    assertTrue(loadBody.contains("refreshScanConfirmed = refreshScanConfirmed && scanFresh"))
+    assertTrue(loadBody.contains("val initialScan = initialResult.getOrNull()"))
+    assertTrue(loadBody.contains("var scanFresh = initialScan?.verifiedFresh ?: false"))
+    assertTrue(
+      loadBody.contains("if ((initialScan == null || videoList.isEmpty()) && rescanIfEmpty)"),
+    )
+    assertTrue(loadBody.contains("} else if (initialScan == null) {"))
+    assertTrue(loadBody.contains("initialResult.getOrThrow()"))
+    assertFalse(loadBody.contains("refreshScanConfirmed = refreshScanConfirmed && scanFresh"))
+    assertTrue(loadBody.contains("completeVideoPublicationWaiters(generation, scanFresh)"))
     assertTrue(catchBody.contains("failVideoPublicationWaiters(generation, e)"))
     assertFalse(catchBody.contains("_videos.value = emptyList()"))
     assertFalse(catchBody.contains("_videosWithPlaybackInfo.value = emptyList()"))
@@ -515,6 +523,10 @@ class RefreshStatusContractTest {
     val resultBody =
       repository
         .substringAfter("suspend fun getVideosInFolderResult(")
+        .substringBefore("suspend fun getVideosInFolderScanResult(")
+    val scanResultBody =
+      repository
+        .substringAfter("suspend fun getVideosInFolderScanResult(")
         .substringBefore("suspend fun getVideosForBuckets(")
     val legacyBody =
       repository
@@ -523,10 +535,12 @@ class RefreshStatusContractTest {
 
     assertTrue(legacyBody.contains("getVideosInFolderResult("))
     assertTrue(legacyBody.contains("getOrDefault(emptyList())"))
-    assertTrue(resultBody.contains("VideoScanUtils.getVideosInFolderScan("))
     assertTrue(resultBody.contains("Result.success(it.videos)"))
-    assertTrue(resultBody.contains("Result<VideoFolderScanResult>"))
-    assertTrue(resultBody.contains("Result.failure(e)"))
+    assertTrue(resultBody.contains("onFailure = { Result.failure(it) }"))
+    assertFalse(resultBody.contains("Result.success(emptyList())"))
+    assertTrue(scanResultBody.contains("VideoScanUtils.getVideosInFolderScan("))
+    assertTrue(scanResultBody.contains("Result<VideoFolderScanResult>"))
+    assertTrue(scanResultBody.contains("Result.failure(e)"))
     assertTrue(scanUtils.contains("data class VideoFolderScanResult("))
     assertTrue(scanUtils.contains("val providerReadSucceeded: Boolean"))
     assertTrue(scanUtils.contains("val filesystemVerificationAttempted: Boolean"))
@@ -546,6 +560,9 @@ class RefreshStatusContractTest {
     )
     assertTrue(scanUtils.contains("MediaStore video scan returned null cursor"))
     assertTrue(scanUtils.contains("MediaStore audio scan returned null cursor"))
+    assertTrue(scanUtils.contains("val shouldVerifyFileSystem ="))
+    assertTrue(scanUtils.contains("if (!folder.exists())"))
+    assertTrue(scanUtils.contains("Folder no longer exists"))
     assertTrue(scanUtils.contains("if (!folder.isDirectory || !folder.canRead())"))
     assertTrue(scanUtils.contains("listDirectoryEntries(folder, strict = true)"))
     assertTrue(scanUtils.contains("Folder is not readable"))
