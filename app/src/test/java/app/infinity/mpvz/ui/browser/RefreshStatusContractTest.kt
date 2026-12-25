@@ -589,6 +589,7 @@ class RefreshStatusContractTest {
     assertTrue(scanUtils.contains("MediaStore audio scan returned null cursor"))
     assertTrue(scanUtils.contains("val shouldVerifyFileSystem ="))
     assertTrue(scanUtils.contains("if (!folder.exists())"))
+    assertTrue(scanUtils.contains("isConfirmedMissingStorageDirectory(folder)"))
     assertTrue(scanUtils.contains("Folder no longer exists"))
     assertTrue(scanUtils.contains("if (!folder.isDirectory || !folder.canRead())"))
     assertTrue(scanUtils.contains("listDirectoryEntries(folder, strict = true)"))

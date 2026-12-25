@@ -21,6 +21,37 @@ class DirectoryEnumerationTest {
   }
 
   @Test
+  fun confirmedMissingDirectoryRequiresAccessibleParent() {
+    val root = Files.createTempDirectory("mpv-confirmed-missing").toFile()
+    try {
+      val missing = File(root, "deleted-folder")
+      assertTrue(isConfirmedMissingStorageDirectory(missing))
+      assertFalse(isConfirmedMissingStorageDirectory(root))
+      assertFalse(
+        isConfirmedMissingStorageDirectory(
+          File(File(root, "missing-parent"), "deleted-folder"),
+        ),
+      )
+    } finally {
+      root.deleteRecursively()
+    }
+  }
+
+  @Test
+  fun unreadableParentDoesNotConfirmMissingDirectory() {
+    val root = Files.createTempDirectory("mpv-confirmed-missing-locked").toFile()
+    val parent = File(root, "locked").apply { mkdir() }
+    try {
+      Assume.assumeTrue("Host must support directory permissions", parent.setReadable(false))
+      Assume.assumeTrue("Host must enforce directory permissions", !parent.canRead())
+      assertFalse(isConfirmedMissingStorageDirectory(File(parent, "deleted-folder")))
+    } finally {
+      parent.setReadable(true)
+      root.deleteRecursively()
+    }
+  }
+
+  @Test
   fun strictEnumerationReportsPathThatCannotBeListedAsDirectory() {
     val root = Files.createTempDirectory("mpv-enumeration-file").toFile()
     try {
