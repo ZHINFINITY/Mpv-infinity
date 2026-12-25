@@ -2522,4 +2522,8 @@
 <string name="home_empty_audiobook_message">Pilih folder buku audio untuk melihat folder dan file di sini</string>
 <string name="home_empty_audio_message">Tambahkan beberapa file audio ke perangkat Anda agar tampil di sini</string>
 <string name="home_empty_video_message">Tambahkan beberapa file video ke perangkat Anda agar tampil di sini</string>
+  <string name="dynamic_crop">Pemangkasan dinamis</string>
+  <string name="dynamic_crop_info">Gunakan mode lanskap. Zoom tetap stabil pada adegan gelap dan mungkin sedikit terlambat saat adegan berganti. Jika bingkai awal tidak dapat dibaca, pemutaran dimulai dengan video disesuaikan ke layar.</string>
+  <string name="dynamic_crop_config">Ukuran, rasio, atau posisi video diatur di mpv.conf.</string>
+  <string name="static_crop_mpv_only">Pemangkasan tetap hanya tersedia di MPV. Gunakan pemangkasan dinamis di Native.</string>
 </resources>

@@ -2537,4 +2537,8 @@
 <string name="home_empty_audiobook_message">选择一个有声读物文件夹，其文件夹和文件将显示在这里</string>
 <string name="home_empty_audio_message">向设备添加一些音频文件即可在这里查看</string>
 <string name="home_empty_video_message">向设备添加一些视频文件即可在这里查看</string>
+  <string name="dynamic_crop">动态裁剪</string>
+  <string name="dynamic_crop_info">请横屏观看。暗场景中会保持当前缩放比例，镜头切换时可能稍有延迟。如果开始时无法读取视频帧，播放器会先按屏幕大小完整显示画面。</string>
+  <string name="dynamic_crop_config">画面尺寸、比例或位置由 mpv.conf 控制。</string>
+  <string name="static_crop_mpv_only">固定裁剪仅适用于 MPV。使用 Native 时请启用动态裁剪。</string>
 </resources>
