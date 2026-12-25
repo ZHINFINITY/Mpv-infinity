@@ -836,11 +836,19 @@ class RefreshStatusContractTest {
     assertTrue(scanner.contains("val attemptedPaths: MutableSet<String> = hashSetOf()"))
     assertTrue(scanBody.contains("if (verificationToken > 0L && requireCompleteScan) {"))
     assertTrue(scanBody.contains("?.takeIf { it.token == verificationToken && it.scanKey == scanKey }"))
+    assertTrue(scanBody.contains("verificationProgressState = it"))
     assertTrue(scanBody.contains("scanEntryKey(entry.path) !in verificationProgress.attemptedPaths"))
     assertTrue(scanBody.contains("markVerificationAttempt(pathKey)"))
     assertTrue(scanBody.contains("verificationProgress != null ->"))
     assertFalse(scanBody.contains("lastScanned < scanEpoch"))
     assertTrue(scanBody.contains("deferIndexedDirectory(pathKey, cached, indexUpdates)"))
+    assertTrue(scanBody.contains("flushIndexUpdates(dao, indexUpdates, verificationToken)"))
+    val flushBody =
+      scanner
+        .substringAfter("private suspend fun flushIndexUpdates(")
+        .substringBefore("private fun removeCachedRoot(")
+    assertTrue(flushBody.contains("invalidateVerificationProgress(verificationToken)"))
+    assertTrue(flushBody.contains("verificationProgressState = null"))
     assertTrue(scanner.contains("val scannedAt = System.currentTimeMillis()"))
   }
 
