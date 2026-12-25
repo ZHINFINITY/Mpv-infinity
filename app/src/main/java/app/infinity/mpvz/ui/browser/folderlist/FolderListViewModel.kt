@@ -120,9 +120,10 @@ class FolderListViewModel(
   // Keeps a pending forced hidden-folder discovery reset across replacement loads until the
   // scanner actually starts that reset; later replacement loads must not reset it again.
   private var refreshHiddenDiscoveryPending = false
-  // Identifies hidden rows scanned by the current manual refresh so bounded passes can continue
-  // without revalidating rows an earlier pull already covered.
-  private var refreshHiddenScanEpoch = 0L
+  // Process-wide token identifying the current manual refresh's hidden-folder verification
+  // progress, so bounded passes continue without revalidating rows an earlier refresh covered and
+  // without relying on persisted timestamps.
+  private var refreshHiddenVerificationToken = 0L
   // Remembers incomplete hidden verification for the current refresh so replacement loads cannot
   // certify a snapshot after the original load already flushed its discovery checkpoint.
   private var refreshHiddenVerificationIncomplete = false
@@ -140,6 +141,7 @@ class FolderListViewModel(
     companion object {
     private const val TAG = "FolderListViewModel"
     private const val MEDIA_LIBRARY_REFRESH_DEBOUNCE_MS = 750L
+    private val nextHiddenVerificationToken = AtomicLong(0L)
 
     fun factory(
       application: Application,
@@ -468,7 +470,7 @@ class FolderListViewModel(
       refreshVerificationPending = false
       refreshHiddenVerificationPending = false
       refreshHiddenDiscoveryPending = false
-      refreshHiddenScanEpoch = maxOf(System.currentTimeMillis(), refreshHiddenScanEpoch + 1L)
+      refreshHiddenVerificationToken = nextHiddenVerificationToken.incrementAndGet()
       refreshHiddenVerificationIncomplete = false
       if (publicationWaiter != null) {
         folderPublicationWaiters.add(
@@ -781,7 +783,7 @@ class FolderListViewModel(
       forceHiddenVerification || refreshHiddenVerificationPending
     val effectiveForceHiddenDiscovery =
       forceHiddenDiscovery || refreshHiddenDiscoveryPending
-    val hiddenScanEpoch = refreshHiddenScanEpoch
+    val hiddenVerificationToken = refreshHiddenVerificationToken
     currentScanJob?.cancel()
 
     return if (audioOnly) {
@@ -914,7 +916,7 @@ class FolderListViewModel(
                     forceVerification = forceVerificationThisPass,
                     requireVerifiedScan =
                       effectiveForceHiddenDiscovery || effectiveForceHiddenVerification,
-                    scanEpoch = hiddenScanEpoch,
+                    verificationToken = hiddenVerificationToken,
                     onVerificationIncomplete = {
                       synchronized(publicationLock) {
                         if (refreshGeneration == loadRefreshGeneration) {

@@ -102,6 +102,16 @@ object FolderViewScanner {
     val lastScanned: Long,
   )
 
+  private data class VerificationProgress(
+    val token: Long,
+    val scanKey: String,
+    val attemptedPaths: MutableSet<String> = hashSetOf(),
+  )
+
+  // Serialized by indexScanMutex. A new manual refresh receives a fresh token, while bounded
+  // continuation passes and replacement loads in the same refresh share attempted-path progress.
+  private var verificationProgressState: VerificationProgress? = null
+
   private data class IndexedDirectorySnapshot(
     val entity: DirectoryScanEntity,
     val subdirectories: List<File>,
@@ -199,7 +209,7 @@ object FolderViewScanner {
     forceDiscovery: Boolean = false,
     forceVerification: Boolean = false,
     requireVerifiedScan: Boolean = false,
-    scanEpoch: Long = 0L,
+    verificationToken: Long = 0L,
     onVerificationIncomplete: () -> Unit = {},
     onVerificationPaused: () -> Unit = onVerificationIncomplete,
     onDiscoveryStarted: () -> Unit = {},
@@ -208,10 +218,24 @@ object FolderViewScanner {
     flow {
       if (!options.includeNoMediaFolders) return@flow
       val requireCompleteScan = forceVerification || requireVerifiedScan
-      val verifyCachedEntries = scanEpoch > 0L && requireCompleteScan
 
       indexScanMutex.withLock {
         val scanKey = options.cacheKey
+        val verificationProgress =
+          if (verificationToken > 0L && requireCompleteScan) {
+            verificationProgressState
+              ?.takeIf { it.token == verificationToken && it.scanKey == scanKey }
+              ?: VerificationProgress(verificationToken, scanKey).also {
+                verificationProgressState = it
+              }
+          } else {
+            null
+          }
+
+        fun markVerificationAttempt(pathKey: String) {
+          verificationProgress?.attemptedPaths?.add(pathKey)
+        }
+
         val cached =
           dao
             .getEntries(scanKey)
@@ -288,7 +312,8 @@ object FolderViewScanner {
             .filter { entry -> scanEntryKey(entry.rootPath) == rootKey }
             .filter { entry ->
               when {
-                verifyCachedEntries -> entry.lastScanned < scanEpoch
+                verificationProgress != null ->
+                  scanEntryKey(entry.path) !in verificationProgress.attemptedPaths
                 forceVerification -> true
                 else -> entry.lastScanned <= staleBefore
               }
@@ -343,7 +368,8 @@ object FolderViewScanner {
                   if (requireCompleteScan) {
                     onVerificationIncomplete()
                   }
-                  deferIndexedDirectory(pathKey, cached, indexUpdates, scanEpoch)
+                  markVerificationAttempt(pathKey)
+                  deferIndexedDirectory(pathKey, cached, indexUpdates)
                   continue
                 }
                 deleteIndexedSubtree(dao, scanKey, path, cached, indexUpdates)
@@ -353,7 +379,8 @@ object FolderViewScanner {
                 if (requireCompleteScan) {
                   onVerificationIncomplete()
                 }
-                deferIndexedDirectory(pathKey, cached, indexUpdates, scanEpoch)
+                markVerificationAttempt(pathKey)
+                deferIndexedDirectory(pathKey, cached, indexUpdates)
                 continue
               }
 
@@ -364,7 +391,8 @@ object FolderViewScanner {
                     if (requireCompleteScan) {
                       onVerificationIncomplete()
                     }
-                    deferIndexedDirectory(pathKey, cached, indexUpdates, scanEpoch)
+                    markVerificationAttempt(pathKey)
+                    deferIndexedDirectory(pathKey, cached, indexUpdates)
                     continue
                   }
                   deleteIndexedSubtree(dao, scanKey, path, cached, indexUpdates)
@@ -372,7 +400,8 @@ object FolderViewScanner {
                   if (requireCompleteScan) {
                     onVerificationIncomplete()
                   }
-                  deferIndexedDirectory(pathKey, cached, indexUpdates, scanEpoch)
+                  markVerificationAttempt(pathKey)
+                  deferIndexedDirectory(pathKey, cached, indexUpdates)
                 }
                 continue
               }
@@ -393,9 +422,9 @@ object FolderViewScanner {
                   previous = cached[pathKey],
                   isNoMediaRoot = work.isNoMediaRoot,
                   forceVerification = requireCompleteScan,
-                  scanEpoch = scanEpoch,
                   onVerificationIncomplete = onVerificationIncomplete,
                 )
+              markVerificationAttempt(pathKey)
               cached[pathKey] = snapshot.entity
               indexUpdates[pathKey] = snapshot.entity
 
@@ -470,7 +499,6 @@ object FolderViewScanner {
     previous: DirectoryScanEntity?,
     isNoMediaRoot: Boolean,
     forceVerification: Boolean,
-    scanEpoch: Long,
     onVerificationIncomplete: () -> Unit,
   ): IndexedDirectorySnapshot {
     val path = normalizeStoragePath(directory.absolutePath) ?: directory.absolutePath
@@ -478,7 +506,7 @@ object FolderViewScanner {
     if (forceVerification && hasUnreadableScannableChild(files)) {
       onVerificationIncomplete()
     }
-    val scannedAt = maxOf(System.currentTimeMillis(), scanEpoch)
+    val scannedAt = System.currentTimeMillis()
     val subdirectories = files.filter { it.isDirectory && shouldVisitDuringNoMediaScan(it) }
     val unchangedEntity = previous?.takeIf { it.fingerprint == fingerprint }
     val contentChanged = unchangedEntity == null
@@ -780,10 +808,9 @@ object FolderViewScanner {
     pathKey: String,
     cached: MutableMap<String, DirectoryScanEntity>,
     pendingUpdates: MutableMap<String, DirectoryScanEntity>,
-    scanEpoch: Long = 0L,
   ) {
     val entry = cached[pathKey] ?: return
-    val deferred = entry.copy(lastScanned = maxOf(System.currentTimeMillis(), scanEpoch))
+    val deferred = entry.copy(lastScanned = System.currentTimeMillis())
     cached[pathKey] = deferred
     pendingUpdates[pathKey] = deferred
   }
