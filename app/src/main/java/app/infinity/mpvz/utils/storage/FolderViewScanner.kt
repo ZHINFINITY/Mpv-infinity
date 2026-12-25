@@ -275,7 +275,13 @@ object FolderViewScanner {
               continue
             }
 
-            val files = runCatching { directory.listFiles()?.toList() }.getOrNull() ?: continue
+            val files = runCatching { directory.listFiles()?.toList() }.getOrNull()
+            if (files == null) {
+              if (!directory.exists()) {
+                deleteIndexedSubtree(dao, scanKey, path, cached, indexUpdates)
+              }
+              continue
+            }
             if (work.isNoMediaRoot && !isHiddenMediaRoot(directory, options, files)) {
               invalidRootKeys += workRootKey
               dao.deleteRoot(scanKey, work.rootPath)

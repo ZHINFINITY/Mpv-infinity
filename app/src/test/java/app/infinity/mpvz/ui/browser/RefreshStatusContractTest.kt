@@ -541,6 +541,25 @@ class RefreshStatusContractTest {
   }
 
   @Test
+  fun hiddenFolderRemovedBeforeListingDeletesItsCachedRow() {
+    val scanner = read("app/src/main/java/app/infinity/mpvz/utils/storage/FolderViewScanner.kt")
+    val scanBody =
+      scanner
+        .substringAfter("fun scanNoMediaFoldersIncrementally(")
+        .substringBefore("private fun inspectIndexedDirectory(")
+
+    assertTrue(scanBody.contains("if (files == null) {"))
+    assertTrue(
+      scanBody.contains(
+        "if (!directory.exists()) {\n" +
+          "                deleteIndexedSubtree(dao, scanKey, path, cached, indexUpdates)\n" +
+          "              }",
+      ),
+    )
+    assertFalse(scanBody.contains("directory.listFiles()?.toList() }.getOrNull() ?: continue"))
+  }
+
+  @Test
   fun libraryEventsReloadVideosWithoutRestartingEmptyBucketScans() {
     val viewModel = read("app/src/main/java/app/infinity/mpvz/ui/browser/videolist/VideoListViewModel.kt")
     val libraryCollector =
