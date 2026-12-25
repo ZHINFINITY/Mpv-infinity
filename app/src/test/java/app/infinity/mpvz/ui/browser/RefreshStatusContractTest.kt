@@ -765,14 +765,27 @@ class RefreshStatusContractTest {
     assertTrue(scanBody.contains("onVerificationIncomplete = onVerificationIncomplete"))
     assertTrue(
       Regex(
-        """if \(root\.exists\(\) && !root\.canRead\(\) && forceVerification\) \{\s*""" +
+        """val rootExists = root\.exists\(\)\s*""" +
+          """val rootAccessible = rootExists && root\.canRead\(\) && root\.canExecute\(\)\s*""" +
+          """if \(rootExists && !rootAccessible && forceVerification\) \{\s*""" +
           """onVerificationIncomplete\(\)\s*""" +
           """roots\[scanEntryKey\(rootPath\)\] = root\s*""" +
-          """}""",
+          """} else if \(rootAccessible && isHiddenMediaRoot\(root, options\)\) \{""",
       ).containsMatchIn(scanBody),
     )
     assertTrue(scanBody.contains("forceVerification = forceVerification"))
-    assertTrue(scanBody.contains("if (forceVerification && File(missingPath).exists()) {"))
+    assertTrue(
+      Regex(
+        """if \(forceVerification\) \{\s*""" +
+          """val missingFile = File\(missingPath\)\s*""" +
+          """if \(missingFile\.exists\(\)\) \{\s*""" +
+          """return@forEach\s*}\s*""" +
+          """if \(hasUnreadableAncestor\(missingFile, rootPath\)\) \{\s*""" +
+          """onVerificationIncomplete\(\)\s*""" +
+          """return@forEach\s*}\s*}\s*""" +
+          """deleteIndexedSubtree\(dao, scanKey, missingPath, cached, indexUpdates\)""",
+      ).containsMatchIn(scanBody),
+    )
     assertTrue(
       Regex(
         """if \(!directory\.exists\(\) \|\| !directory\.isDirectory\) \{\s*""" +
@@ -784,9 +797,27 @@ class RefreshStatusContractTest {
       ).containsMatchIn(scanBody),
     )
     assertTrue(scanner.contains("private fun hasUnreadableAncestor("))
+    val unreadableAncestorBody =
+      scanner
+        .substringAfter("private fun hasUnreadableAncestor(")
+        .substringBefore("private fun hasUnreadableScannableChild(")
+    assertTrue(
+      unreadableAncestorBody.contains("(!ancestor.canRead() || !ancestor.canExecute())"),
+    )
     assertFalse(scanBody.contains("inaccessibleSubtrees"))
-    assertTrue(scanBody.contains("if (!directory.canRead()) {"))
-    assertTrue(scanBody.contains("onVerificationIncomplete()"))
+    assertTrue(scanBody.contains("if (!directory.canRead() || !directory.canExecute()) {"))
+    val unreadableDirectoryBranch =
+      scanBody
+        .substringAfter("if (!directory.canRead() || !directory.canExecute()) {")
+        .substringBefore("continue")
+    assertTrue(unreadableDirectoryBranch.contains("if (forceVerification) {"))
+    assertTrue(unreadableDirectoryBranch.contains("} else {"))
+    val forcedUnreadableDirectoryBranch =
+      unreadableDirectoryBranch
+        .substringAfter("if (forceVerification) {")
+        .substringBefore("} else {")
+    assertTrue(forcedUnreadableDirectoryBranch.contains("onVerificationIncomplete()"))
+    assertFalse(forcedUnreadableDirectoryBranch.contains("deleteIndexedSubtree"))
     assertFalse(scanner.contains("Unable to read hidden directory: "))
     assertFalse(scanner.contains("Unable to list hidden directory: "))
     assertFalse(scanBody.contains("throw IOException"))
@@ -798,10 +829,26 @@ class RefreshStatusContractTest {
     )
     assertTrue(inspectBody.contains("shouldVisitDuringNoMediaScan(it)"))
     assertTrue(scanner.contains("private fun shouldVisitDuringNoMediaScan("))
-    assertTrue(scanner.contains("return name !in NO_MEDIA_SCAN_SKIP_FOLDERS && directory.canRead()"))
+    assertTrue(
+      scanner.contains(
+        "return name !in NO_MEDIA_SCAN_SKIP_FOLDERS && directory.canRead() && directory.canExecute()",
+      ),
+    )
+    assertTrue(scanner.contains("(!file.canRead() || !file.canExecute())"))
     assertTrue(scanner.contains("hasUnreadableScannableChild(files)"))
     assertTrue(discoveryBody.contains("if (failOnIncomplete) {"))
     assertTrue(discoveryBody.contains("onVerificationIncomplete()"))
+    assertTrue(
+      Regex(
+        """if \(!directory\.exists\(\) \|\| !directory\.isDirectory\) \{\s*""" +
+          """if \(failOnIncomplete && hasUnreadableAncestor\(directory, work\.rootPath\)\) \{\s*""" +
+          """onVerificationIncomplete\(\)\s*""" +
+          """continue\s*}\s*""" +
+          """deleteIndexedSubtree\(dao, discoveryScanKey, path, cached, indexUpdates\)\s*""" +
+          """continue\s*}""",
+      ).containsMatchIn(discoveryBody),
+    )
+    assertTrue(discoveryBody.contains("if (!directory.canRead() || !directory.canExecute()) {"))
     assertTrue(discoveryBody.contains("if (queue.isNotEmpty()) {"))
     assertFalse(discoveryBody.contains("Hidden-folder discovery did not finish"))
     assertFalse(discoveryBody.contains("throw IOException"))
