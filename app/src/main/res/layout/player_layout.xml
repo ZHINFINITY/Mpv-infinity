@@ -34,6 +34,7 @@
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintTop_toTopOf="parent"
+        app:player_layout_id="@layout/exo_player_view_minimal"
         app:surface_type="surface_view"
         app:use_controller="false" />
 

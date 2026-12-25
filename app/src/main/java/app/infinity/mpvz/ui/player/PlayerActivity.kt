@@ -294,11 +294,12 @@ class PlayerActivity :
           handleNativePlaybackError(error)
         }
       }
-      nativeEngineConfigured = true
-      nativeEngineBuilt.value = true
     }
   }
+  private var nativeEngineAttached = false
   private var nativeEngineConfigured = false
+  /** Engine created by lazy initialization, including a setup that failed before readiness. */
+  private var constructedNativeEngine: NativeMedia3Engine? = null
   /** Observable twin of [nativeEngineConfigured] for collectors that start before a video needs it. */
   private val nativeEngineBuilt = MutableStateFlow(false)
   private val idleNativePlaybackSnapshot = MutableStateFlow(NativePlaybackSnapshot())
@@ -435,6 +436,26 @@ class PlayerActivity :
     }
     binding.media3Player.alpha = 0f
     binding.media3Player.visibility = View.VISIBLE
+    showMpvSurfaceUnlessMusic()
+  }
+
+  /** Restore the paused MPV handoff state when Native setup fails before its first-frame wait. */
+  private fun restoreMpvAfterFailedNativeHandoff(
+    outgoingPositionMs: Long,
+    outgoingPlaying: Boolean,
+  ) {
+    activeEngineMode = PlaybackEngineMode.MPV
+    viewModel.setNativeEngineActive(false)
+    PlaybackSession.restoreRetainedNetworkStreamForMpv()
+    PlaybackSession.setPropertyBoolean("mute", false)
+    // Native can fail after MPV was frozen and muted for the handoff. Restore
+    // both properties here; otherwise the fallback surface shows MPV's paused
+    // frame and the user sees a permanent paused icon.
+    PlaybackSession.setPropertyDouble("time-pos", outgoingPositionMs / 1000.0)
+    PlaybackSession.setPropertyBoolean("pause", !outgoingPlaying)
+    if (outgoingPlaying) PlaybackSession.command("play")
+    MediaPlaybackService.setNativeRendererOwnership(false)
+    setNativeVideoSurfaceVisible(false)
     showMpvSurfaceUnlessMusic()
   }
 
@@ -584,6 +605,10 @@ class PlayerActivity :
   private fun nativeEngineOrNull(): NativeMedia3Engine? =
     if (nativeEngineConfigured) nativeEngine else null
 
+  /** Returns an already built engine for teardown without triggering lazy construction. */
+  private fun nativeEngineForCleanup(): NativeMedia3Engine? =
+    if (nativeEngineConfigured) nativeEngine else constructedNativeEngine
+
   private fun currentNativeEngineForClosedSession(
     generation: Long,
     currentItem: PlaybackItem,
@@ -615,17 +640,39 @@ class PlayerActivity :
   }
 
   private fun configureNativeEngineIfNeeded(force: Boolean = false) {
-    val isAudioLaunch =
-      isKnownAudioLaunch(intent) ||
-        viewModel.isAudioOnly.value ||
-        isCurrentMediaKnownAudio()
+    val nativeSetupTiming = startupPhaseTiming ?: StartupTiming("PlayerActivityNative")
+    val knownAudioLaunch = isKnownAudioLaunch(intent)
+    nativeSetupTiming.mark("probe_known_audio_launch")
+    val audioOnly =
+      if (knownAudioLaunch) {
+        false
+      } else {
+        val value = viewModel.isAudioOnly.value
+        nativeSetupTiming.mark("probe_viewModel_init")
+        value
+      }
+    val currentMediaKnownAudio =
+      if (knownAudioLaunch || audioOnly) {
+        false
+      } else {
+        val value = isCurrentMediaKnownAudio()
+        nativeSetupTiming.mark("probe_current_media_known_audio")
+        value
+      }
+    val isAudioLaunch = knownAudioLaunch || audioOnly || currentMediaKnownAudio
     if (!force && !PlayerLifecyclePolicy.shouldInitializeNativeMedia3Engine(isAudioLaunch)) {
+      nativeSetupTiming.mark("engine_skipped_audio_launch")
       return
     }
-    if (!nativeEngineConfigured) {
-      nativeEngine.attach(binding.media3Player)
+    val engine = nativeEngine
+    constructedNativeEngine = engine
+    if (!nativeEngineAttached) {
+      nativeSetupTiming.mark("nativeEngine_lazy_init")
+      engine.attach(binding.media3Player)
+      nativeSetupTiming.mark("nativeEngine_attach")
       configureNativeVideoSurfaceCallback()
-      nativeEngine.setSubtitleStyle(
+      nativeSetupTiming.mark("native_surface_callback")
+      engine.setSubtitleStyle(
         textColor = subtitlesPreferences.textColor.get(),
         backgroundColor = assBackColourOverride(subtitlesPreferences) ?: 0,
         borderColor = subtitlesPreferences.borderColor.get(),
@@ -636,13 +683,19 @@ class PlayerActivity :
         italic = subtitlesPreferences.italic.get(),
         fieldMask = subtitleStyleFieldMask(subtitlesPreferences),
       )
-      nativeEngine.setSubtitleScale(subtitlesPreferences.subScale.get())
-      nativeEngine.setSubtitlePosition(subtitlesPreferences.subPos.get())
-      nativeEngine.setHorizontalFlip(viewModel.transformState.value.isMirrored)
-      nativeEngine.setVerticalFlip(viewModel.transformState.value.isVerticalFlipped)
+      nativeSetupTiming.mark("nativeEngine_subtitle_style")
+      engine.setSubtitleScale(subtitlesPreferences.subScale.get())
+      engine.setSubtitlePosition(subtitlesPreferences.subPos.get())
+      engine.setHorizontalFlip(viewModel.transformState.value.isMirrored)
+      engine.setVerticalFlip(viewModel.transformState.value.isVerticalFlipped)
+      nativeEngineAttached = true
+      nativeSetupTiming.mark("nativeEngine_subtitle_scale_position_flip")
     }
     // Always re-apply current filter preferences on activation (e.g. after switching Native -> MPV -> Native).
-    nativeEngine.setVideoFilterConfig(NativeVideoFilterConfig.fromPreferences(decoderPreferences))
+    engine.setVideoFilterConfig(NativeVideoFilterConfig.fromPreferences(decoderPreferences))
+    nativeSetupTiming.mark("nativeEngine_video_filter_config")
+    nativeEngineConfigured = true
+    nativeEngineBuilt.value = true
   }
 
 
@@ -1785,6 +1838,7 @@ class PlayerActivity :
   private var m3uPreflightGeneration = 0L
   private var playerInitializationStarted = false
   private var playerInitializationComplete = false
+  private var startupPhaseTiming: StartupTiming? = null
   private data class PendingMpvAssetPreferenceUpdates(
     var mpvConf: String? = null,
     var inputConf: String? = null,
@@ -1802,8 +1856,11 @@ class PlayerActivity :
   private var mpvCorePreparationJob: Deferred<String?>? = null
 
   override fun onCreate(savedInstanceState: Bundle?) {
+    val startupTiming = StartupTiming("PlayerActivity")
+    startupPhaseTiming = startupTiming
     enableEdgeToEdge()
     super.onCreate(savedInstanceState)
+    startupTiming.mark("super_onCreate")
     activeNativeCloseActivity = WeakReference(this)
     startWatchStatsTicker()
     requestAudioOpenFromMini(intent)
@@ -1822,7 +1879,9 @@ class PlayerActivity :
         buildFingerprint = Build.FINGERPRINT,
       ),
     )
+    startupTiming.mark("early_hooks")
     restoreAudioPlaybackSessionIfNeeded()
+    startupTiming.mark("restore_audio_session")
     pendingWidgetMediaAction =
       intent?.getStringExtra(MusicPlayerWidgetProvider.EXTRA_WIDGET_MEDIA_ACTION)
     if (redirectUnselectedTorrentToPicker(intent, finishCurrent = true)) return
@@ -1850,6 +1909,7 @@ class PlayerActivity :
       finish()
       return
     }
+    startupTiming.mark("accept_launch_and_begin_request")
     // Read from the actual launch intent now that it's safe to (see isSecureFolderLaunch kdoc).
     isSecureFolderLaunch = intent.getStringExtra("launch_source") == "secure_folder"
     if (shouldAttemptExternalM3uPreflight()) {
@@ -1859,9 +1919,12 @@ class PlayerActivity :
         preflightExternalM3u(launchIntent, preflightGeneration)
       }
     }
+    startupTiming.mark("m3u_preflight_schedule")
     // M3U classification is shared with the load path, but must not keep player
     // surface/engine initialization behind a remote provider or SAF read.
     continuePlayerInitialization()
+    startupTiming.mark("onCreate_end")
+    startupPhaseTiming = null
   }
 
   private fun shouldAttemptExternalM3uPreflight(sourceIntent: Intent = intent): Boolean {
@@ -1979,8 +2042,12 @@ class PlayerActivity :
   private fun continuePlayerInitialization() {
     if (playerInitializationStarted || playerInitializationComplete || isFinishing || isDestroyed || !ownsPlaybackSession()) return
     playerInitializationStarted = true
+    val root = binding.root
+    startupPhaseTiming?.mark("layout_inflate")
     applyInitialVideoOrientation(intent)
-    setContentView(binding.root)
+    startupPhaseTiming?.mark("initial_orientation")
+    setContentView(root)
+    startupPhaseTiming?.mark("set_content_view")
     val snapshotSurfaceView = binding.media3Player.videoSurfaceView as? android.view.SurfaceView
     if (snapshotSurfaceView != null) {
       // WeakReference so the static holder can never pin a destroyed PlayerActivity (LeakCanary: the
@@ -1994,9 +2061,13 @@ class PlayerActivity :
     }
     val libassOverlayRef = java.lang.ref.WeakReference<android.view.TextureView>(binding.media3SubtitleOverlay)
     app.infinity.mpvz.ui.player.screenshot.ScreenshotSaver.nativeLibassOverlayProvider = { libassOverlayRef.get() }
+    startupPhaseTiming?.mark("screenshot_providers")
     startMpvAssetPreparation()
-    configureNativeEngineIfNeeded()
+    startupPhaseTiming?.mark("mpv_asset_prep_schedule")
+    // Native Media3 stays lazy: MPV owns ordinary video launches, and both forced configure
+    // paths build and attach the engine immediately before Native playback starts.
     releaseDetachedBackgroundPlaybackBeforeFreshLaunch()
+    startupPhaseTiming?.mark("release_detached_background")
     startMpvCorePreparation()
     lifecycleScope.launch {
       repeatOnLifecycle(Lifecycle.State.STARTED) {
@@ -2187,46 +2258,56 @@ class PlayerActivity :
             PlaybackSession.state.value.phase == PlaybackPhase.BACKGROUND
           if (currentUri != null && (isReady || sessionReady || outgoingEngine == PlaybackEngineMode.NATIVE)) {
             if (useNative) {
-              // Keep MPV visible while Media3 opens the network source. Hiding the outgoing
-              // surface before Media3 renders a frame produces the black/stuck handoff seen on
-              // HDR WebDAV playback.
-              setNativeVideoSurfaceVisible(false)
-              if (outgoingEngine == PlaybackEngineMode.MPV) {
-                PlaybackSession.setPropertyBoolean("mute", true)
+              try {
+                // Keep MPV visible while Media3 opens the network source. Hiding the outgoing
+                // surface before Media3 renders a frame produces the black/stuck handoff seen on
+                // HDR WebDAV playback.
+                setNativeVideoSurfaceVisible(false)
+                if (outgoingEngine == PlaybackEngineMode.MPV) {
+                  PlaybackSession.setPropertyBoolean("mute", true)
+                }
+                val queuedItem = currentQueueItem
+                val currentItem =
+                  queuedItem?.takeUnless { it.requiresTorrentResolution() }
+                    ?: queuedItem?.copy(playableUri = currentUri)
+                val nativeUri =
+                  currentItem?.let {
+                    PlaybackSession.resolvePlayableUriForNative(
+                      it,
+                      retainPreviousStream = outgoingEngine == PlaybackEngineMode.MPV,
+                    )
+                  }?.toUri()
+                    ?: Uri.parse(currentUri)
+                // Select Native immediately. The first-frame job only confirms readiness; it must
+                // not leave controls and engine state on MPV while Media3 is opening the source.
+                activeEngineMode = PlaybackEngineMode.NATIVE
+                pendingResetOverride = null
+                viewModel.setNativeEngineActive(true)
+                prepareNativeVideoSurfaceForHandoff()
+                viewModel.clearNativeExternalSubtitles()
+                configureNativeEngineIfNeeded(force = true)
+                nativeEngine.clearPreviousSubtitleTracks()
+                nativeEngine.setHorizontalFlip(viewModel.transformState.value.isMirrored)
+                nativeEngine.setVerticalFlip(viewModel.transformState.value.isVerticalFlipped)
+                nativeEngine.play(
+                  nativeUri,
+                  outgoingPositionMs,
+                  outgoingPlaying,
+                  headers = currentItem?.headers.orEmpty(),
+                  mimeType = currentItem?.mimeType,
+                  sourceUri = currentItem?.originalUri?.toUri(),
+                  mediaId = currentItem?.stableId ?: handoffMediaIdentifier,
+                )
+                applyNativePlaybackState(handoffState, handoffRequestGeneration)
+              } catch (cancelled: CancellationException) {
+                throw cancelled
+              } catch (error: Exception) {
+                Log.e(TAG, "Failed to start Native playback during engine handoff; restoring MPV", error)
+                captureActiveJellyfinPosition()
+                nativeEngineForCleanup()?.stop()
+                restoreMpvAfterFailedNativeHandoff(outgoingPositionMs, outgoingPlaying)
+                return@collect
               }
-              val queuedItem = currentQueueItem
-              val currentItem =
-                queuedItem?.takeUnless { it.requiresTorrentResolution() }
-                  ?: queuedItem?.copy(playableUri = currentUri)
-              val nativeUri =
-                currentItem?.let {
-                  PlaybackSession.resolvePlayableUriForNative(
-                    it,
-                    retainPreviousStream = outgoingEngine == PlaybackEngineMode.MPV,
-                  )
-                }?.toUri()
-                  ?: Uri.parse(currentUri)
-              // Select Native immediately. The first-frame job only confirms readiness; it must
-              // not leave controls and engine state on MPV while Media3 is opening the source.
-              activeEngineMode = PlaybackEngineMode.NATIVE
-              pendingResetOverride = null
-              viewModel.setNativeEngineActive(true)
-              prepareNativeVideoSurfaceForHandoff()
-              viewModel.clearNativeExternalSubtitles()
-              configureNativeEngineIfNeeded(force = true)
-              nativeEngine.clearPreviousSubtitleTracks()
-              nativeEngine.setHorizontalFlip(viewModel.transformState.value.isMirrored)
-              nativeEngine.setVerticalFlip(viewModel.transformState.value.isVerticalFlipped)
-              nativeEngine.play(
-                nativeUri,
-                outgoingPositionMs,
-                outgoingPlaying,
-                headers = currentItem?.headers.orEmpty(),
-                mimeType = currentItem?.mimeType,
-                sourceUri = currentItem?.originalUri?.toUri(),
-                mediaId = currentItem?.stableId ?: handoffMediaIdentifier,
-              )
-              applyNativePlaybackState(handoffState, handoffRequestGeneration)
               engineHandoffJob = lifecycleScope.launch {
                 // Some Android 13 devices need longer than 15 seconds to decode a local
                 // MediaStore/content URI before producing the first frame. Falling back while
@@ -2252,19 +2333,7 @@ class PlayerActivity :
                       nativeEngineOwnsRenderer = activeEngineMode == PlaybackEngineMode.NATIVE,
                     )
                   ) {
-                    activeEngineMode = PlaybackEngineMode.MPV
-                    viewModel.setNativeEngineActive(false)
-                    PlaybackSession.restoreRetainedNetworkStreamForMpv()
-                    PlaybackSession.setPropertyBoolean("mute", false)
-                    // Native can fail after MPV was frozen and muted for the handoff. Restore
-                    // both properties here; otherwise the fallback surface shows MPV's paused
-                    // frame and the user sees a permanent paused icon.
-                    PlaybackSession.setPropertyDouble("time-pos", outgoingPositionMs / 1000.0)
-                    PlaybackSession.setPropertyBoolean("pause", !outgoingPlaying)
-                    if (outgoingPlaying) PlaybackSession.command("play")
-                    MediaPlaybackService.setNativeRendererOwnership(false)
-                    setNativeVideoSurfaceVisible(false)
-                    showMpvSurfaceUnlessMusic()
+                    restoreMpvAfterFailedNativeHandoff(outgoingPositionMs, outgoingPlaying)
                   }
                   return@launch
                 }
@@ -2436,6 +2505,7 @@ class PlayerActivity :
         }
       }
     }
+    startupPhaseTiming?.mark("viewModel_listeners_wired")
     lifecycleScope.launch {
       repeatOnLifecycle(Lifecycle.State.STARTED) {
         combine(viewModel.audioTracks, viewModel.subtitleTracks) { _, _ -> Unit }.collect {
@@ -2520,8 +2590,11 @@ class PlayerActivity :
         }
       }
     }
+    startupPhaseTiming?.mark("collectors_schedule")
     setupSystemBarsAutoHide()
+    startupPhaseTiming?.mark("system_bars_auto_hide")
     setupPipHelper()
+    startupPhaseTiming?.mark("pip_helper")
 
     lifecycleScope.launch {
       repeatOnLifecycle(Lifecycle.State.STARTED) {
@@ -2542,6 +2615,7 @@ class PlayerActivity :
       if (!ownsPlaybackSession() || isFinishing || isDestroyed) return@launch
       completePlayerCreation(initError)
     }
+    startupPhaseTiming?.mark("continue_end")
   }
 
   private fun completePlayerCreation(initError: String?) {
@@ -3776,20 +3850,21 @@ class PlayerActivity :
       cancelPlaybackLoadRecovery()
       if (::castPlaybackController.isInitialized) castPlaybackController.release()
       cancelSystemBarsAutoHide()
+      val cleanupNativeEngine = nativeEngineForCleanup()
       if ((playbackWasInitialized || nativeWasActive) && ownsPlaybackSession) {
         saveVideoPlaybackState(fileName, immediate = true)
       }
       val keepDetachedServiceAlive = keepBackgroundPlaybackAlive && !nativeWasActive
       if (!keepBackgroundPlaybackAlive && nativeWasActive) {
         captureActiveJellyfinPosition()
-        nativeEngineOrNull()?.setPlaying(false)
-        nativeEngineOrNull()?.stop()
+        cleanupNativeEngine?.setPlaying(false)
+        cleanupNativeEngine?.stop()
         MediaPlaybackService.setNativeRendererOwnership(false)
       }
       MediaPlaybackService.registerNativeController(null)
-      nativeEngineOrNull()?.onEnded = null
-      nativeEngineOrNull()?.onPlaybackError = null
-      nativeEngineOrNull()?.release()
+      cleanupNativeEngine?.onEnded = null
+      cleanupNativeEngine?.onPlaybackError = null
+      cleanupNativeEngine?.release()
       if (playbackWasInitialized && ownsPlaybackSession && !keepDetachedServiceAlive) {
         reportJellyfinStop()
       }
@@ -5174,9 +5249,11 @@ class PlayerActivity :
   /** Runs after owner handoff is decided and the display-rate inputs have been captured on Main. */
   private fun startMpvCorePreparation() {
     configureMpvSurfaceCallback()
+    startupPhaseTiming?.mark("mpv_surface_callback")
     // Flow's target FPS still uses the exact Main-thread display snapshot; no interpolation option,
     // preference, default, or package setting is changed by moving MPVLib.init off Main.
     player.snapshotDisplayRefreshRateOnMain()
+    startupPhaseTiming?.mark("mpv_display_rate_snapshot")
     mpvCorePreparationJob?.cancel()
     val preparationStartedAt = android.os.SystemClock.elapsedRealtime()
     mpvCorePreparationJob = lifecycleScope.async(Dispatchers.IO) {
@@ -5194,6 +5271,7 @@ class PlayerActivity :
         Log.d(TAG, "MPV core startup stage completed in ${android.os.SystemClock.elapsedRealtime() - preparationStartedAt} ms")
       }
     }
+    startupPhaseTiming?.mark("mpv_core_async_schedule")
   }
 
   private suspend fun initializeMpvCoreWithOwnerGuard(): String? {
@@ -9967,45 +10045,66 @@ class PlayerActivity :
           throw IllegalStateException("Timed out waiting for previous playback to stop")
         }
       }
-      withContext(Dispatchers.Main) {
-        if (activeEngineMode == PlaybackEngineMode.NATIVE) {
-          captureActiveJellyfinPosition()
-          reportJellyfinStop()
+      val nativeStarted =
+        withContext(Dispatchers.Main) {
+          try {
+            if (activeEngineMode == PlaybackEngineMode.NATIVE) {
+              captureActiveJellyfinPosition()
+              reportJellyfinStop()
+            }
+            activeSaveMediaIdentifier = item.stableId
+            activeEngineMode = PlaybackEngineMode.NATIVE
+            viewModel.setNativeEngineActive(true)
+            viewModel.setAmbientLifecycleActive(true)
+            binding.player.visibility = View.GONE
+            setNativeVideoSurfaceVisible(true)
+            viewModel.clearNativeExternalSubtitles()
+            configureNativeEngineIfNeeded(force = true)
+            nativeEngine.clearPreviousSubtitleTracks()
+            val nativePlayableUri = PlaybackSession.resolvePlayableUriForNative(nativeItem)
+            nativeEngine.setRepeatMode(viewModel.repeatMode.value)
+            Log.d(
+              TAG,
+              "Native restore savedPositionSeconds=${savedPlaybackState?.lastPosition} " +
+                "restoreEnabled=$restoreSavedPosition override=${positionRestoreOverride != null} " +
+                "appliedPositionMs=${initialPositionSeconds?.times(1000.0)?.toLong() ?: 0L}",
+            )
+            nativeEngine.play(
+              nativePlayableUri.toUri(),
+              startPositionMs = (initialPositionSeconds?.times(1000.0)?.toLong() ?: 0L),
+              autoplay = positionRestoreOverride?.paused != true,
+              headers = nativeItem.headers,
+              mimeType = nativeItem.mimeType,
+              sourceUri = nativeItem.originalUri.toUri(),
+              mediaId = nativeItem.stableId,
+            )
+            startJellyfinReporting(nativeItem.originalUri)
+            applyNativePlaybackState(savedPlaybackState, requestGeneration)
+            if (isLaunchIntentItem(nativeItem, intent)) {
+              intent.extras?.let { addSubtitlesFromExtras(it) }
+            }
+            viewModel.onVideoLoadCompleted()
+            true
+          } catch (cancelled: CancellationException) {
+            throw cancelled
+          } catch (error: Exception) {
+            Log.e(TAG, "Failed to start Native playback; falling back to MPV", error)
+            if (activeEngineMode == PlaybackEngineMode.NATIVE) {
+              captureActiveJellyfinPosition()
+              reportJellyfinStop()
+            }
+            activeEngineMode = PlaybackEngineMode.MPV
+            viewModel.setNativeEngineActive(false)
+            viewModel.setAmbientLifecycleActive(false)
+            setVideoAmbientPresentationActive(false)
+            nativeEngineForCleanup()?.stop()
+            MediaPlaybackService.setNativeRendererOwnership(false)
+            setNativeVideoSurfaceVisible(false)
+            showMpvSurfaceUnlessMusic()
+            false
+          }
         }
-        activeSaveMediaIdentifier = item.stableId
-        activeEngineMode = PlaybackEngineMode.NATIVE
-        viewModel.setNativeEngineActive(true)
-        viewModel.setAmbientLifecycleActive(true)
-        binding.player.visibility = View.GONE
-        setNativeVideoSurfaceVisible(true)
-        viewModel.clearNativeExternalSubtitles()
-        configureNativeEngineIfNeeded(force = true)
-        nativeEngine.clearPreviousSubtitleTracks()
-        val nativePlayableUri = PlaybackSession.resolvePlayableUriForNative(nativeItem)
-        nativeEngine.setRepeatMode(viewModel.repeatMode.value)
-        Log.d(
-          TAG,
-          "Native restore savedPositionSeconds=${savedPlaybackState?.lastPosition} " +
-            "restoreEnabled=$restoreSavedPosition override=${positionRestoreOverride != null} " +
-            "appliedPositionMs=${initialPositionSeconds?.times(1000.0)?.toLong() ?: 0L}",
-        )
-        nativeEngine.play(
-          nativePlayableUri.toUri(),
-          startPositionMs = (initialPositionSeconds?.times(1000.0)?.toLong() ?: 0L),
-          autoplay = positionRestoreOverride?.paused != true,
-          headers = nativeItem.headers,
-          mimeType = nativeItem.mimeType,
-          sourceUri = nativeItem.originalUri.toUri(),
-          mediaId = nativeItem.stableId,
-        )
-        startJellyfinReporting(nativeItem.originalUri)
-        applyNativePlaybackState(savedPlaybackState, requestGeneration)
-        if (isLaunchIntentItem(nativeItem, intent)) {
-          intent.extras?.let { addSubtitlesFromExtras(it) }
-        }
-        viewModel.onVideoLoadCompleted()
-      }
-      return
+      if (nativeStarted) return
     }
     // If a web source cannot be resolved to a direct Media3 URL, retain the MPV fallback.
     withContext(Dispatchers.Main) {
@@ -10020,7 +10119,7 @@ class PlayerActivity :
         // until the MPV surface is ready, avoiding a one-frame scale/deformation during startup.
         viewModel.setAmbientLifecycleActive(false)
         setVideoAmbientPresentationActive(false)
-        nativeEngineOrNull()?.stop()
+        nativeEngineForCleanup()?.stop()
         setNativeVideoSurfaceVisible(false)
         showMpvSurfaceUnlessMusic()
       }
@@ -12915,5 +13014,27 @@ class PlayerActivity :
     } else {
       audioPreferences.backgroundPlayback.get()
     }
+  }
+}
+
+private class StartupTiming(private val scope: String) {
+  private val startedAtNanos = android.os.SystemClock.elapsedRealtimeNanos()
+  private var lastMarkNanos = startedAtNanos
+
+  fun mark(phase: String) {
+    val nowNanos = android.os.SystemClock.elapsedRealtimeNanos()
+    val phaseMs = (nowNanos - lastMarkNanos) / 1_000_000.0
+    val totalMs = (nowNanos - startedAtNanos) / 1_000_000.0
+    Log.i(
+      STARTUP_TIMING_TAG,
+      "$scope phase=$phase phase_ms=${formatMs(phaseMs)} total_ms=${formatMs(totalMs)}",
+    )
+    lastMarkNanos = nowNanos
+  }
+
+  private fun formatMs(value: Double): String = String.format(Locale.US, "%.2f", value)
+
+  companion object {
+    private const val STARTUP_TIMING_TAG = "Mpv∞-StartupTiming"
   }
 }
