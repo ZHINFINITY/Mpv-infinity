@@ -653,7 +653,10 @@ class FolderListViewModel(
       }
     }
 
-  private fun completeFolderPublicationWaiters(generation: Long) {
+  private fun completeFolderPublicationWaiters(
+    generation: Long,
+    snapshotVerified: Boolean,
+  ) {
     var scanConfirmed = false
     val completed =
       synchronized(publicationLock) {
@@ -664,7 +667,7 @@ class FolderListViewModel(
         val ready = folderPublicationWaiters.filter { it.minimumGeneration <= generation }
         if (ready.isEmpty()) return
         folderPublicationWaiters.removeAll(ready)
-        scanConfirmed = refreshScanConfirmed
+        scanConfirmed = refreshScanConfirmed && snapshotVerified
         ready
       }
     completed.forEach { it.deferred.complete(scanConfirmed) }
@@ -691,9 +694,10 @@ class FolderListViewModel(
   private fun notifyFolderSnapshotPublished(
     generation: Long,
     onPublished: (() -> Unit)?,
+    snapshotVerified: Boolean = true,
   ) {
     onPublished?.invoke()
-    completeFolderPublicationWaiters(generation)
+    completeFolderPublicationWaiters(generation, snapshotVerified)
   }
 
   /** Publishes MediaStore immediately, then merges indexed .nomedia folders in the background. */
@@ -780,8 +784,8 @@ class FolderListViewModel(
               }
 
             val previousFolders = _allVideoFolders.value.associateBy(::folderKey)
-            val mediaStoreFolders =
-              MediaFileRepository.getAllVideoFoldersFast(
+            val mediaStoreScan =
+              MediaFileRepository.getAllVideoFoldersFastResult(
                 context = getApplication(),
                 onProgress = { count ->
                   if (!hasExistingData) {
@@ -794,7 +798,8 @@ class FolderListViewModel(
                 },
                 forceFileSystemCheck = effectiveForceFileSystemCheck,
                 includeAudioOverride = browserPreferences.includeAudioBrowser.get(),
-              )
+              ).getOrThrow()
+            val mediaStoreFolders = mediaStoreScan.folders
             // This is the important latency boundary: never wait for a filesystem walk.
             if (!publishFoldersIfCurrent(generation, mediaStoreFolders)) return@launch
             synchronized(publicationLock) {
@@ -833,7 +838,7 @@ class FolderListViewModel(
             }
             // Hidden-folder counts are part of the refreshed folder snapshot; signal completion after
             // the scan replaces stale .nomedia counts, while metadata enrichment stays in background.
-            notifyFolderSnapshotPublished(generation, onPublished)
+            notifyFolderSnapshotPublished(generation, onPublished, mediaStoreScan.verifiedFresh)
 
             if (visibleFolders.isEmpty()) return@launch
 

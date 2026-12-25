@@ -14,6 +14,7 @@ import android.util.Log
 import app.infinity.mpvz.database.dao.DirectoryScanDao
 import app.infinity.mpvz.database.entities.DirectoryScanEntity
 import app.infinity.mpvz.domain.media.model.VideoFolder
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
@@ -42,6 +43,14 @@ object FolderViewScanner {
   @Volatile
   private var folderCache: FolderCache? = null
   private const val CACHE_TTL_MS = 5 * 60_000L
+
+  data class FolderScanResult(
+    val folders: List<VideoFolder>,
+    val providerReadSucceeded: Boolean,
+  ) {
+    val verifiedFresh: Boolean
+      get() = providerReadSucceeded
+  }
 
   /**
    * Clear cache (call when media library changes)
@@ -99,13 +108,24 @@ object FolderViewScanner {
     options: MediaScanOptions = MediaScanOptions(),
     forceFileSystemCheck: Boolean = false,
   ): List<VideoFolder> =
+    getAllVideoFoldersScan(context, options, forceFileSystemCheck).folders
+
+  /**
+   * Refresh-path variant carrying whether the MediaStore reads completed. Failed reads still
+   * return the usable rows collected so far, but must not be cached or certified fresh.
+   */
+  suspend fun getAllVideoFoldersScan(
+    context: Context,
+    options: MediaScanOptions = MediaScanOptions(),
+    forceFileSystemCheck: Boolean = false,
+  ): FolderScanResult =
     withContext(Dispatchers.IO) {
       val now = System.currentTimeMillis()
 
       // Return cached data if still valid
       folderCache?.let { cached ->
         if (!forceFileSystemCheck && now - cached.createdAt < CACHE_TTL_MS && cached.optionsKey == options.cacheKey) {
-          return@withContext cached.folders
+          return@withContext FolderScanResult(cached.folders, providerReadSucceeded = true)
         }
       }
 
@@ -114,10 +134,15 @@ object FolderViewScanner {
       val noMediaPathFilter = NoMediaPathFilter(options)
 
       // Step 1: Scan MediaStore (fast, covers most cases)
-      scanMediaStoreImmediateChildren(context, allFolders, noMediaPathFilter)
-      if (options.includeAudio) {
-        scanAudioMediaStoreImmediateChildren(context, allFolders, noMediaPathFilter, options)
-      }
+      val videoProviderReadSucceeded =
+        scanMediaStoreImmediateChildren(context, allFolders, noMediaPathFilter)
+      val audioProviderReadSucceeded =
+        if (options.includeAudio) {
+          scanAudioMediaStoreImmediateChildren(context, allFolders, noMediaPathFilter, options)
+        } else {
+          true
+        }
+      val providerReadSucceeded = videoProviderReadSucceeded && audioProviderReadSucceeded
 
       // Convert to VideoFolder list
       val result =
@@ -134,10 +159,12 @@ object FolderViewScanner {
             )
           }.sortedBy { it.name.lowercase(Locale.getDefault()) }
 
-      // Update cache
-      folderCache = FolderCache(result, now, options.cacheKey)
+      // Only cache complete MediaStore snapshots; a partial result must be retried.
+      if (providerReadSucceeded) {
+        folderCache = FolderCache(result, now, options.cacheKey)
+      }
 
-      result
+      FolderScanResult(result, providerReadSucceeded)
     }
 
   suspend fun getIndexedNoMediaFolders(
@@ -702,7 +729,7 @@ object FolderViewScanner {
     context: Context,
     folders: MutableMap<String, FolderData>,
     noMediaPathFilter: NoMediaPathFilter,
-  ) {
+  ): Boolean {
     val projection =
       arrayOf(
         MediaStore.Video.Media.DATA,
@@ -711,15 +738,20 @@ object FolderViewScanner {
         MediaStore.Video.Media.DATE_MODIFIED,
       )
 
-    try {
-      context.contentResolver
-        .query(
+    return try {
+      val cursor =
+        context.contentResolver.query(
           MediaStore.Video.Media.EXTERNAL_CONTENT_URI,
           projection,
           null,
           null,
           null,
-        )?.use { cursor ->
+        )
+      if (cursor == null) {
+        Log.e(TAG, "MediaStore video folder scan returned null cursor")
+        false
+      } else {
+        cursor.use { cursor ->
           val dataColumn = cursor.getColumnIndexOrThrow(MediaStore.Video.Media.DATA)
           val sizeColumn = cursor.getColumnIndexOrThrow(MediaStore.Video.Media.SIZE)
           val durationColumn = cursor.getColumnIndexOrThrow(MediaStore.Video.Media.DURATION)
@@ -793,8 +825,13 @@ object FolderViewScanner {
               )
           }
         }
+        true
+      }
+    } catch (e: CancellationException) {
+      throw e
     } catch (e: Exception) {
       Log.e(TAG, "MediaStore scan error", e)
+      false
     }
   }
 
@@ -803,7 +840,7 @@ object FolderViewScanner {
     folders: MutableMap<String, FolderData>,
     noMediaPathFilter: NoMediaPathFilter,
     options: MediaScanOptions,
-  ) {
+  ): Boolean {
     val projection =
       arrayOf(
         MediaStore.Audio.Media.DATA,
@@ -812,15 +849,20 @@ object FolderViewScanner {
         MediaStore.Audio.Media.DATE_MODIFIED,
       )
     val audioByFolder = mutableMapOf<String, FolderAggregate>()
-    try {
-      context.contentResolver
-        .query(
+    return try {
+      val cursor =
+        context.contentResolver.query(
           MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
           projection,
           null,
           null,
           null,
-        )?.use { cursor ->
+        )
+      if (cursor == null) {
+        Log.e(TAG, "MediaStore audio folder scan returned null cursor")
+        false
+      } else {
+        cursor.use { cursor ->
           val dataColumn = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DATA)
           val sizeColumn = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.SIZE)
           val durationColumn = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DURATION)
@@ -838,38 +880,43 @@ object FolderViewScanner {
           }
         }
 
-      for ((folderKey, aggregate) in audioByFolder) {
-        val existing = folders[folderKey]
-        val audioSize = aggregate.videos.sumOf { it.size }
-        val audioDuration = aggregate.videos.sumOf { it.duration }
-        val audioModified = aggregate.videos.maxOfOrNull { it.dateModified } ?: 0L
-        val hasAudioSubfolders =
-          audioByFolder.values.any { child ->
-            areEquivalentStoragePaths(child.path.substringBeforeLast('/'), aggregate.path)
-          }
-        folders[folderKey] =
-          if (existing == null) {
-            FolderData(
-              path = aggregate.path,
-              name = leafStorageName(aggregate.path),
-              videoCount = aggregate.videos.size,
-              totalSize = audioSize,
-              totalDuration = audioDuration,
-              lastModified = audioModified,
-              hasSubfolders = hasAudioSubfolders,
-            )
-          } else {
-            existing.copy(
-              videoCount = existing.videoCount + aggregate.videos.size,
-              totalSize = existing.totalSize + audioSize,
-              totalDuration = existing.totalDuration + audioDuration,
-              lastModified = maxOf(existing.lastModified, audioModified),
-              hasSubfolders = existing.hasSubfolders || hasAudioSubfolders,
-            )
-          }
+        for ((folderKey, aggregate) in audioByFolder) {
+          val existing = folders[folderKey]
+          val audioSize = aggregate.videos.sumOf { it.size }
+          val audioDuration = aggregate.videos.sumOf { it.duration }
+          val audioModified = aggregate.videos.maxOfOrNull { it.dateModified } ?: 0L
+          val hasAudioSubfolders =
+            audioByFolder.values.any { child ->
+              areEquivalentStoragePaths(child.path.substringBeforeLast('/'), aggregate.path)
+            }
+          folders[folderKey] =
+            if (existing == null) {
+              FolderData(
+                path = aggregate.path,
+                name = leafStorageName(aggregate.path),
+                videoCount = aggregate.videos.size,
+                totalSize = audioSize,
+                totalDuration = audioDuration,
+                lastModified = audioModified,
+                hasSubfolders = hasAudioSubfolders,
+              )
+            } else {
+              existing.copy(
+                videoCount = existing.videoCount + aggregate.videos.size,
+                totalSize = existing.totalSize + audioSize,
+                totalDuration = existing.totalDuration + audioDuration,
+                lastModified = maxOf(existing.lastModified, audioModified),
+                hasSubfolders = existing.hasSubfolders || hasAudioSubfolders,
+              )
+            }
+        }
+        true
       }
+    } catch (e: CancellationException) {
+      throw e
     } catch (e: Exception) {
       Log.e(TAG, "MediaStore audio folder scan error", e)
+      false
     }
   }
 
