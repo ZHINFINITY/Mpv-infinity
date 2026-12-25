@@ -373,8 +373,10 @@ object MediaFileRepository : KoinComponent {
     context: Context,
     forceDiscovery: Boolean = false,
     forceVerification: Boolean = false,
+    requireVerifiedScan: Boolean = false,
     onVerificationIncomplete: () -> Unit = {},
     onDiscoveryStarted: () -> Unit = {},
+    onDiscoveryIncomplete: () -> Unit = {},
   ): Flow<List<VideoFolder>> =
     FolderViewScanner.scanNoMediaFoldersIncrementally(
       context = context,
@@ -382,8 +384,10 @@ object MediaFileRepository : KoinComponent {
       dao = database.directoryScanDao(),
       forceDiscovery = forceDiscovery,
       forceVerification = forceVerification,
+      requireVerifiedScan = requireVerifiedScan,
       onVerificationIncomplete = onVerificationIncomplete,
       onDiscoveryStarted = onDiscoveryStarted,
+      onDiscoveryIncomplete = onDiscoveryIncomplete,
     )
 
   /**
