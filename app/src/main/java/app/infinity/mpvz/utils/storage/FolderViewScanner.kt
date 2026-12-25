@@ -199,6 +199,7 @@ object FolderViewScanner {
     dao: DirectoryScanDao,
     forceDiscovery: Boolean = false,
     forceVerification: Boolean = false,
+    onVerificationIncomplete: () -> Unit = {},
   ): Flow<List<VideoFolder>> =
     flow {
       if (!options.includeNoMediaFolders) return@flow
@@ -230,6 +231,7 @@ object FolderViewScanner {
           dao = dao,
           forceDiscovery = forceDiscovery,
           failOnIncomplete = forceDiscovery || forceVerification,
+          onVerificationIncomplete = onVerificationIncomplete,
         ).forEach { root ->
           roots[scanEntryKey(root.absolutePath)] = root
         }
@@ -350,6 +352,7 @@ object FolderViewScanner {
                   options = options,
                   previous = cached[pathKey],
                   isNoMediaRoot = work.isNoMediaRoot,
+                  forceVerification = forceVerification,
                 )
               cached[pathKey] = snapshot.entity
               indexUpdates[pathKey] = snapshot.entity
@@ -361,6 +364,9 @@ object FolderViewScanner {
                 .filterNot(currentChildKeys::contains)
                 .forEach { missingChildKey ->
                   val missingPath = cached[missingChildKey]?.path ?: return@forEach
+                  if (forceVerification && File(missingPath).exists()) {
+                    return@forEach
+                  }
                   deleteIndexedSubtree(dao, scanKey, missingPath, cached, indexUpdates)
                 }
               childrenByParent[pathKey] = currentChildKeys
@@ -406,10 +412,12 @@ object FolderViewScanner {
     options: MediaScanOptions,
     previous: DirectoryScanEntity?,
     isNoMediaRoot: Boolean,
+    forceVerification: Boolean,
   ): IndexedDirectorySnapshot {
     val path = normalizeStoragePath(directory.absolutePath) ?: directory.absolutePath
     val fingerprint = directoryFingerprint(directory, files)
-    val subdirectories = files.filter { it.isDirectory && shouldVisitDuringNoMediaScan(it) }
+    val subdirectories =
+      files.filter { it.isDirectory && shouldVisitDuringNoMediaScan(it, strict = forceVerification) }
     val unchangedEntity = previous?.takeIf { it.fingerprint == fingerprint }
     val contentChanged = unchangedEntity == null
 
@@ -460,6 +468,7 @@ object FolderViewScanner {
     dao: DirectoryScanDao,
     forceDiscovery: Boolean,
     failOnIncomplete: Boolean,
+    onVerificationIncomplete: () -> Unit,
   ): List<File> {
     val discoveryScanKey = options.rootDiscoveryCacheKey
     if (forceDiscovery) dao.deleteScan(discoveryScanKey)
@@ -536,9 +545,10 @@ object FolderViewScanner {
         }
         if (!directory.canRead()) {
           if (failOnIncomplete) {
-            throw IOException("Unable to read hidden-folder discovery directory: $path")
+            onVerificationIncomplete()
+          } else {
+            deleteIndexedSubtree(dao, discoveryScanKey, path, cached, indexUpdates)
           }
-          deleteIndexedSubtree(dao, discoveryScanKey, path, cached, indexUpdates)
           continue
         }
 
@@ -547,7 +557,7 @@ object FolderViewScanner {
           if (!directory.exists()) {
             deleteIndexedSubtree(dao, discoveryScanKey, path, cached, indexUpdates)
           } else if (failOnIncomplete) {
-            throw IOException("Unable to list hidden-folder discovery directory: $path")
+            onVerificationIncomplete()
           }
           continue
         }
@@ -572,6 +582,9 @@ object FolderViewScanner {
         if (isHiddenRoot) {
           found[pathKey] = directory
         } else {
+          if (failOnIncomplete && hasUnreadableScannableChild(files)) {
+            onVerificationIncomplete()
+          }
           files
             .asSequence()
             .filter { file -> file.isDirectory && shouldVisitDuringNoMediaScan(file) }
@@ -592,7 +605,7 @@ object FolderViewScanner {
 
     if (queue.isNotEmpty()) {
       if (failOnIncomplete) {
-        throw IOException("Hidden-folder discovery did not finish: ${queue.size} directories queued")
+        onVerificationIncomplete()
       }
       Log.d(TAG, "Paused hidden-folder discovery with ${queue.size} directories queued")
     }
@@ -684,10 +697,27 @@ object FolderViewScanner {
   private fun scanEntryKey(path: String): String =
     storagePathKey(path) ?: path.replace('\\', '/').trimEnd('/').lowercase(Locale.ROOT)
 
-  private fun shouldVisitDuringNoMediaScan(directory: File): Boolean {
+  private fun shouldVisitDuringNoMediaScan(
+    directory: File,
+    strict: Boolean = false,
+  ): Boolean {
     val name = directory.name.lowercase(Locale.ROOT)
-    return name !in NO_MEDIA_SCAN_SKIP_FOLDERS && directory.canRead()
+    if (name in NO_MEDIA_SCAN_SKIP_FOLDERS) return false
+    if (!directory.canRead()) {
+      if (strict) {
+        throw IOException("Unable to read hidden directory: ${directory.absolutePath}")
+      }
+      return false
+    }
+    return true
   }
+
+  private fun hasUnreadableScannableChild(files: List<File>): Boolean =
+    files.any { file ->
+      file.isDirectory &&
+        file.name.lowercase(Locale.ROOT) !in NO_MEDIA_SCAN_SKIP_FOLDERS &&
+        !file.canRead()
+    }
 
   private fun isHiddenMediaRoot(
     directory: File,

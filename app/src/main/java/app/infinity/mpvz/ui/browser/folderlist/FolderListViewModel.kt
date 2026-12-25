@@ -812,6 +812,7 @@ class FolderListViewModel(
             if (!publishFoldersIfCurrent(generation, visibleFolders)) return@launch
             Log.d(TAG, "Published ${mediaStoreFolders.size} MediaStore and ${indexedFolders.size} indexed folders")
 
+            var hiddenVerificationIncomplete = false
             if (foldersPreferences.includeNoMediaFolders.get()) {
               _scanStatus.value =
                 if (forceHiddenDiscovery || indexedFolders.isEmpty()) {
@@ -824,6 +825,7 @@ class FolderListViewModel(
                   context = getApplication(),
                   forceDiscovery = forceHiddenDiscovery,
                   forceVerification = effectiveForceHiddenVerification,
+                  onVerificationIncomplete = { hiddenVerificationIncomplete = true },
                 ).collect { batch ->
                   visibleFolders = mergeFolders(visibleFolders, batch)
                   if (!publishFoldersIfCurrent(generation, visibleFolders)) {
@@ -838,7 +840,9 @@ class FolderListViewModel(
             }
             // Hidden-folder counts are part of the refreshed folder snapshot; signal completion after
             // the scan replaces stale .nomedia counts, while metadata enrichment stays in background.
-            notifyFolderSnapshotPublished(generation, onPublished, mediaStoreScan.verifiedFresh)
+            val snapshotVerified =
+              mediaStoreScan.verifiedFresh && !hiddenVerificationIncomplete
+            notifyFolderSnapshotPublished(generation, onPublished, snapshotVerified)
 
             if (visibleFolders.isEmpty()) return@launch
 
