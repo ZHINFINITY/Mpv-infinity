@@ -505,11 +505,40 @@ object FileTypeUtils {
     )
 
   /**
-   * Checks if a file is a video based on extension
+   * Checks if a file is a video based on extension or VCD DAT content.
    */
   fun isVideoFile(file: File): Boolean {
     val extension = file.extension.lowercase(Locale.getDefault())
-    return VIDEO_EXTENSIONS.contains(extension)
+    return VIDEO_EXTENSIONS.contains(extension) || isVcdDatFile(file)
+  }
+
+  /**
+   * Video CD .dat files hold an MPEG program stream (e.g. AVSEQ01.DAT). The extension alone is
+   * too generic, so require an MPEG pack/video start code near the beginning of the file.
+   */
+  fun isVcdDatFile(file: File): Boolean {
+    if (!file.isFile || !file.extension.equals("dat", ignoreCase = true)) return false
+    val limit = minOf(file.length(), 4096L).toInt()
+    if (limit < 4) return false
+    return runCatching {
+      val head = ByteArray(limit)
+      file.inputStream().use { input ->
+        var read = 0
+        while (read < limit) {
+          val count = input.read(head, read, limit - read)
+          if (count <= 0) break
+          read += count
+        }
+        for (i in 0..read - 4) {
+          if (head[i] == 0.toByte() && head[i + 1] == 0.toByte() && head[i + 2] == 1.toByte() &&
+            (head[i + 3] == 0xBA.toByte() || head[i + 3] == 0xB3.toByte())
+          ) {
+            return@use true
+          }
+        }
+        false
+      }
+    }.getOrDefault(false)
   }
 
   fun isAudioFile(file: File): Boolean = file.extension.lowercase(Locale.getDefault()) in AUDIO_EXTENSIONS
@@ -596,7 +625,7 @@ object FileTypeUtils {
       "m4v" -> "video/x-m4v"
       "3gp" -> "video/3gpp"
       "3g2" -> "video/3gpp2"
-      "mpg", "mpeg" -> "video/mpeg"
+      "mpg", "mpeg", "dat" -> "video/mpeg"
       "mp1", "mp2", "mp3", "mpa" -> "audio/mpeg"
       "m4a", "m4b", "aac", "m4p" -> "audio/mp4"
       "aa", "aax", "aaxc" -> "audio/audible"

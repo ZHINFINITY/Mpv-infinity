@@ -2062,6 +2062,21 @@ fun AudioPlayerControls(
               modifier = Modifier.size(28.dp),
             )
           }
+          if (!isPortrait) {
+            ReactiveIconButton(
+              onClick = {
+                showInPlaceLyrics = !showInPlaceLyrics
+                resetInactivityTimer()
+              },
+            ) {
+              Icon(
+                imageVector = Icons.RoundedFilled.Lyrics,
+                contentDescription = stringResource(R.string.player_lyrics_title),
+                tint = if (showInPlaceLyrics) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.size(28.dp),
+              )
+            }
+          }
         }
       }
     }
@@ -2176,7 +2191,9 @@ fun AudioPlayerControls(
               )
             },
             label = "visualizer_toggle",
-            modifier = Modifier.fillMaxHeight().fillMaxWidth(if (isTabletPortrait) 0.65f else 1.0f),
+            modifier = Modifier.fillMaxHeight().fillMaxWidth(
+              if (isTabletPortrait && !showVisualizer && !showInPlaceLyrics) 0.65f else 1.0f,
+            ),
           ) { isVisualizerActive ->
           if (isVisualizerActive) {
             AudioVisualizerViewport(
@@ -3180,15 +3197,37 @@ fun AudioPlayerControls(
           verticalAlignment = Alignment.CenterVertically,
         ) {
           Box(
-            modifier = Modifier.weight(0.9f).fillMaxHeight(),
+            modifier = Modifier
+              .weight(0.9f)
+              .fillMaxHeight()
+              .pointerInput(showVisualizer, showInPlaceLyrics) {
+                if (!showVisualizer || showInPlaceLyrics) return@pointerInput
+                val threshold = 72.dp.toPx()
+                var drag = 0f
+                detectHorizontalDragGestures(
+                  onDragStart = { drag = 0f },
+                  onHorizontalDrag = { change, dragAmount ->
+                    change.consume()
+                    drag += dragAmount
+                  },
+                  onDragEnd = {
+                    if (drag > threshold) {
+                      viewModel.playPrevious()
+                    } else if (drag < -threshold) {
+                      viewModel.playNext()
+                    }
+                  },
+                )
+              },
             contentAlignment = Alignment.Center,
           ) {
             if (showInPlaceLyrics) {
               lyricsPanel(Modifier.fillMaxSize())
             } else {
               centerVisualizerView(
-                Modifier.size(landscapeMetrics.artworkDp.dp),
-                true,
+                if (showVisualizer) Modifier.fillMaxSize()
+                else Modifier.size(landscapeMetrics.artworkDp.dp),
+                false,
               )
             }
           }
