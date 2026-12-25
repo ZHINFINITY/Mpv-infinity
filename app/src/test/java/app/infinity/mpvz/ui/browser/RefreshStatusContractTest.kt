@@ -853,6 +853,9 @@ class RefreshStatusContractTest {
           """!rootExists && isConfirmedMissingStorageDirectory\(root, storageVolumeRoots\)\s*""" +
           """if \(\(!rootExists \|\| !rootAccessible\) && !confirmedMissing\) \{\s*""" +
           """onVerificationIncomplete\(\)\s*""" +
+          """if \(forceVerification && rootExists\) \{\s*""" +
+          """roots\[scanEntryKey\(rootPath\)\] = root\s*""" +
+          """}\s*""" +
           """} else if \(rootAccessible && isHiddenMediaRoot\(root, options\)\) \{""",
       ).containsMatchIn(scanBody),
     )
@@ -861,6 +864,8 @@ class RefreshStatusContractTest {
         .substringAfter("if ((!rootExists || !rootAccessible) && !confirmedMissing) {")
         .substringBefore("} else if (rootAccessible && isHiddenMediaRoot(root, options)) {")
     assertTrue(unavailableRootBranch.contains("onVerificationIncomplete()"))
+    assertTrue(unavailableRootBranch.contains("if (forceVerification && rootExists) {"))
+    assertTrue(unavailableRootBranch.contains("roots[scanEntryKey(rootPath)] = root"))
     assertFalse(unavailableRootBranch.contains("deleteRoot"))
     assertFalse(unavailableRootBranch.contains("removeCachedRoot"))
     assertTrue(scanBody.contains("forceVerification = forceVerification"))

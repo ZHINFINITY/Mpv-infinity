@@ -223,6 +223,9 @@ object FolderViewScanner {
             !rootExists && isConfirmedMissingStorageDirectory(root, storageVolumeRoots)
           if ((!rootExists || !rootAccessible) && !confirmedMissing) {
             onVerificationIncomplete()
+            if (forceVerification && rootExists) {
+              roots[scanEntryKey(rootPath)] = root
+            }
           } else if (rootAccessible && isHiddenMediaRoot(root, options)) {
             roots[scanEntryKey(rootPath)] = root
           } else {
