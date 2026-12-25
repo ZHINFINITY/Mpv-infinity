@@ -471,11 +471,11 @@ object FolderViewScanner {
               }
 
               if (indexUpdates.size >= INDEX_WRITE_BATCH_SIZE) {
-                flushIndexUpdates(dao, indexUpdates)
+                flushIndexUpdates(dao, indexUpdates, verificationToken)
               }
             }
           } finally {
-            flushIndexUpdates(dao, indexUpdates)
+            flushIndexUpdates(dao, indexUpdates, verificationToken)
           }
 
           if (folderUpdates.isNotEmpty()) emit(folderUpdates.toList())
@@ -815,13 +815,25 @@ object FolderViewScanner {
     pendingUpdates[pathKey] = deferred
   }
 
+  private fun invalidateVerificationProgress(verificationToken: Long) {
+    if (verificationToken > 0L && verificationProgressState?.token == verificationToken) {
+      verificationProgressState = null
+    }
+  }
+
   private suspend fun flushIndexUpdates(
     dao: DirectoryScanDao,
     pendingUpdates: MutableMap<String, DirectoryScanEntity>,
+    verificationToken: Long = 0L,
   ) {
     if (pendingUpdates.isEmpty()) return
     val updates = pendingUpdates.values.toList()
-    withContext(NonCancellable) { dao.upsert(updates) }
+    try {
+      withContext(NonCancellable) { dao.upsert(updates) }
+    } catch (t: Throwable) {
+      invalidateVerificationProgress(verificationToken)
+      throw t
+    }
     pendingUpdates.clear()
   }
 
