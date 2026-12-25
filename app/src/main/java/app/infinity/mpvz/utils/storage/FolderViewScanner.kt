@@ -215,6 +215,7 @@ object FolderViewScanner {
           val rootPath = normalizeStoragePath(root.absolutePath) ?: root.absolutePath
           if (root.exists() && !root.canRead() && forceVerification) {
             onVerificationIncomplete()
+            roots[scanEntryKey(rootPath)] = root
           } else if (root.exists() && root.canRead() && isHiddenMediaRoot(root, options)) {
             roots[scanEntryKey(rootPath)] = root
           } else {
