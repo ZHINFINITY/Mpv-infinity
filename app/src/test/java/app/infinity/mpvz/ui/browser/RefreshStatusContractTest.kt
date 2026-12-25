@@ -525,6 +525,22 @@ class RefreshStatusContractTest {
   }
 
   @Test
+  fun forcedHiddenVerificationDrainsBeyondPerRootCap() {
+    val scanner = read("app/src/main/java/app/infinity/mpvz/utils/storage/FolderViewScanner.kt")
+    val scanBody =
+      scanner
+        .substringAfter("fun scanNoMediaFoldersIncrementally(")
+        .substringBefore("private fun inspectIndexedDirectory(")
+
+    assertTrue(scanBody.contains("val directoryLimit ="))
+    assertTrue(
+      scanBody.contains("if (forceVerification) Int.MAX_VALUE else MAX_INDEXED_DIRECTORIES_PER_ROOT"),
+    )
+    assertTrue(scanBody.contains("while (queue.isNotEmpty() && processed < directoryLimit)"))
+    assertFalse(scanBody.contains("while (queue.isNotEmpty() && processed < MAX_INDEXED_DIRECTORIES_PER_ROOT)"))
+  }
+
+  @Test
   fun libraryEventsReloadVideosWithoutRestartingEmptyBucketScans() {
     val viewModel = read("app/src/main/java/app/infinity/mpvz/ui/browser/videolist/VideoListViewModel.kt")
     val libraryCollector =
