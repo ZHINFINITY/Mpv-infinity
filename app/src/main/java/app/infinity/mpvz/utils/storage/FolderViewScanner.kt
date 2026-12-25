@@ -198,11 +198,14 @@ object FolderViewScanner {
     dao: DirectoryScanDao,
     forceDiscovery: Boolean = false,
     forceVerification: Boolean = false,
+    requireVerifiedScan: Boolean = false,
     onVerificationIncomplete: () -> Unit = {},
     onDiscoveryStarted: () -> Unit = {},
+    onDiscoveryIncomplete: () -> Unit = {},
   ): Flow<List<VideoFolder>> =
     flow {
       if (!options.includeNoMediaFolders) return@flow
+      val requireCompleteScan = forceVerification || requireVerifiedScan
 
       indexScanMutex.withLock {
         val scanKey = options.cacheKey
@@ -239,9 +242,10 @@ object FolderViewScanner {
           options = options,
           dao = dao,
           forceDiscovery = forceDiscovery,
-          failOnIncomplete = forceDiscovery || forceVerification,
+          failOnIncomplete = forceDiscovery || requireCompleteScan,
           onVerificationIncomplete = onVerificationIncomplete,
           onDiscoveryStarted = onDiscoveryStarted,
+          onDiscoveryIncomplete = onDiscoveryIncomplete,
         ).forEach { root ->
           roots[scanEntryKey(root.absolutePath)] = root
         }
@@ -310,10 +314,10 @@ object FolderViewScanner {
           val folderUpdates = mutableListOf<VideoFolder>()
           val invalidRootKeys = hashSetOf<String>()
           var processed = 0
-          // A forced verification promises fresh counts for every cached hidden folder. Draining
-          // the queue avoids publishing partial verification, while background passes keep the cap.
-          val directoryLimit =
-            if (forceVerification) Int.MAX_VALUE else MAX_INDEXED_DIRECTORIES_PER_ROOT
+          // Keep every hidden-folder pass bounded so a forced verification does not hold the
+          // shared index lock for an unbounded tree. Unverified work is reported and retried later,
+          // with the least recently scanned directories first.
+          val directoryLimit = MAX_INDEXED_DIRECTORIES_PER_ROOT
           try {
             while (queue.isNotEmpty() && processed < directoryLimit) {
               currentCoroutineContext().ensureActive()
@@ -326,28 +330,40 @@ object FolderViewScanner {
               processed++
 
               if (!directory.exists() || !directory.isDirectory) {
-                if (forceVerification && hasUnreadableAncestor(directory, rootPath)) {
-                  onVerificationIncomplete()
+                if (hasUnreadableAncestor(directory, rootPath)) {
+                  if (requireCompleteScan) {
+                    onVerificationIncomplete()
+                  }
+                  deferIndexedDirectory(pathKey, cached, indexUpdates)
                   continue
                 }
                 deleteIndexedSubtree(dao, scanKey, path, cached, indexUpdates)
                 continue
               }
               if (!directory.canRead() || !directory.canExecute()) {
-                if (forceVerification) {
+                if (requireCompleteScan) {
                   onVerificationIncomplete()
-                } else {
-                  deleteIndexedSubtree(dao, scanKey, path, cached, indexUpdates)
                 }
+                deferIndexedDirectory(pathKey, cached, indexUpdates)
                 continue
               }
 
               val files = runCatching { directory.listFiles()?.toList() }.getOrNull()
               if (files == null) {
                 if (!directory.exists()) {
+                  if (hasUnreadableAncestor(directory, rootPath)) {
+                    if (requireCompleteScan) {
+                      onVerificationIncomplete()
+                    }
+                    deferIndexedDirectory(pathKey, cached, indexUpdates)
+                    continue
+                  }
                   deleteIndexedSubtree(dao, scanKey, path, cached, indexUpdates)
-                } else if (forceVerification) {
-                  onVerificationIncomplete()
+                } else {
+                  if (requireCompleteScan) {
+                    onVerificationIncomplete()
+                  }
+                  deferIndexedDirectory(pathKey, cached, indexUpdates)
                 }
                 continue
               }
@@ -367,7 +383,7 @@ object FolderViewScanner {
                   options = options,
                   previous = cached[pathKey],
                   isNoMediaRoot = work.isNoMediaRoot,
-                  forceVerification = forceVerification,
+                  forceVerification = requireCompleteScan,
                   onVerificationIncomplete = onVerificationIncomplete,
                 )
               cached[pathKey] = snapshot.entity
@@ -389,6 +405,11 @@ object FolderViewScanner {
                       onVerificationIncomplete()
                       return@forEach
                     }
+                  } else if (isUnreadableOrUnderUnreadableAncestor(File(missingPath), rootPath)) {
+                    if (requireCompleteScan) {
+                      onVerificationIncomplete()
+                    }
+                    return@forEach
                   }
                   deleteIndexedSubtree(dao, scanKey, missingPath, cached, indexUpdates)
                 }
@@ -421,6 +442,9 @@ object FolderViewScanner {
           if (folderUpdates.isNotEmpty()) emit(folderUpdates.toList())
 
           if (queue.isNotEmpty()) {
+            if (requireCompleteScan) {
+              onVerificationIncomplete()
+            }
             Log.d(TAG, "Paused hidden-folder indexing with ${queue.size} directories queued: $rootPath")
           }
         }
@@ -496,17 +520,20 @@ object FolderViewScanner {
     failOnIncomplete: Boolean,
     onVerificationIncomplete: () -> Unit,
     onDiscoveryStarted: () -> Unit = {},
+    onDiscoveryIncomplete: () -> Unit = {},
   ): List<File> {
     val discoveryScanKey = options.rootDiscoveryCacheKey
-    if (forceDiscovery) {
-      dao.deleteScan(discoveryScanKey)
-      onDiscoveryStarted()
-    }
-
     val cached =
       dao
         .getEntries(discoveryScanKey)
         .associateByTo(mutableMapOf()) { scanEntryKey(it.path) }
+    if (forceDiscovery) {
+      if (!hasUnfinishedDiscovery(cached.values)) {
+        dao.deleteScan(discoveryScanKey)
+        cached.clear()
+      }
+      onDiscoveryStarted()
+    }
     val primary = Environment.getExternalStorageDirectory()
     val searchRoots = linkedSetOf(primary)
     searchRoots += getPrimaryStorageSupplementalScanRoots(primary)
@@ -570,8 +597,11 @@ object FolderViewScanner {
         processed++
 
         if (!directory.exists() || !directory.isDirectory) {
-          if (failOnIncomplete && hasUnreadableAncestor(directory, work.rootPath)) {
-            onVerificationIncomplete()
+          if (hasUnreadableAncestor(directory, work.rootPath)) {
+            if (failOnIncomplete) {
+              onVerificationIncomplete()
+            }
+            deferIndexedDirectory(pathKey, cached, indexUpdates)
             continue
           }
           deleteIndexedSubtree(dao, discoveryScanKey, path, cached, indexUpdates)
@@ -580,18 +610,27 @@ object FolderViewScanner {
         if (!directory.canRead() || !directory.canExecute()) {
           if (failOnIncomplete) {
             onVerificationIncomplete()
-          } else {
-            deleteIndexedSubtree(dao, discoveryScanKey, path, cached, indexUpdates)
           }
+          deferIndexedDirectory(pathKey, cached, indexUpdates)
           continue
         }
 
         val files = runCatching { directory.listFiles()?.toList() }.getOrNull()
         if (files == null) {
           if (!directory.exists()) {
+            if (hasUnreadableAncestor(directory, work.rootPath)) {
+              if (failOnIncomplete) {
+                onVerificationIncomplete()
+              }
+              deferIndexedDirectory(pathKey, cached, indexUpdates)
+              continue
+            }
             deleteIndexedSubtree(dao, discoveryScanKey, path, cached, indexUpdates)
-          } else if (failOnIncomplete) {
-            onVerificationIncomplete()
+          } else {
+            if (failOnIncomplete) {
+              onVerificationIncomplete()
+            }
+            deferIndexedDirectory(pathKey, cached, indexUpdates)
           }
           continue
         }
@@ -638,9 +677,7 @@ object FolderViewScanner {
     }
 
     if (queue.isNotEmpty()) {
-      if (failOnIncomplete) {
-        onVerificationIncomplete()
-      }
+      onDiscoveryIncomplete()
       Log.d(TAG, "Paused hidden-folder discovery with ${queue.size} directories queued")
     }
     return found.values.toList()
@@ -710,6 +747,21 @@ object FolderViewScanner {
     pendingUpdates.keys.removeAll { candidate -> candidate == key || candidate.startsWith("$key/") }
   }
 
+  /**
+   * Keeps an indexed directory and its subtree when access is temporarily unavailable, while
+   * recording that this scan attempt happened so repeated passes do not immediately retry it.
+   */
+  private fun deferIndexedDirectory(
+    pathKey: String,
+    cached: MutableMap<String, DirectoryScanEntity>,
+    pendingUpdates: MutableMap<String, DirectoryScanEntity>,
+  ) {
+    val entry = cached[pathKey] ?: return
+    val deferred = entry.copy(lastScanned = System.currentTimeMillis())
+    cached[pathKey] = deferred
+    pendingUpdates[pathKey] = deferred
+  }
+
   private suspend fun flushIndexUpdates(
     dao: DirectoryScanDao,
     pendingUpdates: MutableMap<String, DirectoryScanEntity>,
@@ -735,6 +787,17 @@ object FolderViewScanner {
     val name = directory.name.lowercase(Locale.ROOT)
     return name !in NO_MEDIA_SCAN_SKIP_FOLDERS && directory.canRead() && directory.canExecute()
   }
+
+  // Pending discovery rows are the saved frontier of a pass that stopped at the directory cap.
+  private fun hasUnfinishedDiscovery(entries: Collection<DirectoryScanEntity>): Boolean =
+    entries.any { entry -> entry.fingerprint.isEmpty() && entry.lastScanned == 0L }
+
+  private fun isUnreadableOrUnderUnreadableAncestor(
+    directory: File,
+    rootPath: String,
+  ): Boolean =
+    (directory.exists() && (!directory.canRead() || !directory.canExecute())) ||
+      hasUnreadableAncestor(directory, rootPath)
 
   private fun hasUnreadableAncestor(
     directory: File,
