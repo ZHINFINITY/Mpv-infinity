@@ -808,6 +808,7 @@ object ScreenshotSaver {
 object ScreenshotTemplate {
   private val invalidFileChars = Regex("""[\u0000-\u001F\\/:*?"<>|]""")
   private val whitespace = Regex("""\s+""")
+  private val templateToken = Regex("""%\{media-title\}|%w[HMST]|%[YmdHMSfFPp]""")
 
   fun buildFileName(
     template: String,
@@ -842,24 +843,28 @@ object ScreenshotTemplate {
     val wSStr = String.format(Locale.US, "%02d", seconds)
     val wTStr = String.format(Locale.US, "%03d", milliseconds)
 
+    val replacements =
+      mapOf(
+        "%wH" to wHStr,
+        "%wM" to wMStr,
+        "%wS" to wSStr,
+        "%wT" to wTStr,
+        "%Y" to now.format(DateTimeFormatter.ofPattern("yyyy")),
+        "%m" to now.format(DateTimeFormatter.ofPattern("MM")),
+        "%d" to now.format(DateTimeFormatter.ofPattern("dd")),
+        "%H" to now.format(DateTimeFormatter.ofPattern("HH")),
+        "%M" to now.format(DateTimeFormatter.ofPattern("mm")),
+        "%S" to now.format(DateTimeFormatter.ofPattern("ss")),
+        "%f" to resolvedFilename,
+        "%F" to resolvedFilenameNoExt,
+        "%P" to "$wHStr:$wMStr:$wSStr.$wTStr",
+        "%p" to "$wHStr:$wMStr:$wSStr",
+        "%{media-title}" to (resolvedMediaTitle ?: resolvedFilename),
+      )
     val rendered =
-      template
-        .ifBlank { "mpv_snapshot_%Y%m%d_%H%M%S" }
-        .replace("%wH", wHStr)
-        .replace("%wM", wMStr)
-        .replace("%wS", wSStr)
-        .replace("%wT", wTStr)
-        .replace("%Y", now.format(DateTimeFormatter.ofPattern("yyyy")))
-        .replace("%m", now.format(DateTimeFormatter.ofPattern("MM")))
-        .replace("%d", now.format(DateTimeFormatter.ofPattern("dd")))
-        .replace("%H", now.format(DateTimeFormatter.ofPattern("HH")))
-        .replace("%M", now.format(DateTimeFormatter.ofPattern("mm")))
-        .replace("%S", now.format(DateTimeFormatter.ofPattern("ss")))
-        .replace("%f", resolvedFilename)
-        .replace("%F", resolvedFilenameNoExt)
-        .replace("%P", "$wHStr:$wMStr:$wSStr.$wTStr")
-        .replace("%p", "$wHStr:$wMStr:$wSStr")
-        .replace("%{media-title}", resolvedMediaTitle ?: resolvedFilename)
+      templateToken.replace(template.ifBlank { "mpv_snapshot_%Y%m%d_%H%M%S" }) { match ->
+        replacements.getValue(match.value)
+      }
 
     val sanitized =
       rendered

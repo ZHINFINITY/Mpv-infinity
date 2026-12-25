@@ -86,4 +86,23 @@ class ScreenshotTemplateTest {
 
     assertEquals("clip.mp4.jpg", withoutTitle)
   }
+
+  @Test
+  fun replacementValuesAreNotExpandedAgainAsTemplateTokens() {
+    val actual =
+      ScreenshotTemplate.buildFileName(
+        template = "%f_%F_%{media-title}",
+        extension = "png",
+        now = fixedNow,
+        filename = "clip%{media-title}%p%F.mp4",
+        filenameNoExt = "clip%{media-title}%p%F",
+        mediaTitle = "Embedded Title",
+        path = "/storage/emulated/0/Movies/clip%{media-title}%p%F.mp4",
+      )
+
+    assertEquals(
+      "clip%{media-title}%p%F.mp4_clip%{media-title}%p%F_Embedded Title.png",
+      actual,
+    )
+  }
 }
