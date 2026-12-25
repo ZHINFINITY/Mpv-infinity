@@ -589,6 +589,10 @@ class RefreshStatusContractTest {
       viewModel
         .substringAfter("private fun completeFolderPublicationWaiters(")
         .substringBefore("private fun failFolderPublicationWaiters(")
+    val audioScanBody =
+      repository
+        .substringAfter("suspend fun getAllAudioFoldersScan(")
+        .substringBefore("suspend fun searchAudio(")
 
     assertTrue(scanner.contains("data class FolderScanResult("))
     assertTrue(scanner.contains("val providerReadSucceeded: Boolean"))
@@ -609,12 +613,23 @@ class RefreshStatusContractTest {
     assertTrue(repository.contains("suspend fun getAllVideoFoldersFastResult("))
     assertTrue(repository.contains("Result<FolderViewScanner.FolderScanResult>"))
     assertTrue(repository.contains("getAllVideoFoldersScan("))
+    assertTrue(repository.contains("suspend fun getAllAudioFoldersScan("))
+    assertTrue(audioScanBody.contains("MediaStore audio folder scan returned null cursor"))
+    assertTrue(audioScanBody.contains("providerReadSucceeded = false"))
+    assertTrue(audioScanBody.contains("FolderViewScanner.FolderScanResult(folders, providerReadSucceeded)"))
     assertTrue(loadBody.contains("MediaFileRepository.getAllVideoFoldersFastResult("))
     assertTrue(loadBody.contains("val mediaStoreScan ="))
     assertTrue(loadBody.contains("val mediaStoreFolders = mediaStoreScan.folders"))
     assertTrue(
       loadBody.contains(
         "notifyFolderSnapshotPublished(generation, onPublished, mediaStoreScan.verifiedFresh)",
+      ),
+    )
+    assertTrue(loadBody.contains("MediaFileRepository.getAllAudioFoldersScan("))
+    assertTrue(loadBody.contains("val audioScan ="))
+    assertTrue(
+      loadBody.contains(
+        "notifyFolderSnapshotPublished(generation, onPublished, audioScan.verifiedFresh)",
       ),
     )
     assertTrue(completeBody.contains("snapshotVerified: Boolean"))
@@ -675,10 +690,37 @@ class RefreshStatusContractTest {
         """if \(files == null\) \{\s*""" +
           """if \(!directory\.exists\(\)\) \{\s*""" +
           """deleteIndexedSubtree\(dao, scanKey, path, cached, indexUpdates\)\s*""" +
+          """} else if \(forceVerification\) \{\s*""" +
+          """throw IOException\("Unable to list hidden directory: [^"]+"\)\s*""" +
           """}\s*continue\s*}""",
       )
     assertTrue(vanishedListingRegex.containsMatchIn(scanBody))
     assertFalse(scanBody.contains("directory.listFiles()?.toList() }.getOrNull() ?: continue"))
+  }
+
+  @Test
+  fun forcedHiddenVerificationFailuresDoNotCertifyRefresh() {
+    val scanner = read("app/src/main/java/app/infinity/mpvz/utils/storage/FolderViewScanner.kt")
+    val viewModel = read("app/src/main/java/app/infinity/mpvz/ui/browser/folderlist/FolderListViewModel.kt")
+    val scanBody =
+      scanner
+        .substringAfter("fun scanNoMediaFoldersIncrementally(")
+        .substringBefore("private fun inspectIndexedDirectory(")
+    val discoveryBody =
+      scanner
+        .substringAfter("private suspend fun discoverNoMediaRootsIncrementally(")
+        .substringBefore("private fun pendingDirectoryEntry(")
+
+    assertTrue(scanBody.contains("failOnIncomplete = forceDiscovery || forceVerification"))
+    assertTrue(scanBody.contains("if (root.exists() && !root.canRead() && forceVerification) {"))
+    assertTrue(scanBody.contains("Unable to read hidden directory: "))
+    assertTrue(scanBody.contains("Unable to list hidden directory: "))
+    assertTrue(discoveryBody.contains("if (failOnIncomplete) {"))
+    assertTrue(discoveryBody.contains("Unable to read hidden-folder discovery directory: "))
+    assertTrue(discoveryBody.contains("Unable to list hidden-folder discovery directory: "))
+    assertTrue(discoveryBody.contains("Hidden-folder discovery did not finish: "))
+    assertTrue(discoveryBody.contains("if (queue.isNotEmpty()) {"))
+    assertTrue(viewModel.contains("failFolderPublicationWaiters(generation, e)"))
   }
 
   @Test

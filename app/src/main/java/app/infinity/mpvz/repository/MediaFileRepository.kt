@@ -196,8 +196,19 @@ object MediaFileRepository : KoinComponent {
     context: Context,
     minimumAudioDurationSeconds: Int = 0,
   ): List<VideoFolder> =
+    getAllAudioFoldersScan(context, minimumAudioDurationSeconds).folders
+
+  /**
+   * Scan variant carrying whether the MediaStore audio read completed, so refresh waiters do not
+   * certify a partial or failed audio read. Partial rows are still returned and published.
+   */
+  suspend fun getAllAudioFoldersScan(
+    context: Context,
+    minimumAudioDurationSeconds: Int = 0,
+  ): FolderViewScanner.FolderScanResult =
     withContext(Dispatchers.IO) {
       val aggregates = linkedMapOf<String, AudioFolderAggregate>()
+      var providerReadSucceeded = true
       try {
         val projection =
           arrayOf(
@@ -206,14 +217,19 @@ object MediaFileRepository : KoinComponent {
             MediaStore.Audio.Media.DURATION,
             MediaStore.Audio.Media.DATE_MODIFIED,
           )
-        context.contentResolver
-          .query(
+        val cursor =
+          context.contentResolver.query(
             MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
             projection,
             null,
             null,
             null,
-          )?.use { cursor ->
+          )
+        if (cursor == null) {
+          Log.e(TAG, "MediaStore audio folder scan returned null cursor")
+          providerReadSucceeded = false
+        } else {
+          cursor.use { cursor ->
             val dataColumn = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DATA)
             val sizeColumn = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.SIZE)
             val durationColumn = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DURATION)
@@ -233,21 +249,27 @@ object MediaFileRepository : KoinComponent {
               aggregate.count += 1
             }
           }
+        }
+      } catch (e: CancellationException) {
+        throw e
       } catch (e: Exception) {
         Log.e(TAG, "Error scanning for audio folders", e)
+        providerReadSucceeded = false
       }
-      aggregates.values
-        .map { agg ->
-          VideoFolder(
-            bucketId = agg.path,
-            name = leafName(agg.path),
-            path = agg.path,
-            videoCount = agg.count,
-            totalSize = agg.size,
-            totalDuration = agg.duration,
-            lastModified = agg.lastModified,
-          )
-        }.sortedBy { it.name.lowercase(Locale.getDefault()) }
+      val folders =
+        aggregates.values
+          .map { agg ->
+            VideoFolder(
+              bucketId = agg.path,
+              name = leafName(agg.path),
+              path = agg.path,
+              videoCount = agg.count,
+              totalSize = agg.size,
+              totalDuration = agg.duration,
+              lastModified = agg.lastModified,
+            )
+          }.sortedBy { it.name.lowercase(Locale.getDefault()) }
+      FolderViewScanner.FolderScanResult(folders, providerReadSucceeded)
     }
 
   /**

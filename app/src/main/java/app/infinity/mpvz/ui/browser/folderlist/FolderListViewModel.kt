@@ -740,13 +740,13 @@ class FolderListViewModel(
                 _scanStatus.value = "Reading music library..."
               }
             }
-            val folders =
-              MediaFileRepository.getAllAudioFolders(
+            val audioScan =
+              MediaFileRepository.getAllAudioFoldersScan(
                 context = getApplication(),
                 minimumAudioDurationSeconds = browserPreferences.minimumAudioDurationSeconds.get(),
               )
-            if (!publishFoldersIfCurrent(generation, folders)) return@launch
-            notifyFolderSnapshotPublished(generation, onPublished)
+            if (!publishFoldersIfCurrent(generation, audioScan.folders)) return@launch
+            notifyFolderSnapshotPublished(generation, onPublished, audioScan.verifiedFresh)
             synchronized(publicationLock) {
               if (generation == loadGeneration.get()) _isLoading.value = false
             }
