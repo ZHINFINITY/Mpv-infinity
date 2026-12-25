@@ -374,7 +374,7 @@ object MediaFileRepository : KoinComponent {
     withContext(Dispatchers.IO) {
       try {
         Result.success(
-          VideoScanUtils.getVideosInFolder(
+          VideoScanUtils.getVideosInFolderStrict(
             context,
             bucketId,
             currentScanOptions(includeAudioOverride),

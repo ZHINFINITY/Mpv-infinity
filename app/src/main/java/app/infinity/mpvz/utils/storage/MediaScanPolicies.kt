@@ -8,12 +8,32 @@
 package app.infinity.mpvz.utils.storage
 
 import java.io.File
+import java.io.IOException
 import java.util.Locale
 
 internal fun shouldRunFilesystemVideoCheck(
   forceFileSystemCheck: Boolean,
   mediaStoreResultCount: Int,
 ): Boolean = forceFileSystemCheck || mediaStoreResultCount == 0
+
+internal fun listDirectoryEntries(
+  directory: File,
+  strict: Boolean,
+): List<File>? {
+  val entries =
+    try {
+      directory.listFiles()
+    } catch (e: Exception) {
+      if (strict) {
+        throw IOException("Unable to list directory: ${directory.absolutePath}", e)
+      }
+      return null
+    }
+  if (entries == null && strict) {
+    throw IOException("Unable to list directory: ${directory.absolutePath}")
+  }
+  return entries?.toList()
+}
 
 internal fun shouldIncludePrimaryStorageInFilesystemFolderScan(
   options: MediaScanOptions,
