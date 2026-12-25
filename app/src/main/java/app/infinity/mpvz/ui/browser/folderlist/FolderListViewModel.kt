@@ -117,6 +117,9 @@ class FolderListViewModel(
   // Keeps forced verification of known hidden folders across replacement loads without resetting
   // the persisted discovery checkpoint again.
   private var refreshHiddenVerificationPending = false
+  // Remembers incomplete hidden verification for the current refresh so replacement loads cannot
+  // certify a snapshot after the original load already flushed its discovery checkpoint.
+  private var refreshHiddenVerificationIncomplete = false
   // Completed by the first qualifying folder snapshot published at or after each waiter's minimum
   // generation, including by a replacement scan/load that superseded the awaiting refresh.
   private val folderPublicationWaiters = mutableListOf<FolderPublicationWaiter>()
@@ -454,6 +457,7 @@ class FolderListViewModel(
       refreshScanConfirmed = false
       refreshVerificationPending = false
       refreshHiddenVerificationPending = false
+      refreshHiddenVerificationIncomplete = false
       if (publicationWaiter != null) {
         folderPublicationWaiters.add(
           FolderPublicationWaiter(loadGeneration.get() + 1, publicationWaiter),
@@ -722,6 +726,7 @@ class FolderListViewModel(
     onPublished: (() -> Unit)? = null,
   ): Job {
     val generation = loadGeneration.incrementAndGet()
+    val loadRefreshGeneration = refreshGeneration
     // Preserve forced verification for the refresh itself and any carried waiters across
     // replacement loads until a qualifying snapshot publishes or the load fails.
     val effectiveForceFileSystemCheck =
@@ -812,7 +817,6 @@ class FolderListViewModel(
             if (!publishFoldersIfCurrent(generation, visibleFolders)) return@launch
             Log.d(TAG, "Published ${mediaStoreFolders.size} MediaStore and ${indexedFolders.size} indexed folders")
 
-            var hiddenVerificationIncomplete = false
             if (foldersPreferences.includeNoMediaFolders.get()) {
               _scanStatus.value =
                 if (forceHiddenDiscovery || indexedFolders.isEmpty()) {
@@ -825,7 +829,13 @@ class FolderListViewModel(
                   context = getApplication(),
                   forceDiscovery = forceHiddenDiscovery,
                   forceVerification = effectiveForceHiddenVerification,
-                  onVerificationIncomplete = { hiddenVerificationIncomplete = true },
+                  onVerificationIncomplete = {
+                    synchronized(publicationLock) {
+                      if (refreshGeneration == loadRefreshGeneration) {
+                        refreshHiddenVerificationIncomplete = true
+                      }
+                    }
+                  },
                 ).collect { batch ->
                   visibleFolders = mergeFolders(visibleFolders, batch)
                   if (!publishFoldersIfCurrent(generation, visibleFolders)) {
@@ -841,7 +851,9 @@ class FolderListViewModel(
             // Hidden-folder counts are part of the refreshed folder snapshot; signal completion after
             // the scan replaces stale .nomedia counts, while metadata enrichment stays in background.
             val snapshotVerified =
-              mediaStoreScan.verifiedFresh && !hiddenVerificationIncomplete
+              synchronized(publicationLock) {
+                mediaStoreScan.verifiedFresh && !refreshHiddenVerificationIncomplete
+              }
             notifyFolderSnapshotPublished(generation, onPublished, snapshotVerified)
 
             if (visibleFolders.isEmpty()) return@launch
