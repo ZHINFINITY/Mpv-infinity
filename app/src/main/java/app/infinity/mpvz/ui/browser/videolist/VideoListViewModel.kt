@@ -556,6 +556,8 @@ class VideoListViewModel(
           val initialScan = initialResult.getOrNull()
           var videoList = initialScan?.videos.orEmpty()
           var scanFresh = initialScan?.verifiedFresh ?: false
+          var scanFilesystemConfirmedEmpty =
+            initialScan?.filesystemConfirmedEmpty ?: false
           if (includeAudio) {
             videoList = videoList.filter { it.isAudio }
           }
@@ -598,6 +600,7 @@ class VideoListViewModel(
               ).getOrThrow()
             var retryVideoList = retryScan.videos
             scanFresh = retryScan.verifiedFresh
+            scanFilesystemConfirmedEmpty = retryScan.filesystemConfirmedEmpty
             if (includeAudio) {
               retryVideoList = retryVideoList.filter { it.isAudio }
             }
@@ -620,9 +623,13 @@ class VideoListViewModel(
               if (generation != loadGeneration.get()) return@launch
 
               // A failed verification can return an empty list for a readable folder. Keep the
-              // visible rows and deleted-or-moved state until an empty snapshot is verified.
+              // visible rows and deleted-or-moved state until an empty snapshot is locally
+              // confirmed or verified.
               val retainUnverifiedEmpty =
-                videoList.isEmpty() && !scanFresh && _videos.value.isNotEmpty()
+                videoList.isEmpty() &&
+                  !scanFresh &&
+                  !scanFilesystemConfirmedEmpty &&
+                  _videos.value.isNotEmpty()
               if (!retainUnverifiedEmpty) {
                 // Check if folder became empty after having videos
                 if (previousVideoCount > 0 && videoList.isEmpty()) {
