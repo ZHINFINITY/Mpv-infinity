@@ -256,8 +256,12 @@ object FolderViewScanner {
         val folderUpdates = mutableListOf<VideoFolder>()
         val invalidRootKeys = hashSetOf<String>()
         var processed = 0
+        // A forced verification promises fresh counts for every cached hidden folder. Draining
+        // the queue avoids publishing partial verification, while background passes keep the cap.
+        val directoryLimit =
+          if (forceVerification) Int.MAX_VALUE else MAX_INDEXED_DIRECTORIES_PER_ROOT
         try {
-          while (queue.isNotEmpty() && processed < MAX_INDEXED_DIRECTORIES_PER_ROOT) {
+          while (queue.isNotEmpty() && processed < directoryLimit) {
             val work = queue.remove()
             val workRootKey = scanEntryKey(work.rootPath)
             if (workRootKey in invalidRootKeys) continue
