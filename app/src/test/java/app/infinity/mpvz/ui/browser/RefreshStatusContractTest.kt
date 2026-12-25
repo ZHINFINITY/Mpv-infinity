@@ -617,12 +617,29 @@ class RefreshStatusContractTest {
     assertTrue(audioScanBody.contains("MediaStore audio folder scan returned null cursor"))
     assertTrue(audioScanBody.contains("providerReadSucceeded = false"))
     assertTrue(audioScanBody.contains("FolderViewScanner.FolderScanResult(folders, providerReadSucceeded)"))
+    assertTrue(
+      repository.contains("onVerificationIncomplete = onVerificationIncomplete"),
+    )
     assertTrue(loadBody.contains("MediaFileRepository.getAllVideoFoldersFastResult("))
     assertTrue(loadBody.contains("val mediaStoreScan ="))
     assertTrue(loadBody.contains("val mediaStoreFolders = mediaStoreScan.folders"))
+    assertTrue(loadBody.contains("var hiddenVerificationIncomplete = false"))
+    assertTrue(
+      loadBody.contains("onVerificationIncomplete = { hiddenVerificationIncomplete = true }"),
+    )
     assertTrue(
       loadBody.contains(
-        "notifyFolderSnapshotPublished(generation, onPublished, mediaStoreScan.verifiedFresh)",
+        "val snapshotVerified =",
+      ),
+    )
+    assertTrue(
+      loadBody.contains(
+        "mediaStoreScan.verifiedFresh && !hiddenVerificationIncomplete",
+      ),
+    )
+    assertTrue(
+      loadBody.contains(
+        "notifyFolderSnapshotPublished(generation, onPublished, snapshotVerified)",
       ),
     )
     assertTrue(loadBody.contains("MediaFileRepository.getAllAudioFoldersScan("))
@@ -711,15 +728,33 @@ class RefreshStatusContractTest {
         .substringAfter("private suspend fun discoverNoMediaRootsIncrementally(")
         .substringBefore("private fun pendingDirectoryEntry(")
 
+    assertTrue(scanner.contains("onVerificationIncomplete: () -> Unit = {}"))
     assertTrue(scanBody.contains("failOnIncomplete = forceDiscovery || forceVerification"))
+    assertTrue(scanBody.contains("onVerificationIncomplete = onVerificationIncomplete"))
     assertTrue(scanBody.contains("if (root.exists() && !root.canRead() && forceVerification) {"))
     assertTrue(scanBody.contains("Unable to read hidden directory: "))
     assertTrue(scanBody.contains("Unable to list hidden directory: "))
+    assertTrue(scanBody.contains("forceVerification = forceVerification"))
+    assertTrue(scanBody.contains("if (forceVerification && File(missingPath).exists()) {"))
+    assertTrue(scanner.contains("shouldVisitDuringNoMediaScan(it, strict = forceVerification)"))
+    assertTrue(scanner.contains("private fun shouldVisitDuringNoMediaScan("))
+    assertTrue(scanner.contains("Unable to read hidden directory: \${directory.absolutePath}"))
+    assertTrue(scanner.contains("hasUnreadableScannableChild(files)"))
     assertTrue(discoveryBody.contains("if (failOnIncomplete) {"))
-    assertTrue(discoveryBody.contains("Unable to read hidden-folder discovery directory: "))
-    assertTrue(discoveryBody.contains("Unable to list hidden-folder discovery directory: "))
-    assertTrue(discoveryBody.contains("Hidden-folder discovery did not finish: "))
+    assertTrue(discoveryBody.contains("onVerificationIncomplete()"))
     assertTrue(discoveryBody.contains("if (queue.isNotEmpty()) {"))
+    assertFalse(discoveryBody.contains("Hidden-folder discovery did not finish"))
+    assertFalse(discoveryBody.contains("throw IOException"))
+    assertTrue(viewModel.contains("var hiddenVerificationIncomplete = false"))
+    assertTrue(
+      viewModel.contains("onVerificationIncomplete = { hiddenVerificationIncomplete = true }"),
+    )
+    assertTrue(
+      viewModel.contains("mediaStoreScan.verifiedFresh && !hiddenVerificationIncomplete"),
+    )
+    assertTrue(
+      viewModel.contains("notifyFolderSnapshotPublished(generation, onPublished, snapshotVerified)"),
+    )
     assertTrue(viewModel.contains("failFolderPublicationWaiters(generation, e)"))
   }
 
