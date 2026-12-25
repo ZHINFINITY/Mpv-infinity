@@ -821,12 +821,11 @@ object ScreenshotTemplate {
     positionSeconds: Double = 0.0,
   ): String {
     val resolvedMediaTitle = mediaTitle.normalizedName()
-    val descriptorPath =
-      path?.let { candidate ->
-        candidate.startsWith("fdclose://", ignoreCase = true) ||
-          candidate.startsWith("content://", ignoreCase = true)
-      } == true
-    val allowNumericNames = !descriptorPath
+    val numericFilename = filename.normalizedName()?.all { it.isDigit() } == true
+    val numericPathLeaf =
+      path?.substringAfterLast('/')?.normalizedName()?.all { it.isDigit() } == true
+    val allowNumericNames =
+      !((numericFilename || numericPathLeaf) && resolvedMediaTitle != null)
     val filenameCandidate = filename.normalizedFileCandidate(allowNumericNames)
     val pathCandidate = path?.substringAfterLast('/').normalizedFileCandidate(allowNumericNames)
     val resolvedFilename =
@@ -894,9 +893,10 @@ object ScreenshotTemplate {
     this?.trim()?.takeIf { it.isNotEmpty() }
 
   /**
-   * MPV exposes the file descriptor number as filename/filename-no-ext/path leaf when playing
-   * SAF content through fdclose://, and queue fallback paths can expose numeric content:// leaves,
-   * so numeric candidates from those URIs are not usable display names.
+   * MPV exposes the file descriptor number as filename/filename-no-ext/path leaf for SAF media,
+   * and the URI shape can vary (fdclose://, fdclose//, content://, or no path). Reject purely
+   * numeric candidates whenever a media title is available, while preserving numeric filenames
+   * when no title exists.
    */
   private fun String?.normalizedFileCandidate(allowNumericNames: Boolean): String? =
     normalizedName()?.takeUnless { candidate -> !allowNumericNames && candidate.all { it.isDigit() } }

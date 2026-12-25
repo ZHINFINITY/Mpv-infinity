@@ -152,4 +152,35 @@ class ScreenshotTemplateTest {
 
     assertEquals("Holiday_Holiday.png", actual)
   }
+
+  @Test
+  fun malformedFdDescriptorPathFallsBackToMediaTitle() {
+    val actual =
+      ScreenshotTemplate.buildFileName(
+        template = "%f_%F",
+        extension = "png",
+        now = fixedNow,
+        filename = "343",
+        filenameNoExt = "343",
+        mediaTitle = "My Movie",
+        path = "fdclose//329",
+      )
+
+    assertEquals("My Movie_My Movie.png", actual)
+  }
+
+  @Test
+  fun numericFilenameWithoutPathFallsBackToMediaTitle() {
+    val actual =
+      ScreenshotTemplate.buildFileName(
+        template = "%f_%F",
+        extension = "png",
+        now = fixedNow,
+        filename = "343",
+        filenameNoExt = "343",
+        mediaTitle = "My Movie",
+      )
+
+    assertEquals("My Movie_My Movie.png", actual)
+  }
 }
