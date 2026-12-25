@@ -502,6 +502,29 @@ class RefreshStatusContractTest {
   }
 
   @Test
+  fun videoRefreshEnumerationFailuresUseStrictScannerAndKeepLegacyFallback() {
+    val repository = read("app/src/main/java/app/infinity/mpvz/repository/MediaFileRepository.kt")
+    val scanUtils = read("app/src/main/java/app/infinity/mpvz/utils/storage/VideoScanUtils.kt")
+    val resultBody =
+      repository
+        .substringAfter("suspend fun getVideosInFolderResult(")
+        .substringBefore("suspend fun getVideosForBuckets(")
+    val legacyBody =
+      repository
+        .substringAfter("suspend fun getVideosInFolder(")
+        .substringBefore("suspend fun getVideosInFolderResult(")
+
+    assertTrue(legacyBody.contains("getVideosInFolderResult("))
+    assertTrue(legacyBody.contains("getOrDefault(emptyList())"))
+    assertTrue(resultBody.contains("VideoScanUtils.getVideosInFolderStrict("))
+    assertTrue(resultBody.contains("Result.failure(e)"))
+    assertTrue(scanUtils.contains("suspend fun getVideosInFolderStrict("))
+    assertTrue(scanUtils.contains("strictEnumeration: Boolean"))
+    assertTrue(scanUtils.contains("listDirectoryEntries(folder, strictEnumeration)"))
+    assertTrue(scanUtils.contains("Folder is not readable"))
+  }
+
+  @Test
   fun libraryEventsReloadVideosWithoutRestartingEmptyBucketScans() {
     val viewModel = read("app/src/main/java/app/infinity/mpvz/ui/browser/videolist/VideoListViewModel.kt")
     val libraryCollector =

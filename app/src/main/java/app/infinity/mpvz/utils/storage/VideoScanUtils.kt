@@ -24,6 +24,7 @@ import kotlinx.coroutines.withContext
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
 import java.io.File
+import java.io.IOException
 import java.util.Locale
 import kotlin.math.log10
 import kotlin.math.pow
@@ -45,6 +46,27 @@ object VideoScanUtils : KoinComponent {
     folderPath: String,
     options: MediaScanOptions = MediaScanOptions(),
     forceFileSystemCheck: Boolean = false,
+  ): List<Video> =
+    getVideosInFolderInternal(context, folderPath, options, forceFileSystemCheck, strictEnumeration = false)
+
+  /**
+   * Strict variant for refresh paths: directory enumeration failures throw instead of becoming a
+   * successful empty result, so callers can keep existing rows and fail the refresh waiter.
+   */
+  suspend fun getVideosInFolderStrict(
+    context: Context,
+    folderPath: String,
+    options: MediaScanOptions = MediaScanOptions(),
+    forceFileSystemCheck: Boolean = false,
+  ): List<Video> =
+    getVideosInFolderInternal(context, folderPath, options, forceFileSystemCheck, strictEnumeration = true)
+
+  private suspend fun getVideosInFolderInternal(
+    context: Context,
+    folderPath: String,
+    options: MediaScanOptions,
+    forceFileSystemCheck: Boolean,
+    strictEnumeration: Boolean,
   ): List<Video> =
     withContext(Dispatchers.IO) {
       val normalizedFolderPath = normalizeStoragePath(folderPath) ?: return@withContext emptyList()
@@ -93,19 +115,26 @@ object VideoScanUtils : KoinComponent {
 
       // Manual refreshes force a filesystem verification pass so new/deleted files are reflected
       // even before MediaStore catches up.
-      if (folder.exists() && folder.canRead()) {
+      if (folder.exists()) {
         val fullFilesystemScan =
           shouldRunFilesystemVideoCheck(forceFileSystemCheck, videosMap.size)
-        // MediaStore often leaves VCD .dat files unindexed. Even when MediaStore returned other
-        // videos, do a cheap direct-folder pass for .dat files only.
-        scanVideosFromFileSystem(
-          context,
-          folder,
-          videosMap,
-          options,
-          noMediaPathFilter,
-          vcdDatOnly = !fullFilesystemScan,
-        )
+        if (!folder.canRead()) {
+          if (strictEnumeration && fullFilesystemScan) {
+            throw IOException("Folder is not readable: ${folder.absolutePath}")
+          }
+        } else {
+          // MediaStore often leaves VCD .dat files unindexed. Even when MediaStore returned other
+          // videos, do a cheap direct-folder pass for .dat files only.
+          scanVideosFromFileSystem(
+            context = context,
+            folder = folder,
+            videosMap = videosMap,
+            options = options,
+            noMediaPathFilter = noMediaPathFilter,
+            strictEnumeration = strictEnumeration,
+            vcdDatOnly = !fullFilesystemScan,
+          )
+        }
       }
 
       videosMap.values.sortedBy { it.displayName.lowercase(Locale.getDefault()) }
@@ -317,10 +346,17 @@ object VideoScanUtils : KoinComponent {
     videosMap: MutableMap<String, Video>,
     options: MediaScanOptions,
     noMediaPathFilter: NoMediaPathFilter,
+    strictEnumeration: Boolean = false,
     vcdDatOnly: Boolean = false,
   ) {
+    val files =
+      try {
+        listDirectoryEntries(folder, strictEnumeration) ?: return
+      } catch (e: IOException) {
+        Log.e(TAG, "Filesystem video scan error", e)
+        throw e
+      }
     try {
-      val files = folder.listFiles() ?: return
       val filesToProcess = mutableListOf<File>()
 
       for (file in files) {
@@ -396,6 +432,7 @@ object VideoScanUtils : KoinComponent {
       }
     } catch (e: Exception) {
       Log.e(TAG, "Filesystem video scan error", e)
+      if (strictEnumeration) throw e
     }
   }
 
