@@ -111,15 +111,17 @@ object VideoScanUtils : KoinComponent {
       // the raw path then hid every video in the folder.
       val folder = resolveExistingStorageDirectory(normalizedFolderPath) ?: File(normalizedFolderPath)
       val resolvedFolderPath = folder.absolutePath
+      val storageVolumeRoots = StorageVolumeUtils.getStorageVolumeRoots(context)
 
       if (noMediaPathFilter.shouldExcludeDirectory(folder)) {
         return@withContext verifiedEmptyResult()
       }
 
-      // A deleted or moved folder is conclusively empty when its parent is still readable;
-      // distinguish that from storage that is unreadable or mounted away so refresh can clear
-      // confirmed removals without treating failed verification as an empty folder.
-      if (!folder.exists() && isConfirmedMissingStorageDirectory(folder)) {
+      // A deleted or moved folder is conclusively empty when an accessible ancestor within its
+      // mounted storage volume remains; distinguish that from storage that is unreadable or
+      // mounted away so refresh can clear confirmed removals without treating failed verification
+      // as an empty folder.
+      if (!folder.exists() && isConfirmedMissingStorageDirectory(folder, storageVolumeRoots)) {
         Log.w(TAG, "Folder no longer exists: ${folder.absolutePath}")
         return@withContext verifiedEmptyResult()
       }
@@ -171,7 +173,7 @@ object VideoScanUtils : KoinComponent {
         filesystemVerificationSucceeded =
           if (!folder.exists()) {
             Log.w(TAG, "Folder no longer exists: ${folder.absolutePath}")
-            if (isConfirmedMissingStorageDirectory(folder)) {
+            if (isConfirmedMissingStorageDirectory(folder, storageVolumeRoots)) {
               videosMap.clear()
               true
             } else {
@@ -434,6 +436,10 @@ object VideoScanUtils : KoinComponent {
         return false
       } ?: return false
     return try {
+      val unlistedProviderKeys = mediaKeysNotPresentInListing(videosMap.keys, files)
+      for (key in unlistedProviderKeys) {
+        videosMap.remove(key)
+      }
       val filesToProcess = mutableListOf<File>()
 
       for (file in files) {
@@ -866,6 +872,18 @@ object StorageVolumeUtils {
    */
   fun getExternalStorageVolumes(context: Context): List<StorageVolume> =
     getAllStorageVolumes(context).filter { !it.isPrimary }
+
+  /**
+   * Gets the mounted storage volume roots plus primary external storage, so missing paths can be
+   * checked against a volume that must still exist and be accessible.
+   */
+  fun getStorageVolumeRoots(context: Context): List<File> {
+    val roots = mutableListOf(Environment.getExternalStorageDirectory())
+    for (volume in getAllStorageVolumes(context)) {
+      getVolumePath(volume)?.let { path -> roots += File(path) }
+    }
+    return roots.distinctBy { storagePathKey(it.absolutePath) }
+  }
 
   /**
    * Gets the physical path of a storage volume

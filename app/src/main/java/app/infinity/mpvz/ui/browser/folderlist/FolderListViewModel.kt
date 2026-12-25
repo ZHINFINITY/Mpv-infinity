@@ -117,6 +117,9 @@ class FolderListViewModel(
   // Keeps forced verification of known hidden folders across replacement loads without resetting
   // the persisted discovery checkpoint again.
   private var refreshHiddenVerificationPending = false
+  // Keeps a pending forced hidden-folder discovery reset across replacement loads until the
+  // scanner actually starts that reset; later replacement loads must not reset it again.
+  private var refreshHiddenDiscoveryPending = false
   // Remembers incomplete hidden verification for the current refresh so replacement loads cannot
   // certify a snapshot after the original load already flushed its discovery checkpoint.
   private var refreshHiddenVerificationIncomplete = false
@@ -461,6 +464,7 @@ class FolderListViewModel(
       refreshScanConfirmed = false
       refreshVerificationPending = false
       refreshHiddenVerificationPending = false
+      refreshHiddenDiscoveryPending = false
       refreshHiddenVerificationIncomplete = false
       if (publicationWaiter != null) {
         folderPublicationWaiters.add(
@@ -524,9 +528,11 @@ class FolderListViewModel(
       refreshScanConfirmed = scanConfirmed
       refreshVerificationPending = true
       refreshHiddenVerificationPending = true
+      refreshHiddenDiscoveryPending = true
       if (publicationWaiter?.isCompleted == true) {
         refreshVerificationPending = false
         refreshHiddenVerificationPending = false
+        refreshHiddenDiscoveryPending = false
         return null
       }
       // Only the refresh's own load restarts hidden-folder discovery; replacement loads inherit
@@ -696,6 +702,7 @@ class FolderListViewModel(
         if (generation != loadGeneration.get()) return
         refreshVerificationPending = false
         refreshHiddenVerificationPending = false
+        refreshHiddenDiscoveryPending = false
         val ready = folderPublicationWaiters.filter { it.minimumGeneration <= generation }
         if (ready.isEmpty()) return
         folderPublicationWaiters.removeAll(ready)
@@ -715,6 +722,7 @@ class FolderListViewModel(
         if (generation != loadGeneration.get()) return
         refreshVerificationPending = false
         refreshHiddenVerificationPending = false
+        refreshHiddenDiscoveryPending = false
         val eligible = folderPublicationWaiters.filter { it.minimumGeneration <= generation }
         if (eligible.isEmpty()) return
         folderPublicationWaiters.removeAll(eligible)
@@ -767,6 +775,8 @@ class FolderListViewModel(
       forceFileSystemCheck || refreshVerificationPending || folderPublicationWaiters.isNotEmpty()
     val effectiveForceHiddenVerification =
       forceHiddenVerification || refreshHiddenVerificationPending
+    val effectiveForceHiddenDiscovery =
+      forceHiddenDiscovery || refreshHiddenDiscoveryPending
     currentScanJob?.cancel()
 
     return if (audioOnly) {
@@ -876,7 +886,7 @@ class FolderListViewModel(
             if (foldersPreferences.includeNoMediaFolders.get()) {
               setScanStatusIfCurrent(
                 generation,
-                if (forceHiddenDiscovery || indexedFolders.isEmpty()) {
+                if (effectiveForceHiddenDiscovery || indexedFolders.isEmpty()) {
                   "Discovering hidden folders..."
                 } else {
                   "Checking hidden folders..."
@@ -885,12 +895,19 @@ class FolderListViewModel(
               MediaFileRepository
                 .scanNoMediaFoldersIncrementally(
                   context = getApplication(),
-                  forceDiscovery = forceHiddenDiscovery,
+                  forceDiscovery = effectiveForceHiddenDiscovery,
                   forceVerification = effectiveForceHiddenVerification,
                   onVerificationIncomplete = {
                     synchronized(publicationLock) {
                       if (refreshGeneration == loadRefreshGeneration) {
                         refreshHiddenVerificationIncomplete = true
+                      }
+                    }
+                  },
+                  onDiscoveryStarted = {
+                    synchronized(publicationLock) {
+                      if (refreshGeneration == loadRefreshGeneration) {
+                        refreshHiddenDiscoveryPending = false
                       }
                     }
                   },

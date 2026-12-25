@@ -177,6 +177,24 @@ class RefreshStatusContractTest {
         .substringAfter("private fun loadVideoFoldersLocked(")
         .substringBefore("override fun onCleared()")
 
+    assertTrue(viewModel.contains("private var refreshHiddenDiscoveryPending = false"))
+    assertTrue(startBody.contains("refreshHiddenDiscoveryPending = false"))
+    assertTrue(helperBody.contains("refreshHiddenDiscoveryPending = true"))
+    assertTrue(completeBody.contains("refreshHiddenDiscoveryPending = false"))
+    assertTrue(failBody.contains("refreshHiddenDiscoveryPending = false"))
+    assertTrue(loadBody.contains("val effectiveForceHiddenDiscovery ="))
+    assertTrue(
+      viewModel.contains(
+        "forceHiddenDiscovery || refreshHiddenDiscoveryPending",
+      ),
+    )
+    assertTrue(loadBody.contains("forceDiscovery = effectiveForceHiddenDiscovery"))
+    assertTrue(loadBody.contains("onDiscoveryStarted = {"))
+    assertTrue(loadBody.contains("refreshHiddenDiscoveryPending = false"))
+    assertTrue(repository.contains("onDiscoveryStarted = onDiscoveryStarted"))
+    assertTrue(scanner.contains("onDiscoveryStarted: () -> Unit = {}"))
+    assertTrue(scanner.contains("if (forceDiscovery) {\n      dao.deleteScan(discoveryScanKey)\n      onDiscoveryStarted()\n    }"))
+
     assertTrue(viewModel.contains("private var refreshHiddenVerificationPending = false"))
     assertTrue(startBody.contains("refreshHiddenVerificationPending = false"))
     assertTrue(helperBody.contains("refreshHiddenVerificationPending = true"))
@@ -200,8 +218,8 @@ class RefreshStatusContractTest {
     assertTrue(viewModel.contains("forceHiddenVerification || refreshHiddenVerificationPending"))
     assertTrue(loadBody.contains("forceHiddenDiscovery: Boolean = false"))
     assertTrue(loadBody.contains("forceHiddenVerification: Boolean = false"))
-    assertTrue(loadBody.contains("if (forceHiddenDiscovery || indexedFolders.isEmpty())"))
-    assertTrue(loadBody.contains("forceDiscovery = forceHiddenDiscovery"))
+    assertTrue(loadBody.contains("if (effectiveForceHiddenDiscovery || indexedFolders.isEmpty())"))
+    assertTrue(loadBody.contains("forceDiscovery = effectiveForceHiddenDiscovery"))
     assertTrue(loadBody.contains("forceVerification = effectiveForceHiddenVerification"))
     assertFalse(viewModel.contains("forceDiscovery = effectiveForceFileSystemCheck"))
     assertTrue(viewModel.contains("forceHiddenDiscovery = true"))
@@ -634,8 +652,15 @@ class RefreshStatusContractTest {
     assertTrue(scanUtils.contains("MediaStore audio scan returned null cursor"))
     assertTrue(scanUtils.contains("val shouldVerifyFileSystem ="))
     assertTrue(scanUtils.contains("if (!folder.exists())"))
-    assertTrue(scanUtils.contains("isConfirmedMissingStorageDirectory(folder)"))
+    assertTrue(scanUtils.contains("isConfirmedMissingStorageDirectory(folder, storageVolumeRoots)"))
+    assertTrue(scanUtils.contains("StorageVolumeUtils.getStorageVolumeRoots(context)"))
     assertTrue(scanUtils.contains("Folder no longer exists"))
+    assertTrue(scanUtils.contains("val unlistedProviderKeys = mediaKeysNotPresentInListing(videosMap.keys, files)"))
+    assertTrue(scanUtils.contains("for (key in unlistedProviderKeys) {\n        videosMap.remove(key)\n      }"))
+    assertTrue(
+      scanUtils.indexOf("videosMap.remove(key)") in
+        0 until scanUtils.indexOf("if (filesToProcess.isEmpty()) return true"),
+    )
     assertTrue(scanUtils.contains("if (!folder.isDirectory || !folder.canRead())"))
     assertTrue(scanUtils.contains("listDirectoryEntries(folder, strict = true)"))
     assertTrue(scanUtils.contains("Folder is not readable"))
@@ -818,16 +843,26 @@ class RefreshStatusContractTest {
     assertTrue(scanner.contains("onVerificationIncomplete: () -> Unit = {}"))
     assertTrue(scanBody.contains("failOnIncomplete = forceDiscovery || forceVerification"))
     assertTrue(scanBody.contains("onVerificationIncomplete = onVerificationIncomplete"))
+    assertTrue(scanner.contains("StorageVolumeUtils.getStorageVolumeRoots(context)"))
+    assertTrue(scanBody.contains("val storageVolumeRoots by lazy(LazyThreadSafetyMode.NONE)"))
     assertTrue(
       Regex(
         """val rootExists = root\.exists\(\)\s*""" +
           """val rootAccessible = rootExists && root\.canRead\(\) && root\.canExecute\(\)\s*""" +
-          """if \(rootExists && !rootAccessible && forceVerification\) \{\s*""" +
+          """val confirmedMissing =\s*""" +
+          """!rootExists && isConfirmedMissingStorageDirectory\(root, storageVolumeRoots\)\s*""" +
+          """if \(\(!rootExists \|\| !rootAccessible\) && !confirmedMissing\) \{\s*""" +
           """onVerificationIncomplete\(\)\s*""" +
-          """roots\[scanEntryKey\(rootPath\)\] = root\s*""" +
           """} else if \(rootAccessible && isHiddenMediaRoot\(root, options\)\) \{""",
       ).containsMatchIn(scanBody),
     )
+    val unavailableRootBranch =
+      scanBody
+        .substringAfter("if ((!rootExists || !rootAccessible) && !confirmedMissing) {")
+        .substringBefore("} else if (rootAccessible && isHiddenMediaRoot(root, options)) {")
+    assertTrue(unavailableRootBranch.contains("onVerificationIncomplete()"))
+    assertFalse(unavailableRootBranch.contains("deleteRoot"))
+    assertFalse(unavailableRootBranch.contains("removeCachedRoot"))
     assertTrue(scanBody.contains("forceVerification = forceVerification"))
     assertTrue(
       Regex(

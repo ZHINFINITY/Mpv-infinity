@@ -374,6 +374,7 @@ object MediaFileRepository : KoinComponent {
     forceDiscovery: Boolean = false,
     forceVerification: Boolean = false,
     onVerificationIncomplete: () -> Unit = {},
+    onDiscoveryStarted: () -> Unit = {},
   ): Flow<List<VideoFolder>> =
     FolderViewScanner.scanNoMediaFoldersIncrementally(
       context = context,
@@ -382,6 +383,7 @@ object MediaFileRepository : KoinComponent {
       forceDiscovery = forceDiscovery,
       forceVerification = forceVerification,
       onVerificationIncomplete = onVerificationIncomplete,
+      onDiscoveryStarted = onDiscoveryStarted,
     )
 
   /**
