@@ -209,7 +209,52 @@ class RefreshStatusContractTest {
     assertTrue(scanner.contains("forceVerification: Boolean = false"))
     assertTrue(scanner.contains("entry -> forceVerification || entry.lastScanned <= staleBefore"))
     assertTrue(repository.contains("forceVerification = forceVerification"))
-    assertTrue(viewModel.contains("loadVideoFolders(forceFileSystemCheck = false)"))
+    assertTrue(viewModel.contains("retainOnUnverifiedRead = true"))
+  }
+
+  @Test
+  fun softFolderRefreshRetainsLastGoodListWhenReadUnverified() {
+    val viewModel = read("app/src/main/java/app/infinity/mpvz/ui/browser/folderlist/FolderListViewModel.kt")
+    val loadBody =
+      viewModel
+        .substringAfter("private fun loadVideoFoldersLocked(")
+        .substringBefore("override fun onCleared()")
+    val retainBody =
+      viewModel
+        .substringAfter("private fun shouldRetainExistingFolders(")
+        .substringBefore("private fun publishFoldersIfCurrent(")
+
+    assertTrue(
+      Regex(
+        """fun softRefresh\(\) \{\s*""" +
+          """MediaFileRepository\.invalidateFolderCache\(\)\s*""" +
+          """loadVideoFolders\(\s*forceFileSystemCheck = false,\s*""" +
+          """retainOnUnverifiedRead = true,\s*\)\s*}""",
+      ).containsMatchIn(viewModel),
+    )
+    assertTrue(loadBody.contains("retainOnUnverifiedRead: Boolean = false"))
+    assertEquals(2, Regex("""shouldRetainExistingFolders\(""").findAll(loadBody).count())
+    assertTrue(
+      loadBody.indexOf("shouldRetainExistingFolders(") in
+        0 until loadBody.indexOf("publishFoldersIfCurrent(generation, audioScan.folders)"),
+    )
+    val mediaRetainIndex = loadBody.indexOf("Retaining folder list after unverified MediaStore read")
+    assertTrue(mediaRetainIndex in 0 until loadBody.indexOf("val mediaStoreFolders = mediaStoreScan.folders"))
+    assertEquals(
+      2,
+      Regex(
+        """notifyFolderSnapshotPublished\(generation, onPublished, snapshotVerified = false\)""",
+      ).findAll(loadBody).count(),
+    )
+    assertTrue(loadBody.contains("Retaining folder list after unverified audio read"))
+    assertTrue(loadBody.contains("Retaining folder list after unverified MediaStore read"))
+    assertTrue(retainBody.contains("if (!retainOnUnverifiedRead || snapshotVerified) return false"))
+    assertTrue(retainBody.contains("synchronized(publicationLock)"))
+    assertTrue(
+      retainBody.contains(
+        "generation == loadGeneration.get() && _allVideoFolders.value.isNotEmpty()",
+      ),
+    )
   }
 
   @Test
@@ -275,7 +320,7 @@ class RefreshStatusContractTest {
     assertTrue(viewModel.contains("private val publicationLock = Any()"))
     assertTrue(
       Regex(
-        """private fun loadVideoFolders\(\s*forceFileSystemCheck: Boolean = false,\s*onPublished: \(\(\) -> Unit\)\? = null,\s*\): Job =\s*synchronized\(publicationLock\) \{""",
+        """private fun loadVideoFolders\(\s*forceFileSystemCheck: Boolean = false,\s*onPublished: \(\(\) -> Unit\)\? = null,\s*retainOnUnverifiedRead: Boolean = false,\s*\): Job =\s*synchronized\(publicationLock\) \{""",
       ).containsMatchIn(viewModel),
     )
     assertTrue(viewModel.contains("private fun loadVideoFoldersLocked("))

@@ -435,11 +435,15 @@ class FolderListViewModel(
 
   /**
    * Light refresh for lifecycle resume/back navigation: re-query MediaStore after invalidating
-   * only the folder snapshot, keeping the current rows visible while loading.
+   * only the folder snapshot, keeping the current rows visible while loading. An incomplete or
+   * unverified read leaves the last good listing in place instead of replacing it.
    */
   fun softRefresh() {
     MediaFileRepository.invalidateFolderCache()
-    loadVideoFolders(forceFileSystemCheck = false)
+    loadVideoFolders(
+      forceFileSystemCheck = false,
+      retainOnUnverifiedRead = true,
+    )
   }
 
   private fun startFolderRefresh(publicationWaiter: CompletableDeferred<Boolean>? = null): Job {
@@ -652,6 +656,22 @@ class FolderListViewModel(
     }
   }
 
+  /**
+   * Whether a resume soft refresh should keep the current folder rows because its read was not
+   * verified. Other loads keep publishing partial rows; only the resume refresh protects the
+   * last good listing from an incomplete replacement.
+   */
+  private fun shouldRetainExistingFolders(
+    generation: Long,
+    retainOnUnverifiedRead: Boolean,
+    snapshotVerified: Boolean,
+  ): Boolean {
+    if (!retainOnUnverifiedRead || snapshotVerified) return false
+    return synchronized(publicationLock) {
+      generation == loadGeneration.get() && _allVideoFolders.value.isNotEmpty()
+    }
+  }
+
   private fun publishFoldersIfCurrent(
     generation: Long,
     folders: List<VideoFolder>,
@@ -716,9 +736,14 @@ class FolderListViewModel(
   private fun loadVideoFolders(
     forceFileSystemCheck: Boolean = false,
     onPublished: (() -> Unit)? = null,
+    retainOnUnverifiedRead: Boolean = false,
   ): Job =
     synchronized(publicationLock) {
-      loadVideoFoldersLocked(forceFileSystemCheck = forceFileSystemCheck, onPublished = onPublished)
+      loadVideoFoldersLocked(
+        forceFileSystemCheck = forceFileSystemCheck,
+        onPublished = onPublished,
+        retainOnUnverifiedRead = retainOnUnverifiedRead,
+      )
     }
 
   /**
@@ -731,6 +756,7 @@ class FolderListViewModel(
     forceFileSystemCheck: Boolean = false,
     forceHiddenDiscovery: Boolean = false,
     forceHiddenVerification: Boolean = false,
+    retainOnUnverifiedRead: Boolean = false,
     onPublished: (() -> Unit)? = null,
   ): Job {
     val generation = loadGeneration.incrementAndGet()
@@ -758,6 +784,17 @@ class FolderListViewModel(
                 context = getApplication(),
                 minimumAudioDurationSeconds = browserPreferences.minimumAudioDurationSeconds.get(),
               )
+            if (
+              shouldRetainExistingFolders(
+                generation,
+                retainOnUnverifiedRead,
+                audioScan.verifiedFresh,
+              )
+            ) {
+              Log.w(TAG, "Retaining folder list after unverified audio read")
+              notifyFolderSnapshotPublished(generation, onPublished, snapshotVerified = false)
+              return@launch
+            }
             if (!publishFoldersIfCurrent(generation, audioScan.folders)) return@launch
             notifyFolderSnapshotPublished(generation, onPublished, audioScan.verifiedFresh)
             synchronized(publicationLock) {
@@ -812,6 +849,17 @@ class FolderListViewModel(
                 forceFileSystemCheck = effectiveForceFileSystemCheck,
                 includeAudioOverride = browserPreferences.includeAudioBrowser.get(),
               ).getOrThrow()
+            if (
+              shouldRetainExistingFolders(
+                generation,
+                retainOnUnverifiedRead,
+                mediaStoreScan.verifiedFresh,
+              )
+            ) {
+              Log.w(TAG, "Retaining folder list after unverified MediaStore read")
+              notifyFolderSnapshotPublished(generation, onPublished, snapshotVerified = false)
+              return@launch
+            }
             val mediaStoreFolders = mediaStoreScan.folders
             // This is the important latency boundary: never wait for a filesystem walk.
             if (!publishFoldersIfCurrent(generation, mediaStoreFolders)) return@launch
