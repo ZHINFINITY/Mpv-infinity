@@ -15,7 +15,20 @@ internal fun shouldRunFilesystemVideoCheck(
   forceFileSystemCheck: Boolean,
   mediaStoreResultCount: Int,
   providerReadSucceeded: Boolean = true,
-): Boolean = forceFileSystemCheck || !providerReadSucceeded || mediaStoreResultCount == 0
+): Boolean =
+  forceFileSystemCheck || !providerReadSucceeded || mediaStoreResultCount == 0
+
+/**
+ * True when [directory] is absent on disk and its parent is a readable, searchable directory,
+ * so the absence is a confirmed removal rather than unreadable or unmounted storage.
+ */
+internal fun isConfirmedMissingStorageDirectory(directory: File): Boolean {
+  if (directory.exists()) return false
+  val parent = directory.parentFile ?: return false
+  return runCatching {
+    parent.exists() && parent.isDirectory && parent.canRead() && parent.canExecute()
+  }.getOrDefault(false)
+}
 
 internal fun listDirectoryEntries(
   directory: File,

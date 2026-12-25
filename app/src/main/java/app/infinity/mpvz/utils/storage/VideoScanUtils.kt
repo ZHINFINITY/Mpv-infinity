@@ -116,6 +116,14 @@ object VideoScanUtils : KoinComponent {
         return@withContext verifiedEmptyResult()
       }
 
+      // A deleted or moved folder is conclusively empty when its parent is still readable;
+      // distinguish that from storage that is unreadable or mounted away so refresh can clear
+      // confirmed removals without treating failed verification as an empty folder.
+      if (!folder.exists() && isConfirmedMissingStorageDirectory(folder)) {
+        Log.w(TAG, "Folder no longer exists: ${folder.absolutePath}")
+        return@withContext verifiedEmptyResult()
+      }
+
       // Query only direct children so folders with large nested trees do not force a full
       // descendant result set that is discarded by the parent-path check below.
       val videoProviderReadSucceeded =
@@ -163,7 +171,12 @@ object VideoScanUtils : KoinComponent {
         filesystemVerificationSucceeded =
           if (!folder.exists()) {
             Log.w(TAG, "Folder no longer exists: ${folder.absolutePath}")
-            false
+            if (isConfirmedMissingStorageDirectory(folder)) {
+              videosMap.clear()
+              true
+            } else {
+              false
+            }
           } else if (!folder.isDirectory || !folder.canRead()) {
             Log.w(TAG, "Folder is not readable: ${folder.absolutePath}")
             false
