@@ -452,7 +452,13 @@ class RefreshStatusContractTest {
     assertTrue(viewModel.contains("val generation = loadGeneration.incrementAndGet()"))
     assertTrue(viewModel.contains("if (generation != loadGeneration.get()) return@launch"))
     assertTrue(viewModel.contains("if (generation == loadGeneration.get()) {"))
-    assertTrue(viewModel.contains("if (generation == loadGeneration.get()) _isLoading.value = false"))
+    assertTrue(
+      viewModel.contains(
+        "if (generation == loadGeneration.get() && !refreshScanPending) {\n" +
+          "              _isLoading.value = false\n" +
+          "            }",
+      ),
+    )
     assertFalse(viewModel.contains("++loadGeneration"))
     assertFalse(viewModel.contains("loadGeneration++"))
   }

@@ -648,7 +648,9 @@ class VideoListViewModel(
           failVideoPublicationWaiters(generation, e)
         } finally {
           synchronized(publishLock) {
-            if (generation == loadGeneration.get()) _isLoading.value = false
+            if (generation == loadGeneration.get() && !refreshScanPending) {
+              _isLoading.value = false
+            }
           }
         }
       }
