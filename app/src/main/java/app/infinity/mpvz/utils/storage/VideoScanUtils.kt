@@ -93,12 +93,19 @@ object VideoScanUtils : KoinComponent {
 
       // Manual refreshes force a filesystem verification pass so new/deleted files are reflected
       // even before MediaStore catches up.
-      if (
-        folder.exists() &&
-        folder.canRead() &&
-        shouldRunFilesystemVideoCheck(forceFileSystemCheck, videosMap.size)
-      ) {
-        scanVideosFromFileSystem(context, folder, videosMap, options, noMediaPathFilter)
+      if (folder.exists() && folder.canRead()) {
+        val fullFilesystemScan =
+          shouldRunFilesystemVideoCheck(forceFileSystemCheck, videosMap.size)
+        // MediaStore often leaves VCD .dat files unindexed. Even when MediaStore returned other
+        // videos, do a cheap direct-folder pass for .dat files only.
+        scanVideosFromFileSystem(
+          context,
+          folder,
+          videosMap,
+          options,
+          noMediaPathFilter,
+          vcdDatOnly = !fullFilesystemScan,
+        )
       }
 
       videosMap.values.sortedBy { it.displayName.lowercase(Locale.getDefault()) }
@@ -310,6 +317,7 @@ object VideoScanUtils : KoinComponent {
     videosMap: MutableMap<String, Video>,
     options: MediaScanOptions,
     noMediaPathFilter: NoMediaPathFilter,
+    vcdDatOnly: Boolean = false,
   ) {
     try {
       val files = folder.listFiles() ?: return
@@ -317,6 +325,7 @@ object VideoScanUtils : KoinComponent {
 
       for (file in files) {
         if (!file.isFile) continue
+        if (vcdDatOnly && !FileTypeUtils.isVcdDatFile(file)) continue
         if (FileFilterUtils.shouldSkipFile(file, options, noMediaPathFilter)) continue
 
         if (!FileTypeUtils.isSupportedMediaFile(file, options)) continue

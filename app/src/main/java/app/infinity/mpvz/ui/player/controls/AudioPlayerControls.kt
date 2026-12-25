@@ -182,6 +182,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
@@ -3203,21 +3204,37 @@ fun AudioPlayerControls(
               .pointerInput(showVisualizer, showInPlaceLyrics) {
                 if (!showVisualizer || showInPlaceLyrics) return@pointerInput
                 val threshold = 72.dp.toPx()
-                var drag = 0f
-                detectHorizontalDragGestures(
-                  onDragStart = { drag = 0f },
-                  onHorizontalDrag = { change, dragAmount ->
-                    change.consume()
-                    drag += dragAmount
-                  },
-                  onDragEnd = {
-                    if (drag > threshold) {
-                      viewModel.playPrevious()
-                    } else if (drag < -threshold) {
-                      viewModel.playNext()
+                awaitEachGesture {
+                  val down = awaitFirstDown(
+                    requireUnconsumed = false,
+                    pass = PointerEventPass.Initial,
+                  )
+                  var drag = 0f
+                  var released = false
+                  while (true) {
+                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                    val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                    if (!change.pressed) {
+                      released = true
+                      break
                     }
-                  },
-                )
+                    drag += change.positionChange().x
+                  }
+                  if (!released) return@awaitEachGesture
+                  if (drag > threshold) {
+                    if (viewModel.hasPlaylistSupport()) {
+                      viewModel.playPrevious()
+                    } else {
+                      runCatching { PlaybackSession.command("playlist-prev") }
+                    }
+                  } else if (drag < -threshold) {
+                    if (viewModel.hasPlaylistSupport()) {
+                      viewModel.playNext()
+                    } else {
+                      runCatching { PlaybackSession.command("playlist-next") }
+                    }
+                  }
+                }
               },
             contentAlignment = Alignment.Center,
           ) {
