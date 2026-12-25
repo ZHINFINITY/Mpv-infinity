@@ -515,14 +515,14 @@ class RefreshStatusContractTest {
     assertTrue(repository.contains("throw e"))
     assertTrue(repository.contains("getOrDefault(emptyList())"))
     assertTrue(loadBody.contains("MediaFileRepository.getVideosInFolderScanResult("))
-    assertEquals(2, Regex("""\.getOrThrow\(\)""").findAll(loadBody).count())
+    assertEquals(1, Regex("""\.getOrThrow\(\)""").findAll(loadBody).count())
     assertTrue(loadBody.contains("val initialScan = initialResult.getOrNull()"))
     assertTrue(loadBody.contains("var scanFresh = initialScan?.verifiedFresh ?: false"))
     assertTrue(
-      loadBody.contains("if ((initialScan == null || videoList.isEmpty()) && rescanIfEmpty)"),
+      loadBody.contains("if (initialScan == null || (videoList.isEmpty() && rescanIfEmpty))"),
     )
-    assertTrue(loadBody.contains("} else if (initialScan == null) {"))
-    assertTrue(loadBody.contains("initialResult.getOrThrow()"))
+    assertFalse(loadBody.contains("} else if (initialScan == null) {"))
+    assertFalse(loadBody.contains("initialResult.getOrThrow()"))
     assertFalse(loadBody.contains("refreshScanConfirmed = refreshScanConfirmed && scanFresh"))
     assertTrue(loadBody.contains("completeVideoPublicationWaiters(generation, scanFresh)"))
     assertTrue(catchBody.contains("failVideoPublicationWaiters(generation, e)"))
@@ -880,9 +880,35 @@ class RefreshStatusContractTest {
 
     assertTrue(libraryCollector.contains("loadVideos(rescanIfEmpty = false)"))
     assertTrue(
-      viewModel.contains("if ((initialScan == null || videoList.isEmpty()) && rescanIfEmpty)"),
+      viewModel.contains("if (initialScan == null || (videoList.isEmpty() && rescanIfEmpty))"),
     )
     assertTrue(viewModel.contains("loadVideosLocked(forceFileSystemCheck = true, rescanIfEmpty = false)"))
+  }
+
+  @Test
+  fun unusableVideoListingsRetryForManualRefreshAndLibraryEvents() {
+    val viewModel = read("app/src/main/java/app/infinity/mpvz/ui/browser/videolist/VideoListViewModel.kt")
+    val loadBody =
+      viewModel
+        .substringAfter("private fun loadVideosLocked(")
+        .substringBefore("override fun onCleared()")
+    val retryBody =
+      loadBody
+        .substringAfter("if (initialScan == null || (videoList.isEmpty() && rescanIfEmpty)) {")
+        .substringBefore("val publishedVideos =")
+
+    assertTrue(
+      viewModel.contains("loadVideosLocked(forceFileSystemCheck = true, rescanIfEmpty = false)"),
+    )
+    assertTrue(
+      loadBody.contains("if (initialScan == null || (videoList.isEmpty() && rescanIfEmpty)) {"),
+    )
+    assertTrue(
+      retryBody.contains("scanBucketMediaAndAwait(timeoutMs = EMPTY_RETRY_SCAN_TIMEOUT_MS)"),
+    )
+    assertTrue(retryBody.contains("forceFileSystemCheck = true"))
+    assertTrue(retryBody.contains(").getOrThrow()"))
+    assertFalse(loadBody.contains("} else if (initialScan == null) {"))
   }
 
   @Test
