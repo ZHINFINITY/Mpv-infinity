@@ -41,11 +41,11 @@ class ReferenceUiRollbackContractTest {
       // Accessibility follow-up: shared press, slider, and lens feedback respects reduced motion.
       // UI follow-up: density-aware tick-dot spacing keeps dense slider marks distinct.
       // Device-support follow-up: shared player glass is disabled when the device cannot support it.
-      "app/src/main/java/app/infinity/mpvz/ui/player/controls/components/GlassControls.kt" to "ca3af291f5159cc43c523030881a7823a41c7467fd822d9a8761bfb2af3ee998" /* playerGlassPane gains drawRim=false so the volume/brightness level pill draws no border; mpvRx-style 3D switch thumb: GlassSwitchDepthPolicy rocks the thumb on its pressed edge (rotationX/scaleY spring). Toggle feedback: haptic on/off. The checked-state accent halo, spring scale pop and translucent accent track tint were reverted: they drew a coloured circle around the thumb and the on state now reads from the lens thumb alone. */,
+      "app/src/main/java/app/infinity/mpvz/ui/player/controls/components/GlassControls.kt" to "31fa67bb2d57a852e6471322727a6c1a4a1b5ef360376bc01551b3c5842baa61" /* playerGlassPane gains drawRim=false so the volume/brightness level pill draws no border; mpvRx-style 3D switch thumb: GlassSwitchDepthPolicy rocks the thumb on its pressed edge (rotationX/scaleY spring). Toggle feedback: haptic on/off. The checked-state accent halo, spring scale pop and translucent accent track tint were reverted: they drew a coloured circle around the thumb and the on state now reads from the lens thumb alone. */,
       // Build 1910: player sheets opt into the centralized inner thickness bands.
       // Build 1910 integration: edge-attached landscape sheets draw one rim on the asymmetric shape.
       // mpvRx mini-player port: extracted PlayerSheetDragHandle (slim centered bar) for the remodeled mini player.
-      "app/src/main/java/app/infinity/mpvz/presentation/components/PlayerSheet.kt" to "156abe2bfc609024b445507f852c1bbce507526a8e017f5d5918eb4bc7655224",
+      "app/src/main/java/app/infinity/mpvz/presentation/components/PlayerSheet.kt" to "289e1f9fb004290cb8a6834d88ac682e441e34057fa2d3ba40fd57090f133bf4",
       "app/src/main/java/app/infinity/mpvz/presentation/components/PlayerGlassOverlays.kt" to "82a115d195711b391235b5f32a4d7b2bac75e494aef0ff22be55251f9307b54f",
     )
     expected.forEach { (path, digest) -> assertEquals(path, digest, sha(read(path))) }
@@ -209,7 +209,137 @@ private suspend fun frostGlassFrame(bitmap: Bitmap, strength: Float): Bitmap? = 
       """RuntimeShaderSupport.glassOpticsOrNull()""" to
         """runCatching { RuntimeShader(GLASS_OPTICS) }.getOrNull()""",
     )
-    var film = current
+    val appContextPowerLookup =
+      "  val power = remember(context) { context.applicationContext.getSystemService(PowerManager::class.java) }"
+    assertEquals(1, current.split(appContextPowerLookup).size - 1)
+    assertEquals(
+      1,
+      read("app/src/main/java/app/infinity/mpvz/ui/theme/BrowserGlassScene.kt")
+        .split(appContextPowerLookup).size - 1,
+    )
+    var film = current.replace(
+      appContextPowerLookup,
+      "  val power = remember(context) { context.getSystemService(PowerManager::class.java) }",
+    )
+    // Frosted (Fast) mode: normalize the opt-in Telegram-style fast path before checking the
+    // baseline LiquidGlassBackdrop fingerprint so the default path remains bit-exact.
+    val frostedFast = listOf(
+      """  val tint = MaterialTheme.colorScheme.surfaceContainerHigh
+  val frostedFast = tuning.frostedFast
+  val darkTheme = GlassSurfacePolicy.srgbLuma(MaterialTheme.colorScheme.surface) < 0.5f""" to
+        """  val tint = MaterialTheme.colorScheme.surfaceContainerHigh""",
+      """        if (drawRim && !frostedFast && optics.shadowAlpha > 0f) {""" to
+        """        if (drawRim && optics.shadowAlpha > 0f) {""",
+      """      val depthBottom = Brush.verticalGradient(
+        listOf(Color.Transparent, Color.Black.copy(alpha = if (thickSurface) optics.bodyShade * 0.72f else 0f)),
+        startY = (size.height - 12.dp.toPx()).coerceAtLeast(0f), endY = size.height)
+      val fastScrimColor = if (frostedFast) CleanFrostedGlassPolicy.scrimColor(darkTheme, selected = false, accentTint = tint) else Color.Transparent
+      val fastOuterStroke = if (frostedFast) CleanFrostedGlassPolicy.outerStrokeColor(darkTheme) else Color.Transparent
+      val fastOuterStrokePx = if (frostedFast) 0.5.dp.toPx() else 0f
+      val fastRimTop = if (frostedFast) CleanFrostedGlassPolicy.rimTopAlpha(darkTheme, selected = false, highlight = glow, rimStrength = tuning.rimStrength) else 0f
+      val fastRimBottom = if (frostedFast) CleanFrostedGlassPolicy.rimBottomAlpha(darkTheme, tuning.rimStrength) else 0f
+      val fastHairlinePx = if (frostedFast) CleanFrostedGlassPolicy.rimWidthDp(tuning.rimWidthDp).dp.toPx() else 0f
+      val fastEdge = if (frostedFast) Brush.linearGradient(listOf(
+        Color.White.copy(alpha = fastRimTop),
+        Color.Transparent,
+        Color.White.copy(alpha = fastRimBottom),
+      )) else null""" to
+        """      val depthBottom = Brush.verticalGradient(
+        listOf(Color.Transparent, Color.Black.copy(alpha = if (thickSurface) optics.bodyShade * 0.72f else 0f)),
+        startY = (size.height - 12.dp.toPx()).coerceAtLeast(0f), endY = size.height)""",
+      """            val mapped = if (frostedFast) {
+              if (lensAllowed && !reducedMotion && !highContrast &&
+                CleanFrostedGlassPolicy.fastRefractionEnabled(
+                  sdkInt = Build.VERSION.SDK_INT,
+                  deviceAllowsRefraction = scene.refractionEnabled && RuntimeShaderSupport.available(),
+                  refractionStrength = tuning.refraction,
+                  edgeBar = false,
+                )
+              ) {
+                RuntimeShaderSupport.bindFastPlayerRefractOrNull(
+                  sourceShader = sourceShader,
+                  paint = paint,
+                  paneWidth = size.width,
+                  paneHeight = size.height,
+                  originX = paneBounds.left,
+                  originY = paneBounds.top,
+                  sceneLeft = scene.boundsInWindow.left,
+                  sceneTop = scene.boundsInWindow.top,
+                  sceneWidth = scene.boundsInWindow.width,
+                  sceneHeight = scene.boundsInWindow.height,
+                  imageWidth = scene.image.width.toFloat(),
+                  imageHeight = scene.image.height.toFloat(),
+                  radius = radius,
+                  density = density,
+                  refractionStrength = tuning.refraction,
+                )
+              } else {
+                false
+              }
+            } else RuntimeShaderSupport.bindGlassOpticsOrNull(""" to
+        """            val mapped = RuntimeShaderSupport.bindGlassOpticsOrNull(""",
+      """        if (frostedFast) {
+          val isRegular = materialRole == GlassSurfacePolicy.MaterialRole.Regular
+          val rawFastAlpha = if (scene != null || backdrop == null) {
+            CleanFrostedGlassPolicy.scrimAlpha(
+              darkTheme = darkTheme,
+              selected = false,
+              hasScene = scene != null,
+              regular = isRegular,
+              opacity = alpha,
+            )
+          } else {
+            CleanFrostedGlassPolicy.playerLiveFallbackAlpha(
+              darkTheme = darkTheme,
+              regular = isRegular,
+              opacity = alpha,
+            )
+          }
+          val fastAlpha = GlassSurfacePolicy.filmAlpha(rawFastAlpha, highContrast)
+          drawRoundRect(fastScrimColor.copy(alpha = fastAlpha), cornerRadius = CornerRadius(radius))
+          if (drawRim && fastOuterStroke.alpha > 0f) {
+            drawRoundRect(fastOuterStroke, cornerRadius = CornerRadius(radius), style = Stroke(fastOuterStrokePx))
+          }
+          if (drawRim && fastEdge != null && (fastRimTop > 0.002f || fastRimBottom > 0.002f)) {
+            drawRoundRect(fastEdge, cornerRadius = CornerRadius(radius), style = Stroke(fastHairlinePx))
+          }
+        } else {
+          if (scene != null || backdrop == null) {
+            // Player hosts adopt the ambient glow colour (read here, in draw) instead of the
+            // theme's dark surface, so sheets and the chapter pill follow the ambience.
+            drawRoundRect(filmColor.copy(alpha = filmAlpha),
+              cornerRadius = CornerRadius(radius))
+          }
+          drawRoundRect(Brush.verticalGradient(listOf(
+            Color.White.copy(alpha = optics.bodyHighlight),
+            Color.Transparent,
+            Color.Black.copy(alpha = optics.bodyShade))), cornerRadius = CornerRadius(radius))
+          if (thickSurface) {
+            drawRoundRect(depthTop, cornerRadius = CornerRadius(radius))
+            drawRoundRect(depthBottom, cornerRadius = CornerRadius(radius))
+          }
+        }""" to
+        """        if (scene != null || backdrop == null) {
+          // Player hosts adopt the ambient glow colour (read here, in draw) instead of the
+          // theme's dark surface, so sheets and the chapter pill follow the ambience.
+          drawRoundRect(filmColor.copy(alpha = filmAlpha),
+            cornerRadius = CornerRadius(radius))
+        }
+        drawRoundRect(Brush.verticalGradient(listOf(
+          Color.White.copy(alpha = optics.bodyHighlight),
+          Color.Transparent,
+          Color.Black.copy(alpha = optics.bodyShade))), cornerRadius = CornerRadius(radius))
+        if (thickSurface) {
+          drawRoundRect(depthTop, cornerRadius = CornerRadius(radius))
+          drawRoundRect(depthBottom, cornerRadius = CornerRadius(radius))
+        }""",
+      """    .glassRimLight(shape = shape, enabled = drawRim && !frostedFast, ambient = if (backdrop != null) ({ PlayerAmbientTint.color }) else null,""" to
+        """    .glassRimLight(shape = shape, enabled = drawRim, ambient = if (backdrop != null) ({ PlayerAmbientTint.color }) else null,""",
+    )
+    frostedFast.forEach { (now, before) ->
+      assertEquals(now, 1, film.split(now).size - 1)
+      film = film.replace(now, before)
+    }
     // Capture reuses mutable scratch buffers and now runs on a worker dispatcher. Normalize the
     // sample callsite so older film/cadence contracts remain focused on their own changes.
     val smoothness = listOf(
@@ -671,7 +801,8 @@ half4 main(float2 p) {
     assertTrue(!navBody.contains("retainedFinalDrag"))
     // Owner-requested removal of the legacy streaming screen changes this navigation-only fingerprint.
     // mpvRx Profile tab: a fifth navigation entry joins the pill, changing the fingerprint again.
-    assertEquals("225baa94124977d96063a0f9c4ffcc6640e78bb5cdb4f632def7dbef16af31e9", sha(navBody))
+    // Glass nav contrast fix: use onSurface on the translucent glass pill (black in light, white in dark).
+    assertEquals("3138384e80f6046f52d23454bc21e93be4dee91e3428011c0a71f5161e7e9ed9", sha(navBody))
     val scene = read("app/src/main/java/app/infinity/mpvz/ui/theme/BrowserGlassScene.kt")
     val lensStart = scene.indexOf("internal const val BROWSER_LENS")
     val q = scene.indexOf("\"\"\"", lensStart)

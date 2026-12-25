@@ -64,4 +64,40 @@ class Media3FlowOutputSurfaceReleaseContractTest {
     assertTrue(deleteProgram > returnFromGuard)
     assertTrue(destroyContext > returnFromGuard)
   }
+
+  @Test fun disabledFlowRendererReleasesEglSurfaceAndBlocksReclaim() {
+    val root = generateSequence(File(requireNotNull(System.getProperty("user.dir")))) { it.parentFile }
+      .first { File(it, "app/src/main/java/app/infinity/mpvz").isDirectory }
+    val renderers = File(
+      root,
+      "app/src/main/java/app/infinity/mpvz/ui/player/Media3FlowRenderersFactory.java",
+    ).readText()
+    assertTrue(renderers.contains("protected void onEnabled("))
+    assertTrue(renderers.contains("flowSink.onRendererEnabled();"))
+    assertTrue(renderers.contains("protected void onDisabled()"))
+    assertTrue(renderers.contains("protected void onReset()"))
+    assertTrue(renderers.contains("flowSink.onRendererDisabled();"))
+
+    val sink = sinkSource()
+    val onDisabled = sink.substringAfter("fun onRendererDisabled()")
+      .substringBefore("override fun onInputStreamChanged")
+    assertTrue(onDisabled.contains("rendererActive = false"))
+    assertTrue(onDisabled.contains("val releaseFence = CountDownLatch(1)"))
+    assertTrue(onDisabled.contains("destroyWindowSurface { releaseFence.countDown() }"))
+    assertTrue(onDisabled.contains("releaseFence.await(GL_INIT_TIMEOUT_MS, TimeUnit.MILLISECONDS)"))
+    assertTrue(sink.contains("rendererActive = rendererActive"))
+    assertTrue(
+      sink.contains("fun isPreflightAvailable(): Boolean = preflightAvailable && !disposed && !outputSurfaceReleaseFailed"),
+    )
+    assertTrue(onDisabled.contains("hasActiveWindowSurface || pendingWindowSurfaceCreations > 0"))
+    assertTrue(onDisabled.contains("if (disposed || outputSurfaceReleaseFailed || !needsSurfaceRelease) return"))
+    val failureStateMarker = "val failureState = if (completed) \"release_failed\" else \"timeout\""
+    assertTrue(onDisabled.contains(failureStateMarker))
+    val failureBranch = onDisabled.substringAfter(failureStateMarker)
+    assertTrue(
+      failureBranch.contains(
+        "reportError(IllegalStateException(\"Media3 Flow failed to release output surface on renderer disable (\$failureState)\"))",
+      ),
+    )
+  }
 }

@@ -55,7 +55,7 @@ class AppearancePreferences(
   )
   val activeCustomThemeId = preferenceStore.getString("active_custom_theme_id", "")
   val amoledMode = preferenceStore.getBoolean("amoled_mode", false)
-  val liquidGlassSurfaces = preferenceStore.getBoolean("liquid_glass_surfaces", false)
+  val liquidGlassSurfaces = preferenceStore.getBoolean("liquid_glass_surfaces", true)
   val glassSurfaceOpacity = preferenceStore.getFloat("glass_surface_opacity", 0.88f)
   val glassSurfaceHighlight = preferenceStore.getFloat("glass_surface_highlight", 0.18f)
   val glassFrostStrength = preferenceStore.getFloat("glass_frost_strength", 1f)
@@ -70,6 +70,22 @@ class AppearancePreferences(
   val lensDepth = preferenceStore.getFloat("lens_depth", 1f)
   val colourEdge = preferenceStore.getBoolean("lens_colour_edge", true)
   val betterLiquidGlass = preferenceStore.getBoolean("better_liquid_glass", false)
+  val frostedFastGlass = preferenceStore.getBoolean("frosted_fast_glass", true)
+
+  init {
+    // Persist the initial frosted_fast_glass decision once on startup: upgrading users with
+    // existing liquid/lens glass keys keep the legacy lens path (false), while fresh installs
+    // persist true so later toggling liquid_glass_surfaces never misclassifies them as legacy.
+    if (!frostedFastGlass.isSet()) {
+      val hasLegacyGlassPrefs =
+        (liquidGlassSurfaces.isSet() && liquidGlassSurfaces.get()) ||
+          betterLiquidGlass.isSet() ||
+          lensRefraction.isSet() ||
+          lensDepth.isSet() ||
+          colourEdge.isSet()
+      frostedFastGlass.set(!hasLegacyGlassPrefs)
+    }
+  }
   val useSystemFont = preferenceStore.getBoolean("use_system_font", false)
   val animateInfinityLogo = preferenceStore.getBoolean("animate_infinity_logo", true)
   val unlimitedNameLines = preferenceStore.getBoolean("unlimited_name_lines", false)

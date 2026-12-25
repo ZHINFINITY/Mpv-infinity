@@ -417,6 +417,9 @@ class NativeMedia3Engine internal constructor(
   private var videoPanX = 0f
   private var videoPanY = 0f
   private var currentFilterConfig = NativeVideoFilterConfig.NONE
+  private var media3EffectsPipelineInitialized = false
+  private var sdrEffectsInitAttempted = false
+  private var sdrEffectsInitAttemptedItemKey: String? = null
   private val videoAspect = Media3AspectModeState()
   private var customAspectRatio: Float? = null
   private var subtitleOverlay: LibassSubtitleSurfaceView? = null
@@ -680,8 +683,13 @@ class NativeMedia3Engine internal constructor(
       format: Format,
       decoderReuseEvaluation: androidx.media3.exoplayer.DecoderReuseEvaluation?,
     ) {
+      val eventToken = playbackErrorTokenFor(eventTime)
+      if (eventToken != null && !isCurrentPlaybackToken(eventToken)) return
       currentVideoFormat = format
-      applyVideoFilters()
+      applyVideoFilters(
+        expectedPlaybackToken = eventToken,
+        requireVerifiedEventToken = true,
+      )
       NativeMediaMetadata.publish(currentVideoFormat, currentAudioFormat)
       if (BuildConfig.DEBUG) {
         val colorInfo = format.colorInfo
@@ -951,9 +959,10 @@ class NativeMedia3Engine internal constructor(
     subtitleOverlay?.visibility = View.GONE
     view.subtitleView?.withAssSupport(assHandler)
     ensureLibassRenderer()
-    // SurfaceView is composed in a separate layer and can cover normal sibling Views. Mark it as
-    // a media layer so the standalone libass bitmap remains visible above the video surface.
-    (view.videoSurfaceView as? SurfaceView)?.setZOrderMediaOverlay(true)
+    // Keep Media3's SurfaceView on the default bottom hardware video-overlay plane so HWC can
+    // promote 10-bit HDR surfaces to zero-copy DEVICE composition. MPVView is GONE while Native
+    // is active, and normal sibling Views (SubtitleView, Compose overlays) draw above this plane.
+    (view.videoSurfaceView as? SurfaceView)?.setZOrderMediaOverlay(false)
     view.useController = false
     applyVideoViewport(view)
     view.player = player
@@ -1275,25 +1284,141 @@ class NativeMedia3Engine internal constructor(
     applyVideoFilters()
   }
 
-  private fun applyVideoFilters() {
+  private fun applyVideoFilters(
+    expectedPlaybackToken: NativePlaybackErrorToken? = null,
+    requireVerifiedEventToken: Boolean = false,
+  ) {
     val config = currentFilterConfig
-    val isHdrVideo = ColorInfo.isTransferHdr(currentVideoFormat?.colorInfo)
-    if (media3FlowSink == null && !isHdrVideo) {
-      runCatching {
-        player.setVideoEffects(NativeVideoFilterPolicy.buildMedia3Effects(config))
-      }.onFailure { error ->
+    val format = currentVideoFormat
+    val requiresHdrPassthrough =
+      format == null ||
+        ColorInfo.isTransferHdr(format.colorInfo) ||
+        Media3FlowVideoSink.requiresNativeHdrPassthrough(format)
+    val shouldInvokeMedia3 =
+      NativeVideoFilterPolicy.shouldInvokeMedia3SetVideoEffects(
+        config = config,
+        hasFlowSink = media3FlowSink != null,
+        requiresHdrPassthrough = requiresHdrPassthrough,
+        effectsPipelineInitialized = media3EffectsPipelineInitialized,
+        playerIsIdle = player.playbackState == Player.STATE_IDLE,
+      )
+    if (media3FlowSink == null && !requiresHdrPassthrough && shouldInvokeMedia3) {
+      val effects = NativeVideoFilterPolicy.buildMedia3Effects(config)
+      val applied = runCatching {
+        player.setVideoEffects(effects)
+        true
+      }.getOrElse { error ->
         Log.w(logTag, "Unable to apply Media3 video effects; falling back to RenderEffect", error)
-        applyViewColorFilterFallback(config)
+        false
       }
+      if (applied) {
+        media3EffectsPipelineInitialized = true
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+          attachedView?.setRenderEffect(null)
+        }
+        return
+      }
+      applyViewColorFilterFallback(config)
+      return
+    }
+    val currentItemKey = player.currentMediaItem?.localConfiguration?.uri?.toString()
+    if (
+      NativeVideoFilterPolicy.canAttemptSdrEffectsInit(
+        attempted = sdrEffectsInitAttempted,
+        attemptedItemKey = sdrEffectsInitAttemptedItemKey,
+        currentItemKey = currentItemKey,
+      ) &&
+      NativeVideoFilterPolicy.shouldReinitializeForSdrEffects(
+        config = config,
+        hasFlowSink = media3FlowSink != null,
+        requiresHdrPassthrough = requiresHdrPassthrough,
+        effectsPipelineInitialized = media3EffectsPipelineInitialized,
+        playerIsIdle = player.playbackState == Player.STATE_IDLE,
+      )
+    ) {
+      if (
+        reinitializePlayerForSdrEffects(
+          config = config,
+          expectedPlaybackToken = expectedPlaybackToken,
+          requireVerifiedEventToken = requireVerifiedEventToken,
+        )
+      ) {
+        return
+      }
+    }
+    if (media3FlowSink == null && shouldInvokeMedia3) {
+      runCatching {
+        player.setVideoEffects(emptyList())
+        if (player.playbackState == Player.STATE_IDLE) {
+          media3EffectsPipelineInitialized = false
+        }
+      }
+    }
+    if (requiresHdrPassthrough) {
       if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
         attachedView?.setRenderEffect(null)
       }
-    } else {
-      if (media3FlowSink == null) {
-        runCatching { player.setVideoEffects(emptyList()) }
-      }
-      applyViewColorFilterFallback(config)
+      return
     }
+    applyViewColorFilterFallback(config)
+  }
+
+  private fun reinitializePlayerForSdrEffects(
+    config: NativeVideoFilterConfig,
+    expectedPlaybackToken: NativePlaybackErrorToken? = null,
+    requireVerifiedEventToken: Boolean = false,
+  ): Boolean {
+    val currentItem = player.currentMediaItem ?: return false
+    val mediaUri = currentItem.localConfiguration?.uri ?: return false
+    val currentItemToken = PlaybackItemEpochPolicy.tokenFromMediaItemTag(currentItem.localConfiguration?.tag)
+    if (
+      !NativeVideoFilterPolicy.canRestartForFormatCallback(
+        eventToken = expectedPlaybackToken,
+        currentItemToken = currentItemToken,
+        requireEventToken = requireVerifiedEventToken,
+        isCurrentToken = ::isCurrentPlaybackToken,
+      )
+    ) {
+      return false
+    }
+    sdrEffectsInitAttempted = true
+    sdrEffectsInitAttemptedItemKey = mediaUri.toString()
+    val rawResumeMs = (positionForPersistenceMs() ?: player.currentPosition).coerceAtLeast(0L)
+    val durationMs = knownDurationMs()
+    val resumeMs = if (durationMs > 0L) rawResumeMs.coerceIn(0L, durationMs) else rawResumeMs
+    val targetPlayWhenReady = player.playWhenReady
+    val trackSelectionParameters = player.trackSelectionParameters
+    val playbackParameters = player.playbackParameters
+    val volume = player.volume
+    val effects = NativeVideoFilterPolicy.buildMedia3Effects(config)
+
+    endedUri = null
+    pendingSeekDisplayPositionMs = resumeMs
+    player.stop()
+    val applied = runCatching {
+      player.setVideoEffects(effects)
+      true
+    }.getOrElse { error ->
+      Log.w(logTag, "Unable to initialize legacy Media3 SDR video effects", error)
+      false
+    }
+    if (applied) {
+      media3EffectsPipelineInitialized = true
+    }
+    val taggedItem = tagMediaItemForNextPlayback(currentItem)
+    if (shouldBypassNativeReadCache(mediaUri.toString())) {
+      player.setMediaSource(localMediaSourceFactory.createMediaSource(taggedItem), resumeMs)
+    } else {
+      player.setMediaItem(taggedItem, resumeMs)
+    }
+    player.trackSelectionParameters = trackSelectionParameters
+    player.playbackParameters = playbackParameters
+    player.volume = volume
+    player.prepare()
+    player.playWhenReady = targetPlayWhenReady
+    if (targetPlayWhenReady) player.play()
+    publishPlaybackSnapshot()
+    return applied
   }
 
   private fun applyViewColorFilterFallback(config: NativeVideoFilterConfig) {
@@ -1323,11 +1448,19 @@ class NativeMedia3Engine internal constructor(
     configureSubtitleView()
   }
 
+  private fun hasActiveLibassOverlayTrack(): Boolean {
+    val hasRendererTracks = runCatching {
+      libassRenderer?.getTrackIds()?.isNotEmpty() == true
+    }.getOrDefault(false)
+    return hasRendererTracks || externalAssEnabled.values.any { it }
+  }
+
   /** Hide/show subtitle presentation only; keep the selected Media3 text track active. */
   fun setSubtitlePresentationVisible(visible: Boolean) {
     subtitlePresentationVisible = visible
     attachedView?.subtitleView?.visibility = if (visible) View.VISIBLE else View.GONE
-    subtitleOverlay?.visibility = if (visible) View.VISIBLE else View.GONE
+    val showLibassOverlay = visible && hasActiveLibassOverlayTrack()
+    subtitleOverlay?.visibility = if (showLibassOverlay) View.VISIBLE else View.GONE
   }
 
   fun addExternalSubtitle(uri: Uri, select: Boolean): Boolean {
@@ -1361,6 +1494,8 @@ class NativeMedia3Engine internal constructor(
     val updated = current.buildUpon()
       .setSubtitleConfigurations(localConfiguration.subtitleConfigurations + configuration)
       .build()
+    sdrEffectsInitAttempted = false
+    sdrEffectsInitAttemptedItemKey = null
     val taggedUpdated = tagMediaItemForNextPlayback(updated)
     player.setMediaItem(taggedUpdated, positionMs)
     player.prepare()
@@ -1758,8 +1893,9 @@ class NativeMedia3Engine internal constructor(
         .coerceIn(-height * 0.5f, height * 0.5f)
       setBottomPaddingFraction(0f)
     }
+    val showLibassOverlay = subtitlePresentationVisible && hasActiveLibassOverlayTrack()
     subtitleOverlay?.apply {
-      visibility = if (subtitlePresentationVisible) View.VISIBLE else View.GONE
+      visibility = if (showLibassOverlay) View.VISIBLE else View.GONE
       pivotX = width / 2f
       pivotY = height.toFloat()
       scaleX = subtitleScale
@@ -1913,6 +2049,8 @@ class NativeMedia3Engine internal constructor(
       scanThread.start()
     }
     Log.d(logTag, "prepare begin uri=$preparationUri")
+    sdrEffectsInitAttempted = false
+    sdrEffectsInitAttemptedItemKey = null
     val taggedMediaItem = tagMediaItemForNextPlayback(mediaItem)
     if (shouldBypassNativeReadCache(mediaUri.toString())) {
       player.setMediaSource(
@@ -2390,6 +2528,10 @@ class NativeMedia3Engine internal constructor(
     _renderedFirstFrameToken.value = null
     player.stop()
     player.clearMediaItems()
+    if (media3FlowSink == null && media3EffectsPipelineInitialized) {
+      runCatching { player.setVideoEffects(emptyList()) }
+      media3EffectsPipelineInitialized = false
+    }
     currentVideoFormat = null
     currentVideoSize = null
     videoDecoderName = null

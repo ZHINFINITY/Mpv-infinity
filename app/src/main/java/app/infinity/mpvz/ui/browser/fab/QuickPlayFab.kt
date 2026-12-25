@@ -17,6 +17,8 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -80,6 +82,17 @@ fun quickPlayFabContainerColor(): (Float) -> Color {
   return if (glass) { _: Float -> Color.Transparent } else original
 }
 
+/** Contrasting icon color for glass Toggle FABs (black in light mode, white in dark mode). */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+fun quickPlayFabIconColor(): (Float) -> Color {
+  val appearance = koinInject<AppearancePreferences>()
+  val glass by appearance.liquidGlassSurfaces.collectAsState()
+  val original = ToggleFloatingActionButtonDefaults.iconColor()
+  val glassTint = MaterialTheme.colorScheme.onSurface
+  return if (glass) { _: Float -> glassTint } else original
+}
+
 /** The native Toggle FAB exposes corner-radius progress, not a shape parameter. */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -113,13 +126,15 @@ fun QuickPlayFab(
   val lastPlayedEntity by RecentlyPlayedOps.observeLastPlayedEntity().collectAsState(initial = null)
   val hasRecentlyPlayed = lastPlayedEntity != null
   var isPressed by remember { mutableStateOf(false) }
+  val fabInteraction = remember { MutableInteractionSource() }
+  val fingerPressed by fabInteraction.collectIsPressedAsState()
 
-  // Pulse animation scale
+  // Tactile Telegram-style spring press scale (responds immediately on finger-down)
   val scale by animateFloatAsState(
-    targetValue = if (isPressed) 0.9f else 1f,
+    targetValue = if (fingerPressed || isPressed) 0.91f else 1f,
     animationSpec = spring(
-      dampingRatio = Spring.DampingRatioMediumBouncy,
-      stiffness = Spring.StiffnessMedium,
+      dampingRatio = 0.68f,
+      stiffness = 620f,
     ),
     label = "quick_play_scale",
   )
@@ -142,6 +157,7 @@ fun QuickPlayFab(
   ) {
     FloatingActionButton(
       shape = RoundedCornerShape(20.dp),
+      interactionSource = fabInteraction,
       onClick = {
         isPressed = true
         coroutineScope.launch {
@@ -172,7 +188,7 @@ fun QuickPlayFab(
           scaleY = scale
         },
       containerColor = settingsGlassContainerColor(MaterialTheme.colorScheme.primaryContainer),
-      contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+      contentColor = if (glass) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onPrimaryContainer,
       elevation = FloatingActionButtonDefaults.elevation(
         defaultElevation = if (glass) 0.dp else 6.dp,
         pressedElevation = if (glass) 0.dp else 12.dp,

@@ -300,8 +300,12 @@ class Media3FlowVideoSink(
   @Volatile private var decoderSdrOutputFailureReported = false
   @Volatile private var videoAspect = VideoAspect.Fit
   @Volatile private var initialized = false
+  @Volatile private var rendererActive = false
   @Volatile private var outputAvailable = false
   @Volatile private var presentationSurfaceReady = false
+  private val windowSurfaceStateLock = Any()
+  @Volatile private var hasActiveWindowSurface = false
+  private var pendingWindowSurfaceCreations = 0
   @Volatile private var presentationFailed = false
   @Volatile private var storedFrameCount = 0
   @Volatile private var latestPositionUs = 0L
@@ -607,7 +611,7 @@ class Media3FlowVideoSink(
     }.getOrNull() ?: "unknown"
   }
 
-  fun isPreflightAvailable(): Boolean = preflightAvailable && !disposed
+  fun isPreflightAvailable(): Boolean = preflightAvailable && !disposed && !outputSurfaceReleaseFailed
 
   /** The effective flag used by the live output callback, not the startup preference snapshot. */
   fun isInterpolationEnabled(): Boolean = interpolationEnabled
@@ -859,6 +863,7 @@ class Media3FlowVideoSink(
           sinkInitialized = sinkInitialized,
           outputSurfaceValid = outputSurface?.isValid == true,
           disposed = disposed,
+          rendererActive = rendererActive,
         )) {
         createWindowSurface()
       }
@@ -1059,6 +1064,7 @@ class Media3FlowVideoSink(
           sinkInitialized = initialized,
           outputSurfaceValid = outputSurface.isValid,
           disposed = disposed,
+          rendererActive = rendererActive,
         )
       if (!canCreateOutputWindowSurface) return@post
       if (!ensureEgl() || !makePbufferCurrent()) return@post
@@ -1137,6 +1143,95 @@ class Media3FlowVideoSink(
   override fun setChangeFrameRateStrategy(changeFrameRateStrategy: Int) {
     this.changeFrameRateStrategy = changeFrameRateStrategy
     glHandler.post { setOutputFrameRate() }
+  }
+
+  /** Marks Flow as the active video renderer and rebinds EGL if a valid output surface is already attached. */
+  fun onRendererEnabled() {
+    synchronized(windowSurfaceStateLock) {
+      rendererActive = true
+    }
+    val surface = outputSurface ?: return
+    glHandler.post {
+      if (outputSurfaceReleaseFailed || !rendererActive) return@post
+      val canCreateOutputWindowSurface = this.outputSurface === surface &&
+        Media3FlowOutputSurfacePolicy.shouldCreateEglWindowSurface(
+          sinkInitialized = initialized,
+          outputSurfaceValid = surface.isValid,
+          disposed = disposed,
+          rendererActive = rendererActive,
+        )
+      if (!canCreateOutputWindowSurface || presentationSurfaceReady) return@post
+      if (!ensureEgl() || !makePbufferCurrent()) return@post
+      createWindowSurface()
+      if (running) scheduleDisplayFrame()
+    }
+  }
+
+  /**
+   * Releases Flow's EGL window surface synchronously when Media3 disables Flow (for example when
+   * switching from an SDR item to an HDR item that uses the stock MediaCodecVideoRenderer), while
+   * retaining [outputSurface] so Flow can rebind if re-enabled on the same PlayerView later.
+   */
+  fun onRendererDisabled() {
+    val needsSurfaceRelease = synchronized(windowSurfaceStateLock) {
+      rendererActive = false
+      running = false
+      hasActiveWindowSurface || pendingWindowSurfaceCreations > 0
+    }
+    if (disposed || outputSurfaceReleaseFailed || !needsSurfaceRelease) return
+    val previousSurface = outputSurface
+    val generation = outputSurfaceGeneration.incrementAndGet()
+    presentationSurfaceReady = false
+    val releaseFence = CountDownLatch(1)
+    val releaseStartedNs = System.nanoTime()
+    val releaseOnGlThread = {
+      try {
+        cancelDisplayFrame()
+        clearFrameRateHint(previousSurface)
+        outputWallTimes.clear()
+        generatedWallTimes.clear()
+        if (makePbufferCurrent()) cancelPendingPresentationBuffers()
+        destroyWindowSurface { releaseFence.countDown() }
+      } catch (failure: RuntimeException) {
+        outputSurfaceReleaseFailed = true
+        Log.e(logTag, "event=renderer_disabled_surface_release state=gl_thread_failure generation=$generation", failure)
+        releaseFence.countDown()
+      }
+    }
+    val posted = try {
+      if (Looper.myLooper() == glThread.looper) {
+        releaseOnGlThread()
+        true
+      } else {
+        glHandler.post { releaseOnGlThread() }
+      }
+    } catch (failure: RuntimeException) {
+      outputSurfaceReleaseFailed = true
+      Log.e(logTag, "event=renderer_disabled_surface_release state=gl_thread_post_failure generation=$generation", failure)
+      false
+    }
+    if (!posted) {
+      outputSurfaceReleaseFailed = true
+      reportError(IllegalStateException("Media3 Flow failed to release output surface on renderer disable (gl_thread_unavailable)"))
+      return
+    }
+    val completed = try {
+      releaseFence.await(GL_INIT_TIMEOUT_MS, TimeUnit.MILLISECONDS)
+    } catch (interrupted: InterruptedException) {
+      Thread.currentThread().interrupt()
+      false
+    }
+    val waitedMs = (System.nanoTime() - releaseStartedNs) / 1_000_000L
+    if (completed && !outputSurfaceReleaseFailed) {
+      if (isDebuggable) {
+        Log.d(logTag, "event=renderer_disabled_surface_release state=complete generation=$generation wait_ms=$waitedMs")
+      }
+    } else {
+      outputSurfaceReleaseFailed = true
+      val failureState = if (completed) "release_failed" else "timeout"
+      Log.e(logTag, "event=renderer_disabled_surface_release state=$failureState generation=$generation wait_ms=$waitedMs")
+      reportError(IllegalStateException("Media3 Flow failed to release output surface on renderer disable ($failureState)"))
+    }
   }
 
   override fun onInputStreamChanged(
@@ -1402,8 +1497,12 @@ class Media3FlowVideoSink(
 
   override fun release() {
     if (disposed) return
-    disposed = true
-    running = false
+    synchronized(windowSurfaceStateLock) {
+      disposed = true
+      rendererActive = false
+      running = false
+      pendingWindowSurfaceCreations = 0
+    }
     val previousSurface = outputSurface
     outputAvailable = false
     presentationSurfaceReady = false
@@ -3163,31 +3262,56 @@ class Media3FlowVideoSink(
   }
 
   private fun createWindowSurface() {
-    if (!presentationHandler.post { createWindowSurfaceOnPresentationThread() }) {
+    val posted = synchronized(windowSurfaceStateLock) {
+      if (!rendererActive || disposed) return
+      pendingWindowSurfaceCreations++
+      presentationHandler.post { createWindowSurfaceOnPresentationThread() }
+    }
+    if (!posted) {
+      synchronized(windowSurfaceStateLock) {
+        pendingWindowSurfaceCreations = (pendingWindowSurfaceCreations - 1).coerceAtLeast(0)
+      }
       presentationSurfaceReady = false
     }
   }
 
   private fun createWindowSurfaceOnPresentationThread() {
     if (presentationFailed) {
+      synchronized(windowSurfaceStateLock) {
+        pendingWindowSurfaceCreations = (pendingWindowSurfaceCreations - 1).coerceAtLeast(0)
+      }
       presentationSurfaceReady = false
       return
     }
     if (presentationQueue.hasPresenting()) {
-      presentationHandler.postDelayed(
+      val reposted = presentationHandler.postDelayed(
         { createWindowSurfaceOnPresentationThread() },
         PRESENTATION_FENCE_POLL_DELAY_MS,
       )
+      if (!reposted) {
+        synchronized(windowSurfaceStateLock) {
+          pendingWindowSurfaceCreations = (pendingWindowSurfaceCreations - 1).coerceAtLeast(0)
+        }
+      }
       return
     }
     destroyWindowSurfaceOnPresentationThread()
-    val surface = outputSurface ?: return
-    if (!Media3FlowOutputSurfacePolicy.shouldCreateEglWindowSurface(
-        sinkInitialized = initialized,
-        outputSurfaceValid = surface.isValid,
-        disposed = disposed,
-      ) || !ensurePresentationEgl()
-    ) return
+    val surface = outputSurface
+    val eglReady = surface != null && ensurePresentationEgl()
+    val canCreate = synchronized(windowSurfaceStateLock) {
+      pendingWindowSurfaceCreations = (pendingWindowSurfaceCreations - 1).coerceAtLeast(0)
+      val allowed = eglReady &&
+        surface != null &&
+        Media3FlowOutputSurfacePolicy.shouldCreateEglWindowSurface(
+          sinkInitialized = initialized,
+          outputSurfaceValid = surface.isValid,
+          disposed = disposed,
+          rendererActive = rendererActive,
+        )
+      if (allowed) hasActiveWindowSurface = true
+      allowed
+    }
+    if (!canCreate || surface == null) return
     windowSurface = EGL14.eglCreateWindowSurface(
       eglDisplay,
       checkNotNull(eglConfig),
@@ -3196,6 +3320,7 @@ class Media3FlowVideoSink(
       0,
     )
     if (windowSurface == EGL14.EGL_NO_SURFACE) {
+      synchronized(windowSurfaceStateLock) { hasActiveWindowSurface = false }
       outputAvailable = false
       presentationSurfaceReady = false
       Log.e(logTag, "Unable to create Media3 Flow EGL window surface error=0x${EGL14.eglGetError().toString(16)}")
@@ -3229,10 +3354,12 @@ class Media3FlowVideoSink(
     }
     if (eglDisplay == EGL14.EGL_NO_DISPLAY) {
       windowSurface = EGL14.EGL_NO_SURFACE
+      synchronized(windowSurfaceStateLock) { hasActiveWindowSurface = false }
       onDestroyed?.invoke()
       return
     }
     if (windowSurface == EGL14.EGL_NO_SURFACE) {
+      synchronized(windowSurfaceStateLock) { hasActiveWindowSurface = false }
       eglSwapIntervalAttempted = false
       eglSwapIntervalZeroApplied = false
       onDestroyed?.invoke()
@@ -3247,6 +3374,7 @@ class Media3FlowVideoSink(
       return
     }
     windowSurface = EGL14.EGL_NO_SURFACE
+    synchronized(windowSurfaceStateLock) { hasActiveWindowSurface = false }
     eglSwapIntervalAttempted = false
     eglSwapIntervalZeroApplied = false
     onDestroyed?.invoke()

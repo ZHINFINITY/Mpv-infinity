@@ -28,5 +28,7 @@ data class GlassCustomization(
   val colourEdge: Boolean = true,
   /** Clean-room Snell's law circular-bevel lens mode for Better Liquid Glass. */
   val betterOptics: Boolean = false,
+  /** Lightweight Telegram-style single-pass downscaled frosted glass with one hairline rim. */
+  val frostedFast: Boolean = false,
 )
 val LocalGlassCustomization = staticCompositionLocalOf { GlassCustomization() }

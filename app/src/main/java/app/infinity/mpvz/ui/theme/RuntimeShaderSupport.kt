@@ -58,6 +58,42 @@ internal object RuntimeShaderSupport {
     return browserLensHandleApi33(paneWidth, paneHeight, radius, bend, frostPx)
   }
 
+  fun fastRefractHandleOrNull(
+    paneWidth: Float,
+    paneHeight: Float,
+    radius: Float,
+    density: Float,
+    refractionStrength: Float,
+  ): BrowserLensEffectHandle? {
+    if (Build.VERSION.SDK_INT < 33) return null
+    return fastRefractHandleApi33(paneWidth, paneHeight, radius, density, refractionStrength)
+  }
+
+  fun bindFastPlayerRefractOrNull(
+    sourceShader: BitmapShader,
+    paint: android.graphics.Paint,
+    paneWidth: Float,
+    paneHeight: Float,
+    originX: Float,
+    originY: Float,
+    sceneLeft: Float,
+    sceneTop: Float,
+    sceneWidth: Float,
+    sceneHeight: Float,
+    imageWidth: Float,
+    imageHeight: Float,
+    radius: Float,
+    density: Float,
+    refractionStrength: Float,
+  ): Boolean {
+    if (Build.VERSION.SDK_INT < 33) return false
+    return bindFastPlayerRefractApi33(
+      sourceShader, paint, paneWidth, paneHeight, originX, originY,
+      sceneLeft, sceneTop, sceneWidth, sceneHeight, imageWidth, imageHeight,
+      radius, density, refractionStrength,
+    )
+  }
+
   fun bindGlassOpticsOrNull(
     shader: Any?,
     sourceShader: BitmapShader,
@@ -115,6 +151,40 @@ internal object RuntimeShaderSupport {
     frostPx: Float,
   ): BrowserLensEffectHandle? =
     AgslRuntimeShaders.browserLensHandle(paneWidth, paneHeight, radius, bend, frostPx)
+
+  @RequiresApi(33)
+  private fun fastRefractHandleApi33(
+    paneWidth: Float,
+    paneHeight: Float,
+    radius: Float,
+    density: Float,
+    refractionStrength: Float,
+  ): BrowserLensEffectHandle? =
+    AgslRuntimeShaders.fastRefractHandle(paneWidth, paneHeight, radius, density, refractionStrength)
+
+  @RequiresApi(33)
+  private fun bindFastPlayerRefractApi33(
+    sourceShader: BitmapShader,
+    paint: android.graphics.Paint,
+    paneWidth: Float,
+    paneHeight: Float,
+    originX: Float,
+    originY: Float,
+    sceneLeft: Float,
+    sceneTop: Float,
+    sceneWidth: Float,
+    sceneHeight: Float,
+    imageWidth: Float,
+    imageHeight: Float,
+    radius: Float,
+    density: Float,
+    refractionStrength: Float,
+  ): Boolean =
+    AgslRuntimeShaders.bindFastPlayerRefract(
+      sourceShader, paint, paneWidth, paneHeight, originX, originY,
+      sceneLeft, sceneTop, sceneWidth, sceneHeight, imageWidth, imageHeight,
+      radius, density, refractionStrength,
+    )
 
   @RequiresApi(33)
   private fun bindGlassOpticsApi33(

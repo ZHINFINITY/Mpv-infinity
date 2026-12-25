@@ -8,9 +8,16 @@ import androidx.compose.foundation.interaction.Interaction
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
+import app.infinity.mpvz.ui.components.SliderDragTooltip
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.layout.layout
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderColors
@@ -24,6 +31,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.geometry.CornerRadius
@@ -33,11 +41,30 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import app.infinity.mpvz.ui.theme.lens.LocalLensGlassEnabled
 import com.kyant.backdrop.backdrops.layerBackdrop
@@ -65,6 +92,9 @@ import androidx.compose.animation.core.spring
 import app.infinity.mpvz.preferences.AppearancePreferences
 import app.infinity.mpvz.preferences.preference.collectAsState
 import app.infinity.mpvz.ui.theme.AppMotion
+import app.infinity.mpvz.ui.theme.CleanFrostedGlassPolicy
+import kotlin.math.abs
+import kotlin.math.roundToInt
 import app.infinity.mpvz.ui.theme.GlassDeviceSupport
 import app.infinity.mpvz.ui.theme.GlassWaterRippleShader
 import app.infinity.mpvz.ui.theme.LocalGlassCustomization
@@ -390,6 +420,18 @@ fun GlassSwitch(
     rotationX = GlassSwitchDepthPolicy.rotationX(depthPress)
     scaleY = GlassSwitchDepthPolicy.scaleY(depthPress)
   }
+  if (glass) {
+    CrystalLensSwitch(
+      checked = checked,
+      onCheckedChange = if (enabled) handleToggle else null,
+      modifier = modifier,
+      enabled = enabled,
+      reducedMotion = reducedMotion,
+      interactionSource = switchInteraction,
+      thumbContent = thumbContent,
+    )
+    return
+  }
   val trackBackdrop = rememberLayerBackdrop()
   val trackOptics = Modifier.glassTrackOptics(opacity, highlight, 16.dp, height = GlassControlGeometryPolicy.switchTrackHeightDp.dp,
     checked = checked, overhang = GlassControlGeometryPolicy.switchTrackOverhangDp().dp)
@@ -436,6 +478,7 @@ fun GlassSlider(
   valueRange: ClosedFloatingPointRange<Float> = 0f..1f, steps: Int = 0,
   interactionSource: MutableInteractionSource = remember { MutableInteractionSource() },
   colors: SliderColors = SliderDefaults.colors(),
+  valueTooltip: ((Float) -> String)? = null,
 ) {
   val appearance = koinInject<AppearancePreferences>()
   val preferenceEnabled by appearance.liquidGlassSurfaces.collectAsState()
@@ -472,6 +515,22 @@ fun GlassSlider(
       if (lensEnabled && !reducedMotion && (pressed || touched)) 1f else 0f,
       lensMotionSpec, label = "sliderLens",
     )
+    CrystalLensSlider(
+      value = value,
+      onValueChange = report,
+      modifier = modifier,
+      enabled = enabled,
+      onValueChangeFinished = { lastBucket = null; onValueChangeFinished?.invoke() },
+      valueRange = valueRange,
+      steps = steps,
+      interactionSource = interactionSource,
+      accent = accent,
+      reducedMotion = reducedMotion,
+      pressed = pressed,
+      touched = touched,
+      valueTooltip = valueTooltip,
+    )
+    return
     // Recorded by the track (a sibling of the thumb in Slider's layout), never by the thumb.
     val trackBackdrop = rememberLayerBackdrop()
     Slider(
@@ -611,4 +670,406 @@ fun Modifier.playerGlassPane(enabled: Boolean, opacity: Float? = null, highlight
   }
   return clipped.liquidGlassPane(on, opacity ?: preferredOpacity,
     highlight ?: preferredHighlight, cornerRadius, drawRim = drawRim, thickSurface = true)
+}
+
+/**
+ * Option A (Crystal Lens Pill) toggle: sleek 52x28dp frosted capsule track with vibrant dynamic
+ * accent fill in both Dark and Light modes, live horizontal slide tracking without auto-release,
+ * and a glossy white circular thumb that morphs smoothly into a clear magnifying crystal lens
+ * while pressed or dragged.
+ */
+@Composable
+private fun CrystalLensSwitch(
+  checked: Boolean,
+  onCheckedChange: ((Boolean) -> Unit)?,
+  modifier: Modifier,
+  enabled: Boolean,
+  reducedMotion: Boolean,
+  interactionSource: MutableInteractionSource,
+  thumbContent: (@Composable () -> Unit)?,
+) {
+  val scheme = MaterialTheme.colorScheme
+  val dark = scheme.surface.luminance() < 0.5f
+  val accent = CleanFrostedGlassPolicy.vibrantAccent(scheme.primary, dark)
+  val haptics = LocalHapticFeedback.current
+  val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+  val latestChecked by rememberUpdatedState(checked)
+  val latestOnCheckedChange by rememberUpdatedState(onCheckedChange)
+
+  var isPressed by remember { mutableStateOf(false) }
+  var isDragging by remember { mutableStateOf(false) }
+  var dragProgress by remember { mutableFloatStateOf(if (checked) 1f else 0f) }
+
+  val posSpec = if (reducedMotion) {
+    snap<Float>()
+  } else {
+    spring<Float>(dampingRatio = 0.68f, stiffness = Spring.StiffnessMedium)
+  }
+  val animatedProgress by animateFloatAsState(
+    targetValue = if (checked) 1f else 0f,
+    animationSpec = posSpec,
+    label = "crystalSwitchPos",
+  )
+  val displayProgress = if (isDragging) dragProgress else animatedProgress
+
+  val morphSpec = if (reducedMotion) {
+    snap<Float>()
+  } else {
+    spring<Float>(dampingRatio = 0.60f, stiffness = Spring.StiffnessMediumLow)
+  }
+  val lensMorph by animateFloatAsState(
+    targetValue = if (isPressed || isDragging) 1f else 0f,
+    animationSpec = morphSpec,
+    label = "crystalSwitchLens",
+  )
+
+  val thumbWidthDp = 22f + 6f * lensMorph
+  val thumbHeightDp = 22f
+  val thumbOffsetDp = 3f + displayProgress.coerceIn(0f, 1f) * (52f - thumbWidthDp - 6f)
+  val density = LocalDensity.current
+
+  Box(
+    modifier = modifier
+      .size(width = 52.dp, height = 32.dp)
+      .focusable(enabled = enabled, interactionSource = interactionSource)
+      .onKeyEvent { event ->
+        if (enabled && event.type == KeyEventType.KeyUp &&
+          (event.key == Key.Enter || event.key == Key.Spacebar || event.key == Key.DirectionCenter)
+        ) {
+          latestOnCheckedChange?.invoke(!latestChecked)
+          true
+        } else {
+          false
+        }
+      }
+      .semantics(mergeDescendants = true) {
+        role = Role.Switch
+        toggleableState = ToggleableState(checked)
+        if (enabled && onCheckedChange != null) {
+          onClick {
+            latestOnCheckedChange?.invoke(!latestChecked)
+            true
+          }
+        } else {
+          disabled()
+        }
+      }
+      .pointerInput(enabled, isRtl) {
+        if (!enabled) return@pointerInput
+        val travelPx = (24.dp.toPx()).coerceAtLeast(1f)
+        val dragSlopPx = (viewConfiguration.touchSlop * 0.40f).coerceAtLeast(3f)
+        awaitEachGesture {
+          val down = awaitFirstDown(requireUnconsumed = false)
+          isPressed = true
+          var pointerId = down.id
+          var totalDx = 0f
+          var totalDy = 0f
+          var dragging = false
+          val startProgress = if (latestChecked) 1f else 0f
+          var currentProgress = startProgress
+          var lastHalf = startProgress >= 0.5f
+          var lastX = down.position.x
+          var lastTimeMs = down.uptimeMillis
+          var releaseTimeMs = down.uptimeMillis
+          var velocityPxPerSec = 0f
+          var cancelled = false
+
+          try {
+            while (true) {
+              val event = awaitPointerEvent(PointerEventPass.Main)
+              val change = event.changes.firstOrNull { it.id == pointerId }
+                ?: event.changes.firstOrNull()
+                ?: run {
+                  cancelled = true
+                  break
+                }
+              pointerId = change.id
+              if (!change.pressed) {
+                if (change.isConsumed) {
+                  // Compose UI synthesizes pointer cancellation as a consumed up-event.
+                  cancelled = true
+                } else {
+                  releaseTimeMs = change.uptimeMillis
+                  change.consume()
+                }
+                break
+              }
+              if (!dragging && change.isConsumed) {
+                cancelled = true
+                break
+              }
+              val delta = change.positionChange()
+              totalDx += delta.x
+              totalDy += delta.y
+              val nowMs = change.uptimeMillis
+              val dtMs = (nowMs - lastTimeMs).coerceAtLeast(1L)
+              if (delta.x != 0f) {
+                velocityPxPerSec = (change.position.x - lastX) / (dtMs / 1000f)
+                lastX = change.position.x
+                lastTimeMs = nowMs
+              }
+              if (!dragging) {
+                if (abs(totalDx) >= dragSlopPx && abs(totalDx) >= abs(totalDy) * 0.75f) {
+                  dragging = true
+                  isDragging = true
+                } else if (abs(totalDy) > viewConfiguration.touchSlop * 1.5f && abs(totalDy) > abs(totalDx) * 1.8f) {
+                  cancelled = true
+                  break
+                }
+              }
+              if (dragging) {
+                change.consume()
+                val signedDx = if (isRtl) -totalDx else totalDx
+                currentProgress = (startProgress + signedDx / travelPx).coerceIn(0f, 1f)
+                dragProgress = currentProgress
+                val nowHalf = currentProgress >= 0.5f
+                if (nowHalf != lastHalf) {
+                  lastHalf = nowHalf
+                  haptics.performHapticFeedback(HapticFeedbackType.SegmentFrequentTick)
+                }
+              }
+            }
+          } finally {
+            isPressed = false
+            isDragging = false
+          }
+
+          if (!cancelled) {
+            val idleBeforeReleaseMs = (releaseTimeMs - lastTimeMs).coerceAtLeast(0L)
+            val effectiveVel = if (idleBeforeReleaseMs > 100L) 0f else velocityPxPerSec
+            val signedVel = if (isRtl) -effectiveVel else effectiveVel
+            val next = if (dragging) {
+              if (abs(signedVel) > 350f) signedVel > 0f else currentProgress >= 0.5f
+            } else {
+              !latestChecked
+            }
+            if (next != latestChecked) {
+              latestOnCheckedChange?.invoke(next)
+            }
+          }
+        }
+      }
+      .crystalSwitchTrack(progress = displayProgress, enabled = enabled, accent = accent, dark = dark),
+    contentAlignment = Alignment.CenterStart,
+  ) {
+    val scaleYPop = 1f + 0.05f * lensMorph
+    Box(
+      modifier = Modifier
+        .offset { IntOffset(with(density) { thumbOffsetDp.dp.toPx() }.roundToInt(), 0) }
+        .size(width = thumbWidthDp.dp, height = thumbHeightDp.dp)
+        .graphicsLayer { scaleY = scaleYPop }
+        .crystalLensThumb(lensMorph = lensMorph, enabled = enabled),
+      contentAlignment = Alignment.Center,
+    ) {
+      thumbContent?.invoke()
+    }
+  }
+}
+
+private fun Modifier.crystalSwitchTrack(
+  progress: Float,
+  enabled: Boolean,
+  accent: Color,
+  dark: Boolean,
+): Modifier = drawWithCache {
+  val trackWidth = 52.dp.toPx()
+  val trackHeight = 28.dp.toPx()
+  val stroke = Stroke(0.85.dp.toPx())
+  val p = progress.coerceIn(0f, 1f)
+  val left = (size.width - trackWidth) / 2f
+  val top = (size.height - trackHeight) / 2f
+  val topLeft = Offset(left, top)
+  val corner = CornerRadius(trackHeight / 2f, trackHeight / 2f)
+  val trackSize = androidx.compose.ui.geometry.Size(trackWidth, trackHeight)
+  val offColor = if (dark) {
+    Color.White.copy(alpha = if (enabled) 0.16f else 0.08f)
+  } else {
+    Color(0xFF0F172A).copy(alpha = if (enabled) 0.14f else 0.07f)
+  }
+  val onColor = accent.copy(alpha = if (enabled) 0.96f else 0.40f)
+  val fillColor = lerp(offColor, onColor, p)
+  val glossBrush = if (p > 0.02f) {
+    Brush.verticalGradient(
+      listOf(Color.White.copy(alpha = (if (enabled) 0.24f else 0.08f) * p), Color.Transparent),
+      startY = top,
+      endY = top + trackHeight,
+    )
+  } else {
+    null
+  }
+  val topRimAlpha = if (dark) (0.22f + 0.14f * p) else (0.60f - 0.22f * p)
+  val rimBrush = Brush.verticalGradient(
+    listOf(
+      Color.White.copy(alpha = topRimAlpha),
+      if (dark) Color.White.copy(alpha = 0.08f) else Color(0xFF0F172A).copy(alpha = 0.12f),
+    ),
+    startY = top,
+    endY = top + trackHeight,
+  )
+  onDrawBehind {
+    drawRoundRect(color = fillColor, topLeft = topLeft, size = trackSize, cornerRadius = corner)
+    if (glossBrush != null) {
+      drawRoundRect(brush = glossBrush, topLeft = topLeft, size = trackSize, cornerRadius = corner)
+    }
+    drawRoundRect(brush = rimBrush, topLeft = topLeft, size = trackSize, cornerRadius = corner, style = stroke)
+  }
+}
+
+/**
+ * Redesigned Crystal Lens Slider: sleek 6dp frosted pill track with vibrant accent fill, glossy
+ * circular thumb morphing into a clear magnifying lens while dragging, and optional live floating
+ * value pill above the thumb.
+ */
+@Composable
+private fun CrystalLensSlider(
+  value: Float,
+  onValueChange: (Float) -> Unit,
+  modifier: Modifier,
+  enabled: Boolean,
+  onValueChangeFinished: () -> Unit,
+  valueRange: ClosedFloatingPointRange<Float>,
+  steps: Int,
+  interactionSource: MutableInteractionSource,
+  accent: Color,
+  reducedMotion: Boolean,
+  pressed: Boolean,
+  touched: Boolean,
+  valueTooltip: ((Float) -> String)?,
+) {
+  val dark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+  val vibrantAccent = CleanFrostedGlassPolicy.vibrantAccent(accent, dark)
+  val activeLens = pressed || touched
+  val morphSpec = if (reducedMotion) snap<Float>() else spring<Float>(dampingRatio = 0.62f, stiffness = Spring.StiffnessMediumLow)
+  val lensMorph by animateFloatAsState(if (activeLens) 1f else 0f, morphSpec, label = "crystalSliderLens")
+  val glassColors = SliderDefaults.colors(
+    thumbColor = Color.Transparent,
+    activeTrackColor = Color.Transparent,
+    inactiveTrackColor = Color.Transparent,
+    disabledActiveTrackColor = Color.Transparent,
+    disabledInactiveTrackColor = Color.Transparent,
+  )
+  Slider(
+    value = value,
+    onValueChange = onValueChange,
+    modifier = modifier,
+    enabled = enabled,
+    onValueChangeFinished = onValueChangeFinished,
+    valueRange = valueRange,
+    steps = steps,
+    interactionSource = interactionSource,
+    colors = glassColors,
+    track = { sliderState ->
+      SliderDefaults.Track(
+        sliderState = sliderState,
+        enabled = enabled,
+        colors = glassColors,
+        modifier = Modifier
+          .height(6.dp)
+          .crystalSliderTrack(
+            fraction = sliderState.coercedValueAsFraction,
+            accent = vibrantAccent,
+            dark = dark,
+            enabled = enabled,
+          ),
+      )
+    },
+    thumb = {
+      val widthDp = 20f + 6f * lensMorph
+      // Fixed slot size prevents Material3 Slider from shrinking/shifting the track on press.
+      Box(
+        modifier = Modifier.size(width = 26.dp, height = 20.dp),
+        contentAlignment = Alignment.Center,
+      ) {
+        if (valueTooltip != null) {
+          SliderDragTooltip(
+            visible = activeLens && enabled,
+            text = valueTooltip(value),
+            modifier = Modifier.layout { measurable, _ ->
+              val placeable = measurable.measure(Constraints())
+              layout(0, 0) {
+                placeable.place(
+                  x = -placeable.width / 2,
+                  y = -placeable.height - 16.dp.roundToPx(),
+                )
+              }
+            },
+          )
+        }
+        Box(
+          modifier = Modifier
+            .size(width = widthDp.dp, height = 20.dp)
+            .crystalLensThumb(lensMorph = lensMorph, enabled = enabled),
+        )
+      }
+    },
+  )
+}
+
+private fun Modifier.crystalSliderTrack(
+  fraction: Float,
+  accent: Color,
+  dark: Boolean,
+  enabled: Boolean,
+): Modifier = drawWithCache {
+  val stroke = Stroke(0.75.dp.toPx())
+  val radius = size.height / 2f
+  val corner = CornerRadius(radius, radius)
+  val trackBg = if (dark) {
+    Color.White.copy(alpha = if (enabled) 0.15f else 0.08f)
+  } else {
+    Color(0xFF0F172A).copy(alpha = if (enabled) 0.11f else 0.06f)
+  }
+  val borderColor = if (dark) Color.White.copy(alpha = 0.14f) else Color(0xFF0F172A).copy(alpha = 0.09f)
+  val fillColor = accent.copy(alpha = if (enabled) 0.94f else 0.38f)
+  val glossBrush = Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.24f), Color.Transparent))
+  val fillWidth = size.width * fraction.coerceIn(0f, 1f)
+  val fillSize = if (fillWidth > 0f) {
+    androidx.compose.ui.geometry.Size(fillWidth.coerceAtLeast(size.height), size.height)
+  } else {
+    null
+  }
+  onDrawBehind {
+    drawRoundRect(color = trackBg, cornerRadius = corner)
+    drawRoundRect(color = borderColor, cornerRadius = corner, style = stroke)
+    if (fillSize != null) {
+      drawRoundRect(color = fillColor, size = fillSize, cornerRadius = corner)
+      drawRoundRect(brush = glossBrush, size = fillSize, cornerRadius = corner)
+    }
+  }
+}
+
+private fun Modifier.crystalLensThumb(lensMorph: Float, enabled: Boolean): Modifier = drawWithCache {
+  val shadowTopLeft = Offset(0f, 1.5.dp.toPx())
+  val borderStroke = Stroke((0.9f + 0.45f * lensMorph).dp.toPx())
+  val radius = size.height / 2f
+  val corner = CornerRadius(radius, radius)
+  val shadowColor = Color.Black.copy(alpha = if (enabled) (0.22f - 0.08f * lensMorph) else 0.10f)
+  val fillAlpha = (if (enabled) 0.98f else 0.55f) * (1f - 0.66f * lensMorph)
+  val fillColor = Color.White.copy(alpha = fillAlpha)
+  val lensSheen = if (lensMorph > 0.01f) {
+    Brush.verticalGradient(
+      listOf(
+        Color.White.copy(alpha = 0.55f * lensMorph),
+        Color.Transparent,
+        Color.White.copy(alpha = 0.25f * lensMorph),
+      ),
+    )
+  } else {
+    null
+  }
+  val borderBrush = Brush.verticalGradient(
+    listOf(
+      Color.White.copy(alpha = 0.92f),
+      Color.White.copy(alpha = 0.35f + 0.35f * lensMorph),
+    ),
+  )
+  onDrawBehind {
+    drawRoundRect(color = shadowColor, topLeft = shadowTopLeft, size = size, cornerRadius = corner)
+    // Solid glossy white at rest; smoothly morphs into a clear crystal magnifying lens when pressed.
+    drawRoundRect(color = fillColor, cornerRadius = corner)
+    if (lensSheen != null) {
+      drawRoundRect(brush = lensSheen, cornerRadius = corner)
+    }
+    drawRoundRect(brush = borderBrush, cornerRadius = corner, style = borderStroke)
+  }
 }

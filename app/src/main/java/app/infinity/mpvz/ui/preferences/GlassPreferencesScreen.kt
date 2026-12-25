@@ -48,6 +48,7 @@ import app.infinity.mpvz.ui.theme.GlassDeviceSupportText
 import app.infinity.mpvz.ui.theme.GlassRimLightPolicy
 import app.infinity.mpvz.ui.theme.GlassSurfacePolicy
 import app.infinity.mpvz.ui.theme.LocalGlassCustomization
+import app.infinity.mpvz.ui.theme.RuntimeShaderSupport
 import app.infinity.mpvz.ui.theme.BetterGlassProfile
 import app.infinity.mpvz.ui.theme.lens.LocalLensGlassEnabled
 import app.infinity.mpvz.ui.utils.LocalBackStack
@@ -73,7 +74,7 @@ object GlassPreferencesScreen : Screen {
     val backstack = LocalBackStack.current
     val glassContext = LocalContext.current
     val liquidGlassSurfaces by preferences.liquidGlassSurfaces.collectAsState()
-    val betterLiquidGlass by preferences.betterLiquidGlass.collectAsState()
+    val frostedFastGlass by preferences.frostedFastGlass.collectAsState()
     val glassOpacity by preferences.glassSurfaceOpacity.collectAsState()
     val glassHighlight by preferences.glassSurfaceHighlight.collectAsState()
     // Values a slider is currently dragging, so the preview follows the thumb before release.
@@ -148,7 +149,9 @@ object GlassPreferencesScreen : Screen {
                   title = { Text(stringResource(R.string.settings_appearance_liquid_glass)) },
                   summary = {
                     val engineText =
-                      if (liquidGlassSurfaces && LocalLensGlassEnabled.current) {
+                      if (liquidGlassSurfaces && frostedFastGlass) {
+                        stringResource(R.string.pref_glass_status_frosted_fast)
+                      } else if (liquidGlassSurfaces && LocalLensGlassEnabled.current) {
                         stringResource(R.string.pref_glass_status_lens)
                       } else if (liquidGlassSurfaces) {
                         stringResource(R.string.pref_glass_status_frost)
@@ -159,22 +162,15 @@ object GlassPreferencesScreen : Screen {
                   },
                   enabled = !glassVerdict.hard,
                 )
-                PreferenceDivider()
                 SwitchPreference(
-                  value = betterLiquidGlass && liquidGlassSurfaces && !glassVerdict.hard,
-                  onValueChange = { on ->
-                    if (on) {
-                      GlassDeviceSupport.clearCrashRecord(glassContext)
-                      BetterGlassProfile.applyPreset(preferences)
-                    } else {
-                      preferences.betterLiquidGlass.set(false)
-                    }
-                  },
-                  title = { Text(stringResource(R.string.pref_glass_better_style)) },
-                  summary = { Text(stringResource(R.string.pref_glass_better_style_summary)) },
-                  enabled = !glassVerdict.hard,
+                  value = frostedFastGlass,
+                  onValueChange = preferences.frostedFastGlass::set,
+                  title = { Text(stringResource(R.string.pref_glass_frosted_fast)) },
+                  summary = { Text(stringResource(R.string.pref_glass_frosted_fast_summary)) },
+                  enabled = liquidGlassSurfaces && !glassVerdict.hard,
                 )
                 PreferenceDivider()
+                val lensSlidersEnabled = liquidGlassSurfaces && !frostedFastGlass
                 val frostStrength by preferences.glassFrostStrength.collectAsState()
                 val refractionStrength by preferences.glassRefractionStrength.collectAsState()
                 val depthStrength by preferences.glassDepthStrength.collectAsState()
@@ -187,43 +183,43 @@ object GlassPreferencesScreen : Screen {
                 val colourEdge by preferences.colourEdge.collectAsState()
                 GlassCustomizationPreference(
                   title = stringResource(R.string.settings_appearance_frost_strength), summary = stringResource(R.string.settings_appearance_frost_strength_summary),
-                  value = GlassCustomizationPolicy.strength(frostStrength),
+                  value = GlassCustomizationPolicy.strength(glassDrags["frost"] ?: frostStrength),
                   enabled = liquidGlassSurfaces,
                   onValueChange = { glassDrags.remove("frost"); preferences.glassFrostStrength.set(it) },
                   onSliderValueChange = { glassDrags["frost"] = it },
                 )
                 GlassCustomizationPreference(
                   title = stringResource(R.string.settings_appearance_refraction_strength), summary = stringResource(R.string.settings_appearance_refraction_strength_summary),
-                  value = GlassCustomizationPolicy.strength(refractionStrength),
-                  enabled = liquidGlassSurfaces,
+                  value = GlassCustomizationPolicy.strength(glassDrags["refraction"] ?: refractionStrength),
+                  enabled = liquidGlassSurfaces && (!frostedFastGlass || RuntimeShaderSupport.available()),
                   onValueChange = { glassDrags.remove("refraction"); preferences.glassRefractionStrength.set(it) },
                   onSliderValueChange = { glassDrags["refraction"] = it },
                 )
                 GlassCustomizationPreference(
                   title = stringResource(R.string.settings_appearance_glass_depth), summary = stringResource(R.string.settings_appearance_glass_depth_summary),
-                  value = GlassCustomizationPolicy.strength(depthStrength),
+                  value = GlassCustomizationPolicy.strength(glassDrags["depth"] ?: depthStrength),
                   enabled = liquidGlassSurfaces,
                   onValueChange = { glassDrags.remove("depth"); preferences.glassDepthStrength.set(it) },
                   onSliderValueChange = { glassDrags["depth"] = it },
                 )
                 GlassCustomizationPreference(
                   title = stringResource(R.string.pref_glass_lens_refraction), summary = stringResource(R.string.pref_glass_lens_refraction_summary),
-                  value = lensRefraction, enabled = liquidGlassSurfaces,
+                  value = glassDrags["lens_refraction"] ?: lensRefraction, enabled = lensSlidersEnabled,
                   onValueChange = { glassDrags.remove("lens_refraction"); preferences.lensRefraction.set(it) },
                   onSliderValueChange = { glassDrags["lens_refraction"] = it },
                 )
                 GlassCustomizationPreference(
                   title = stringResource(R.string.pref_glass_lens_depth), summary = stringResource(R.string.pref_glass_lens_depth_summary),
-                  value = lensDepth, enabled = liquidGlassSurfaces,
+                  value = glassDrags["lens_depth"] ?: lensDepth, enabled = lensSlidersEnabled,
                   onValueChange = { glassDrags.remove("lens_depth"); preferences.lensDepth.set(it) },
                   onSliderValueChange = { glassDrags["lens_depth"] = it },
                 )
                 SwitchPreference(value = colourEdge, onValueChange = preferences.colourEdge::set,
                   title = { Text(stringResource(R.string.pref_glass_colour_edge)) },
-                  summary = { Text(stringResource(R.string.pref_glass_colour_edge_summary)) }, enabled = liquidGlassSurfaces)
+                  summary = { Text(stringResource(R.string.pref_glass_colour_edge_summary)) }, enabled = lensSlidersEnabled)
                 GlassCustomizationPreference(
                   title = stringResource(R.string.settings_appearance_glass_motion), summary = stringResource(R.string.settings_appearance_glass_motion_summary),
-                  value = GlassCustomizationPolicy.motion(motionIntensity), maximum = 1f,
+                  value = GlassCustomizationPolicy.motion(glassDrags["motion"] ?: motionIntensity), maximum = 1f,
                   enabled = liquidGlassSurfaces,
                   onValueChange = { glassDrags.remove("motion"); preferences.glassMotionIntensity.set(it) },
                   onSliderValueChange = { glassDrags["motion"] = it },
@@ -243,7 +239,7 @@ object GlassPreferencesScreen : Screen {
                   sliderValue = GlassSurfacePolicy.opacity(glassOpacity),
                   onSliderValueChange = { glassDrags["opacity"] = it },
                   title = { Text(stringResource(R.string.settings_appearance_surface_opacity)) },
-                  summary = { app.infinity.mpvz.ui.components.SliderValueSummary("${(GlassSurfacePolicy.opacity(glassOpacity) * 100).toInt()}%",
+                  summary = { app.infinity.mpvz.ui.components.SliderValueSummary("${(GlassSurfacePolicy.opacity(glassDrags["opacity"] ?: glassOpacity) * 100).toInt()}%",
                     "${(GlassSurfacePolicy.MinOpacity * 100).toInt()}%", "${(GlassSurfacePolicy.MaxOpacity * 100).toInt()}%", stringResource(R.string.pref_glass_opacity_summary)) },
                   valueRange = GlassSurfacePolicy.MinOpacity..GlassSurfacePolicy.MaxOpacity,
                   enabled = liquidGlassSurfaces,
@@ -254,7 +250,7 @@ object GlassPreferencesScreen : Screen {
                   sliderValue = GlassSurfacePolicy.highlight(glassHighlight),
                   onSliderValueChange = { glassDrags["highlight"] = it },
                   title = { Text(stringResource(R.string.settings_appearance_highlight_strength)) },
-                  summary = { app.infinity.mpvz.ui.components.SliderValueSummary("${(GlassSurfacePolicy.highlight(glassHighlight) * 100).toInt()}%",
+                  summary = { app.infinity.mpvz.ui.components.SliderValueSummary("${(GlassSurfacePolicy.highlight(glassDrags["highlight"] ?: glassHighlight) * 100).toInt()}%",
                     "${(GlassSurfacePolicy.MinHighlight * 100).toInt()}%", "${(GlassSurfacePolicy.MaxHighlight * 100).toInt()}%", stringResource(R.string.pref_glass_highlight_summary)) },
                   valueRange = GlassSurfacePolicy.MinHighlight..GlassSurfacePolicy.MaxHighlight,
                   enabled = liquidGlassSurfaces,
@@ -283,10 +279,10 @@ object GlassPreferencesScreen : Screen {
     val lensRefraction by preferences.lensRefraction.collectAsState()
     val lensDepth by preferences.lensDepth.collectAsState()
     val colourEdge by preferences.colourEdge.collectAsState()
-    val betterLiquidGlass by preferences.betterLiquidGlass.collectAsState()
     val liquidGlassSurfaces by preferences.liquidGlassSurfaces.collectAsState()
+    val frostedFastGlass by preferences.frostedFastGlass.collectAsState()
     BetterGlassProfile.updateRuntime(
-      active = liquidGlassSurfaces && betterLiquidGlass,
+      active = liquidGlassSurfaces && !frostedFastGlass,
       density = LocalDensity.current.density,
     )
     val opacity by preferences.glassSurfaceOpacity.collectAsState()
@@ -306,7 +302,8 @@ object GlassPreferencesScreen : Screen {
       lensRefraction = glassRefraction.coerceIn(0f, 2f) * (drags["lens_refraction"] ?: lensRefraction).coerceIn(0f, 2f),
       lensDepth = glassDepth.coerceIn(0f, 2f) * (drags["lens_depth"] ?: lensDepth).coerceIn(0f, 2f),
       colourEdge = colourEdge,
-      betterOptics = betterLiquidGlass,
+      betterOptics = liquidGlassSurfaces && !frostedFastGlass,
+      frostedFast = frostedFastGlass,
     )
   }
 }
