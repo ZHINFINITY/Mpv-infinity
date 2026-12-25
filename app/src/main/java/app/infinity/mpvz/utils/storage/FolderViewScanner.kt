@@ -199,6 +199,7 @@ object FolderViewScanner {
     forceDiscovery: Boolean = false,
     forceVerification: Boolean = false,
     onVerificationIncomplete: () -> Unit = {},
+    onDiscoveryStarted: () -> Unit = {},
   ): Flow<List<VideoFolder>> =
     flow {
       if (!options.includeNoMediaFolders) return@flow
@@ -211,13 +212,17 @@ object FolderViewScanner {
             .associateByTo(mutableMapOf()) { scanEntryKey(it.path) }
         val knownRoots = dao.getNoMediaRoots(scanKey).map(::File)
         val roots = linkedMapOf<String, File>()
+        val storageVolumeRoots by lazy(LazyThreadSafetyMode.NONE) {
+          StorageVolumeUtils.getStorageVolumeRoots(context)
+        }
         knownRoots.forEach { root ->
           val rootPath = normalizeStoragePath(root.absolutePath) ?: root.absolutePath
           val rootExists = root.exists()
           val rootAccessible = rootExists && root.canRead() && root.canExecute()
-          if (rootExists && !rootAccessible && forceVerification) {
+          val confirmedMissing =
+            !rootExists && isConfirmedMissingStorageDirectory(root, storageVolumeRoots)
+          if ((!rootExists || !rootAccessible) && !confirmedMissing) {
             onVerificationIncomplete()
-            roots[scanEntryKey(rootPath)] = root
           } else if (rootAccessible && isHiddenMediaRoot(root, options)) {
             roots[scanEntryKey(rootPath)] = root
           } else {
@@ -233,6 +238,7 @@ object FolderViewScanner {
           forceDiscovery = forceDiscovery,
           failOnIncomplete = forceDiscovery || forceVerification,
           onVerificationIncomplete = onVerificationIncomplete,
+          onDiscoveryStarted = onDiscoveryStarted,
         ).forEach { root ->
           roots[scanEntryKey(root.absolutePath)] = root
         }
@@ -486,9 +492,13 @@ object FolderViewScanner {
     forceDiscovery: Boolean,
     failOnIncomplete: Boolean,
     onVerificationIncomplete: () -> Unit,
+    onDiscoveryStarted: () -> Unit = {},
   ): List<File> {
     val discoveryScanKey = options.rootDiscoveryCacheKey
-    if (forceDiscovery) dao.deleteScan(discoveryScanKey)
+    if (forceDiscovery) {
+      dao.deleteScan(discoveryScanKey)
+      onDiscoveryStarted()
+    }
 
     val cached =
       dao

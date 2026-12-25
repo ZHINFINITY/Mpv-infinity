@@ -19,15 +19,71 @@ internal fun shouldRunFilesystemVideoCheck(
   forceFileSystemCheck || !providerReadSucceeded || mediaStoreResultCount == 0
 
 /**
- * True when [directory] is absent on disk and its parent is a readable, searchable directory,
- * so the absence is a confirmed removal rather than unreadable or unmounted storage.
+ * True when [directory] is absent on disk, is inside a readable, searchable [volumeRoots] entry
+ * that is still mounted, and has an accessible ancestor within that volume so the absence is a
+ * confirmed removal rather than unreadable or unmounted storage.
  */
-internal fun isConfirmedMissingStorageDirectory(directory: File): Boolean {
+internal fun isConfirmedMissingStorageDirectory(
+  directory: File,
+  volumeRoots: Collection<File>,
+): Boolean {
   if (directory.exists()) return false
-  val parent = directory.parentFile ?: return false
+  val directoryKey = storagePathKey(directory.absolutePath) ?: return false
+  val volumeRoot =
+    volumeRoots
+      .mapNotNull { root ->
+        val rootKey = storagePathKey(root.absolutePath) ?: return@mapNotNull null
+        if (directoryKey != rootKey && !directoryKey.startsWith("$rootKey/")) {
+          return@mapNotNull null
+        }
+        root to rootKey
+      }
+      .maxByOrNull { (_, rootKey) -> rootKey.length }
+      ?.first
+      ?: return false
   return runCatching {
-    parent.exists() && parent.isDirectory && parent.canRead() && parent.canExecute()
+    if (
+      !volumeRoot.exists() ||
+        !volumeRoot.isDirectory ||
+        !volumeRoot.canRead() ||
+        !volumeRoot.canExecute()
+    ) {
+      return@runCatching false
+    }
+    val rootKey = storagePathKey(volumeRoot.absolutePath) ?: return@runCatching false
+    var ancestor = directory.parentFile ?: return@runCatching false
+    while (!ancestor.exists()) {
+      val ancestorKey = storagePathKey(ancestor.absolutePath) ?: return@runCatching false
+      if (ancestorKey == rootKey) return@runCatching false
+      ancestor = ancestor.parentFile ?: return@runCatching false
+    }
+    val ancestorKey = storagePathKey(ancestor.absolutePath) ?: return@runCatching false
+    (ancestorKey == rootKey || ancestorKey.startsWith("$rootKey/")) &&
+      ancestor.isDirectory &&
+      ancestor.canRead() &&
+      ancestor.canExecute()
   }.getOrDefault(false)
+}
+
+/**
+ * Provider media rows whose keys are absent from [listedFiles], the unfiltered directory listing.
+ * Used after enumeration succeeds so a file deleted after the provider query cannot stay behind
+ * in a snapshot certified as freshly verified.
+ */
+internal fun mediaKeysNotPresentInListing(
+  providerKeys: Set<String>,
+  listedFiles: List<File>,
+): Set<String> {
+  val listedKeys =
+    listedFiles.mapNotNullTo(hashSetOf()) { file ->
+      val path = normalizeStoragePath(file.absolutePath) ?: return@mapNotNullTo null
+      mediaPathKey(path) ?: path
+    }
+  val unlisted = hashSetOf<String>()
+  for (key in providerKeys) {
+    if (key !in listedKeys) unlisted += key
+  }
+  return unlisted
 }
 
 internal fun listDirectoryEntries(
