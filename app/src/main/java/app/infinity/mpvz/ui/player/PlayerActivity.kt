@@ -642,6 +642,7 @@ class PlayerActivity :
       nativeEngine.setVerticalFlip(viewModel.transformState.value.isVerticalFlipped)
     }
     // Always re-apply current filter preferences on activation (e.g. after switching Native -> MPV -> Native).
+    nativeEngine.setDynamicCrop(playerPreferences.dynamicCrop.get())
     nativeEngine.setVideoFilterConfig(NativeVideoFilterConfig.fromPreferences(decoderPreferences))
   }
 
@@ -901,8 +902,8 @@ class PlayerActivity :
         val queueItemBefore = queueBefore.currentItem?.stableId
         val loopState = viewModel.abLoopState.value
         val aspect = viewModel.videoAspect.value
-        val customAspect = PlaybackSession.getPropertyDouble("video-aspect-override")
-          ?.toFloat()?.takeIf { it > 0f } ?: 0f
+        val customAspect = if (viewModel.mpvDynamicCrop.value) viewModel.currentAspectRatio.value.toFloat()
+          else PlaybackSession.getPropertyDouble("video-aspect-override")?.toFloat()?.takeIf { it > 0f } ?: 0f
         val aspectChangeGenerationAtCapture = userAspectChangeGeneration
         var loadGeneration: Long? = null
         var coreReplacementStarted = false
@@ -1356,6 +1357,11 @@ class PlayerActivity :
 
   override fun nativeAddSubtitle(uri: Uri, select: Boolean): Boolean =
     nativeEngineOrNull()?.addExternalSubtitle(uri, select) == true
+
+  override fun nativeSetDynamicCrop(enabled: Boolean) {
+    nativeEngineOrNull()?.setDynamicCrop(enabled)
+    if (isVideoAmbientPresentationActive) updateVideoAmbientPlayerBounds()
+  }
 
   override fun nativeSetVideoAspect(aspect: VideoAspect) {
     nativeEngineOrNull()?.setVideoAspect(aspect)
@@ -3107,13 +3113,14 @@ class PlayerActivity :
       } else {
         playbackState.phase == PlaybackPhase.READY || playbackState.phase == PlaybackPhase.BACKGROUND
       }
+      // The ambient shader changes video-scale-x/y and fills the sampled bars.
+      // Keep the user's choice and use the separate backdrop until dynamic crop is off.
+      val mpvFraming by viewModel.mpvDynamicCrop.collectAsState()
       val usesFrameCapturedAmbient =
-        AmbientRendererPolicy.usesFrameCapturedAmbient(nativeActive, mpvVideoOutput)
+        mpvFraming || AmbientRendererPolicy.usesFrameCapturedAmbient(nativeActive, mpvVideoOutput)
       LaunchedEffect(usesFrameCapturedAmbient) {
         viewModel.setFrameCapturedAmbientFallback(usesFrameCapturedAmbient)
       }
-      // Native and not-yet-resolved MPV outputs use frame capture; both mpv GPU renderers run
-      // the styled ambient shaders. Keep the selection stored either way.
       val effectiveAmbientStyle = AmbientRendererPolicy.effectiveStyle(style, usesFrameCapturedAmbient)
       // Pinching out scales the video view down and exposes whatever sits behind it. That needs
       // the same captured frame the YouTube presentation uses, even when the ambient style is a
@@ -3183,6 +3190,7 @@ class PlayerActivity :
         active,
         presentationActive,
         showAmbientBackdrop,
+        mpvFraming,
         videoCrop,
         videoAspect,
         customAspectRatio,
@@ -3264,6 +3272,12 @@ class PlayerActivity :
     val nativeActive = isNativeEngineActive()
     val videoView = if (nativeActive) binding.media3Player else binding.player
     if (!isVideoAmbientPresentationActive || videoView.visibility != View.VISIBLE) return
+    // Keep the entire viewport available for the automatic scale, including the side margins.
+    val dynamic = if (nativeActive) playerPreferences.dynamicCrop.get() else viewModel.mpvDynamicCrop.value
+    if (dynamic) {
+      restoreFullSizePlayerBounds()
+      return
+    }
     val containerWidth = binding.root.width
     val containerHeight = binding.root.height
     val sourceAspect =
@@ -3316,7 +3330,78 @@ class PlayerActivity :
     videoView.layoutParams = params
   }
 
+  private val mpvCropScale = MutableStateFlow(1f)
+
+  private fun observeMpvFraming() {
+    lifecycleScope.launch {
+      var waitingForRedraw = false
+      val crop = SurfaceCropController(
+        paused = { PlaybackSession.state.value.paused },
+        eligible = {
+          !waitingForRedraw && viewModel.videoZoom.value == 0f &&
+            viewModel.mpvDynamicCrop.value && !isNativeEngineActive()
+        },
+      ) { mpvCropScale.value = it }
+      try {
+        repeatOnLifecycle(Lifecycle.State.STARTED) {
+          combine(
+            viewModel.mpvDynamicCrop,
+            PlaybackSession.state,
+            PlaybackSession.propDouble["video-params/aspect"],
+            PlaybackSession.propInt["video-params/rotate"],
+            viewModel.isAudioOnly,
+          ) { enabled, session, aspect, rotate, audio ->
+            if (enabled && !audio && session.surfaceAttached && session.readyForCrop &&
+              aspect != null && aspect.isFinite() && aspect > 0.0 && (rotate ?: 0).mod(180) == 0
+            ) session.generation to aspect else null
+          }.distinctUntilChanged().collectLatest { target ->
+            if (target == null || isNativeEngineActive()) return@collectLatest
+            waitingForRedraw = viewModel.videoZoom.value != 0f
+            crop.attachMpv(binding.player, target.second)
+            try {
+              coroutineScope {
+                val clock = CropPlaybackClock()
+                val speed = PlaybackSession.propDouble["speed"]
+                val paused = PlaybackSession.propBoolean["pause"]
+                launch {
+                  paused.collect { clock.onPauseChanged(it == true, android.os.SystemClock.uptimeMillis()) }
+                }
+                launch {
+                  viewModel.videoZoom.map { it == 0f }.distinctUntilChanged().collectLatest zoom@{ unzoomed ->
+                    if (unzoomed && !waitingForRedraw) return@zoom
+                    // Invalidate pending copies across a pinch without clearing the last good crop.
+                    waitingForRedraw = true
+                    crop.onSeek()
+                    if (unzoomed) {
+                      // mpv's property setter has no presentation fence. A paused VO can
+                      // still expose the previous buffer, so recheck after the first read.
+                      delay(if (paused.value == true) 96L else 32L)
+                      waitingForRedraw = false
+                      crop.sample()
+                    }
+                  }
+                }
+                PlaybackSession.propDouble["time-pos"].collect { seconds ->
+                  if (seconds == null || !seconds.isFinite()) return@collect
+                  val now = android.os.SystemClock.uptimeMillis()
+                  clock.onPauseChanged(paused.value == true, now)
+                  if (clock.advanced(seconds, now, speed.value)) crop.onSeek()
+                  crop.sample()
+                }
+              }
+            } finally {
+              crop.detach()
+            }
+          }
+        }
+      } finally {
+        crop.release()
+      }
+    }
+  }
+
   private fun setupVideoTransformObserver() {
+    observeMpvFraming()
     lifecycleScope.launch {
       repeatOnLifecycle(Lifecycle.State.STARTED) {
         combine(
@@ -3324,25 +3409,31 @@ class PlayerActivity :
           viewModel.videoPanX,
           viewModel.videoPanY,
           viewModel.transformState,
-        ) { zoom, panX, panY, flips ->
-          Triple(zoom, panX, panY) to flips
-        }.collect { (position, flips) ->
-          val (zoom, panX, panY) = position
-          val scale = 2f.pow(zoom)
-          // MPV applies flips with its hflip/vflip filters; a second negative view scale cancels them.
+          combine(viewModel.mpvDynamicCrop, mpvCropScale) { active, factor ->
+            factor.takeIf { active }
+          },
+        ) { zoom, panX, panY, flips, crop ->
+          Triple(Triple(zoom, panX, panY), flips, crop)
+        }.collect { (position, flips, crop) ->
+          val (zoom, manualX, manualY) = position
+          // Keep the subtitle overlays outside the native surface transform.
+          binding.media3Player.videoSurfaceView?.apply {
+            val scale = 2f.pow(zoom) * (nativeEngineOrNull()?.directCropScale ?: 1f)
+            this.scaleX = if (flips.isMirrored) -scale else scale
+            this.scaleY = if (flips.isVerticalFlipped) -scale else scale
+            translationX = manualX
+            translationY = manualY
+          }
+
+          // With dynamic crop, mpv already handles manual zoom, pan and flips. Keep the
+          // last confirmed crop on the View, even on the first frame of a pinch.
+          val scale = crop ?: 2f.pow(zoom)
+          val panX = if (crop == null) manualX else 0f
+          val panY = if (crop == null) manualY else 0f
           binding.player.scaleX = scale
           binding.player.scaleY = scale
           binding.player.translationX = panX
           binding.player.translationY = panY
-          // Transform only the native video surface, not the Media3 PlayerView container. This
-          // keeps native subtitle overlays and controls out of the video pan/zoom transform while
-          // giving both engines the same pan/zoom state.
-          binding.media3Player.videoSurfaceView?.apply {
-            this.scaleX = if (flips.isMirrored) -scale else scale
-            this.scaleY = if (flips.isVerticalFlipped) -scale else scale
-            translationX = panX
-            translationY = panY
-          }
 
           if (canIssueMpvCommands()) {
             val w = player.width.takeIf { it > 0 }?.toFloat()

@@ -63,6 +63,7 @@ class PlayerPreferences(
   val lastCustomAspectRatio = preferenceStore.getFloat("last_custom_aspect_ratio", -1f)
   val rememberVideoAspectPerVideo = preferenceStore.getBoolean("remember_video_aspect_per_video", false)
   val videoAspectStateMigrationVersion = preferenceStore.getInt("video_aspect_state_migration_version", 0)
+  val dynamicCrop = preferenceStore.getBoolean("dynamic_scene_crop", false)
   val autoCropBlackBars = preferenceStore.getBoolean("auto_crop_black_bars", false)
 
   val defaultSpeed = preferenceStore.getFloat("default_speed", 1f)

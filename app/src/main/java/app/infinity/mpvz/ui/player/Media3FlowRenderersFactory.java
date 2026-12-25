@@ -11,6 +11,7 @@ import androidx.media3.common.Format;
 import androidx.media3.common.util.UnstableApi;
 import androidx.media3.exoplayer.DefaultRenderersFactory;
 import androidx.media3.exoplayer.DefaultRenderersFactory.ExtensionRendererMode;
+import androidx.media3.exoplayer.ExoPlaybackException;
 import androidx.media3.exoplayer.Renderer;
 import androidx.media3.exoplayer.RendererCapabilities;
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector;
@@ -74,6 +75,19 @@ public final class Media3FlowRenderersFactory extends DefaultRenderersFactory {
     FlowMediaCodecVideoRenderer(Builder builder, Media3FlowVideoSink flowSink) {
       super(builder);
       this.flowSink = flowSink;
+    }
+
+    @Override
+    protected void onEnabled(boolean joining, boolean mayRenderStartOfStream)
+        throws ExoPlaybackException {
+      super.onEnabled(joining, mayRenderStartOfStream);
+      flowSink.setFlowRendererActive(true);
+    }
+
+    @Override
+    protected void onDisabled() {
+      flowSink.setFlowRendererActive(false);
+      super.onDisabled();
     }
 
     @Override

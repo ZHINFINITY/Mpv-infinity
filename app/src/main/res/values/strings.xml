@@ -2618,4 +2618,8 @@
 <string name="home_empty_audiobook_message">Choose an audiobook folder to see its folders and files here</string>
 <string name="home_empty_audio_message">Add some audio files to your device to see them here</string>
 <string name="home_empty_video_message">Add some video files to your device to see them here</string>
+  <string name="dynamic_crop">Dynamic crop</string>
+  <string name="dynamic_crop_info">Use landscape mode. Keeps the last confirmed zoom on dark scenes. Changes may lag a cut. If frames are unavailable, the player starts in Fit.</string>
+  <string name="dynamic_crop_config">Video geometry is controlled by mpv.conf.</string>
+  <string name="static_crop_mpv_only">Fixed crop is MPV only. Use dynamic crop on Native.</string>
 </resources>
