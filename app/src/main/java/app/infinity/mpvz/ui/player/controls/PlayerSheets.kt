@@ -53,7 +53,7 @@ import app.infinity.mpvz.ui.player.controls.components.sheets.SubtitlesSheet
 import app.infinity.mpvz.ui.player.controls.components.sheets.VideoZoomSheet
 import app.infinity.mpvz.ui.player.controls.components.sheets.VideoQualitySheet
 import app.infinity.mpvz.ui.player.controls.components.sheets.VisualizerStyleSheet
-import app.infinity.mpvz.ui.utils.isAnyMpvOptionOwnedByConfig
+import app.infinity.mpvz.ui.utils.currentMpvConfigOverrideOptions
 import dev.vivvvek.seeker.Segment
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.toImmutableList
@@ -103,11 +103,13 @@ fun PlayerSheets(
   onDisableNativeSubtitles: () -> Unit = {},
   onDismissRequest: () -> Unit,
 ) {
-  val advancedPreferences = koinInject<AdvancedPreferences>()
-  val storedConfigOverrides by advancedPreferences.mpvConfOverrides.collectAsState()
-  val configOwnedOptions =
-    remember(storedConfigOverrides) { MpvConfigOverride.resolveOptionNames(storedConfigOverrides) }
   val nativeActive = activeEngine == PlaybackEngineMode.NATIVE
+  val configOwnedOptions = if (sheetShown == Sheets.AspectRatios && !nativeActive) {
+    currentMpvConfigOverrideOptions()
+  } else {
+    val stored by koinInject<AdvancedPreferences>().mpvConfOverrides.collectAsState()
+    remember(stored) { MpvConfigOverride.resolveOptionNames(stored) }
+  }
   val fullyOwnedOptions =
     when (sheetShown) {
       Sheets.Decoders -> MpvConfigControlledFeatures.HARDWARE_DECODER
@@ -485,7 +487,7 @@ fun PlayerSheets(
         currentRatio = currentRatio,
         customRatios = customRatios,
         dynamicCrop = dynamicCrop,
-        dynamicAllowed = nativeActive || !isAnyMpvOptionOwnedByConfig(MpvConfigControlledFeatures.DYNAMIC_CROP),
+        dynamicAllowed = nativeActive || MpvConfigControlledFeatures.DYNAMIC_CROP.none(configOwnedOptions::contains),
         dynamicReady = nativeActive || session.readyForCrop,
         onDynamicCropChanged = { viewModel.setDynamicCrop(it) },
         nativeActive = nativeActive,

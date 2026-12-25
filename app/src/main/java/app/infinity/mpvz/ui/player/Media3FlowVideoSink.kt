@@ -907,9 +907,16 @@ class Media3FlowVideoSink(
     }
   }
 
-  override fun redraw() {
+  override fun redraw() = requestRedraw()
+
+  private fun requestRedraw(pausedSurface: Long? = null) {
     if (disposed) return
+    val generation = streamGeneration
     glHandler.post {
+      if (disposed || generation != streamGeneration) return@post
+      if (pausedSurface != null &&
+        (running || !flowRendererActive || !presentationSurfaceReady || pausedSurface != outputSurfaceGeneration.get())
+      ) return@post
       if (makePbufferCurrent()) {
         sourceFrames.lastOrNull { it.ptsUs <= latestPositionUs }
           ?.let { drawSourceFrame(it, System.nanoTime(), it.ptsUs) }
@@ -3252,6 +3259,10 @@ class Media3FlowVideoSink(
       return
     }
     presentationSurfaceReady = true
+    // A paused resize has no next vsync. The toggle's first redraw may have used the old surface.
+    if (!running && flowRendererActive && storedFrameCount > 0) {
+      requestRedraw(outputSurfaceGeneration.get())
+    }
     setOutputFrameRate()
     currentFormat?.let { format -> dispatchListener { it.onVideoSizeChanged(videoSize(format)) } }
     if (presentationQueue.hasReady()) schedulePresentationDrain()

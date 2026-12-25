@@ -35,8 +35,15 @@ object VideoZoomPanMath {
     videoAspect: VideoAspect,
     customAspectRatio: Double = -1.0,
     sourceAspect: Double? = null,
+    cropScale: Float? = null,
   ): Pair<Float, Float> {
     if (viewportWidth <= 0f || viewportHeight <= 0f) return viewportWidth to viewportHeight
+    // Gesture deltas are in screen pixels. Dynamic crop always fits the source inside
+    // a scaled View, even when the saved manual mode is Stretch or a custom ratio.
+    if (cropScale != null) {
+      val scale = cropScale.takeIf { it.isFinite() && it >= 1f } ?: 1f
+      return renderedVideoDimensions(viewportWidth * scale, viewportHeight * scale, VideoAspect.Fit, sourceAspect = sourceAspect)
+    }
     if (videoAspect == VideoAspect.Stretch && customAspectRatio <= 0.0) {
       return viewportWidth to viewportHeight
     }
