@@ -25,6 +25,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.io.IOException
 import java.util.Locale
 import java.util.PriorityQueue
 
@@ -212,6 +213,9 @@ object FolderViewScanner {
         val roots = linkedMapOf<String, File>()
         knownRoots.forEach { root ->
           val rootPath = normalizeStoragePath(root.absolutePath) ?: root.absolutePath
+          if (root.exists() && !root.canRead() && forceVerification) {
+            throw IOException("Unable to read hidden directory: $rootPath")
+          }
           if (root.exists() && root.canRead() && isHiddenMediaRoot(root, options)) {
             roots[scanEntryKey(rootPath)] = root
           } else {
@@ -225,6 +229,7 @@ object FolderViewScanner {
           options = options,
           dao = dao,
           forceDiscovery = forceDiscovery,
+          failOnIncomplete = forceDiscovery || forceVerification,
         ).forEach { root ->
           roots[scanEntryKey(root.absolutePath)] = root
         }
@@ -308,7 +313,14 @@ object FolderViewScanner {
               val pathKey = scanEntryKey(path)
               processed++
 
-              if (!directory.exists() || !directory.canRead() || !directory.isDirectory) {
+              if (!directory.exists() || !directory.isDirectory) {
+                deleteIndexedSubtree(dao, scanKey, path, cached, indexUpdates)
+                continue
+              }
+              if (!directory.canRead()) {
+                if (forceVerification) {
+                  throw IOException("Unable to read hidden directory: $path")
+                }
                 deleteIndexedSubtree(dao, scanKey, path, cached, indexUpdates)
                 continue
               }
@@ -317,6 +329,8 @@ object FolderViewScanner {
               if (files == null) {
                 if (!directory.exists()) {
                   deleteIndexedSubtree(dao, scanKey, path, cached, indexUpdates)
+                } else if (forceVerification) {
+                  throw IOException("Unable to list hidden directory: $path")
                 }
                 continue
               }
@@ -445,6 +459,7 @@ object FolderViewScanner {
     options: MediaScanOptions,
     dao: DirectoryScanDao,
     forceDiscovery: Boolean,
+    failOnIncomplete: Boolean,
   ): List<File> {
     val discoveryScanKey = options.rootDiscoveryCacheKey
     if (forceDiscovery) dao.deleteScan(discoveryScanKey)
@@ -515,12 +530,27 @@ object FolderViewScanner {
         val pathKey = scanEntryKey(path)
         processed++
 
-        if (!directory.exists() || !directory.canRead() || !directory.isDirectory) {
+        if (!directory.exists() || !directory.isDirectory) {
+          deleteIndexedSubtree(dao, discoveryScanKey, path, cached, indexUpdates)
+          continue
+        }
+        if (!directory.canRead()) {
+          if (failOnIncomplete) {
+            throw IOException("Unable to read hidden-folder discovery directory: $path")
+          }
           deleteIndexedSubtree(dao, discoveryScanKey, path, cached, indexUpdates)
           continue
         }
 
-        val files = runCatching { directory.listFiles()?.toList() }.getOrNull() ?: continue
+        val files = runCatching { directory.listFiles()?.toList() }.getOrNull()
+        if (files == null) {
+          if (!directory.exists()) {
+            deleteIndexedSubtree(dao, discoveryScanKey, path, cached, indexUpdates)
+          } else if (failOnIncomplete) {
+            throw IOException("Unable to list hidden-folder discovery directory: $path")
+          }
+          continue
+        }
         val isHiddenRoot = isHiddenMediaRoot(directory, options, files)
         DirectoryScanEntity(
           scanKey = discoveryScanKey,
@@ -561,6 +591,9 @@ object FolderViewScanner {
     }
 
     if (queue.isNotEmpty()) {
+      if (failOnIncomplete) {
+        throw IOException("Hidden-folder discovery did not finish: ${queue.size} directories queued")
+      }
       Log.d(TAG, "Paused hidden-folder discovery with ${queue.size} directories queued")
     }
     return found.values.toList()
