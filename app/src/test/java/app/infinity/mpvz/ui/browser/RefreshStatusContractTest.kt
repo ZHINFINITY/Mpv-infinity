@@ -491,20 +491,27 @@ class RefreshStatusContractTest {
         .substringBefore("} finally {")
 
     assertTrue(repository.contains("suspend fun getVideosInFolderResult("))
+    assertTrue(repository.contains("suspend fun getVideosInFolderScanResult("))
     assertTrue(repository.contains("Result.failure(e)"))
     assertTrue(repository.contains("throw e"))
     assertTrue(repository.contains("getOrDefault(emptyList())"))
-    assertTrue(loadBody.contains("MediaFileRepository.getVideosInFolderResult("))
+    assertTrue(loadBody.contains("MediaFileRepository.getVideosInFolderScanResult("))
     assertEquals(2, Regex("""\.getOrThrow\(\)""").findAll(loadBody).count())
+    assertTrue(loadBody.contains("var scanFresh = initialScan.verifiedFresh"))
+    assertTrue(loadBody.contains("refreshScanConfirmed = refreshScanConfirmed && scanFresh"))
     assertTrue(catchBody.contains("failVideoPublicationWaiters(generation, e)"))
     assertFalse(catchBody.contains("_videos.value = emptyList()"))
     assertFalse(catchBody.contains("_videosWithPlaybackInfo.value = emptyList()"))
   }
 
   @Test
-  fun videoRefreshEnumerationFailuresUseStrictScannerAndKeepLegacyFallback() {
+  fun videoRefreshCarriesProviderAndVerificationStatusWithoutSuppressingProviderRows() {
     val repository = read("app/src/main/java/app/infinity/mpvz/repository/MediaFileRepository.kt")
     val scanUtils = read("app/src/main/java/app/infinity/mpvz/utils/storage/VideoScanUtils.kt")
+    val loadBody =
+      read("app/src/main/java/app/infinity/mpvz/ui/browser/videolist/VideoListViewModel.kt")
+        .substringAfter("private fun loadVideosLocked(")
+        .substringBefore("override fun onCleared()")
     val resultBody =
       repository
         .substringAfter("suspend fun getVideosInFolderResult(")
@@ -516,12 +523,36 @@ class RefreshStatusContractTest {
 
     assertTrue(legacyBody.contains("getVideosInFolderResult("))
     assertTrue(legacyBody.contains("getOrDefault(emptyList())"))
-    assertTrue(resultBody.contains("VideoScanUtils.getVideosInFolderStrict("))
+    assertTrue(resultBody.contains("VideoScanUtils.getVideosInFolderScan("))
+    assertTrue(resultBody.contains("Result.success(it.videos)"))
+    assertTrue(resultBody.contains("Result<VideoFolderScanResult>"))
     assertTrue(resultBody.contains("Result.failure(e)"))
-    assertTrue(scanUtils.contains("suspend fun getVideosInFolderStrict("))
-    assertTrue(scanUtils.contains("strictEnumeration: Boolean"))
-    assertTrue(scanUtils.contains("listDirectoryEntries(folder, strictEnumeration)"))
+    assertTrue(scanUtils.contains("data class VideoFolderScanResult("))
+    assertTrue(scanUtils.contains("val providerReadSucceeded: Boolean"))
+    assertTrue(scanUtils.contains("val filesystemVerificationAttempted: Boolean"))
+    assertTrue(scanUtils.contains("val filesystemVerificationSucceeded: Boolean"))
+    assertTrue(scanUtils.contains("val isUsable: Boolean"))
+    assertTrue(scanUtils.contains("providerReadSucceeded || filesystemVerificationSucceeded || videos.isNotEmpty()"))
+    assertTrue(scanUtils.contains("val verifiedFresh: Boolean"))
+    assertTrue(scanUtils.contains("providerReadSucceeded &&"))
+    assertTrue(scanUtils.contains("filesystemVerificationSucceeded || !filesystemVerificationAttempted"))
+    assertTrue(scanUtils.contains("suspend fun getVideosInFolderScan("))
+    assertTrue(scanUtils.contains("if (!result.isUsable)"))
+    assertTrue(scanUtils.contains("throw IOException(\"Unable to read videos in folder:"))
+    assertTrue(scanUtils.contains("val videoProviderReadSucceeded ="))
+    assertTrue(scanUtils.contains("val audioProviderReadSucceeded ="))
+    assertTrue(
+      scanUtils.contains("val providerReadSucceeded = videoProviderReadSucceeded && audioProviderReadSucceeded"),
+    )
+    assertTrue(scanUtils.contains("MediaStore video scan returned null cursor"))
+    assertTrue(scanUtils.contains("MediaStore audio scan returned null cursor"))
+    assertTrue(scanUtils.contains("if (!folder.isDirectory || !folder.canRead())"))
+    assertTrue(scanUtils.contains("listDirectoryEntries(folder, strict = true)"))
     assertTrue(scanUtils.contains("Folder is not readable"))
+    assertFalse(scanUtils.contains("getVideosInFolderStrict"))
+    assertFalse(scanUtils.contains("strictEnumeration"))
+    assertTrue(loadBody.contains("scanFresh = retryScan.verifiedFresh"))
+    assertTrue(loadBody.contains("Published video snapshot without verified filesystem freshness"))
   }
 
   @Test
