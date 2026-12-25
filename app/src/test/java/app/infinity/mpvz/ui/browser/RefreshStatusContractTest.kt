@@ -284,7 +284,7 @@ class RefreshStatusContractTest {
         .substringAfter("scanNoMediaFoldersIncrementally(")
     val finalHiddenMerge =
       hiddenScanBody.indexOf("mediaStoreFolders, MediaFileRepository.getIndexedNoMediaFolders()")
-    val published = hiddenScanBody.indexOf("notifyFolderSnapshotPublished(generation, onPublished)")
+    val published = hiddenScanBody.indexOf("notifyFolderSnapshotPublished(generation, onPublished,")
     val enrichment = hiddenScanBody.indexOf("MetadataRetrieval.enrichFoldersIfNeeded(")
 
     assertTrue(finalHiddenMerge >= 0)
@@ -553,6 +553,55 @@ class RefreshStatusContractTest {
     assertFalse(scanUtils.contains("strictEnumeration"))
     assertTrue(loadBody.contains("scanFresh = retryScan.verifiedFresh"))
     assertTrue(loadBody.contains("Published video snapshot without verified filesystem freshness"))
+  }
+
+  @Test
+  fun folderRefreshDoesNotCertifyFailedMediaStoreReads() {
+    val scanner = read("app/src/main/java/app/infinity/mpvz/utils/storage/FolderViewScanner.kt")
+    val repository = read("app/src/main/java/app/infinity/mpvz/repository/MediaFileRepository.kt")
+    val viewModel = read("app/src/main/java/app/infinity/mpvz/ui/browser/folderlist/FolderListViewModel.kt")
+    val scanBody =
+      scanner
+        .substringAfter("suspend fun getAllVideoFoldersScan(")
+        .substringBefore("suspend fun getIndexedNoMediaFolders(")
+    val loadBody =
+      viewModel
+        .substringAfter("private fun loadVideoFoldersLocked(")
+        .substringBefore("override fun onCleared()")
+    val completeBody =
+      viewModel
+        .substringAfter("private fun completeFolderPublicationWaiters(")
+        .substringBefore("private fun failFolderPublicationWaiters(")
+
+    assertTrue(scanner.contains("data class FolderScanResult("))
+    assertTrue(scanner.contains("val providerReadSucceeded: Boolean"))
+    assertTrue(scanner.contains("val verifiedFresh: Boolean"))
+    assertTrue(scanner.contains("private fun scanMediaStoreImmediateChildren("))
+    assertTrue(scanner.contains("private fun scanAudioMediaStoreImmediateChildren("))
+    assertTrue(scanner.contains("): Boolean {"))
+    assertTrue(scanner.contains("MediaStore video folder scan returned null cursor"))
+    assertTrue(scanner.contains("MediaStore audio folder scan returned null cursor"))
+    assertTrue(scanBody.contains("val videoProviderReadSucceeded ="))
+    assertTrue(scanBody.contains("val audioProviderReadSucceeded ="))
+    assertTrue(
+      scanBody.contains("val providerReadSucceeded = videoProviderReadSucceeded && audioProviderReadSucceeded"),
+    )
+    assertTrue(scanBody.contains("if (providerReadSucceeded) {"))
+    assertTrue(scanBody.contains("folderCache = FolderCache(result, now, options.cacheKey)"))
+    assertTrue(scanBody.contains("FolderScanResult(result, providerReadSucceeded)"))
+    assertTrue(repository.contains("suspend fun getAllVideoFoldersFastResult("))
+    assertTrue(repository.contains("Result<FolderViewScanner.FolderScanResult>"))
+    assertTrue(repository.contains("getAllVideoFoldersScan("))
+    assertTrue(loadBody.contains("MediaFileRepository.getAllVideoFoldersFastResult("))
+    assertTrue(loadBody.contains("val mediaStoreScan ="))
+    assertTrue(loadBody.contains("val mediaStoreFolders = mediaStoreScan.folders"))
+    assertTrue(
+      loadBody.contains(
+        "notifyFolderSnapshotPublished(generation, onPublished, mediaStoreScan.verifiedFresh)",
+      ),
+    )
+    assertTrue(completeBody.contains("snapshotVerified: Boolean"))
+    assertTrue(completeBody.contains("scanConfirmed = refreshScanConfirmed && snapshotVerified"))
   }
 
   @Test

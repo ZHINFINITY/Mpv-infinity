@@ -157,6 +157,34 @@ object MediaFileRepository : KoinComponent {
         ).also { onProgress?.invoke(it.size) }
     }
 
+  /**
+   * Result variant that carries whether the MediaStore reads completed, so refresh paths do not
+   * treat an incomplete folder list as a verified snapshot.
+   */
+  suspend fun getAllVideoFoldersFastResult(
+    context: Context,
+    onProgress: ((Int) -> Unit)? = null,
+    forceFileSystemCheck: Boolean = false,
+    includeAudioOverride: Boolean? = null,
+  ): Result<FolderViewScanner.FolderScanResult> =
+    withContext(Dispatchers.IO) {
+      try {
+        Result.success(
+          FolderViewScanner
+            .getAllVideoFoldersScan(
+              context = context,
+              options = currentScanOptions(includeAudioOverride),
+              forceFileSystemCheck = forceFileSystemCheck,
+            ).also { onProgress?.invoke(it.folders.size) },
+        )
+      } catch (e: CancellationException) {
+        throw e
+      } catch (e: Exception) {
+        Log.e(TAG, "Error scanning video folders", e)
+        Result.failure(e)
+      }
+    }
+
   suspend fun getIndexedNoMediaFolders(): List<VideoFolder> =
     FolderViewScanner.getIndexedNoMediaFolders(currentScanOptions(), database.directoryScanDao())
 
