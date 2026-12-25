@@ -605,6 +605,30 @@ class RefreshStatusContractTest {
   }
 
   @Test
+  fun hiddenFolderScansOwnTheIndexExclusively() {
+    val scanner = read("app/src/main/java/app/infinity/mpvz/utils/storage/FolderViewScanner.kt")
+    val scanBody =
+      scanner
+        .substringAfter("fun scanNoMediaFoldersIncrementally(")
+        .substringBefore("private fun inspectIndexedDirectory(")
+
+    assertTrue(scanner.contains("import kotlinx.coroutines.sync.Mutex"))
+    assertTrue(scanner.contains("import kotlinx.coroutines.sync.withLock"))
+    assertTrue(scanner.contains("private val indexScanMutex = Mutex()"))
+    val lockIndex = scanBody.indexOf("indexScanMutex.withLock {")
+    val scanKeyIndex = scanBody.indexOf("val scanKey = options.cacheKey")
+    val ensureActiveIndex = scanBody.indexOf("currentCoroutineContext().ensureActive()")
+    val finallyFlushIndex = scanBody.indexOf("} finally {\n            flushIndexUpdates(dao, indexUpdates)")
+
+    assertTrue(lockIndex >= 0)
+    assertTrue(lockIndex in 0 until scanKeyIndex)
+    assertTrue(ensureActiveIndex in lockIndex until finallyFlushIndex)
+    assertTrue(finallyFlushIndex >= 0)
+    assertEquals(2, Regex("""currentCoroutineContext\(\)\.ensureActive\(\)""").findAll(scanner).count())
+    assertTrue(scanner.contains("withContext(NonCancellable) { dao.upsert(updates) }"))
+  }
+
+  @Test
   fun forcedHiddenVerificationDrainsBeyondPerRootCap() {
     val scanner = read("app/src/main/java/app/infinity/mpvz/utils/storage/FolderViewScanner.kt")
     val scanBody =
@@ -629,13 +653,14 @@ class RefreshStatusContractTest {
         .substringBefore("private fun inspectIndexedDirectory(")
 
     assertTrue(scanBody.contains("if (files == null) {"))
-    assertTrue(
-      scanBody.contains(
-        "if (!directory.exists()) {\n" +
-          "                deleteIndexedSubtree(dao, scanKey, path, cached, indexUpdates)\n" +
-          "              }",
-      ),
-    )
+    val vanishedListingRegex =
+      Regex(
+        """if \(files == null\) \{\s*""" +
+          """if \(!directory\.exists\(\)\) \{\s*""" +
+          """deleteIndexedSubtree\(dao, scanKey, path, cached, indexUpdates\)\s*""" +
+          """}\s*continue\s*}""",
+      )
+    assertTrue(vanishedListingRegex.containsMatchIn(scanBody))
     assertFalse(scanBody.contains("directory.listFiles()?.toList() }.getOrNull() ?: continue"))
   }
 
