@@ -526,7 +526,10 @@ class MainActivity : AppCompatActivity() {
     pendingPipExitResolution = false
     wasInPipMode = false
     isExpandingFromPip = false
-    PermissionUtils.clearMediaAccessLauncher(mediaAccessLauncher)
+    PermissionUtils.clearMediaAccessLauncher(
+      mediaAccessLauncher,
+      keepPendingResult = isChangingConfigurations,
+    )
     try {
       super.onDestroy()
     } catch (e: Exception) {

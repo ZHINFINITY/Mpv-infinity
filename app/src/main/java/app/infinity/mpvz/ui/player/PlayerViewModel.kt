@@ -88,6 +88,7 @@ import app.infinity.mpvz.ui.preferences.CustomButton
 import app.infinity.mpvz.ui.preferences.CustomButtonScriptLanguage
 import app.infinity.mpvz.utils.media.AudioEqualizerManager
 import app.infinity.mpvz.utils.media.ChecksumUtils
+import app.infinity.mpvz.utils.media.EpisodeFilenameParser
 import app.infinity.mpvz.utils.media.MediaInfoParser
 import app.infinity.mpvz.utils.media.ParsedMediaInfo
 import app.infinity.mpvz.utils.media.SubtitleHashUtils
@@ -4607,22 +4608,57 @@ class PlayerViewModel(
       try {
         val sanitizedTitle = MediaInfoParser.parse(mediaTitle).title
         val fullTitle = mediaTitle.substringBeforeLast(".")
+        val matchName = mediaTitle
         val checksumTitle = ChecksumUtils.getCRC32(mediaTitle)
         val parentDirs = resolveSubtitleLookupDirectories(appContext, saveFolderUri)
         if (parentDirs.isEmpty()) return@launch
+
+        fun videoNamesIn(files: Array<DocumentFile>): List<String> = buildList {
+          files.forEach { file ->
+            val name = file.name
+            if (
+              file.isFile &&
+                name != null &&
+                FileTypeUtils.VIDEO_EXTENSIONS.contains(name.substringAfterLast('.', "").lowercase())
+            ) {
+              add(name)
+            }
+          }
+        }
+
+        fun playingVideoName(files: Array<DocumentFile>): String {
+          val names = videoNamesIn(files)
+          val titleBase = EpisodeFilenameParser.withoutExtension(matchName)
+          return names.firstOrNull { name ->
+            name.equals(matchName, ignoreCase = true) ||
+              EpisodeFilenameParser.withoutExtension(name).equals(titleBase, ignoreCase = true)
+          } ?: matchName
+        }
+
+        fun folderVideoNames(files: Array<DocumentFile>): List<String> {
+          val names = videoNamesIn(files)
+          val playing = playingVideoName(files)
+          return if (names.any { it.equals(playing, ignoreCase = true) }) names else names + playing
+        }
 
         // Scan potential folder names for compatibility: checksum, full, and sanitized
         // Use seenUris so the same file found via multiple folder name variants isn't double-added
         val seenUris = mutableSetOf<String>()
         parentDirs.forEach { parentDir ->
-          // Downsub-style downloads are commonly saved directly in the selected
-          // folder, rather than in the per-video lookup folder.
-          parentDir.listFiles().forEach { file ->
+          // Downsub-style downloads are commonly saved directly in the selected folder, rather
+          // than in the per-video lookup folder. This shared root can hold subtitles for many
+          // videos, so only exact base-name matches are safe here.
+          val parentFiles = parentDir.listFiles()
+          val parentVideoName = playingVideoName(parentFiles)
+          parentFiles.forEach { file ->
             val uriStr = file.uri.toString()
             if (
               file.isFile &&
                 isValidSubtitleFile(file.name ?: "") &&
-                SubtitleFilenameMatcher.matches(file.name ?: "", fullTitle) &&
+                SubtitleFilenameMatcher.matchesStrict(
+                  file.name ?: "",
+                  parentVideoName,
+                ) &&
                 seenUris.add(uriStr)
             ) {
               addSubtitle(file.uri, select = false, silent = true)
@@ -4632,12 +4668,19 @@ class PlayerViewModel(
           listOf(checksumTitle, fullTitle, sanitizedTitle).distinct().forEach { folderName ->
             val movieDir = parentDir.findFile(folderName) ?: return@forEach
             if (movieDir.isDirectory) {
-              movieDir.listFiles().forEach { file ->
+              val movieFiles = movieDir.listFiles()
+              val movieVideoName = playingVideoName(movieFiles)
+              val movieVideoNames = folderVideoNames(movieFiles)
+              movieFiles.forEach { file ->
                 val uriStr = file.uri.toString()
                 if (
                   file.isFile &&
                     isValidSubtitleFile(file.name ?: "") &&
-                    SubtitleFilenameMatcher.matches(file.name ?: "", fullTitle) &&
+                    SubtitleFilenameMatcher.matchesInFolder(
+                      file.name ?: "",
+                      movieVideoName,
+                      movieVideoNames,
+                    ) &&
                     seenUris.add(uriStr)
                 ) {
                   // Don't auto-select during scan, just make available.

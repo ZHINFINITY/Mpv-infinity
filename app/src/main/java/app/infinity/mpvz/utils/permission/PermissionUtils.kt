@@ -8,11 +8,13 @@
 package app.infinity.mpvz.utils.permission
 
 import android.app.Activity
+import android.app.PendingIntent
 import android.content.ContentValues
 import android.content.Context
 import android.net.Uri
 import android.os.Build
 import android.provider.MediaStore
+import android.system.OsConstants
 import android.util.Log
 import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.IntentSenderRequest
@@ -38,10 +40,13 @@ import com.google.accompanist.permissions.ExperimentalPermissionsApi
 import com.google.accompanist.permissions.PermissionState
 import com.google.accompanist.permissions.PermissionStatus
 import com.google.accompanist.permissions.rememberPermissionState
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CancellableContinuation
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.io.IOException
 
 /**
  * Simplified storage permission utilities with MANAGE_EXTERNAL_STORAGE support.
@@ -49,22 +54,53 @@ import java.io.File
 object PermissionUtils {
   private const val FILE_ACCESS_TAG = "FileAccessRequest"
 
+  private class MediaAccessRequest(
+    val uris: List<Uri>,
+    val createRequest: (List<Uri>) -> PendingIntent,
+    val continuation: CancellableContinuation<Boolean>,
+  ) {
+    @Volatile var cancelled = false
+  }
+
   private var mediaRequestLauncher: ActivityResultLauncher<IntentSenderRequest>? = null
-  private var resultOkCallback: () -> Unit = {}
-  private var resultCancelledCallback: () -> Unit = {}
+  private val mediaAccessQueue = ArrayDeque<MediaAccessRequest>()
+  private var activeMediaAccessRequest: MediaAccessRequest? = null
+  private var orphanedMediaAccessResult = false
 
   /**
    * Set the media access launcher from MainActivity.
    */
   fun setMediaAccessLauncher(launcher: ActivityResultLauncher<IntentSenderRequest>) {
     mediaRequestLauncher = launcher
+    pumpMediaAccessRequests()
   }
 
-  fun clearMediaAccessLauncher(launcher: ActivityResultLauncher<IntentSenderRequest>) {
+  /**
+   * Clears the launcher when its activity goes away. When the activity is recreated for a
+   * configuration change, [keepPendingResult] keeps the outstanding prompt's ownership so its
+   * late result is consumed by a tombstone instead of completing a newer request.
+   */
+  fun clearMediaAccessLauncher(
+    launcher: ActivityResultLauncher<IntentSenderRequest>,
+    keepPendingResult: Boolean = false,
+  ) {
     if (mediaRequestLauncher === launcher) {
       mediaRequestLauncher = null
-      resultOkCallback = {}
-      resultCancelledCallback = {}
+      // Complete every wait so shielded callers are not stranded when the activity that owns
+      // the approval prompt goes away.
+      activeMediaAccessRequest?.let { request ->
+        activeMediaAccessRequest = null
+        completeMediaAccess(request, false)
+        if (keepPendingResult) {
+          orphanedMediaAccessResult = true
+        }
+      }
+      if (!keepPendingResult) {
+        orphanedMediaAccessResult = false
+      }
+      while (mediaAccessQueue.isNotEmpty()) {
+        completeMediaAccess(mediaAccessQueue.removeFirst(), false)
+      }
     }
   }
 
@@ -72,10 +108,48 @@ object PermissionUtils {
    * Handle result from MainActivity's launcher callback.
    */
   fun handleMediaAccessResult(resultCode: Int) {
-    if (resultCode == Activity.RESULT_OK) {
-      resultOkCallback()
-    } else {
-      resultCancelledCallback()
+    if (orphanedMediaAccessResult) {
+      // Result belongs to the request that was abandoned across activity recreation.
+      orphanedMediaAccessResult = false
+      pumpMediaAccessRequests()
+      return
+    }
+    val request = activeMediaAccessRequest ?: return
+    activeMediaAccessRequest = null
+    completeMediaAccess(request, resultCode == Activity.RESULT_OK)
+    pumpMediaAccessRequests()
+  }
+
+  private fun completeMediaAccess(request: MediaAccessRequest, granted: Boolean) {
+    if (!request.cancelled && request.continuation.isActive) {
+      request.continuation.resumeWith(Result.success(granted))
+    }
+  }
+
+  /**
+   * Launches queued approval prompts one at a time. The active slot stays owned until the system
+   * result arrives, even when its caller is cancelled, so a result never completes another waiter.
+   */
+  private fun pumpMediaAccessRequests() {
+    if (activeMediaAccessRequest != null || orphanedMediaAccessResult) return
+    while (mediaAccessQueue.isNotEmpty()) {
+      val request = mediaAccessQueue.removeFirst()
+      if (request.cancelled) continue
+      val launcher = mediaRequestLauncher
+      if (launcher == null) {
+        completeMediaAccess(request, false)
+        continue
+      }
+      activeMediaAccessRequest = request
+      try {
+        val pendingIntent = request.createRequest(request.uris)
+        launcher.launch(IntentSenderRequest.Builder(pendingIntent).build())
+      } catch (e: Exception) {
+        activeMediaAccessRequest = null
+        completeMediaAccess(request, false)
+        continue
+      }
+      return
     }
   }
 
@@ -92,43 +166,30 @@ object PermissionUtils {
   private suspend fun requestWriteAccess(
     context: Context,
     uris: List<Uri>,
-  ): Boolean {
-    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R || uris.isEmpty()) return true
-    return withContext(Dispatchers.Main) {
-      suspendCancellableCoroutine { continuation ->
-        val launcher =
-          mediaRequestLauncher ?: run {
-            continuation.resumeWith(Result.success(false))
-            return@suspendCancellableCoroutine
-          }
-
-        resultOkCallback = { continuation.resumeWith(Result.success(true)) }
-        resultCancelledCallback = { continuation.resumeWith(Result.success(false)) }
-
-        val pendingIntent = MediaStore.createWriteRequest(context.contentResolver, uris)
-        launcher.launch(IntentSenderRequest.Builder(pendingIntent).build())
-      }
+  ): Boolean =
+    requestMediaAccess(uris) { requested ->
+      MediaStore.createWriteRequest(context.contentResolver, requested)
     }
-  }
 
   private suspend fun requestDeleteAccess(
     context: Context,
     uris: List<Uri>,
+  ): Boolean =
+    requestMediaAccess(uris) { requested ->
+      MediaStore.createDeleteRequest(context.contentResolver, requested)
+    }
+
+  private suspend fun requestMediaAccess(
+    uris: List<Uri>,
+    createRequest: (List<Uri>) -> PendingIntent,
   ): Boolean {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R || uris.isEmpty()) return true
-    return withContext(Dispatchers.Main) {
+    return withContext(Dispatchers.Main.immediate) {
       suspendCancellableCoroutine { continuation ->
-        val launcher =
-          mediaRequestLauncher ?: run {
-            continuation.resumeWith(Result.success(false))
-            return@suspendCancellableCoroutine
-          }
-
-        resultOkCallback = { continuation.resumeWith(Result.success(true)) }
-        resultCancelledCallback = { continuation.resumeWith(Result.success(false)) }
-
-        val pendingIntent = MediaStore.createDeleteRequest(context.contentResolver, uris)
-        launcher.launch(IntentSenderRequest.Builder(pendingIntent).build())
+        val request = MediaAccessRequest(uris, createRequest, continuation)
+        continuation.invokeOnCancellation { request.cancelled = true }
+        mediaAccessQueue.addLast(request)
+        pumpMediaAccessRequests()
       }
     }
   }
@@ -427,26 +488,141 @@ object PermissionUtils {
             return@withContext Result.failure(FileAlreadyExistsException(newFile, null, "Target file already exists"))
           }
 
-          if (oldFile.exists() && oldFile.renameTo(newFile)) {
-            // Update history
+          if (!oldFile.exists()) {
+            Log.w(TAG, "✗ Rename failed: ${video.displayName}")
+            return@withContext Result.failure(IllegalStateException("Rename operation failed"))
+          }
+          val moved = moveFileNoReplace(oldFile, newFile)
+          if (moved.isFailure) {
+            Log.w(TAG, "✗ Rename failed: ${video.displayName}: ${moved.exceptionOrNull()?.message}")
+            return@withContext moved
+          }
+          // The file has been moved; post-move bookkeeping failures must not report the
+          // rename itself as failed.
+          try {
             RecentlyPlayedOps.onVideoRenamed(context, oldFile.absolutePath, newFile.absolutePath)
             PlaybackStateOps.onVideoRenamed(oldFile.absolutePath, newFile.absolutePath)
-
-            // Notify that media library has changed
             MediaLibraryEvents.notifyChanged()
-
             Log.d(TAG, "✓ Renamed: ${video.displayName} -> $newDisplayName")
-            scanChangedPaths(context, listOf(oldFile.absolutePath, newFile.absolutePath))
-            Result.success(Unit)
-          } else {
-            Log.w(TAG, "✗ Rename failed: ${video.displayName}")
-            Result.failure(IllegalStateException("Rename operation failed"))
+          } catch (e: Exception) {
+            Log.w(TAG, "Post-rename bookkeeping failed for $newDisplayName: ${e.message}")
           }
+          scanChangedPaths(context, listOf(oldFile.absolutePath, newFile.absolutePath))
+          Result.success(Unit)
         } catch (e: Exception) {
           Log.e(TAG, "✗ Error renaming ${video.displayName}", e)
           Result.failure(e)
         }
       }
+
+    /**
+     * Rename a sidecar file (e.g. a subtitle) on disk. Sidecars are plain files, not MediaStore
+     * entries, so this renames directly and triggers a media scan for the affected paths.
+     */
+    suspend fun renameSidecarFile(
+      context: Context,
+      sourcePath: String,
+      newDisplayName: String,
+    ): Result<Unit> =
+      withContext(Dispatchers.IO) {
+        try {
+          if (!isValidFileName(newDisplayName)) {
+            return@withContext Result.failure(IllegalArgumentException("Invalid file name"))
+          }
+          val source = File(sourcePath)
+          val parent = source.parentFile
+            ?: return@withContext Result.failure(IllegalStateException("No parent directory"))
+          val destination = File(parent, newDisplayName)
+          if (source.absolutePath == destination.absolutePath) {
+            return@withContext Result.success(Unit)
+          }
+          if (!source.exists()) {
+            return@withContext Result.failure(IllegalStateException("Source file does not exist"))
+          }
+          val moved = moveFileNoReplace(source, destination)
+          if (moved.isFailure) {
+            return@withContext moved
+          }
+          try {
+            scanChangedPaths(context, listOf(source.absolutePath, destination.absolutePath))
+            MediaLibraryEvents.notifyChanged()
+          } catch (c: CancellationException) {
+            throw c
+          } catch (e: Exception) {
+            Log.w(TAG, "Post-rename bookkeeping failed for $newDisplayName: ${e.message}")
+          }
+          Result.success(Unit)
+        } catch (c: CancellationException) {
+          throw c
+        } catch (e: Exception) {
+          Log.e(TAG, "✗ Error renaming sidecar $sourcePath", e)
+          Result.failure(e)
+        }
+      }
+
+    private fun moveFileNoReplace(source: File, destination: File): Result<Unit> {
+      // renameat2(RENAME_NOREPLACE) makes the whole transition atomic: no partial link state
+      // and no pathname-based delete that could remove another writer's replacement.
+      val error = StorageRenameNative.renameNoReplace(source.absolutePath, destination.absolutePath)
+      return when (error) {
+        0 -> Result.success(Unit)
+        OsConstants.EEXIST ->
+          Result.failure(FileAlreadyExistsException(destination, null, "Target file already exists"))
+        OsConstants.EINVAL,
+        OsConstants.ENOSYS,
+        OsConstants.EOPNOTSUPP,
+        OsConstants.EPERM ->
+          Result.failure(
+            IllegalStateException("Storage does not support atomic no-overwrite rename"),
+          )
+        else -> Result.failure(IOException("Atomic rename failed (errno=$error)"))
+      }
+    }
+
+    /** Probes the atomic no-overwrite rename on the target directory with temporary files. */
+    suspend fun supportsSidecarMove(directoryPath: String): Boolean =
+      withContext(Dispatchers.IO) {
+        if (directoryPath.isBlank()) return@withContext false
+        val directory = File(directoryPath)
+        if (!directory.isDirectory) return@withContext false
+        val token = java.util.UUID.randomUUID().toString()
+        val source = File(directory, ".mpvz-rename-probe-$token.src")
+        val target = File(directory, ".mpvz-rename-probe-$token.dst")
+        var createdSource = false
+        var tokenWritten = false
+        var moved = false
+        try {
+          if (!source.createNewFile()) return@withContext false
+          createdSource = true
+          source.writeText(token)
+          tokenWritten = true
+          moved = StorageRenameNative.renameNoReplace(source.absolutePath, target.absolutePath) == 0
+          moved
+        } catch (e: Exception) {
+          false
+        } finally {
+          // Delete only the entry this probe created, and only after its content matches the
+          // probe token (or a non-empty partial token when the write itself failed).
+          if (moved) {
+            deleteProbeFileIfOwned(target, token, allowPartialToken = false)
+          } else if (createdSource) {
+            deleteProbeFileIfOwned(source, token, allowPartialToken = !tokenWritten)
+          }
+        }
+      }
+
+    private fun deleteProbeFileIfOwned(file: File, token: String, allowPartialToken: Boolean) {
+      runCatching {
+        if (!file.isFile) return@runCatching
+        val length = file.length()
+        if (length > token.length.toLong() * 2L) return@runCatching
+        val content = file.readText()
+        val owned =
+          content == token ||
+            (allowPartialToken && content.isNotEmpty() && token.startsWith(content))
+        if (owned) file.delete()
+      }
+    }
 
     suspend fun renameFolder(
       context: Context,
@@ -522,6 +698,21 @@ object PermissionUtils {
             }
           }
 
+          val currentFile = File(video.path)
+          val targetFile = currentFile.parentFile?.let { File(it, newDisplayName) }
+          if (newDisplayName == video.displayName) {
+            return@withContext Result.success(Unit)
+          }
+          if (
+            targetFile != null &&
+              targetFile.exists() &&
+              targetFile.absolutePath != currentFile.absolutePath
+          ) {
+            return@withContext Result.failure(
+              FileAlreadyExistsException(targetFile, null, "Target file already exists"),
+            )
+          }
+
           val values =
             ContentValues().apply {
               put(MediaStore.MediaColumns.DISPLAY_NAME, newDisplayName)
@@ -533,11 +724,16 @@ object PermissionUtils {
             val parent = File(oldPath).parentFile
             val newPath = parent?.let { File(it, newDisplayName).absolutePath } ?: oldPath
 
-            RecentlyPlayedOps.onVideoRenamed(context, oldPath, newPath)
-            PlaybackStateOps.onVideoRenamed(oldPath, newPath)
-            MediaLibraryEvents.notifyChanged()
-
-            Log.d(TAG, "✓ Renamed (scoped): ${video.displayName} -> $newDisplayName")
+            // The MediaStore row has been updated; post-move bookkeeping failures must not
+            // report the rename itself as failed.
+            try {
+              RecentlyPlayedOps.onVideoRenamed(context, oldPath, newPath)
+              PlaybackStateOps.onVideoRenamed(oldPath, newPath)
+              MediaLibraryEvents.notifyChanged()
+              Log.d(TAG, "✓ Renamed (scoped): ${video.displayName} -> $newDisplayName")
+            } catch (e: Exception) {
+              Log.w(TAG, "Post-rename bookkeeping failed (scoped) for $newDisplayName: ${e.message}")
+            }
             Result.success(Unit)
           } else {
             Log.w(TAG, "✗ Rename failed (scoped): ${video.displayName}")

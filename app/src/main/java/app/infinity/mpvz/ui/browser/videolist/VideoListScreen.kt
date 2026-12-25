@@ -750,11 +750,15 @@ data class VideoListScreen(
             )
           }
         } else if (selectionManager.selectedCount > 1) {
-          app.infinity.mpvz.ui.browser.dialogs.BulkAiRenameDialog(
-            isOpen = true,
+          app.infinity.mpvz.ui.browser.dialogs.BatchRenameScreen(
+            videos = selectionManager.getSelectedItems(),
             onDismiss = { renameDialogOpen.value = false },
-            onConfirm = { updates -> selectionManager.renameBulk(updates) },
-            selectedVideos = selectionManager.getSelectedItems(),
+            onRenameVideo = { video, newName -> viewModel.renameVideo(video, newName) },
+            onComplete = {
+              selectionManager.clear()
+              viewModel.refresh()
+              renameDialogOpen.value = false
+            },
           )
         }
       }
