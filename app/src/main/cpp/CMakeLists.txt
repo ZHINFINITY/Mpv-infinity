@@ -34,6 +34,10 @@ add_library(mpvaudio SHARED mpv_audio_route_jni.cpp)
 target_link_libraries(mpvaudio dl)
 mpvinfinity_optimize_native_target(mpvaudio)
 
+# Atomic no-overwrite rename for sidecar files (renameat2 RENAME_NOREPLACE).
+add_library(storagerename SHARED storage_rename_jni.cpp)
+mpvinfinity_optimize_native_target(storagerename)
+
 # QuickJS-NG CLI used by current yt-dlp releases for YouTube n/sig challenges.
 # Package it as an executable .so beside libytdl.so so Android permits subprocess execution.
 set(QUICKJS_DIR "${CMAKE_CURRENT_SOURCE_DIR}/third_party/quickjs")
