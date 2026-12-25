@@ -988,7 +988,7 @@ class RefreshStatusContractTest {
           """refreshVerificationPending = false\s*_videos\.value\s*}""",
       ).containsMatchIn(publishBody),
     )
-    assertTrue(publishBody.contains("Retaining ${_videos.value.size} videos after unverified"))
+    assertTrue(publishBody.contains("Retaining \${_videos.value.size} videos after unverified"))
     assertTrue(viewModel.contains("completeVideoPublicationWaiters(generation, scanFresh)"))
   }
 
