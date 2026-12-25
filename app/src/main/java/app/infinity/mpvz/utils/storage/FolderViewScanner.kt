@@ -213,10 +213,12 @@ object FolderViewScanner {
         val roots = linkedMapOf<String, File>()
         knownRoots.forEach { root ->
           val rootPath = normalizeStoragePath(root.absolutePath) ?: root.absolutePath
-          if (root.exists() && !root.canRead() && forceVerification) {
+          val rootExists = root.exists()
+          val rootAccessible = rootExists && root.canRead() && root.canExecute()
+          if (rootExists && !rootAccessible && forceVerification) {
             onVerificationIncomplete()
             roots[scanEntryKey(rootPath)] = root
-          } else if (root.exists() && root.canRead() && isHiddenMediaRoot(root, options)) {
+          } else if (rootAccessible && isHiddenMediaRoot(root, options)) {
             roots[scanEntryKey(rootPath)] = root
           } else {
             dao.deleteRoot(scanKey, rootPath)
@@ -322,7 +324,7 @@ object FolderViewScanner {
                 deleteIndexedSubtree(dao, scanKey, path, cached, indexUpdates)
                 continue
               }
-              if (!directory.canRead()) {
+              if (!directory.canRead() || !directory.canExecute()) {
                 if (forceVerification) {
                   onVerificationIncomplete()
                 } else {
@@ -369,8 +371,15 @@ object FolderViewScanner {
                 .filterNot(currentChildKeys::contains)
                 .forEach { missingChildKey ->
                   val missingPath = cached[missingChildKey]?.path ?: return@forEach
-                  if (forceVerification && File(missingPath).exists()) {
-                    return@forEach
+                  if (forceVerification) {
+                    val missingFile = File(missingPath)
+                    if (missingFile.exists()) {
+                      return@forEach
+                    }
+                    if (hasUnreadableAncestor(missingFile, rootPath)) {
+                      onVerificationIncomplete()
+                      return@forEach
+                    }
                   }
                   deleteIndexedSubtree(dao, scanKey, missingPath, cached, indexUpdates)
                 }
@@ -548,10 +557,14 @@ object FolderViewScanner {
         processed++
 
         if (!directory.exists() || !directory.isDirectory) {
+          if (failOnIncomplete && hasUnreadableAncestor(directory, work.rootPath)) {
+            onVerificationIncomplete()
+            continue
+          }
           deleteIndexedSubtree(dao, discoveryScanKey, path, cached, indexUpdates)
           continue
         }
-        if (!directory.canRead()) {
+        if (!directory.canRead() || !directory.canExecute()) {
           if (failOnIncomplete) {
             onVerificationIncomplete()
           } else {
@@ -707,7 +720,7 @@ object FolderViewScanner {
 
   private fun shouldVisitDuringNoMediaScan(directory: File): Boolean {
     val name = directory.name.lowercase(Locale.ROOT)
-    return name !in NO_MEDIA_SCAN_SKIP_FOLDERS && directory.canRead()
+    return name !in NO_MEDIA_SCAN_SKIP_FOLDERS && directory.canRead() && directory.canExecute()
   }
 
   private fun hasUnreadableAncestor(
@@ -719,7 +732,13 @@ object FolderViewScanner {
     while (true) {
       val ancestorKey = scanEntryKey(ancestor.absolutePath)
       if (ancestorKey != rootKey && !ancestorKey.startsWith("$rootKey/")) return false
-      if (ancestor.exists() && ancestor.isDirectory && !ancestor.canRead()) return true
+      if (
+        ancestor.exists() &&
+          ancestor.isDirectory &&
+          (!ancestor.canRead() || !ancestor.canExecute())
+      ) {
+        return true
+      }
       if (ancestorKey == rootKey) return false
       ancestor = ancestor.parentFile ?: return false
     }
@@ -729,7 +748,7 @@ object FolderViewScanner {
     files.any { file ->
       file.isDirectory &&
         file.name.lowercase(Locale.ROOT) !in NO_MEDIA_SCAN_SKIP_FOLDERS &&
-        !file.canRead()
+        (!file.canRead() || !file.canExecute())
     }
 
   private fun isHiddenMediaRoot(
