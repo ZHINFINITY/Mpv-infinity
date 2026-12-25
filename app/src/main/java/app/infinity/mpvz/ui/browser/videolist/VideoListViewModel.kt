@@ -405,7 +405,10 @@ class VideoListViewModel(
     }
   }
 
-  private fun completeVideoPublicationWaiters(generation: Long) {
+  private fun completeVideoPublicationWaiters(
+    generation: Long,
+    snapshotVerified: Boolean,
+  ) {
     var scanConfirmed = false
     val completed =
       synchronized(publishLock) {
@@ -415,7 +418,7 @@ class VideoListViewModel(
         val ready = videoPublicationWaiters.filter { it.minimumGeneration <= generation }
         if (ready.isEmpty()) return
         videoPublicationWaiters.removeAll(ready)
-        scanConfirmed = refreshScanConfirmed
+        scanConfirmed = refreshScanConfirmed && snapshotVerified
         ready
       }
     completed.forEach { it.deferred.complete(scanConfirmed) }
@@ -543,15 +546,16 @@ class VideoListViewModel(
       viewModelScope.launch(Dispatchers.IO) {
         try {
           // First attempt to load videos (basic info from MediaStore)
-          val initialScan =
+          val initialResult =
             MediaFileRepository.getVideosInFolderScanResult(
               getApplication(),
               bucketId,
               forceFileSystemCheck = effectiveForceFileSystemCheck,
               includeAudioOverride = if (includeAudio) true else null,
-            ).getOrThrow()
-          var videoList = initialScan.videos
-          var scanFresh = initialScan.verifiedFresh
+            )
+          val initialScan = initialResult.getOrNull()
+          var videoList = initialScan?.videos.orEmpty()
+          var scanFresh = initialScan?.verifiedFresh ?: false
           if (includeAudio) {
             videoList = videoList.filter { it.isAudio }
           }
@@ -570,7 +574,7 @@ class VideoListViewModel(
             Log.d(tag, "Metadata chips disabled, skipping metadata extraction")
           }
 
-          if (videoList.isEmpty() && rescanIfEmpty) {
+          if ((initialScan == null || videoList.isEmpty()) && rescanIfEmpty) {
             Log.d(tag, "No videos found for bucket $bucketId - attempting media rescan")
             scanBucketMediaAndAwait(timeoutMs = EMPTY_RETRY_SCAN_TIMEOUT_MS)
             val retryScan =
@@ -597,6 +601,8 @@ class VideoListViewModel(
                 )
             }
             videoList = retryVideoList
+          } else if (initialScan == null) {
+            initialResult.getOrThrow()
           }
 
           val publishedVideos =
@@ -612,7 +618,6 @@ class VideoListViewModel(
                 _videosWereDeletedOrMoved.value = false
               }
               previousVideoCount = videoList.size
-              refreshScanConfirmed = refreshScanConfirmed && scanFresh
               refreshVerificationPending = false
               _videos.value = videoList
               _videos.value
@@ -621,7 +626,7 @@ class VideoListViewModel(
             Log.w(tag, "Published video snapshot without verified filesystem freshness for: $bucketId")
           }
           loadPlaybackInfo(publishedVideos, generation)
-          completeVideoPublicationWaiters(generation)
+          completeVideoPublicationWaiters(generation, scanFresh)
         } catch (e: CancellationException) {
           throw e
         } catch (e: Exception) {

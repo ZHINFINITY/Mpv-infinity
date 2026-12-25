@@ -156,13 +156,15 @@ object VideoScanUtils : KoinComponent {
       // even before MediaStore catches up. A failed verification does not discard provider rows.
       var filesystemVerificationAttempted = false
       var filesystemVerificationSucceeded = false
-      if (
-        folder.exists() &&
+      val shouldVerifyFileSystem =
         shouldRunFilesystemVideoCheck(forceFileSystemCheck, videosMap.size, providerReadSucceeded)
-      ) {
+      if (shouldVerifyFileSystem) {
         filesystemVerificationAttempted = true
         filesystemVerificationSucceeded =
-          if (!folder.isDirectory || !folder.canRead()) {
+          if (!folder.exists()) {
+            Log.w(TAG, "Folder no longer exists: ${folder.absolutePath}")
+            false
+          } else if (!folder.isDirectory || !folder.canRead()) {
             Log.w(TAG, "Folder is not readable: ${folder.absolutePath}")
             false
           } else {
