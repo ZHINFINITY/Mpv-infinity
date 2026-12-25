@@ -197,13 +197,20 @@ class RefreshStatusContractTest {
     assertTrue(scanner.contains("onDiscoveryStarted: () -> Unit = {}"))
     assertTrue(scanner.contains("onDiscoveryIncomplete: () -> Unit = {}"))
     assertTrue(scanner.contains("hasUnfinishedDiscovery(cached.values)"))
+    assertTrue(scanner.contains("val pendingFrontier ="))
+    assertTrue(scanner.contains("dao.upsert(pendingFrontier)"))
+    assertTrue(scanner.contains("pendingFrontier.forEach { entry -> cached[scanEntryKey(entry.path)] = entry }"))
     assertTrue(
       Regex(
         """if \(forceDiscovery\) \{\s*""" +
-          """if \(!hasUnfinishedDiscovery\(cached\.values\)\) \{\s*""" +
+          """.*?withContext\(NonCancellable\) \{\s*""" +
           """dao\.deleteScan\(discoveryScanKey\)\s*""" +
-          """cached\.clear\(\)\s*}\s*""" +
+          """if \(pendingFrontier\.isNotEmpty\(\)\) \{\s*""" +
+          """dao\.upsert\(pendingFrontier\)\s*}\s*}\s*""" +
+          """cached\.clear\(\)\s*""" +
+          """pendingFrontier\.forEach \{ entry -> cached\[scanEntryKey\(entry\.path\)\] = entry \}\s*""" +
           """onDiscoveryStarted\(\)\s*}""",
+        RegexOption.DOT_MATCHES_ALL,
       ).containsMatchIn(scanner),
     )
 
@@ -237,9 +244,15 @@ class RefreshStatusContractTest {
     assertTrue(viewModel.contains("forceHiddenDiscovery = true"))
     assertTrue(viewModel.contains("forceHiddenVerification = true"))
     assertTrue(scanner.contains("forceVerification: Boolean = false"))
-    assertTrue(scanner.contains("entry -> forceVerification || entry.lastScanned <= staleBefore"))
+    assertTrue(scanner.contains("scanEpoch: Long = 0L"))
+    assertTrue(scanner.contains("verifyCachedEntries -> entry.lastScanned < scanEpoch"))
+    assertTrue(scanner.contains("forceVerification -> true"))
+    assertTrue(scanner.contains("else -> entry.lastScanned <= staleBefore"))
     assertTrue(repository.contains("forceVerification = forceVerification"))
+    assertTrue(repository.contains("scanEpoch = scanEpoch"))
     assertTrue(viewModel.contains("retainOnUnverifiedRead = true"))
+    assertTrue(viewModel.contains("scanEpoch = hiddenScanEpoch"))
+    assertTrue(viewModel.contains("refreshHiddenScanEpoch = maxOf(System.currentTimeMillis(), refreshHiddenScanEpoch + 1L)"))
   }
 
   @Test
@@ -812,10 +825,13 @@ class RefreshStatusContractTest {
       Regex(
         """if \(queue\.isNotEmpty\(\)\) \{\s*""" +
           """if \(requireCompleteScan\) \{\s*""" +
-          """onVerificationIncomplete\(\)\s*}\s*""" +
+          """onVerificationPaused\(\)\s*}\s*""" +
           """Log\.d\(TAG, "Paused hidden-folder indexing""",
       ).containsMatchIn(scanBody),
     )
+    assertTrue(scanBody.contains("verifyCachedEntries -> entry.lastScanned < scanEpoch"))
+    assertTrue(scanBody.contains("deferIndexedDirectory(pathKey, cached, indexUpdates, scanEpoch)"))
+    assertTrue(scanner.contains("val scannedAt = maxOf(System.currentTimeMillis(), scanEpoch)"))
   }
 
   @Test
@@ -849,21 +865,22 @@ class RefreshStatusContractTest {
           """Log\.d\(TAG, "Paused hidden-folder discovery""",
       ).containsMatchIn(discoverBody),
     )
-    assertTrue(loadBody.contains("var hiddenDiscoveryIncomplete = false"))
-    assertTrue(loadBody.contains("var discoveryPass = 0"))
-    assertTrue(loadBody.contains("var continueHiddenDiscovery = true"))
-    assertTrue(loadBody.contains("while (continueHiddenDiscovery && isActive)"))
+    assertTrue(loadBody.contains("var hiddenScanIncomplete = false"))
+    assertTrue(loadBody.contains("var scanPass = 0"))
+    assertTrue(loadBody.contains("var continueHiddenScan = true"))
+    assertTrue(loadBody.contains("while (continueHiddenScan && isActive)"))
     assertTrue(
       loadBody.contains(
-        "effectiveForceHiddenDiscovery && discoveryPass == 0",
+        "effectiveForceHiddenDiscovery && scanPass == 0",
       ),
     )
     assertTrue(
       loadBody.contains(
-        "effectiveForceHiddenVerification && discoveryPass == 0",
+        "effectiveForceHiddenVerification && scanPass == 0",
       ),
     )
     assertTrue(loadBody.contains("onDiscoveryIncomplete = {"))
+    assertTrue(loadBody.contains("onVerificationPaused = {"))
     assertTrue(
       loadBody.contains(
         "requireVerifiedScan =",
@@ -874,24 +891,31 @@ class RefreshStatusContractTest {
         "effectiveForceHiddenDiscovery || effectiveForceHiddenVerification",
       ),
     )
+    assertTrue(loadBody.contains("scanEpoch = hiddenScanEpoch"))
     assertTrue(loadBody.contains("passDiscoveryIncomplete = true"))
-    assertTrue(loadBody.contains("hiddenDiscoveryIncomplete = passDiscoveryIncomplete"))
+    assertTrue(loadBody.contains("passVerificationPaused = true"))
+    assertTrue(loadBody.contains("hiddenScanIncomplete = passDiscoveryIncomplete || passVerificationPaused"))
     assertTrue(
       Regex(
-        """continueHiddenDiscovery =\s*""" +
-          """passDiscoveryIncomplete &&\s*""" +
-          """effectiveForceFileSystemCheck &&\s*""" +
+        """continueHiddenScan =\s*""" +
+          """hiddenScanIncomplete &&\s*""" +
+          """\(effectiveForceFileSystemCheck \|\| effectiveForceHiddenVerification\) &&\s*""" +
           """isActive""",
       ).containsMatchIn(loadBody),
     )
-    assertTrue(loadBody.contains("discoveryPass++"))
+    assertTrue(loadBody.contains("scanPass++"))
     assertTrue(
       loadBody.contains(
-        "mediaStoreScan.verifiedFresh && !refreshHiddenVerificationIncomplete && !hiddenDiscoveryIncomplete",
+        "mediaStoreScan.verifiedFresh && !refreshHiddenVerificationIncomplete && !hiddenScanIncomplete",
       ),
     )
     assertTrue(repository.contains("requireVerifiedScan: Boolean = false"))
     assertTrue(repository.contains("requireVerifiedScan = requireVerifiedScan"))
+    assertTrue(repository.contains("scanEpoch: Long = 0L"))
+    assertTrue(repository.contains("scanEpoch = scanEpoch"))
+    assertTrue(repository.contains("onVerificationPaused: () -> Unit = onVerificationIncomplete"))
+    assertTrue(repository.contains("onVerificationPaused = onVerificationPaused"))
+    assertTrue(scanner.contains("onVerificationPaused: () -> Unit = onVerificationIncomplete"))
     assertTrue(repository.contains("onDiscoveryIncomplete: () -> Unit = {}"))
     assertTrue(repository.contains("onDiscoveryIncomplete = onDiscoveryIncomplete"))
   }
@@ -912,13 +936,13 @@ class RefreshStatusContractTest {
           """if \(hasUnreadableAncestor\(directory, rootPath\)\) \{\s*""" +
           """if \(requireCompleteScan\) \{\s*""" +
           """onVerificationIncomplete\(\)\s*}\s*""" +
-          """deferIndexedDirectory\(pathKey, cached, indexUpdates\)\s*""" +
+          """deferIndexedDirectory\(pathKey, cached, indexUpdates, scanEpoch\)\s*""" +
           """continue\s*}\s*""" +
           """deleteIndexedSubtree\(dao, scanKey, path, cached, indexUpdates\)\s*""" +
           """} else \{\s*""" +
           """if \(requireCompleteScan\) \{\s*""" +
           """onVerificationIncomplete\(\)\s*}\s*""" +
-          """deferIndexedDirectory\(pathKey, cached, indexUpdates\)\s*""" +
+          """deferIndexedDirectory\(pathKey, cached, indexUpdates, scanEpoch\)\s*""" +
           """}\s*continue\s*}""",
       ).containsMatchIn(scanBody),
     )
@@ -947,10 +971,18 @@ class RefreshStatusContractTest {
         .substringBefore("private suspend fun flushIndexUpdates(")
     assertTrue(scanner.contains("private fun isUnreadableOrUnderUnreadableAncestor("))
     assertTrue(scanner.contains("private fun deferIndexedDirectory("))
-    assertTrue(deferBody.contains("entry.copy(lastScanned = System.currentTimeMillis())"))
+    assertTrue(
+      deferBody.contains(
+        "entry.copy(lastScanned = maxOf(System.currentTimeMillis(), scanEpoch))",
+      ),
+    )
     assertTrue(deferBody.contains("pendingUpdates[pathKey] = deferred"))
     assertFalse(unreadableDirectoryBranch.contains("deleteIndexedSubtree"))
-    assertTrue(unreadableDirectoryBranch.contains("deferIndexedDirectory(pathKey, cached, indexUpdates)"))
+    assertTrue(
+      unreadableDirectoryBranch.contains(
+        "deferIndexedDirectory(pathKey, cached, indexUpdates, scanEpoch)",
+      ),
+    )
     assertTrue(
       scanBody.contains(
         "} else if (isUnreadableOrUnderUnreadableAncestor(File(missingPath), rootPath)) {\n" +
@@ -967,7 +999,7 @@ class RefreshStatusContractTest {
           """if \(hasUnreadableAncestor\(directory, rootPath\)\) \{\s*""" +
           """if \(requireCompleteScan\) \{\s*""" +
           """onVerificationIncomplete\(\)\s*}\s*""" +
-          """deferIndexedDirectory\(pathKey, cached, indexUpdates\)\s*""" +
+          """deferIndexedDirectory\(pathKey, cached, indexUpdates, scanEpoch\)\s*""" +
           """continue\s*}\s*""" +
           """deleteIndexedSubtree\(dao, scanKey, path, cached, indexUpdates\)\s*""" +
           """continue\s*}""",
@@ -1033,7 +1065,7 @@ class RefreshStatusContractTest {
     assertTrue(scanBody.contains("forceVerification = requireCompleteScan"))
     assertTrue(
       Regex(
-        """if \(forceVerification\) \{\s*""" +
+        """if \(requireCompleteScan\) \{\s*""" +
           """val missingFile = File\(missingPath\)\s*""" +
           """if \(missingFile\.exists\(\)\) \{\s*""" +
           """return@forEach\s*}\s*""" +
@@ -1053,7 +1085,7 @@ class RefreshStatusContractTest {
           """if \(hasUnreadableAncestor\(directory, rootPath\)\) \{\s*""" +
           """if \(requireCompleteScan\) \{\s*""" +
           """onVerificationIncomplete\(\)\s*}\s*""" +
-          """deferIndexedDirectory\(pathKey, cached, indexUpdates\)\s*""" +
+          """deferIndexedDirectory\(pathKey, cached, indexUpdates, scanEpoch\)\s*""" +
           """continue\s*}\s*""" +
           """deleteIndexedSubtree\(dao, scanKey, path, cached, indexUpdates\)\s*""" +
           """continue\s*}""",
@@ -1080,7 +1112,11 @@ class RefreshStatusContractTest {
         .substringBefore("deferIndexedDirectory")
     assertTrue(forcedUnreadableDirectoryBranch.contains("onVerificationIncomplete()"))
     assertFalse(unreadableDirectoryBranch.contains("deleteIndexedSubtree"))
-    assertTrue(unreadableDirectoryBranch.contains("deferIndexedDirectory(pathKey, cached, indexUpdates)"))
+    assertTrue(
+      unreadableDirectoryBranch.contains(
+        "deferIndexedDirectory(pathKey, cached, indexUpdates, scanEpoch)",
+      ),
+    )
     assertFalse(scanner.contains("Unable to read hidden directory: "))
     assertFalse(scanner.contains("Unable to list hidden directory: "))
     assertFalse(scanBody.contains("throw IOException"))

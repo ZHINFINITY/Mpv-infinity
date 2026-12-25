@@ -120,6 +120,9 @@ class FolderListViewModel(
   // Keeps a pending forced hidden-folder discovery reset across replacement loads until the
   // scanner actually starts that reset; later replacement loads must not reset it again.
   private var refreshHiddenDiscoveryPending = false
+  // Identifies hidden rows scanned by the current manual refresh so bounded passes can continue
+  // without revalidating rows an earlier pull already covered.
+  private var refreshHiddenScanEpoch = 0L
   // Remembers incomplete hidden verification for the current refresh so replacement loads cannot
   // certify a snapshot after the original load already flushed its discovery checkpoint.
   private var refreshHiddenVerificationIncomplete = false
@@ -465,6 +468,7 @@ class FolderListViewModel(
       refreshVerificationPending = false
       refreshHiddenVerificationPending = false
       refreshHiddenDiscoveryPending = false
+      refreshHiddenScanEpoch = maxOf(System.currentTimeMillis(), refreshHiddenScanEpoch + 1L)
       refreshHiddenVerificationIncomplete = false
       if (publicationWaiter != null) {
         folderPublicationWaiters.add(
@@ -777,6 +781,7 @@ class FolderListViewModel(
       forceHiddenVerification || refreshHiddenVerificationPending
     val effectiveForceHiddenDiscovery =
       forceHiddenDiscovery || refreshHiddenDiscoveryPending
+    val hiddenScanEpoch = refreshHiddenScanEpoch
     currentScanJob?.cancel()
 
     return if (audioOnly) {
@@ -883,7 +888,7 @@ class FolderListViewModel(
             if (!publishFoldersIfCurrent(generation, visibleFolders)) return@launch
             Log.d(TAG, "Published ${mediaStoreFolders.size} MediaStore and ${indexedFolders.size} indexed folders")
 
-            var hiddenDiscoveryIncomplete = false
+            var hiddenScanIncomplete = false
             if (foldersPreferences.includeNoMediaFolders.get()) {
               setScanStatusIfCurrent(
                 generation,
@@ -893,14 +898,15 @@ class FolderListViewModel(
                   "Checking hidden folders..."
                 },
               )
-              var discoveryPass = 0
-              var continueHiddenDiscovery = true
-              while (continueHiddenDiscovery && isActive) {
+              var scanPass = 0
+              var continueHiddenScan = true
+              while (continueHiddenScan && isActive) {
                 var passDiscoveryIncomplete = false
+                var passVerificationPaused = false
                 val forceDiscoveryThisPass =
-                  effectiveForceHiddenDiscovery && discoveryPass == 0
+                  effectiveForceHiddenDiscovery && scanPass == 0
                 val forceVerificationThisPass =
-                  effectiveForceHiddenVerification && discoveryPass == 0
+                  effectiveForceHiddenVerification && scanPass == 0
                 MediaFileRepository
                   .scanNoMediaFoldersIncrementally(
                     context = getApplication(),
@@ -908,12 +914,16 @@ class FolderListViewModel(
                     forceVerification = forceVerificationThisPass,
                     requireVerifiedScan =
                       effectiveForceHiddenDiscovery || effectiveForceHiddenVerification,
+                    scanEpoch = hiddenScanEpoch,
                     onVerificationIncomplete = {
                       synchronized(publicationLock) {
                         if (refreshGeneration == loadRefreshGeneration) {
                           refreshHiddenVerificationIncomplete = true
                         }
                       }
+                    },
+                    onVerificationPaused = {
+                      passVerificationPaused = true
                     },
                     onDiscoveryStarted = {
                       synchronized(publicationLock) {
@@ -932,12 +942,12 @@ class FolderListViewModel(
                     }
                     setScanStatusIfCurrent(generation, "Found ${visibleFolders.size} folders")
                   }
-                hiddenDiscoveryIncomplete = passDiscoveryIncomplete
-                continueHiddenDiscovery =
-                  passDiscoveryIncomplete &&
-                    effectiveForceFileSystemCheck &&
+                hiddenScanIncomplete = passDiscoveryIncomplete || passVerificationPaused
+                continueHiddenScan =
+                  hiddenScanIncomplete &&
+                    (effectiveForceFileSystemCheck || effectiveForceHiddenVerification) &&
                     isActive
-                discoveryPass++
+                scanPass++
               }
               if (!isActive) return@launch
 
@@ -949,7 +959,7 @@ class FolderListViewModel(
             // the scan replaces stale .nomedia counts, while metadata enrichment stays in background.
             val snapshotVerified =
               synchronized(publicationLock) {
-                mediaStoreScan.verifiedFresh && !refreshHiddenVerificationIncomplete && !hiddenDiscoveryIncomplete
+                mediaStoreScan.verifiedFresh && !refreshHiddenVerificationIncomplete && !hiddenScanIncomplete
               }
             notifyFolderSnapshotPublished(generation, onPublished, snapshotVerified)
 
