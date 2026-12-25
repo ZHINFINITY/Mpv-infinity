@@ -732,7 +732,9 @@ class RefreshStatusContractTest {
         .substringBefore("\n      }")
 
     assertTrue(libraryCollector.contains("loadVideos(rescanIfEmpty = false)"))
-    assertTrue(viewModel.contains("if (videoList.isEmpty() && rescanIfEmpty)"))
+    assertTrue(
+      viewModel.contains("if ((initialScan == null || videoList.isEmpty()) && rescanIfEmpty)"),
+    )
     assertTrue(viewModel.contains("loadVideosLocked(forceFileSystemCheck = true, rescanIfEmpty = false)"))
   }
 
