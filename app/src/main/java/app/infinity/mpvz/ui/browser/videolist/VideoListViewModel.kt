@@ -543,13 +543,15 @@ class VideoListViewModel(
       viewModelScope.launch(Dispatchers.IO) {
         try {
           // First attempt to load videos (basic info from MediaStore)
-          var videoList =
-            MediaFileRepository.getVideosInFolderResult(
+          val initialScan =
+            MediaFileRepository.getVideosInFolderScanResult(
               getApplication(),
               bucketId,
               forceFileSystemCheck = effectiveForceFileSystemCheck,
               includeAudioOverride = if (includeAudio) true else null,
             ).getOrThrow()
+          var videoList = initialScan.videos
+          var scanFresh = initialScan.verifiedFresh
           if (includeAudio) {
             videoList = videoList.filter { it.isAudio }
           }
@@ -571,13 +573,15 @@ class VideoListViewModel(
           if (videoList.isEmpty() && rescanIfEmpty) {
             Log.d(tag, "No videos found for bucket $bucketId - attempting media rescan")
             scanBucketMediaAndAwait(timeoutMs = EMPTY_RETRY_SCAN_TIMEOUT_MS)
-            var retryVideoList =
-              MediaFileRepository.getVideosInFolderResult(
+            val retryScan =
+              MediaFileRepository.getVideosInFolderScanResult(
                 getApplication(),
                 bucketId,
                 forceFileSystemCheck = true,
                 includeAudioOverride = if (includeAudio) true else null,
               ).getOrThrow()
+            var retryVideoList = retryScan.videos
+            scanFresh = retryScan.verifiedFresh
             if (includeAudio) {
               retryVideoList = retryVideoList.filter { it.isAudio }
             }
@@ -608,10 +612,14 @@ class VideoListViewModel(
                 _videosWereDeletedOrMoved.value = false
               }
               previousVideoCount = videoList.size
+              refreshScanConfirmed = refreshScanConfirmed && scanFresh
               refreshVerificationPending = false
               _videos.value = videoList
               _videos.value
             }
+          if (!scanFresh) {
+            Log.w(tag, "Published video snapshot without verified filesystem freshness for: $bucketId")
+          }
           loadPlaybackInfo(publishedVideos, generation)
           completeVideoPublicationWaiters(generation)
         } catch (e: CancellationException) {

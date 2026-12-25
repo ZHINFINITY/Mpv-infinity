@@ -28,6 +28,7 @@ import app.infinity.mpvz.utils.storage.FolderViewScanner
 import app.infinity.mpvz.utils.storage.MediaScanOptions
 import app.infinity.mpvz.utils.storage.StorageVolumeUtils
 import app.infinity.mpvz.utils.storage.TreeViewScanner
+import app.infinity.mpvz.utils.storage.VideoFolderScanResult
 import app.infinity.mpvz.utils.storage.VideoScanUtils
 import app.infinity.mpvz.utils.storage.mediaPathKey
 import kotlinx.coroutines.CancellationException
@@ -371,10 +372,30 @@ object MediaFileRepository : KoinComponent {
     forceFileSystemCheck: Boolean = false,
     includeAudioOverride: Boolean? = null,
   ): Result<List<Video>> =
+    getVideosInFolderScanResult(
+      context = context,
+      bucketId = bucketId,
+      forceFileSystemCheck = forceFileSystemCheck,
+      includeAudioOverride = includeAudioOverride,
+    ).fold(
+      onSuccess = { Result.success(it.videos) },
+      onFailure = { Result.failure(it) },
+    )
+
+  /**
+   * Result variant carrying provider and filesystem verification status, so refresh can publish a
+   * usable provider snapshot without certifying a failed filesystem verification.
+   */
+  suspend fun getVideosInFolderScanResult(
+    context: Context,
+    bucketId: String,
+    forceFileSystemCheck: Boolean = false,
+    includeAudioOverride: Boolean? = null,
+  ): Result<VideoFolderScanResult> =
     withContext(Dispatchers.IO) {
       try {
         Result.success(
-          VideoScanUtils.getVideosInFolderStrict(
+          VideoScanUtils.getVideosInFolderScan(
             context,
             bucketId,
             currentScanOptions(includeAudioOverride),

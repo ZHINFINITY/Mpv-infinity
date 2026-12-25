@@ -14,7 +14,8 @@ import java.util.Locale
 internal fun shouldRunFilesystemVideoCheck(
   forceFileSystemCheck: Boolean,
   mediaStoreResultCount: Int,
-): Boolean = forceFileSystemCheck || mediaStoreResultCount == 0
+  providerReadSucceeded: Boolean = true,
+): Boolean = forceFileSystemCheck || !providerReadSucceeded || mediaStoreResultCount == 0
 
 internal fun listDirectoryEntries(
   directory: File,

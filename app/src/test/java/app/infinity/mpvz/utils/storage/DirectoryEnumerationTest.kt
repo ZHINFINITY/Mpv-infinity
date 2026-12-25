@@ -4,6 +4,7 @@ import java.io.File
 import java.io.IOException
 import java.nio.file.Files
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
@@ -11,6 +12,14 @@ import org.junit.Assume
 import org.junit.Test
 
 class DirectoryEnumerationTest {
+  @Test
+  fun filesystemVideoCheckRunsWhenProviderReadFails() {
+    assertTrue(shouldRunFilesystemVideoCheck(false, 10, providerReadSucceeded = false))
+    assertTrue(shouldRunFilesystemVideoCheck(false, 0, providerReadSucceeded = true))
+    assertTrue(shouldRunFilesystemVideoCheck(true, 10, providerReadSucceeded = true))
+    assertFalse(shouldRunFilesystemVideoCheck(false, 10, providerReadSucceeded = true))
+  }
+
   @Test
   fun strictEnumerationReportsPathThatCannotBeListedAsDirectory() {
     val root = Files.createTempDirectory("mpv-enumeration-file").toFile()
