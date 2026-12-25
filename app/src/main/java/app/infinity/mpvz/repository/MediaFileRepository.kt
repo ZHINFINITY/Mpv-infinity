@@ -374,7 +374,9 @@ object MediaFileRepository : KoinComponent {
     forceDiscovery: Boolean = false,
     forceVerification: Boolean = false,
     requireVerifiedScan: Boolean = false,
+    scanEpoch: Long = 0L,
     onVerificationIncomplete: () -> Unit = {},
+    onVerificationPaused: () -> Unit = onVerificationIncomplete,
     onDiscoveryStarted: () -> Unit = {},
     onDiscoveryIncomplete: () -> Unit = {},
   ): Flow<List<VideoFolder>> =
@@ -385,7 +387,9 @@ object MediaFileRepository : KoinComponent {
       forceDiscovery = forceDiscovery,
       forceVerification = forceVerification,
       requireVerifiedScan = requireVerifiedScan,
+      scanEpoch = scanEpoch,
       onVerificationIncomplete = onVerificationIncomplete,
+      onVerificationPaused = onVerificationPaused,
       onDiscoveryStarted = onDiscoveryStarted,
       onDiscoveryIncomplete = onDiscoveryIncomplete,
     )

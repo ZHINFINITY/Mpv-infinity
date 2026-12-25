@@ -199,13 +199,16 @@ object FolderViewScanner {
     forceDiscovery: Boolean = false,
     forceVerification: Boolean = false,
     requireVerifiedScan: Boolean = false,
+    scanEpoch: Long = 0L,
     onVerificationIncomplete: () -> Unit = {},
+    onVerificationPaused: () -> Unit = onVerificationIncomplete,
     onDiscoveryStarted: () -> Unit = {},
     onDiscoveryIncomplete: () -> Unit = {},
   ): Flow<List<VideoFolder>> =
     flow {
       if (!options.includeNoMediaFolders) return@flow
       val requireCompleteScan = forceVerification || requireVerifiedScan
+      val verifyCachedEntries = scanEpoch > 0L && requireCompleteScan
 
       indexScanMutex.withLock {
         val scanKey = options.cacheKey
@@ -283,7 +286,13 @@ object FolderViewScanner {
           cached.values
             .asSequence()
             .filter { entry -> scanEntryKey(entry.rootPath) == rootKey }
-            .filter { entry -> forceVerification || entry.lastScanned <= staleBefore }
+            .filter { entry ->
+              when {
+                verifyCachedEntries -> entry.lastScanned < scanEpoch
+                forceVerification -> true
+                else -> entry.lastScanned <= staleBefore
+              }
+            }
             .forEach { entry ->
               enqueue(
                 DirectoryWork(
@@ -334,7 +343,7 @@ object FolderViewScanner {
                   if (requireCompleteScan) {
                     onVerificationIncomplete()
                   }
-                  deferIndexedDirectory(pathKey, cached, indexUpdates)
+                  deferIndexedDirectory(pathKey, cached, indexUpdates, scanEpoch)
                   continue
                 }
                 deleteIndexedSubtree(dao, scanKey, path, cached, indexUpdates)
@@ -344,7 +353,7 @@ object FolderViewScanner {
                 if (requireCompleteScan) {
                   onVerificationIncomplete()
                 }
-                deferIndexedDirectory(pathKey, cached, indexUpdates)
+                deferIndexedDirectory(pathKey, cached, indexUpdates, scanEpoch)
                 continue
               }
 
@@ -355,7 +364,7 @@ object FolderViewScanner {
                     if (requireCompleteScan) {
                       onVerificationIncomplete()
                     }
-                    deferIndexedDirectory(pathKey, cached, indexUpdates)
+                    deferIndexedDirectory(pathKey, cached, indexUpdates, scanEpoch)
                     continue
                   }
                   deleteIndexedSubtree(dao, scanKey, path, cached, indexUpdates)
@@ -363,7 +372,7 @@ object FolderViewScanner {
                   if (requireCompleteScan) {
                     onVerificationIncomplete()
                   }
-                  deferIndexedDirectory(pathKey, cached, indexUpdates)
+                  deferIndexedDirectory(pathKey, cached, indexUpdates, scanEpoch)
                 }
                 continue
               }
@@ -384,6 +393,7 @@ object FolderViewScanner {
                   previous = cached[pathKey],
                   isNoMediaRoot = work.isNoMediaRoot,
                   forceVerification = requireCompleteScan,
+                  scanEpoch = scanEpoch,
                   onVerificationIncomplete = onVerificationIncomplete,
                 )
               cached[pathKey] = snapshot.entity
@@ -396,7 +406,7 @@ object FolderViewScanner {
                 .filterNot(currentChildKeys::contains)
                 .forEach { missingChildKey ->
                   val missingPath = cached[missingChildKey]?.path ?: return@forEach
-                  if (forceVerification) {
+                  if (requireCompleteScan) {
                     val missingFile = File(missingPath)
                     if (missingFile.exists()) {
                       return@forEach
@@ -443,7 +453,7 @@ object FolderViewScanner {
 
           if (queue.isNotEmpty()) {
             if (requireCompleteScan) {
-              onVerificationIncomplete()
+              onVerificationPaused()
             }
             Log.d(TAG, "Paused hidden-folder indexing with ${queue.size} directories queued: $rootPath")
           }
@@ -460,6 +470,7 @@ object FolderViewScanner {
     previous: DirectoryScanEntity?,
     isNoMediaRoot: Boolean,
     forceVerification: Boolean,
+    scanEpoch: Long,
     onVerificationIncomplete: () -> Unit,
   ): IndexedDirectorySnapshot {
     val path = normalizeStoragePath(directory.absolutePath) ?: directory.absolutePath
@@ -467,6 +478,7 @@ object FolderViewScanner {
     if (forceVerification && hasUnreadableScannableChild(files)) {
       onVerificationIncomplete()
     }
+    val scannedAt = maxOf(System.currentTimeMillis(), scanEpoch)
     val subdirectories = files.filter { it.isDirectory && shouldVisitDuringNoMediaScan(it) }
     val unchangedEntity = previous?.takeIf { it.fingerprint == fingerprint }
     val contentChanged = unchangedEntity == null
@@ -476,7 +488,7 @@ object FolderViewScanner {
         unchangedEntity.copy(
           rootPath = rootPath,
           isNoMediaRoot = isNoMediaRoot,
-          lastScanned = System.currentTimeMillis(),
+          lastScanned = scannedAt,
         )
       } else {
         var count = 0
@@ -505,7 +517,7 @@ object FolderViewScanner {
           totalDuration = duration,
           lastModified = modified,
           hasSubfolders = subdirectories.isNotEmpty(),
-          lastScanned = System.currentTimeMillis(),
+          lastScanned = scannedAt,
         )
       }
 
@@ -528,10 +540,23 @@ object FolderViewScanner {
         .getEntries(discoveryScanKey)
         .associateByTo(mutableMapOf()) { scanEntryKey(it.path) }
     if (forceDiscovery) {
-      if (!hasUnfinishedDiscovery(cached.values)) {
+      // Revalidate completed entries from earlier scans from the search roots, but keep the
+      // pending frontier so bounded passes in this refresh can continue where the previous one
+      // stopped.
+      val pendingFrontier =
+        if (hasUnfinishedDiscovery(cached.values)) {
+          cached.values.filter { entry -> entry.fingerprint.isEmpty() && entry.lastScanned == 0L }
+        } else {
+          emptyList()
+        }
+      withContext(NonCancellable) {
         dao.deleteScan(discoveryScanKey)
-        cached.clear()
+        if (pendingFrontier.isNotEmpty()) {
+          dao.upsert(pendingFrontier)
+        }
       }
+      cached.clear()
+      pendingFrontier.forEach { entry -> cached[scanEntryKey(entry.path)] = entry }
       onDiscoveryStarted()
     }
     val primary = Environment.getExternalStorageDirectory()
@@ -755,9 +780,10 @@ object FolderViewScanner {
     pathKey: String,
     cached: MutableMap<String, DirectoryScanEntity>,
     pendingUpdates: MutableMap<String, DirectoryScanEntity>,
+    scanEpoch: Long = 0L,
   ) {
     val entry = cached[pathKey] ?: return
-    val deferred = entry.copy(lastScanned = System.currentTimeMillis())
+    val deferred = entry.copy(lastScanned = maxOf(System.currentTimeMillis(), scanEpoch))
     cached[pathKey] = deferred
     pendingUpdates[pathKey] = deferred
   }
