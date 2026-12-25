@@ -92,6 +92,11 @@ enum class MpvConfigOverride(
     preferenceKey = "video_geometry",
     optionNames =
       setOf(
+        "keepaspect",
+        "video-unscaled",
+        "video-crop",
+        "video-align-x",
+        "video-align-y",
         "video-zoom",
         "video-pan-x",
         "video-pan-y",
@@ -253,7 +258,13 @@ enum class MpvConfigOverride(
         // A bare flag such as `sub-bold` means `yes`; an empty assignment such as `include=` carries
         // no option value to respect.
         if (name.isEmpty() || (hasValueSyntax && value.isEmpty())) continue
-        if (name in allOptionNames) owned.add(name)
+        // Only bare negations of geometry flags are aliases. Numeric options such as
+        // video-zoom do not accept a no- prefix, and negations cannot take a value.
+        val option = when (withoutFlags) {
+          "no-keepaspect", "no-video-unscaled" -> withoutFlags.removePrefix("no-")
+          else -> name
+        }
+        if (option in allOptionNames) owned.add(option)
       }
       return owned
     }
@@ -312,6 +323,10 @@ object MpvConfigControlledFeatures {
   val VIDEO_ASPECT = setOf("video-aspect-override", "panscan")
 
   val AUTO_CROP = setOf("video-crop")
+  val DYNAMIC_CROP = VIDEO_ASPECT + VIDEO_ZOOM + AUTO_CROP + setOf(
+    "keepaspect", "video-unscaled", "video-scale-x", "video-scale-y",
+    "video-pan-x", "video-pan-y", "video-align-x", "video-align-y",
+  )
 
   val HARDWARE_DECODER = setOf("hwdec", "gpu-api", "gpu-context", "vd-lavc-o")
 

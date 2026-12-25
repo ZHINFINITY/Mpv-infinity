@@ -115,6 +115,8 @@ interface PlayerHost {
 
   fun nativeSetRepeatMode(repeatMode: RepeatMode) {}
 
+  fun nativeSetDynamicCrop(enabled: Boolean) {}
+
   fun nativeSetVideoAspect(aspect: VideoAspect) {}
 
   fun nativeSetCustomAspectRatio(ratio: Double) {}

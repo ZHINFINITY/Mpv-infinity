@@ -680,7 +680,8 @@ fun RenderPlayerButton(
     }
 
     PlayerButton.ASPECT_RATIO -> {
-      val configOwned = isAnyMpvOptionOwnedByConfig(MpvConfigControlledFeatures.VIDEO_ASPECT)
+      val configOwned = !viewModel.isNativeEngineActive() &&
+        isAnyMpvOptionOwnedByConfig(MpvConfigControlledFeatures.VIDEO_ASPECT)
       ControlsButton(
         icon =
           when (aspect) {
