@@ -17,8 +17,12 @@ import app.infinity.mpvz.domain.media.model.VideoFolder
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.Locale
@@ -43,6 +47,11 @@ object FolderViewScanner {
   @Volatile
   private var folderCache: FolderCache? = null
   private const val CACHE_TTL_MS = 5 * 60_000L
+
+  // A cancelled scan can still be flushing its final non-cancellable REPLACE batch. Serialize
+  // whole scans so a successor cannot write newer results while the predecessor still owns the
+  // index, and the predecessor's late flush can never overwrite the successor's rows.
+  private val indexScanMutex = Mutex()
 
   data class FolderScanResult(
     val folders: List<VideoFolder>,
@@ -193,180 +202,184 @@ object FolderViewScanner {
     flow {
       if (!options.includeNoMediaFolders) return@flow
 
-      val scanKey = options.cacheKey
-      val cached =
-        dao
-          .getEntries(scanKey)
-          .associateByTo(mutableMapOf()) { scanEntryKey(it.path) }
-      val knownRoots = dao.getNoMediaRoots(scanKey).map(::File)
-      val roots = linkedMapOf<String, File>()
-      knownRoots.forEach { root ->
-        val rootPath = normalizeStoragePath(root.absolutePath) ?: root.absolutePath
-        if (root.exists() && root.canRead() && isHiddenMediaRoot(root, options)) {
-          roots[scanEntryKey(rootPath)] = root
-        } else {
-          dao.deleteRoot(scanKey, rootPath)
-          removeCachedRoot(cached, rootPath)
-        }
-      }
-
-      discoverNoMediaRootsIncrementally(
-        context = context,
-        options = options,
-        dao = dao,
-        forceDiscovery = forceDiscovery,
-      ).forEach { root ->
-        roots[scanEntryKey(root.absolutePath)] = root
-      }
-
-      val staleBefore = System.currentTimeMillis() - HIDDEN_DIRECTORY_RESCAN_INTERVAL_MS
-      for (root in roots.values) {
-        val rootPath = normalizeStoragePath(root.absolutePath) ?: continue
-        val rootKey = scanEntryKey(rootPath)
-        val queue = newDirectoryQueue()
-        val queued = hashSetOf<String>()
-        val indexUpdates = linkedMapOf<String, DirectoryScanEntity>()
-        val childrenByParent = indexChildrenByParent(cached.values, rootPath)
-
-        fun enqueue(work: DirectoryWork) {
-          val key = scanEntryKey(work.file.absolutePath)
-          if (queued.add(key)) queue += work
-        }
-
-        fun enqueueNewDirectory(
-          directory: File,
-          isNoMediaRoot: Boolean,
-        ) {
-          val path = normalizeStoragePath(directory.absolutePath) ?: return
-          val key = scanEntryKey(path)
-          if (key !in cached) {
-            pendingDirectoryEntry(scanKey, path, rootPath, isNoMediaRoot).also { entry ->
-              cached[key] = entry
-              indexUpdates[key] = entry
-            }
+      indexScanMutex.withLock {
+        val scanKey = options.cacheKey
+        val cached =
+          dao
+            .getEntries(scanKey)
+            .associateByTo(mutableMapOf()) { scanEntryKey(it.path) }
+        val knownRoots = dao.getNoMediaRoots(scanKey).map(::File)
+        val roots = linkedMapOf<String, File>()
+        knownRoots.forEach { root ->
+          val rootPath = normalizeStoragePath(root.absolutePath) ?: root.absolutePath
+          if (root.exists() && root.canRead() && isHiddenMediaRoot(root, options)) {
+            roots[scanEntryKey(rootPath)] = root
+          } else {
+            dao.deleteRoot(scanKey, rootPath)
+            removeCachedRoot(cached, rootPath)
           }
-          val entry = cached[key] ?: return
-          enqueue(DirectoryWork(directory, rootPath, isNoMediaRoot, entry.lastScanned))
         }
 
-        cached.values
-          .asSequence()
-          .filter { entry -> scanEntryKey(entry.rootPath) == rootKey }
-          .filter { entry -> forceVerification || entry.lastScanned <= staleBefore }
-          .forEach { entry ->
-            enqueue(
-              DirectoryWork(
-                file = File(entry.path),
-                rootPath = rootPath,
-                isNoMediaRoot = scanEntryKey(entry.path) == rootKey,
-                lastScanned = entry.lastScanned,
-              ),
-            )
+        discoverNoMediaRootsIncrementally(
+          context = context,
+          options = options,
+          dao = dao,
+          forceDiscovery = forceDiscovery,
+        ).forEach { root ->
+          roots[scanEntryKey(root.absolutePath)] = root
+        }
+
+        val staleBefore = System.currentTimeMillis() - HIDDEN_DIRECTORY_RESCAN_INTERVAL_MS
+        for (root in roots.values) {
+          val rootPath = normalizeStoragePath(root.absolutePath) ?: continue
+          val rootKey = scanEntryKey(rootPath)
+          val queue = newDirectoryQueue()
+          val queued = hashSetOf<String>()
+          val indexUpdates = linkedMapOf<String, DirectoryScanEntity>()
+          val childrenByParent = indexChildrenByParent(cached.values, rootPath)
+
+          fun enqueue(work: DirectoryWork) {
+            val key = scanEntryKey(work.file.absolutePath)
+            if (queued.add(key)) queue += work
           }
 
-        val existingRoot = cached[rootKey]
-        if (existingRoot == null) {
-          enqueueNewDirectory(root, isNoMediaRoot = true)
-        } else if (!existingRoot.isNoMediaRoot || scanEntryKey(existingRoot.rootPath) != rootKey) {
-          existingRoot
-            .copy(
-              rootPath = rootPath,
-              isNoMediaRoot = true,
-              lastScanned = 0L,
-            ).also { promoted ->
-              cached[rootKey] = promoted
-              indexUpdates[rootKey] = promoted
-              enqueue(DirectoryWork(root, rootPath, isNoMediaRoot = true, lastScanned = 0L))
-            }
-        }
-
-        val folderUpdates = mutableListOf<VideoFolder>()
-        val invalidRootKeys = hashSetOf<String>()
-        var processed = 0
-        // A forced verification promises fresh counts for every cached hidden folder. Draining
-        // the queue avoids publishing partial verification, while background passes keep the cap.
-        val directoryLimit =
-          if (forceVerification) Int.MAX_VALUE else MAX_INDEXED_DIRECTORIES_PER_ROOT
-        try {
-          while (queue.isNotEmpty() && processed < directoryLimit) {
-            val work = queue.remove()
-            val workRootKey = scanEntryKey(work.rootPath)
-            if (workRootKey in invalidRootKeys) continue
-            val directory = work.file
-            val path = normalizeStoragePath(directory.absolutePath) ?: continue
-            val pathKey = scanEntryKey(path)
-            processed++
-
-            if (!directory.exists() || !directory.canRead() || !directory.isDirectory) {
-              deleteIndexedSubtree(dao, scanKey, path, cached, indexUpdates)
-              continue
-            }
-
-            val files = runCatching { directory.listFiles()?.toList() }.getOrNull()
-            if (files == null) {
-              if (!directory.exists()) {
-                deleteIndexedSubtree(dao, scanKey, path, cached, indexUpdates)
+          fun enqueueNewDirectory(
+            directory: File,
+            isNoMediaRoot: Boolean,
+          ) {
+            val path = normalizeStoragePath(directory.absolutePath) ?: return
+            val key = scanEntryKey(path)
+            if (key !in cached) {
+              pendingDirectoryEntry(scanKey, path, rootPath, isNoMediaRoot).also { entry ->
+                cached[key] = entry
+                indexUpdates[key] = entry
               }
-              continue
             }
-            if (work.isNoMediaRoot && !isHiddenMediaRoot(directory, options, files)) {
-              invalidRootKeys += workRootKey
-              dao.deleteRoot(scanKey, work.rootPath)
-              removeCachedRoot(cached, work.rootPath)
-              removeCachedRoot(indexUpdates, work.rootPath)
-              continue
-            }
-            val snapshot =
-              inspectIndexedDirectory(
-                directory = directory,
-                files = files,
-                rootPath = rootPath,
-                scanKey = scanKey,
-                options = options,
-                previous = cached[pathKey],
-                isNoMediaRoot = work.isNoMediaRoot,
+            val entry = cached[key] ?: return
+            enqueue(DirectoryWork(directory, rootPath, isNoMediaRoot, entry.lastScanned))
+          }
+
+          cached.values
+            .asSequence()
+            .filter { entry -> scanEntryKey(entry.rootPath) == rootKey }
+            .filter { entry -> forceVerification || entry.lastScanned <= staleBefore }
+            .forEach { entry ->
+              enqueue(
+                DirectoryWork(
+                  file = File(entry.path),
+                  rootPath = rootPath,
+                  isNoMediaRoot = scanEntryKey(entry.path) == rootKey,
+                  lastScanned = entry.lastScanned,
+                ),
               )
-            cached[pathKey] = snapshot.entity
-            indexUpdates[pathKey] = snapshot.entity
-
-            val currentChildKeys = snapshot.subdirectories.mapTo(hashSetOf()) { child -> scanEntryKey(child.absolutePath) }
-            childrenByParent[pathKey]
-              .orEmpty()
-              .filterNot(currentChildKeys::contains)
-              .forEach { missingChildKey ->
-                val missingPath = cached[missingChildKey]?.path ?: return@forEach
-                deleteIndexedSubtree(dao, scanKey, missingPath, cached, indexUpdates)
-              }
-            childrenByParent[pathKey] = currentChildKeys
-
-            if (snapshot.contentChanged) {
-              toVideoFolder(snapshot.entity)?.let(folderUpdates::add)
-              if (folderUpdates.size >= EMIT_BATCH_SIZE) {
-                emit(folderUpdates.toList())
-                folderUpdates.clear()
-              }
             }
 
-            snapshot.subdirectories.forEach { child ->
-              val childKey = scanEntryKey(child.absolutePath)
-              if (childKey !in cached) {
-                enqueueNewDirectory(child, isNoMediaRoot = false)
-                childrenByParent.getOrPut(pathKey, ::hashSetOf) += childKey
+          val existingRoot = cached[rootKey]
+          if (existingRoot == null) {
+            enqueueNewDirectory(root, isNoMediaRoot = true)
+          } else if (!existingRoot.isNoMediaRoot || scanEntryKey(existingRoot.rootPath) != rootKey) {
+            existingRoot
+              .copy(
+                rootPath = rootPath,
+                isNoMediaRoot = true,
+                lastScanned = 0L,
+              ).also { promoted ->
+                cached[rootKey] = promoted
+                indexUpdates[rootKey] = promoted
+                enqueue(DirectoryWork(root, rootPath, isNoMediaRoot = true, lastScanned = 0L))
               }
-            }
-
-            if (indexUpdates.size >= INDEX_WRITE_BATCH_SIZE) {
-              flushIndexUpdates(dao, indexUpdates)
-            }
           }
-        } finally {
-          flushIndexUpdates(dao, indexUpdates)
-        }
 
-        if (folderUpdates.isNotEmpty()) emit(folderUpdates.toList())
+          val folderUpdates = mutableListOf<VideoFolder>()
+          val invalidRootKeys = hashSetOf<String>()
+          var processed = 0
+          // A forced verification promises fresh counts for every cached hidden folder. Draining
+          // the queue avoids publishing partial verification, while background passes keep the cap.
+          val directoryLimit =
+            if (forceVerification) Int.MAX_VALUE else MAX_INDEXED_DIRECTORIES_PER_ROOT
+          try {
+            while (queue.isNotEmpty() && processed < directoryLimit) {
+              currentCoroutineContext().ensureActive()
+              val work = queue.remove()
+              val workRootKey = scanEntryKey(work.rootPath)
+              if (workRootKey in invalidRootKeys) continue
+              val directory = work.file
+              val path = normalizeStoragePath(directory.absolutePath) ?: continue
+              val pathKey = scanEntryKey(path)
+              processed++
 
-        if (queue.isNotEmpty()) {
-          Log.d(TAG, "Paused hidden-folder indexing with ${queue.size} directories queued: $rootPath")
+              if (!directory.exists() || !directory.canRead() || !directory.isDirectory) {
+                deleteIndexedSubtree(dao, scanKey, path, cached, indexUpdates)
+                continue
+              }
+
+              val files = runCatching { directory.listFiles()?.toList() }.getOrNull()
+              if (files == null) {
+                if (!directory.exists()) {
+                  deleteIndexedSubtree(dao, scanKey, path, cached, indexUpdates)
+                }
+                continue
+              }
+              if (work.isNoMediaRoot && !isHiddenMediaRoot(directory, options, files)) {
+                invalidRootKeys += workRootKey
+                dao.deleteRoot(scanKey, work.rootPath)
+                removeCachedRoot(cached, work.rootPath)
+                removeCachedRoot(indexUpdates, work.rootPath)
+                continue
+              }
+              val snapshot =
+                inspectIndexedDirectory(
+                  directory = directory,
+                  files = files,
+                  rootPath = rootPath,
+                  scanKey = scanKey,
+                  options = options,
+                  previous = cached[pathKey],
+                  isNoMediaRoot = work.isNoMediaRoot,
+                )
+              cached[pathKey] = snapshot.entity
+              indexUpdates[pathKey] = snapshot.entity
+
+              val currentChildKeys =
+                snapshot.subdirectories.mapTo(hashSetOf()) { child -> scanEntryKey(child.absolutePath) }
+              childrenByParent[pathKey]
+                .orEmpty()
+                .filterNot(currentChildKeys::contains)
+                .forEach { missingChildKey ->
+                  val missingPath = cached[missingChildKey]?.path ?: return@forEach
+                  deleteIndexedSubtree(dao, scanKey, missingPath, cached, indexUpdates)
+                }
+              childrenByParent[pathKey] = currentChildKeys
+
+              if (snapshot.contentChanged) {
+                toVideoFolder(snapshot.entity)?.let(folderUpdates::add)
+                if (folderUpdates.size >= EMIT_BATCH_SIZE) {
+                  emit(folderUpdates.toList())
+                  folderUpdates.clear()
+                }
+              }
+
+              snapshot.subdirectories.forEach { child ->
+                val childKey = scanEntryKey(child.absolutePath)
+                if (childKey !in cached) {
+                  enqueueNewDirectory(child, isNoMediaRoot = false)
+                  childrenByParent.getOrPut(pathKey, ::hashSetOf) += childKey
+                }
+              }
+
+              if (indexUpdates.size >= INDEX_WRITE_BATCH_SIZE) {
+                flushIndexUpdates(dao, indexUpdates)
+              }
+            }
+          } finally {
+            flushIndexUpdates(dao, indexUpdates)
+          }
+
+          if (folderUpdates.isNotEmpty()) emit(folderUpdates.toList())
+
+          if (queue.isNotEmpty()) {
+            Log.d(TAG, "Paused hidden-folder indexing with ${queue.size} directories queued: $rootPath")
+          }
         }
       }
     }
@@ -495,6 +508,7 @@ object FolderViewScanner {
     var processed = 0
     try {
       while (queue.isNotEmpty() && processed < MAX_DISCOVERY_DIRECTORIES) {
+        currentCoroutineContext().ensureActive()
         val work = queue.remove()
         val directory = work.file
         val path = normalizeStoragePath(directory.absolutePath) ?: continue
