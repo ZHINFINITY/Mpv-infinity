@@ -721,6 +721,7 @@ class RefreshStatusContractTest {
           """if \(!directory\.exists\(\)\) \{\s*""" +
           """deleteIndexedSubtree\(dao, scanKey, path, cached, indexUpdates\)\s*""" +
           """} else if \(forceVerification\) \{\s*""" +
+          """inaccessibleSubtrees \+= pathKey\s*""" +
           """onVerificationIncomplete\(\)\s*""" +
           """}\s*continue\s*}""",
       )
@@ -751,6 +752,37 @@ class RefreshStatusContractTest {
     assertTrue(scanBody.contains("if (root.exists() && !root.canRead() && forceVerification) {"))
     assertTrue(scanBody.contains("forceVerification = forceVerification"))
     assertTrue(scanBody.contains("if (forceVerification && File(missingPath).exists()) {"))
+    assertTrue(scanBody.contains("val inaccessibleSubtrees = hashSetOf<String>()"))
+    assertTrue(
+      Regex(
+        """if \(\s*forceVerification && isInsideInaccessibleSubtree\(pathKey, inaccessibleSubtrees\)\s*\) \{\s*continue\s*}""",
+      ).containsMatchIn(scanBody),
+    )
+    assertTrue(
+      Regex(
+        """if \(!directory\.exists\(\) \|\| !directory\.isDirectory\) \{\s*""" +
+          """if \(forceVerification\) \{\s*""" +
+          """val unreadableAncestorKey = findUnreadableAncestorKey\(directory, rootPath\)\s*""" +
+          """if \(unreadableAncestorKey != null\) \{\s*""" +
+          """inaccessibleSubtrees \+= unreadableAncestorKey\s*""" +
+          """onVerificationIncomplete\(\)\s*""" +
+          """continue\s*}\s*}\s*""" +
+          """deleteIndexedSubtree\(dao, scanKey, path, cached, indexUpdates\)\s*""" +
+          """continue\s*}""",
+      ).containsMatchIn(scanBody),
+    )
+    assertTrue(
+      Regex(
+        """if \(!directory\.canRead\(\)\) \{\s*if \(forceVerification\) \{\s*""" +
+          """inaccessibleSubtrees \+= pathKey\s*""" +
+          """onVerificationIncomplete\(\)\s*""" +
+          """} else \{\s*""" +
+          """deleteIndexedSubtree\(dao, scanKey, path, cached, indexUpdates\)\s*""" +
+          """}\s*continue\s*}""",
+      ).containsMatchIn(scanBody),
+    )
+    assertTrue(scanner.contains("private fun isInsideInaccessibleSubtree("))
+    assertTrue(scanner.contains("private fun findUnreadableAncestorKey("))
     assertTrue(scanBody.contains("if (!directory.canRead()) {"))
     assertTrue(scanBody.contains("onVerificationIncomplete()"))
     assertFalse(scanner.contains("Unable to read hidden directory: "))

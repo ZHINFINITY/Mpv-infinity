@@ -297,6 +297,7 @@ object FolderViewScanner {
 
           val folderUpdates = mutableListOf<VideoFolder>()
           val invalidRootKeys = hashSetOf<String>()
+          val inaccessibleSubtrees = hashSetOf<String>()
           var processed = 0
           // A forced verification promises fresh counts for every cached hidden folder. Draining
           // the queue avoids publishing partial verification, while background passes keep the cap.
@@ -311,14 +312,28 @@ object FolderViewScanner {
               val directory = work.file
               val path = normalizeStoragePath(directory.absolutePath) ?: continue
               val pathKey = scanEntryKey(path)
+              if (
+                forceVerification && isInsideInaccessibleSubtree(pathKey, inaccessibleSubtrees)
+              ) {
+                continue
+              }
               processed++
 
               if (!directory.exists() || !directory.isDirectory) {
+                if (forceVerification) {
+                  val unreadableAncestorKey = findUnreadableAncestorKey(directory, rootPath)
+                  if (unreadableAncestorKey != null) {
+                    inaccessibleSubtrees += unreadableAncestorKey
+                    onVerificationIncomplete()
+                    continue
+                  }
+                }
                 deleteIndexedSubtree(dao, scanKey, path, cached, indexUpdates)
                 continue
               }
               if (!directory.canRead()) {
                 if (forceVerification) {
+                  inaccessibleSubtrees += pathKey
                   onVerificationIncomplete()
                 } else {
                   deleteIndexedSubtree(dao, scanKey, path, cached, indexUpdates)
@@ -331,6 +346,7 @@ object FolderViewScanner {
                 if (!directory.exists()) {
                   deleteIndexedSubtree(dao, scanKey, path, cached, indexUpdates)
                 } else if (forceVerification) {
+                  inaccessibleSubtrees += pathKey
                   onVerificationIncomplete()
                 }
                 continue
@@ -703,6 +719,26 @@ object FolderViewScanner {
   private fun shouldVisitDuringNoMediaScan(directory: File): Boolean {
     val name = directory.name.lowercase(Locale.ROOT)
     return name !in NO_MEDIA_SCAN_SKIP_FOLDERS && directory.canRead()
+  }
+
+  private fun isInsideInaccessibleSubtree(
+    pathKey: String,
+    inaccessibleSubtrees: Set<String>,
+  ): Boolean = inaccessibleSubtrees.any { parentKey -> pathKey.startsWith("$parentKey/") }
+
+  private fun findUnreadableAncestorKey(
+    directory: File,
+    rootPath: String,
+  ): String? {
+    val rootKey = scanEntryKey(rootPath)
+    var ancestor = directory.parentFile ?: return null
+    while (true) {
+      val ancestorKey = scanEntryKey(ancestor.absolutePath)
+      if (ancestorKey != rootKey && !ancestorKey.startsWith("$rootKey/")) return null
+      if (ancestor.exists() && ancestor.isDirectory && !ancestor.canRead()) return ancestorKey
+      if (ancestorKey == rootKey) return null
+      ancestor = ancestor.parentFile ?: return null
+    }
   }
 
   private fun hasUnreadableScannableChild(files: List<File>): Boolean =
