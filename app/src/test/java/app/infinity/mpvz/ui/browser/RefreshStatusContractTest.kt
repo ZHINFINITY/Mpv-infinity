@@ -886,7 +886,7 @@ class RefreshStatusContractTest {
   }
 
   @Test
-  fun unusableVideoListingsRetryForManualRefreshAndLibraryEvents() {
+  fun unusableVideoListingsRetryOnceWithoutEventDrivenScanLoops() {
     val viewModel = read("app/src/main/java/app/infinity/mpvz/ui/browser/videolist/VideoListViewModel.kt")
     val loadBody =
       viewModel
@@ -903,8 +903,13 @@ class RefreshStatusContractTest {
     assertTrue(
       loadBody.contains("if (initialScan == null || (videoList.isEmpty() && rescanIfEmpty)) {"),
     )
+    assertTrue(loadBody.contains("val libraryEventReload = !rescanIfEmpty && !forceFileSystemCheck"))
     assertTrue(
-      retryBody.contains("scanBucketMediaAndAwait(timeoutMs = EMPTY_RETRY_SCAN_TIMEOUT_MS)"),
+      Regex(
+        """if \(!libraryEventReload\) \{\s*""" +
+          """scanBucketMediaAndAwait\(timeoutMs = EMPTY_RETRY_SCAN_TIMEOUT_MS\)\s*""" +
+          """}\s*val retryScan =""",
+      ).containsMatchIn(retryBody),
     )
     assertTrue(retryBody.contains("forceFileSystemCheck = true"))
     assertTrue(retryBody.contains(").getOrThrow()"))
