@@ -821,15 +821,26 @@ object ScreenshotTemplate {
     positionSeconds: Double = 0.0,
   ): String {
     val resolvedMediaTitle = mediaTitle.normalizedName()
+    val descriptorPath =
+      path?.let { candidate ->
+        candidate.startsWith("fdclose://", ignoreCase = true) ||
+          candidate.startsWith("content://", ignoreCase = true)
+      } == true
+    val allowNumericNames = !descriptorPath
+    val filenameCandidate = filename.normalizedFileCandidate(allowNumericNames)
+    val pathCandidate = path?.substringAfterLast('/').normalizedFileCandidate(allowNumericNames)
     val resolvedFilename =
-      filename.normalizedFileCandidate()
-        ?: path?.substringAfterLast('/').normalizedFileCandidate()
+      filenameCandidate
+        ?: pathCandidate
         ?: resolvedMediaTitle
         ?: "video"
 
     val resolvedFilenameNoExt =
-      filenameNoExt.normalizedFileCandidate()
-        ?: resolvedFilename.substringBeforeLast('.')
+      filenameNoExt.normalizedFileCandidate(allowNumericNames)
+        ?: filenameCandidate?.substringBeforeLast('.')?.takeIf { it.isNotBlank() }
+        ?: pathCandidate?.substringBeforeLast('.')?.takeIf { it.isNotBlank() }
+        ?: resolvedMediaTitle
+        ?: "video"
 
     val posSec = positionSeconds.coerceAtLeast(0.0)
     val totalMs = (posSec * 1000.0).toLong()
@@ -884,10 +895,11 @@ object ScreenshotTemplate {
 
   /**
    * MPV exposes the file descriptor number as filename/filename-no-ext/path leaf when playing
-   * SAF content through fdclose://, so a purely numeric candidate is not a usable display name.
+   * SAF content through fdclose://, and queue fallback paths can expose numeric content:// leaves,
+   * so numeric candidates from those URIs are not usable display names.
    */
-  private fun String?.normalizedFileCandidate(): String? =
-    normalizedName()?.takeUnless { candidate -> candidate.all { it.isDigit() } }
+  private fun String?.normalizedFileCandidate(allowNumericNames: Boolean): String? =
+    normalizedName()?.takeUnless { candidate -> !allowNumericNames && candidate.all { it.isDigit() } }
 
   private fun String.lowercaseExtension(extension: String): String =
     removeSuffix(".${extension.lowercase(Locale.US)}")

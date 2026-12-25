@@ -105,4 +105,51 @@ class ScreenshotTemplateTest {
       actual,
     )
   }
+
+  @Test
+  fun dottedMediaTitleFallbackIsNotTruncatedForFilenameWithoutExtension() {
+    val actual =
+      ScreenshotTemplate.buildFileName(
+        template = "%F",
+        extension = "png",
+        now = fixedNow,
+        filename = "343",
+        filenameNoExt = "343",
+        mediaTitle = "Dr. Who 2026",
+        path = "fdclose://329",
+      )
+
+    assertEquals("Dr. Who 2026.png", actual)
+  }
+
+  @Test
+  fun numericLocalFilenameIsPreserved() {
+    val actual =
+      ScreenshotTemplate.buildFileName(
+        template = "%f_%F",
+        extension = "png",
+        now = fixedNow,
+        filename = "2012",
+        filenameNoExt = "2012",
+        path = "/videos/2012",
+      )
+
+    assertEquals("2012_2012.png", actual)
+  }
+
+  @Test
+  fun numericContentUriLeafFallsBackToMediaTitle() {
+    val actual =
+      ScreenshotTemplate.buildFileName(
+        template = "%f_%F",
+        extension = "png",
+        now = fixedNow,
+        filename = "123",
+        filenameNoExt = "123",
+        mediaTitle = "Holiday",
+        path = "content://media/external/video/media/123",
+      )
+
+    assertEquals("Holiday_Holiday.png", actual)
+  }
 }
