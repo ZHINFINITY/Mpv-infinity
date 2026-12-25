@@ -2522,4 +2522,8 @@
 <string name="home_empty_audiobook_message">यहाँ उसके फ़ोल्डर और फ़ाइलें देखने के लिए एक ऑडियोबुक फ़ोल्डर चुनें</string>
 <string name="home_empty_audio_message">यहाँ देखने के लिए अपने डिवाइस में कुछ ऑडियो फ़ाइलें जोड़ें</string>
 <string name="home_empty_video_message">यहाँ देखने के लिए अपने डिवाइस में कुछ वीडियो फ़ाइलें जोड़ें</string>
+  <string name="dynamic_crop">डायनैमिक क्रॉप</string>
+  <string name="dynamic_crop_info">लैंडस्केप मोड में देखें। अँधेरे दृश्यों में ज़ूम बना रहता है। दृश्य बदलने पर थोड़ी देर लग सकती है। अगर शुरुआती फ़्रेम उपलब्ध नहीं हैं, तो वीडियो स्क्रीन में फ़िट होकर शुरू होता है।</string>
+  <string name="dynamic_crop_config">वीडियो का आकार, अनुपात या स्थिति mpv.conf में सेट है।</string>
+  <string name="static_crop_mpv_only">स्थिर क्रॉप केवल MPV में उपलब्ध है। Native में डायनैमिक क्रॉप इस्तेमाल करें।</string>
 </resources>

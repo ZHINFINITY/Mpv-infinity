@@ -2537,4 +2537,8 @@
 <string name="home_empty_audiobook_message">オーディオブックのフォルダを選ぶと、そのフォルダやファイルがここに表示されます</string>
 <string name="home_empty_audio_message">音声ファイルをデバイスに追加するとここに表示されます</string>
 <string name="home_empty_video_message">動画ファイルをデバイスに追加するとここに表示されます</string>
+  <string name="dynamic_crop">動的クロップ</string>
+  <string name="dynamic_crop_info">横向きで使用してください。暗いシーンでは倍率を維持します。場面の切り替わりで反映が遅れることがあります。開始時にフレームを取得できない場合は、映像全体が画面に収まる状態で再生を開始します。</string>
+  <string name="dynamic_crop_config">映像のサイズ、縦横比、位置のいずれかが mpv.conf で設定されています。</string>
+  <string name="static_crop_mpv_only">固定クロップは MPV 専用です。Native では動的クロップを使用してください。</string>
 </resources>

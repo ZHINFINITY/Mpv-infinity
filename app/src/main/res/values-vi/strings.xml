@@ -2522,4 +2522,8 @@
 <string name="home_empty_audiobook_message">Chọn một thư mục sách nói để xem các thư mục và tệp của nó tại đây</string>
 <string name="home_empty_audio_message">Thêm tệp âm thanh vào thiết bị để xem tại đây</string>
 <string name="home_empty_video_message">Thêm tệp video vào thiết bị để xem tại đây</string>
+  <string name="dynamic_crop">Cắt khung hình động</string>
+  <string name="dynamic_crop_info">Dùng chế độ ngang. Mức thu phóng được giữ nguyên trong cảnh tối và có thể thay đổi hơi chậm khi chuyển cảnh. Nếu không đọc được các khung hình đầu tiên, video sẽ bắt đầu phát với hình ảnh vừa màn hình.</string>
+  <string name="dynamic_crop_config">Kích thước, tỷ lệ hoặc vị trí hình ảnh được đặt trong mpv.conf.</string>
+  <string name="static_crop_mpv_only">Chỉ MPV hỗ trợ cắt cố định. Hãy dùng tính năng cắt động trong Native.</string>
 </resources>
