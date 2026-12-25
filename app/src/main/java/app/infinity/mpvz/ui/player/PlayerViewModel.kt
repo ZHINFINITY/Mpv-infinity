@@ -2241,6 +2241,8 @@ class PlayerViewModel(
   // Video aspect ratio (persisted in player preferences)
   private val _mpvDynamicCrop = MutableStateFlow(false)
   internal val mpvDynamicCrop = _mpvDynamicCrop.asStateFlow()
+  internal val mpvCropScale = MutableStateFlow(1f)
+  internal val activeMpvCropScale: Float? get() = mpvCropScale.value.takeIf { _mpvDynamicCrop.value }
   private val _videoAspect = MutableStateFlow(VideoAspect.Fit)
   val videoAspect: StateFlow<VideoAspect> = _videoAspect.asStateFlow()
 
@@ -7383,13 +7385,15 @@ class PlayerViewModel(
     val sourceAspect =
       VideoAspectGeometry.currentEffectiveDisplayAspect()
         ?: runCatching { PlaybackSession.getPropertyDouble("video-params/aspect") }.getOrNull()
+    val cropScale = activeMpvCropScale
     val (renderedWidth, renderedHeight) =
       VideoZoomPanMath.renderedVideoDimensions(
         viewportWidth = width,
         viewportHeight = height,
-        videoAspect = if (_mpvDynamicCrop.value) VideoAspect.Fit else _videoAspect.value,
-        customAspectRatio = if (_mpvDynamicCrop.value) -1.0 else _currentAspectRatio.value,
+        videoAspect = _videoAspect.value,
+        customAspectRatio = _currentAspectRatio.value,
         sourceAspect = sourceAspect,
+        cropScale = cropScale,
       )
     // Ambient glow scales the picture via video-scale-x/y; mpv applies the pan extent over the
     // scaled size, so clamp and normalize against the live scaled dimensions.
@@ -7402,10 +7406,12 @@ class PlayerViewModel(
     val effectiveZoom =
       runCatching { PlaybackSession.getPropertyDouble("video-zoom") }.getOrNull()
         ?.takeIf { it.isFinite() }?.toFloat() ?: zoom
+    // Keep the unzoomed buffer centered when automatic sampling resumes.
+    val center = cropScale != null && effectiveZoom <= 0f
     val (clampedX, clampedY) =
       VideoZoomPanMath.clampPan(
-        panX = x,
-        panY = y,
+        panX = if (center) 0f else x,
+        panY = if (center) 0f else y,
         zoom = effectiveZoom,
         viewportWidth = width,
         viewportHeight = height,

@@ -50,15 +50,23 @@ internal class CropPlaybackClock {
 internal class CropConfirmation {
   private var remaining = 0
   private var streak = 0
+  private var lastInset: Int? = null
 
   fun reset() {
     remaining = 9
     streak = 0
+    lastInset = null
   }
 
-  fun needsAnother(valid: Boolean): Boolean {
+  fun needsAnother(inset: Int?): Boolean {
     if (remaining <= 0 || streak >= 3) return false
-    streak = if (valid) streak + 1 else 0
+    // A paused seek can still return the old buffer on the first read.
+    streak = when {
+      inset == null -> 0
+      inset == lastInset -> streak + 1
+      else -> 1
+    }
+    lastInset = inset
     remaining--
     return remaining > 0 && streak < 3
   }
@@ -278,10 +286,13 @@ internal class SurfaceCropController(
             sample()
           } else if (eligible()) {
             // A pinch may also have started while PixelCopy was in flight.
-            if (failed) reads.failed(SystemClock.uptimeMillis(), allowRetry) else reads.succeeded()
+            val pausedRead = paused()
+            val confirm = pausedRead && confirmation.needsAnother(result?.inset)
+            if (failed) reads.failed(SystemClock.uptimeMillis(), allowRetry && (!pausedRead || confirm))
+            else reads.succeeded()
             tracker.observe(result, failed = failed)
             resize()
-            if (!failed && paused() && confirmation.needsAnother(result != null)) {
+            if (confirm && !failed) {
               main.postDelayed({
                 if (epoch == sampleEpoch && paused()) sample()
               }, 128L)
