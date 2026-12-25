@@ -808,6 +808,7 @@ object ScreenshotSaver {
 object ScreenshotTemplate {
   private val invalidFileChars = Regex("""[\u0000-\u001F\\/:*?"<>|]""")
   private val whitespace = Regex("""\s+""")
+  private val templateToken = Regex("""%\{media-title\}|%w[HMST]|%[YmdHMSfFPp]""")
 
   fun buildFileName(
     template: String,
@@ -819,15 +820,26 @@ object ScreenshotTemplate {
     path: String? = null,
     positionSeconds: Double = 0.0,
   ): String {
+    val resolvedMediaTitle = mediaTitle.normalizedName()
+    val numericFilename = filename.normalizedName()?.all { it.isDigit() } == true
+    val numericPathLeaf =
+      path?.substringAfterLast('/')?.normalizedName()?.all { it.isDigit() } == true
+    val allowNumericNames =
+      !((numericFilename || numericPathLeaf) && resolvedMediaTitle != null)
+    val filenameCandidate = filename.normalizedFileCandidate(allowNumericNames)
+    val pathCandidate = path?.substringAfterLast('/').normalizedFileCandidate(allowNumericNames)
     val resolvedFilename =
-      filename?.ifBlank { null }
-        ?: path?.substringAfterLast('/')?.ifBlank { null }
-        ?: mediaTitle?.ifBlank { null }
+      filenameCandidate
+        ?: pathCandidate
+        ?: resolvedMediaTitle
         ?: "video"
 
     val resolvedFilenameNoExt =
-      filenameNoExt?.ifBlank { null }
-        ?: resolvedFilename.substringBeforeLast('.')
+      filenameNoExt.normalizedFileCandidate(allowNumericNames)
+        ?: filenameCandidate?.substringBeforeLast('.')?.takeIf { it.isNotBlank() }
+        ?: pathCandidate?.substringBeforeLast('.')?.takeIf { it.isNotBlank() }
+        ?: resolvedMediaTitle
+        ?: "video"
 
     val posSec = positionSeconds.coerceAtLeast(0.0)
     val totalMs = (posSec * 1000.0).toLong()
@@ -841,23 +853,28 @@ object ScreenshotTemplate {
     val wSStr = String.format(Locale.US, "%02d", seconds)
     val wTStr = String.format(Locale.US, "%03d", milliseconds)
 
+    val replacements =
+      mapOf(
+        "%wH" to wHStr,
+        "%wM" to wMStr,
+        "%wS" to wSStr,
+        "%wT" to wTStr,
+        "%Y" to now.format(DateTimeFormatter.ofPattern("yyyy")),
+        "%m" to now.format(DateTimeFormatter.ofPattern("MM")),
+        "%d" to now.format(DateTimeFormatter.ofPattern("dd")),
+        "%H" to now.format(DateTimeFormatter.ofPattern("HH")),
+        "%M" to now.format(DateTimeFormatter.ofPattern("mm")),
+        "%S" to now.format(DateTimeFormatter.ofPattern("ss")),
+        "%f" to resolvedFilename,
+        "%F" to resolvedFilenameNoExt,
+        "%P" to "$wHStr:$wMStr:$wSStr.$wTStr",
+        "%p" to "$wHStr:$wMStr:$wSStr",
+        "%{media-title}" to (resolvedMediaTitle ?: resolvedFilename),
+      )
     val rendered =
-      template
-        .ifBlank { "mpv_snapshot_%Y%m%d_%H%M%S" }
-        .replace("%wH", wHStr)
-        .replace("%wM", wMStr)
-        .replace("%wS", wSStr)
-        .replace("%wT", wTStr)
-        .replace("%Y", now.format(DateTimeFormatter.ofPattern("yyyy")))
-        .replace("%m", now.format(DateTimeFormatter.ofPattern("MM")))
-        .replace("%d", now.format(DateTimeFormatter.ofPattern("dd")))
-        .replace("%H", now.format(DateTimeFormatter.ofPattern("HH")))
-        .replace("%M", now.format(DateTimeFormatter.ofPattern("mm")))
-        .replace("%S", now.format(DateTimeFormatter.ofPattern("ss")))
-        .replace("%f", resolvedFilename)
-        .replace("%F", resolvedFilenameNoExt)
-        .replace("%P", "$wHStr:$wMStr:$wSStr.$wTStr")
-        .replace("%p", "$wHStr:$wMStr:$wSStr")
+      templateToken.replace(template.ifBlank { "mpv_snapshot_%Y%m%d_%H%M%S" }) { match ->
+        replacements.getValue(match.value)
+      }
 
     val sanitized =
       rendered
@@ -871,6 +888,18 @@ object ScreenshotTemplate {
         .ifBlank { "mpv_snapshot" }
     return "${sanitized.lowercaseExtension(extension)}.${extension.lowercase(Locale.US)}"
   }
+
+  private fun String?.normalizedName(): String? =
+    this?.trim()?.takeIf { it.isNotEmpty() }
+
+  /**
+   * MPV exposes the file descriptor number as filename/filename-no-ext/path leaf for SAF media,
+   * and the URI shape can vary (fdclose://, fdclose//, content://, or no path). Reject purely
+   * numeric candidates whenever a media title is available, while preserving numeric filenames
+   * when no title exists.
+   */
+  private fun String?.normalizedFileCandidate(allowNumericNames: Boolean): String? =
+    normalizedName()?.takeUnless { candidate -> !allowNumericNames && candidate.all { it.isDigit() } }
 
   private fun String.lowercaseExtension(extension: String): String =
     removeSuffix(".${extension.lowercase(Locale.US)}")
