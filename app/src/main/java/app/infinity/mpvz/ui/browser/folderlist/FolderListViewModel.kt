@@ -644,6 +644,14 @@ class FolderListViewModel(
     return ok
   }
 
+  private fun setScanStatusIfCurrent(generation: Long, status: String) {
+    synchronized(publicationLock) {
+      if (generation == loadGeneration.get()) {
+        _scanStatus.value = status
+      }
+    }
+  }
+
   private fun publishFoldersIfCurrent(
     generation: Long,
     folders: List<VideoFolder>,
@@ -818,12 +826,14 @@ class FolderListViewModel(
             Log.d(TAG, "Published ${mediaStoreFolders.size} MediaStore and ${indexedFolders.size} indexed folders")
 
             if (foldersPreferences.includeNoMediaFolders.get()) {
-              _scanStatus.value =
+              setScanStatusIfCurrent(
+                generation,
                 if (forceHiddenDiscovery || indexedFolders.isEmpty()) {
                   "Discovering hidden folders..."
                 } else {
                   "Checking hidden folders..."
-                }
+                },
+              )
               MediaFileRepository
                 .scanNoMediaFoldersIncrementally(
                   context = getApplication(),
@@ -841,7 +851,7 @@ class FolderListViewModel(
                   if (!publishFoldersIfCurrent(generation, visibleFolders)) {
                     throw CancellationException("Folder load superseded")
                   }
-                  _scanStatus.value = "Found ${visibleFolders.size} folders"
+                  setScanStatusIfCurrent(generation, "Found ${visibleFolders.size} folders")
                 }
 
               // Replace the old indexed snapshot after the scan, removing deleted/stale folders.
@@ -880,8 +890,12 @@ class FolderListViewModel(
               needsEnrichment && MetadataRetrieval.isFolderMetadataNeeded(browserPreferences)
             if (!needsDurationEnrichment) return@launch
 
-            _isEnriching.value = true
-            _scanStatus.value = "Processing metadata..."
+            synchronized(publicationLock) {
+              if (generation == loadGeneration.get()) {
+                _isEnriching.value = true
+                _scanStatus.value = "Processing metadata..."
+              }
+            }
             val enrichedFolders =
               MetadataRetrieval.enrichFoldersIfNeeded(
                 context = getApplication(),
@@ -889,7 +903,7 @@ class FolderListViewModel(
                 browserPreferences = browserPreferences,
                 metadataCache = metadataCache,
                 onProgress = { processed, total ->
-                  _scanStatus.value = "Processing metadata $processed/$total"
+                  setScanStatusIfCurrent(generation, "Processing metadata $processed/$total")
                 },
               )
 

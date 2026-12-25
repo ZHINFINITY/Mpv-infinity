@@ -239,10 +239,25 @@ class RefreshStatusContractTest {
       Regex(
         """synchronized\(publicationLock\) \{\s*if \(generation == loadGeneration\.get\(\)\) \{\s*_scanStatus\.value = "Found [^"]+ folders"\s*}\s*}""",
       )
+    val statusWrites =
+      Regex(
+        """synchronized\(publicationLock\) \{\s*if \(generation == loadGeneration\.get\(\)\) \{\s*_scanStatus\.value = status\s*}\s*}""",
+      )
+    val metadataStartWrites =
+      Regex(
+        """synchronized\(publicationLock\) \{\s*if \(generation == loadGeneration\.get\(\)\) \{\s*_isEnriching\.value = true\s*_scanStatus\.value = "Processing metadata\.\.\."\s*}\s*}""",
+      )
 
     assertTrue(audioInitialWrites.containsMatchIn(viewModel))
     assertTrue(videoInitialWrites.containsMatchIn(viewModel))
     assertTrue(progressWrites.containsMatchIn(viewModel))
+    assertTrue(viewModel.contains("private fun setScanStatusIfCurrent(generation: Long, status: String)"))
+    assertTrue(statusWrites.containsMatchIn(viewModel))
+    assertEquals(
+      3,
+      Regex("""setScanStatusIfCurrent\(\s*generation,""").findAll(viewModel).count(),
+    )
+    assertTrue(metadataStartWrites.containsMatchIn(viewModel))
   }
 
   @Test
