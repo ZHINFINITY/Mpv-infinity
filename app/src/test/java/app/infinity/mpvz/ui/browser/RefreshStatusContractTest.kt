@@ -519,7 +519,9 @@ class RefreshStatusContractTest {
     assertTrue(loadBody.contains("val initialScan = initialResult.getOrNull()"))
     assertTrue(loadBody.contains("var scanFresh = initialScan?.verifiedFresh ?: false"))
     assertTrue(
-      loadBody.contains("if (initialScan == null || (videoList.isEmpty() && rescanIfEmpty))"),
+      loadBody.contains(
+        "if (initialScan == null || retryUnverifiedEmpty || (videoList.isEmpty() && rescanIfEmpty))",
+      ),
     )
     assertFalse(loadBody.contains("} else if (initialScan == null) {"))
     assertFalse(loadBody.contains("initialResult.getOrThrow()"))
@@ -880,7 +882,9 @@ class RefreshStatusContractTest {
 
     assertTrue(libraryCollector.contains("loadVideos(rescanIfEmpty = false)"))
     assertTrue(
-      viewModel.contains("if (initialScan == null || (videoList.isEmpty() && rescanIfEmpty))"),
+      viewModel.contains(
+        "if (initialScan == null || retryUnverifiedEmpty || (videoList.isEmpty() && rescanIfEmpty))",
+      ),
     )
     assertTrue(viewModel.contains("loadVideosLocked(forceFileSystemCheck = true, rescanIfEmpty = false)"))
   }
@@ -894,26 +898,59 @@ class RefreshStatusContractTest {
         .substringBefore("override fun onCleared()")
     val retryBody =
       loadBody
-        .substringAfter("if (initialScan == null || (videoList.isEmpty() && rescanIfEmpty)) {")
+        .substringAfter(
+          "if (initialScan == null || retryUnverifiedEmpty || (videoList.isEmpty() && rescanIfEmpty)) {",
+        )
         .substringBefore("val publishedVideos =")
 
     assertTrue(
       viewModel.contains("loadVideosLocked(forceFileSystemCheck = true, rescanIfEmpty = false)"),
     )
     assertTrue(
-      loadBody.contains("if (initialScan == null || (videoList.isEmpty() && rescanIfEmpty)) {"),
+      loadBody.contains(
+        "if (initialScan == null || retryUnverifiedEmpty || (videoList.isEmpty() && rescanIfEmpty)) {",
+      ),
     )
     assertTrue(loadBody.contains("val libraryEventReload = !rescanIfEmpty && !forceFileSystemCheck"))
     assertTrue(
+      loadBody.contains("val retryUnverifiedEmpty = initialScan != null && videoList.isEmpty() && !scanFresh"),
+    )
+    assertTrue(
       Regex(
-        """if \(!libraryEventReload\) \{\s*""" +
+        """val shouldScanBeforeRetry =\s*""" +
+          """!libraryEventReload && \(initialScan == null \|\| rescanIfEmpty\)\s*""" +
+          """if \(shouldScanBeforeRetry\) \{\s*""" +
+          """Log\.d\(tag, "[^"]+"\)\s*""" +
           """scanBucketMediaAndAwait\(timeoutMs = EMPTY_RETRY_SCAN_TIMEOUT_MS\)\s*""" +
-          """}\s*val retryScan =""",
+          """} else \{\s*Log\.d\(tag, "[^"]+"\)\s*}\s*""" +
+          """val retryScan =""",
       ).containsMatchIn(retryBody),
     )
     assertTrue(retryBody.contains("forceFileSystemCheck = true"))
     assertTrue(retryBody.contains(").getOrThrow()"))
     assertFalse(loadBody.contains("} else if (initialScan == null) {"))
+  }
+
+  @Test
+  fun unverifiedEmptyVideoReloadsRetryReadWithoutExtraScan() {
+    val viewModel = read("app/src/main/java/app/infinity/mpvz/ui/browser/videolist/VideoListViewModel.kt")
+    val loadBody =
+      viewModel
+        .substringAfter("private fun loadVideosLocked(")
+        .substringBefore("override fun onCleared()")
+
+    assertTrue(
+      loadBody.contains("val retryUnverifiedEmpty = initialScan != null && videoList.isEmpty() && !scanFresh"),
+    )
+    assertTrue(
+      loadBody.contains(
+        "val shouldScanBeforeRetry =\n" +
+          "              !libraryEventReload && (initialScan == null || rescanIfEmpty)",
+      ),
+    )
+    assertTrue(loadBody.contains("val retryScan ="))
+    assertTrue(loadBody.contains("forceFileSystemCheck = true"))
+    assertTrue(loadBody.contains(").getOrThrow()"))
   }
 
   @Test
