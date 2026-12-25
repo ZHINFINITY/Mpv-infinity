@@ -619,17 +619,29 @@ class VideoListViewModel(
             synchronized(publishLock) {
               if (generation != loadGeneration.get()) return@launch
 
-              // Check if folder became empty after having videos
-              if (previousVideoCount > 0 && videoList.isEmpty()) {
-                _videosWereDeletedOrMoved.value = true
-                Log.d(tag, "Folder became empty (had $previousVideoCount videos before)")
-              } else if (videoList.isNotEmpty()) {
-                // Reset flag if folder now has videos
-                _videosWereDeletedOrMoved.value = false
+              // A failed verification can return an empty list for a readable folder. Keep the
+              // visible rows and deleted-or-moved state until an empty snapshot is verified.
+              val retainUnverifiedEmpty =
+                videoList.isEmpty() && !scanFresh && _videos.value.isNotEmpty()
+              if (!retainUnverifiedEmpty) {
+                // Check if folder became empty after having videos
+                if (previousVideoCount > 0 && videoList.isEmpty()) {
+                  _videosWereDeletedOrMoved.value = true
+                  Log.d(tag, "Folder became empty (had $previousVideoCount videos before)")
+                } else if (videoList.isNotEmpty()) {
+                  // Reset flag if folder now has videos
+                  _videosWereDeletedOrMoved.value = false
+                }
+                previousVideoCount = videoList.size
+                _videos.value = videoList
+              } else {
+                Log.w(
+                  tag,
+                  "Retaining ${_videos.value.size} videos after unverified empty snapshot for: " +
+                    bucketId,
+                )
               }
-              previousVideoCount = videoList.size
               refreshVerificationPending = false
-              _videos.value = videoList
               _videos.value
             }
           if (!scanFresh) {

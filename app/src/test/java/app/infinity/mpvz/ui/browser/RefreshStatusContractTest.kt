@@ -486,8 +486,9 @@ class RefreshStatusContractTest {
       publishBody.indexOf("if (generation != loadGeneration.get()) return@launch") in
         0 until publishBody.indexOf("_videos.value = videoList"),
     )
+    assertTrue(publishBody.contains("_videos.value = videoList"))
     assertTrue(
-      Regex("""_videos\.value = videoList\s+_videos\.value\s+}""").containsMatchIn(publishBody),
+      Regex("""refreshVerificationPending = false\s+_videos\.value\s+}""").containsMatchIn(publishBody),
     )
     assertFalse(loadBody.contains("loadPlaybackInfo(videoList, generation)"))
     assertTrue(playbackBody.contains("expectedGeneration: Long"))
@@ -957,6 +958,38 @@ class RefreshStatusContractTest {
     assertTrue(loadBody.contains("val retryScan ="))
     assertTrue(loadBody.contains("forceFileSystemCheck = true"))
     assertTrue(loadBody.contains(").getOrThrow()"))
+  }
+
+  @Test
+  fun unverifiedEmptyVideoSnapshotsRetainVisibleRows() {
+    val viewModel = read("app/src/main/java/app/infinity/mpvz/ui/browser/videolist/VideoListViewModel.kt")
+    val publishBody =
+      viewModel
+        .substringAfter("val publishedVideos =")
+        .substringBefore("loadPlaybackInfo(publishedVideos, generation)")
+
+    assertTrue(
+      Regex(
+        """val retainUnverifiedEmpty =\s*""" +
+          """videoList\.isEmpty\(\) && !scanFresh && _videos\.value\.isNotEmpty\(\)\s*""" +
+          """if \(!retainUnverifiedEmpty\) \{\s*""" +
+          """// Check if folder became empty after having videos\s*""" +
+          """if \(previousVideoCount > 0 && videoList\.isEmpty\(\)\) \{\s*""" +
+          """_videosWereDeletedOrMoved\.value = true\s*""" +
+          """Log\.d\(tag, "[^"]+"\)\s*""" +
+          """} else if \(videoList\.isNotEmpty\(\)\) \{\s*""" +
+          """// Reset flag if folder now has videos\s*""" +
+          """_videosWereDeletedOrMoved\.value = false\s*""" +
+          """}\s*""" +
+          """previousVideoCount = videoList\.size\s*""" +
+          """_videos\.value = videoList\s*""" +
+          """} else \{\s*""" +
+          """Log\.w\([^)]*\)\s*}\s*""" +
+          """refreshVerificationPending = false\s*_videos\.value\s*}""",
+      ).containsMatchIn(publishBody),
+    )
+    assertTrue(publishBody.contains("Retaining ${_videos.value.size} videos after unverified"))
+    assertTrue(viewModel.contains("completeVideoPublicationWaiters(generation, scanFresh)"))
   }
 
   @Test
