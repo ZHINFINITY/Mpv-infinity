@@ -182,6 +182,9 @@ class RefreshStatusContractTest {
     assertTrue(helperBody.contains("refreshHiddenVerificationPending = true"))
     assertTrue(completeBody.contains("refreshHiddenVerificationPending = false"))
     assertTrue(failBody.contains("refreshHiddenVerificationPending = false"))
+    assertTrue(viewModel.contains("private var refreshHiddenVerificationIncomplete = false"))
+    assertTrue(startBody.contains("refreshHiddenVerificationIncomplete = false"))
+    assertFalse(helperBody.contains("refreshHiddenVerificationIncomplete = false"))
     assertTrue(viewModel.contains("val effectiveForceFileSystemCheck ="))
     assertTrue(
       viewModel.contains(
@@ -585,6 +588,10 @@ class RefreshStatusContractTest {
       viewModel
         .substringAfter("private fun loadVideoFoldersLocked(")
         .substringBefore("override fun onCleared()")
+    val startBody =
+      viewModel
+        .substringAfter("private fun startFolderRefresh(")
+        .substringBefore("private fun loadVideoFoldersForRefresh(")
     val completeBody =
       viewModel
         .substringAfter("private fun completeFolderPublicationWaiters(")
@@ -623,9 +630,15 @@ class RefreshStatusContractTest {
     assertTrue(loadBody.contains("MediaFileRepository.getAllVideoFoldersFastResult("))
     assertTrue(loadBody.contains("val mediaStoreScan ="))
     assertTrue(loadBody.contains("val mediaStoreFolders = mediaStoreScan.folders"))
-    assertTrue(loadBody.contains("var hiddenVerificationIncomplete = false"))
+    assertTrue(viewModel.contains("private var refreshHiddenVerificationIncomplete = false"))
+    assertTrue(startBody.contains("refreshHiddenVerificationIncomplete = false"))
     assertTrue(
-      loadBody.contains("onVerificationIncomplete = { hiddenVerificationIncomplete = true }"),
+      Regex(
+        """onVerificationIncomplete = \{\s*""" +
+          """synchronized\(publicationLock\) \{\s*""" +
+          """if \(refreshGeneration == loadRefreshGeneration\) \{\s*""" +
+          """refreshHiddenVerificationIncomplete = true\s*}\s*}\s*}""",
+      ).containsMatchIn(loadBody),
     )
     assertTrue(
       loadBody.contains(
@@ -634,7 +647,7 @@ class RefreshStatusContractTest {
     )
     assertTrue(
       loadBody.contains(
-        "mediaStoreScan.verifiedFresh && !hiddenVerificationIncomplete",
+        "mediaStoreScan.verifiedFresh && !refreshHiddenVerificationIncomplete",
       ),
     )
     assertTrue(
@@ -708,7 +721,7 @@ class RefreshStatusContractTest {
           """if \(!directory\.exists\(\)\) \{\s*""" +
           """deleteIndexedSubtree\(dao, scanKey, path, cached, indexUpdates\)\s*""" +
           """} else if \(forceVerification\) \{\s*""" +
-          """throw IOException\("Unable to list hidden directory: [^"]+"\)\s*""" +
+          """onVerificationIncomplete\(\)\s*""" +
           """}\s*continue\s*}""",
       )
     assertTrue(vanishedListingRegex.containsMatchIn(scanBody))
@@ -723,6 +736,10 @@ class RefreshStatusContractTest {
       scanner
         .substringAfter("fun scanNoMediaFoldersIncrementally(")
         .substringBefore("private fun inspectIndexedDirectory(")
+    val inspectBody =
+      scanner
+        .substringAfter("private fun inspectIndexedDirectory(")
+        .substringBefore("private suspend fun discoverNoMediaRootsIncrementally(")
     val discoveryBody =
       scanner
         .substringAfter("private suspend fun discoverNoMediaRootsIncrementally(")
@@ -732,25 +749,39 @@ class RefreshStatusContractTest {
     assertTrue(scanBody.contains("failOnIncomplete = forceDiscovery || forceVerification"))
     assertTrue(scanBody.contains("onVerificationIncomplete = onVerificationIncomplete"))
     assertTrue(scanBody.contains("if (root.exists() && !root.canRead() && forceVerification) {"))
-    assertTrue(scanBody.contains("Unable to read hidden directory: "))
-    assertTrue(scanBody.contains("Unable to list hidden directory: "))
     assertTrue(scanBody.contains("forceVerification = forceVerification"))
     assertTrue(scanBody.contains("if (forceVerification && File(missingPath).exists()) {"))
-    assertTrue(scanner.contains("shouldVisitDuringNoMediaScan(it, strict = forceVerification)"))
+    assertTrue(scanBody.contains("if (!directory.canRead()) {"))
+    assertTrue(scanBody.contains("onVerificationIncomplete()"))
+    assertFalse(scanner.contains("Unable to read hidden directory: "))
+    assertFalse(scanner.contains("Unable to list hidden directory: "))
+    assertFalse(scanBody.contains("throw IOException"))
+    assertFalse(inspectBody.contains("throw IOException"))
+    assertTrue(inspectBody.contains("if (forceVerification && hasUnreadableScannableChild(files)) {"))
+    assertTrue(
+      inspectBody.indexOf("onVerificationIncomplete()") in
+        0 until inspectBody.indexOf("val subdirectories ="),
+    )
+    assertTrue(inspectBody.contains("shouldVisitDuringNoMediaScan(it)"))
     assertTrue(scanner.contains("private fun shouldVisitDuringNoMediaScan("))
-    assertTrue(scanner.contains("Unable to read hidden directory: \${directory.absolutePath}"))
+    assertTrue(scanner.contains("return name !in NO_MEDIA_SCAN_SKIP_FOLDERS && directory.canRead()"))
     assertTrue(scanner.contains("hasUnreadableScannableChild(files)"))
     assertTrue(discoveryBody.contains("if (failOnIncomplete) {"))
     assertTrue(discoveryBody.contains("onVerificationIncomplete()"))
     assertTrue(discoveryBody.contains("if (queue.isNotEmpty()) {"))
     assertFalse(discoveryBody.contains("Hidden-folder discovery did not finish"))
     assertFalse(discoveryBody.contains("throw IOException"))
-    assertTrue(viewModel.contains("var hiddenVerificationIncomplete = false"))
+    assertTrue(viewModel.contains("private var refreshHiddenVerificationIncomplete = false"))
     assertTrue(
-      viewModel.contains("onVerificationIncomplete = { hiddenVerificationIncomplete = true }"),
+      Regex(
+        """onVerificationIncomplete = \{\s*""" +
+          """synchronized\(publicationLock\) \{\s*""" +
+          """if \(refreshGeneration == loadRefreshGeneration\) \{\s*""" +
+          """refreshHiddenVerificationIncomplete = true\s*}\s*}\s*}""",
+      ).containsMatchIn(viewModel),
     )
     assertTrue(
-      viewModel.contains("mediaStoreScan.verifiedFresh && !hiddenVerificationIncomplete"),
+      viewModel.contains("mediaStoreScan.verifiedFresh && !refreshHiddenVerificationIncomplete"),
     )
     assertTrue(
       viewModel.contains("notifyFolderSnapshotPublished(generation, onPublished, snapshotVerified)"),
