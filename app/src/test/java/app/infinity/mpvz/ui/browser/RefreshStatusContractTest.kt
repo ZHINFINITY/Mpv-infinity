@@ -178,23 +178,43 @@ class RefreshStatusContractTest {
         .substringBefore("override fun onCleared()")
 
     assertTrue(viewModel.contains("private var refreshHiddenDiscoveryPending = false"))
+    assertTrue(viewModel.contains("private val refreshHiddenDiscoveryResetKeys = hashSetOf<String>()"))
     assertTrue(startBody.contains("refreshHiddenDiscoveryPending = false"))
+    assertTrue(startBody.contains("refreshHiddenDiscoveryResetKeys.clear()"))
     assertTrue(helperBody.contains("refreshHiddenDiscoveryPending = true"))
     assertTrue(completeBody.contains("refreshHiddenDiscoveryPending = false"))
+    assertTrue(completeBody.contains("refreshHiddenDiscoveryResetKeys.clear()"))
     assertTrue(failBody.contains("refreshHiddenDiscoveryPending = false"))
+    assertTrue(failBody.contains("refreshHiddenDiscoveryResetKeys.clear()"))
     assertTrue(loadBody.contains("val effectiveForceHiddenDiscovery ="))
     assertTrue(
-      viewModel.contains(
-        "forceHiddenDiscovery || refreshHiddenDiscoveryPending",
-      ),
+      Regex(
+        """val effectiveForceHiddenDiscovery =\s*""" +
+          """forceHiddenDiscovery \|\|\s*""" +
+          """\(refreshHiddenDiscoveryPending &&\s*""" +
+          """MediaFileRepository\.currentRootDiscoveryCacheKey\(\) !in refreshHiddenDiscoveryResetKeys\)""",
+      ).containsMatchIn(loadBody),
     )
+    assertTrue(repository.contains("fun currentRootDiscoveryCacheKey(): String"))
     assertTrue(loadBody.contains("forceDiscovery = forceDiscoveryThisPass"))
-    assertTrue(loadBody.contains("onDiscoveryStarted = {"))
+    assertTrue(loadBody.contains("onDiscoveryStarted = { discoveryKey ->"))
     assertTrue(loadBody.contains("onDiscoveryIncomplete = {"))
-    assertTrue(loadBody.contains("refreshHiddenDiscoveryPending = false"))
+    assertTrue(loadBody.contains("refreshHiddenDiscoveryResetKeys += discoveryKey"))
+    assertFalse(loadBody.contains("refreshHiddenDiscoveryPending = false"))
+    assertTrue(
+      Regex(
+        """onDiscoveryStarted = \{ discoveryKey ->\s*""" +
+          """synchronized\(publicationLock\) \{\s*""" +
+          """if \(\s*""" +
+          """refreshGeneration == loadRefreshGeneration &&\s*""" +
+          """refreshHiddenDiscoveryPending\s*""" +
+          """\) \{\s*""" +
+          """refreshHiddenDiscoveryResetKeys \+= discoveryKey\s*}\s*}\s*}""",
+      ).containsMatchIn(loadBody),
+    )
     assertTrue(repository.contains("onDiscoveryStarted = onDiscoveryStarted"))
     assertTrue(repository.contains("onDiscoveryIncomplete = onDiscoveryIncomplete"))
-    assertTrue(scanner.contains("onDiscoveryStarted: () -> Unit = {}"))
+    assertTrue(scanner.contains("onDiscoveryStarted: (String) -> Unit = {}"))
     assertTrue(scanner.contains("onDiscoveryIncomplete: () -> Unit = {}"))
     assertTrue(scanner.contains("hasUnfinishedDiscovery(cached.values)"))
     assertTrue(scanner.contains("val pendingFrontier ="))
@@ -209,7 +229,7 @@ class RefreshStatusContractTest {
           """dao\.upsert\(pendingFrontier\)\s*}\s*}\s*""" +
           """cached\.clear\(\)\s*""" +
           """pendingFrontier\.forEach \{ entry -> cached\[scanEntryKey\(entry\.path\)\] = entry \}\s*""" +
-          """onDiscoveryStarted\(\)\s*}""",
+          """onDiscoveryStarted\(discoveryScanKey\)\s*}""",
         RegexOption.DOT_MATCHES_ALL,
       ).containsMatchIn(scanner),
     )

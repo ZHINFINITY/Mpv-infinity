@@ -70,6 +70,8 @@ object MediaFileRepository : KoinComponent {
       minimumAudioDurationSeconds = browserPreferences.minimumAudioDurationSeconds.get(),
     )
 
+  fun currentRootDiscoveryCacheKey(): String = currentScanOptions().rootDiscoveryCacheKey
+
   private suspend fun getTreeViewNewBadgeParams(): Triple<Boolean, Int, Set<String>> {
     val showNewLabels = appearancePreferences.showUnplayedOldVideoLabel.get()
     val thresholdDays = appearancePreferences.unplayedOldVideoDays.get()
@@ -377,7 +379,7 @@ object MediaFileRepository : KoinComponent {
     verificationToken: Long = 0L,
     onVerificationIncomplete: () -> Unit = {},
     onVerificationPaused: () -> Unit = onVerificationIncomplete,
-    onDiscoveryStarted: () -> Unit = {},
+    onDiscoveryStarted: (String) -> Unit = {},
     onDiscoveryIncomplete: () -> Unit = {},
   ): Flow<List<VideoFolder>> =
     FolderViewScanner.scanNoMediaFoldersIncrementally(

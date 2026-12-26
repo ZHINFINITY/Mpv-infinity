@@ -118,8 +118,11 @@ class FolderListViewModel(
   // the persisted discovery checkpoint again.
   private var refreshHiddenVerificationPending = false
   // Keeps a pending forced hidden-folder discovery reset across replacement loads until the
-  // scanner actually starts that reset; later replacement loads must not reset it again.
+  // scanner resets the active discovery options' checkpoint; later replacement loads with the
+  // same options must not reset it again.
   private var refreshHiddenDiscoveryPending = false
+  // Discovery cache keys whose checkpoint has already been reset for the active refresh.
+  private val refreshHiddenDiscoveryResetKeys = hashSetOf<String>()
   // Process-wide token identifying the current manual refresh's hidden-folder verification
   // progress, so bounded passes continue without revalidating rows an earlier refresh covered and
   // without relying on persisted timestamps.
@@ -470,6 +473,7 @@ class FolderListViewModel(
       refreshVerificationPending = false
       refreshHiddenVerificationPending = false
       refreshHiddenDiscoveryPending = false
+      refreshHiddenDiscoveryResetKeys.clear()
       refreshHiddenVerificationToken = nextHiddenVerificationToken.incrementAndGet()
       refreshHiddenVerificationIncomplete = false
       if (publicationWaiter != null) {
@@ -539,10 +543,12 @@ class FolderListViewModel(
         refreshVerificationPending = false
         refreshHiddenVerificationPending = false
         refreshHiddenDiscoveryPending = false
+        refreshHiddenDiscoveryResetKeys.clear()
         return null
       }
-      // Only the refresh's own load restarts hidden-folder discovery; replacement loads inherit
-      // verification of known hidden folders without discarding the persisted discovery checkpoint.
+      // The refresh load restarts hidden-folder discovery for its options; replacement loads
+      // inherit verification of known hidden folders and repeat discovery only for options whose
+      // checkpoint has not been reset in this refresh.
       return loadVideoFoldersLocked(
         forceFileSystemCheck = true,
         forceHiddenDiscovery = true,
@@ -709,6 +715,7 @@ class FolderListViewModel(
         refreshVerificationPending = false
         refreshHiddenVerificationPending = false
         refreshHiddenDiscoveryPending = false
+        refreshHiddenDiscoveryResetKeys.clear()
         val ready = folderPublicationWaiters.filter { it.minimumGeneration <= generation }
         if (ready.isEmpty()) return
         folderPublicationWaiters.removeAll(ready)
@@ -729,6 +736,7 @@ class FolderListViewModel(
         refreshVerificationPending = false
         refreshHiddenVerificationPending = false
         refreshHiddenDiscoveryPending = false
+        refreshHiddenDiscoveryResetKeys.clear()
         val eligible = folderPublicationWaiters.filter { it.minimumGeneration <= generation }
         if (eligible.isEmpty()) return
         folderPublicationWaiters.removeAll(eligible)
@@ -782,7 +790,9 @@ class FolderListViewModel(
     val effectiveForceHiddenVerification =
       forceHiddenVerification || refreshHiddenVerificationPending
     val effectiveForceHiddenDiscovery =
-      forceHiddenDiscovery || refreshHiddenDiscoveryPending
+      forceHiddenDiscovery ||
+        (refreshHiddenDiscoveryPending &&
+          MediaFileRepository.currentRootDiscoveryCacheKey() !in refreshHiddenDiscoveryResetKeys)
     val hiddenVerificationToken = refreshHiddenVerificationToken
     currentScanJob?.cancel()
 
@@ -927,10 +937,13 @@ class FolderListViewModel(
                     onVerificationPaused = {
                       passVerificationPaused = true
                     },
-                    onDiscoveryStarted = {
+                    onDiscoveryStarted = { discoveryKey ->
                       synchronized(publicationLock) {
-                        if (refreshGeneration == loadRefreshGeneration) {
-                          refreshHiddenDiscoveryPending = false
+                        if (
+                          refreshGeneration == loadRefreshGeneration &&
+                            refreshHiddenDiscoveryPending
+                        ) {
+                          refreshHiddenDiscoveryResetKeys += discoveryKey
                         }
                       }
                     },
