@@ -126,10 +126,14 @@ object VideoScanUtils : KoinComponent {
         return@withContext verifiedEmptyResult()
       }
 
-      // A deleted or moved folder is conclusively empty when an accessible ancestor within its
-      // mounted storage volume remains; distinguish that from storage that is unreadable or
-      // mounted away so refresh can clear confirmed removals without treating failed verification
-      // as an empty folder.
+      // A deleted or moved folder, or a path replaced by a regular file, is conclusively empty
+      // when an accessible ancestor within its mounted storage volume remains; distinguish that
+      // from storage that is unreadable or mounted away so refresh can clear confirmed removals
+      // without treating failed verification as an empty folder.
+      if (folder.exists() && !folder.isDirectory) {
+        Log.w(TAG, "Folder path is not a directory: ${folder.absolutePath}")
+        return@withContext verifiedEmptyResult()
+      }
       if (!folder.exists() && isConfirmedMissingStorageDirectory(folder, storageVolumeRoots)) {
         Log.w(TAG, "Folder no longer exists: ${folder.absolutePath}")
         return@withContext verifiedEmptyResult()
@@ -188,7 +192,11 @@ object VideoScanUtils : KoinComponent {
             } else {
               false
             }
-          } else if (!folder.isDirectory || !folder.canRead()) {
+          } else if (!folder.isDirectory) {
+            Log.w(TAG, "Folder path is not a directory: ${folder.absolutePath}")
+            videosMap.clear()
+            true
+          } else if (!folder.canRead()) {
             Log.w(TAG, "Folder is not readable: ${folder.absolutePath}")
             false
           } else {
