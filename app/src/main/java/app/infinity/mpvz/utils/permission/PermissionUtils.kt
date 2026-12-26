@@ -652,7 +652,8 @@ object PermissionUtils {
             .filter { file ->
               file.isFile &&
                 (file.extension.lowercase() in FileTypeUtils.VIDEO_EXTENSIONS ||
-                  file.extension.lowercase() in FileTypeUtils.AUDIO_EXTENSIONS)
+                  file.extension.lowercase() in FileTypeUtils.AUDIO_EXTENSIONS ||
+                  FileTypeUtils.isVcdDatFile(file))
             }.map { file ->
               file.absolutePath to File(destination, file.relativeTo(source).path).absolutePath
             }.toList()

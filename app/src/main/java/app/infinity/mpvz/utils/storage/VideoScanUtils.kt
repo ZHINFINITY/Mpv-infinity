@@ -559,12 +559,10 @@ object FileTypeUtils {
     if ((b4 and 0xF1) == 0x21) {
       val b6 = head[offset + 6].toInt() and 0xFF
       val b8 = head[offset + 8].toInt() and 0xFF
-      val b9 = head[offset + 9].toInt() and 0xFF
       val b11 = head[offset + 11].toInt() and 0xFF
       return (b6 and 0x01) == 0x01 &&
         (b8 and 0x01) == 0x01 &&
-        (b9 and 0x80) == 0x80 &&
-        (b11 and 0x01) == 0x01
+        (b11 and 0x03) == 0x03
     }
     // MPEG-2 program stream pack header: '01', three SCR bits, then the marker bit.
     if ((b4 and 0xC4) == 0x44) {
