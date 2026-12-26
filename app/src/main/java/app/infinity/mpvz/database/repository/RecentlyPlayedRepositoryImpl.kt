@@ -114,10 +114,17 @@ class RecentlyPlayedRepositoryImpl(
     newFileName: String,
   ) = addMutex.withLock {
     if (oldPath == newPath) return@withLock
-    if (recentlyPlayedDao.getByFilePath(newPath) != null) {
-      recentlyPlayedDao.deleteByFilePath(oldPath)
-    } else {
-      recentlyPlayedDao.updateFilePath(oldPath, newPath, newFileName)
+    val oldRow = recentlyPlayedDao.getByFilePath(oldPath)
+    val newRow = recentlyPlayedDao.getByFilePath(newPath)
+    when {
+      newRow == null -> recentlyPlayedDao.updateFilePath(oldPath, newPath, newFileName)
+      oldRow == null -> Unit
+      // Keep the newer record when both paths have history.
+      oldRow.timestamp > newRow.timestamp -> {
+        recentlyPlayedDao.deleteByFilePath(newPath)
+        recentlyPlayedDao.updateFilePath(oldPath, newPath, newFileName)
+      }
+      else -> recentlyPlayedDao.deleteByFilePath(oldPath)
     }
   }
 

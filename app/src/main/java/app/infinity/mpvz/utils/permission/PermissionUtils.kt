@@ -658,7 +658,7 @@ object PermissionUtils {
               file.absolutePath to File(destination, file.relativeTo(source).path).absolutePath
             }.toList()
 
-        RecentlyPlayedOps.beginFolderRename(context, mediaPaths)
+        if (!RecentlyPlayedOps.beginFolderRename(context, mediaPaths)) return@withContext false
         var moved = false
         try {
           moved = source.renameTo(destination)

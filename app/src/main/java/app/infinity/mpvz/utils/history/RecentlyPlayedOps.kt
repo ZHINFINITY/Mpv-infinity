@@ -306,18 +306,22 @@ object RecentlyPlayedOps {
   internal suspend fun beginFolderRename(
     context: Context,
     entries: List<Pair<String, String>>,
-  ) {
+  ): Boolean {
     val valid = entries.filter { (oldPath, newPath) ->
       oldPath.isNotBlank() && newPath.isNotBlank() && oldPath != newPath
     }
-    if (valid.isEmpty()) return
-    pendingRenamesMutex.withLock {
+    if (valid.isEmpty()) return true
+    return pendingRenamesMutex.withLock {
       withContext(Dispatchers.IO) {
         synchronized(pendingRenamesLock) {
           val current = readPendingRenames(context)
-          writePendingRenames(context, current + valid)
-          valid.forEach { entry ->
-            activeFolderMoves[entry] = (activeFolderMoves[entry] ?: 0) + 1
+          if (!writePendingRenames(context, current + valid)) {
+            false
+          } else {
+            valid.forEach { entry ->
+              activeFolderMoves[entry] = (activeFolderMoves[entry] ?: 0) + 1
+            }
+            true
           }
         }
       }
@@ -369,6 +373,7 @@ object RecentlyPlayedOps {
       if (pending.isEmpty()) return@withContext
       val completed = mutableListOf<Pair<String, String>>()
       val blockedPaths = mutableSetOf<String>()
+      val pendingSources = pending.mapTo(mutableSetOf()) { it.first }
       for (entry in pending) {
         val (oldPath, newPath) = entry
         if (oldPath in blockedPaths || newPath in blockedPaths || isActiveFolderMove(entry)) {
@@ -378,7 +383,12 @@ object RecentlyPlayedOps {
         }
         // Only treat an entry as abandoned after its owner has stopped (no active move):
         // if the old file still exists and the destination does not, the rename never completed.
-        if (java.io.File(oldPath).exists() && !java.io.File(newPath).exists()) {
+        // Never drop an entry whose destination is the source of another pending rename.
+        if (
+          newPath !in pendingSources &&
+          java.io.File(oldPath).exists() &&
+          !java.io.File(newPath).exists()
+        ) {
           completed.add(entry)
           continue
         }
@@ -452,7 +462,7 @@ object RecentlyPlayedOps {
   private fun writePendingRenames(
     context: Context,
     entries: List<Pair<String, String>>,
-  ) {
+  ): Boolean {
     synchronized(pendingRenamesLock) {
       val editor = pendingRenamesPrefs(context).edit()
       if (entries.isEmpty()) {
@@ -464,7 +474,7 @@ object RecentlyPlayedOps {
         }
         editor.putString(PENDING_RENAMES_KEY, array.toString())
       }
-      editor.commit()
+      return editor.commit()
     }
   }
 
