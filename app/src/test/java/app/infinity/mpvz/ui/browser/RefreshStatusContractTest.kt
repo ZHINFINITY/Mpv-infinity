@@ -719,6 +719,8 @@ class RefreshStatusContractTest {
     assertTrue(scanUtils.contains("MediaStore audio scan returned null cursor"))
     assertTrue(scanUtils.contains("val shouldVerifyFileSystem ="))
     assertTrue(scanUtils.contains("if (!folder.exists())"))
+    assertTrue(scanUtils.contains("if (folder.exists() && !folder.isDirectory)"))
+    assertTrue(scanUtils.contains("Folder path is not a directory"))
     assertTrue(scanUtils.contains("isConfirmedMissingStorageDirectory(folder, storageVolumeRoots)"))
     assertTrue(scanUtils.contains("StorageVolumeUtils.getStorageVolumeRoots(context)"))
     assertTrue(scanUtils.contains("Folder no longer exists"))
@@ -728,7 +730,8 @@ class RefreshStatusContractTest {
       scanUtils.indexOf("videosMap.remove(key)") in
         0 until scanUtils.indexOf("if (filesToProcess.isEmpty()) return true"),
     )
-    assertTrue(scanUtils.contains("if (!folder.isDirectory || !folder.canRead())"))
+    assertTrue(scanUtils.contains("if (!folder.isDirectory)"))
+    assertTrue(scanUtils.contains("if (!folder.canRead())"))
     assertTrue(scanUtils.contains("listDirectoryEntries(folder, strict = true)"))
     assertTrue(scanUtils.contains("Folder is not readable"))
     assertFalse(scanUtils.contains("getVideosInFolderStrict"))
