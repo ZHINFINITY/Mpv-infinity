@@ -395,13 +395,14 @@ class FileSystemBrowserViewModel(
           }
         } else {
           var deletedAny = false
+          var deleteFailed = false
           dir.listFiles()?.forEach { file ->
             if (file.isFile) {
               val ext = file.extension.lowercase()
               val isVideo = ext in FileTypeUtils.VIDEO_EXTENSIONS || FileTypeUtils.isVcdDatFile(file)
               val isAudio = includeAudio && ext in FileTypeUtils.AUDIO_EXTENSIONS
               if (isVideo || isAudio) {
-                if (file.delete()) deletedAny = true
+                if (file.delete()) deletedAny = true else deleteFailed = true
               }
             }
           }
@@ -409,7 +410,10 @@ class FileSystemBrowserViewModel(
           dir.listFiles()?.forEach { file ->
             if (file.isDirectory) file.delete()
           }
-          if (deletedAny) {
+          if (deleteFailed) {
+            failureCount++
+            Log.w(TAG, "Failed to delete all media files from folder: ${folder.path}")
+          } else if (deletedAny) {
             successCount++
             Log.d(TAG, "Deleted media files from folder: ${folder.path}")
           } else {

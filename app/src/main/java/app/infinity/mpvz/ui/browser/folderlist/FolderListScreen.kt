@@ -417,6 +417,7 @@ object FolderListScreen : Screen {
             }
           } else {
             var deletedAny = false
+            var deleteFailed = false
             val dir = java.io.File(folder.path)
             if (dir.exists()) {
               dir.listFiles()?.forEach { file ->
@@ -427,12 +428,14 @@ object FolderListScreen : Screen {
                   val isVideo = !audioOnly && (ext in FileTypeUtils.VIDEO_EXTENSIONS || FileTypeUtils.isVcdDatFile(file))
                   val isAudio = includeAudio && ext in FileTypeUtils.AUDIO_EXTENSIONS
                   if (isVideo || isAudio) {
-                    if (file.delete()) deletedAny = true
+                    if (file.delete()) deletedAny = true else deleteFailed = true
                   }
                 }
               }
             }
-            if (deletedAny) {
+            if (deleteFailed) {
+              failed++
+            } else if (deletedAny) {
               deleted++
             } else {
               failed++
