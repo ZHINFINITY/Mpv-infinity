@@ -1006,6 +1006,9 @@ class FolderListViewModel(
                 mediaStoreScan.verifiedFresh && !refreshHiddenVerificationIncomplete && !hiddenScanIncomplete
               }
             notifyFolderSnapshotPublished(generation, onPublished, snapshotVerified)
+            // Release a deferred resume reload before metadata enrichment so post-scan edits show
+            // promptly; the finally block still covers early-return and failure paths.
+            launchDeferredSoftRefreshIfIdle()
 
             if (visibleFolders.isEmpty()) return@launch
 

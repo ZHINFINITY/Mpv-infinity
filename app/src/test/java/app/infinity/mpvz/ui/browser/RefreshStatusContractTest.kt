@@ -341,11 +341,25 @@ class RefreshStatusContractTest {
       ).containsMatchIn(viewModel),
     )
     assertTrue(startBody.contains("launchDeferredSoftRefreshIfIdle()"))
+    val errorCleanupIndex = startBody.lastIndexOf("refreshScanPending = false")
+    val errorWaitersIndex = startBody.indexOf("pending?.forEach { it.deferred.completeExceptionally(e) }")
+    val errorDeferredLaunchIndex = startBody.indexOf("launchDeferredSoftRefreshIfIdle()")
+    assertTrue(errorCleanupIndex >= 0)
+    assertTrue(errorWaitersIndex > errorCleanupIndex)
+    assertTrue(errorDeferredLaunchIndex > errorWaitersIndex)
     assertTrue(helperBody.contains("launchDeferredSoftRefreshIfIdle()"))
     assertEquals(
-      2,
+      3,
       Regex("""launchDeferredSoftRefreshIfIdle\(\)""").findAll(loadBody).count(),
     )
+    val videoLoadBody = loadBody.substringAfter("MediaFileRepository.getAllVideoFoldersFastResult(")
+    val postScanPublishIndex =
+      videoLoadBody.indexOf("notifyFolderSnapshotPublished(generation, onPublished, snapshotVerified)")
+    assertTrue(postScanPublishIndex >= 0)
+    val deferredReleaseIndex =
+      videoLoadBody.indexOf("launchDeferredSoftRefreshIfIdle()", postScanPublishIndex)
+    assertTrue(deferredReleaseIndex > postScanPublishIndex)
+    assertTrue(deferredReleaseIndex < videoLoadBody.indexOf("MetadataRetrieval.enrichFoldersIfNeeded("))
     assertTrue(loadBody.contains("retainOnUnverifiedRead: Boolean = false"))
     assertEquals(2, Regex("""shouldRetainExistingFolders\(""").findAll(loadBody).count())
     assertTrue(
