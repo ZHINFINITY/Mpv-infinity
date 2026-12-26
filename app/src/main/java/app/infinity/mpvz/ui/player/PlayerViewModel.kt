@@ -6708,7 +6708,7 @@ class PlayerViewModel(
     showUpdate: Boolean = true,
     persistGlobal: Boolean = true,
   ) {
-    if (showUpdate && playerPreferences.dynamicCrop.get()) setDynamicCrop(false, restoreAspect = false)
+    val stoppedCrop = showUpdate && disableDynamicCropForManualAspect()
     val attachedHost = hostOrNull
     if (attachedHost?.isNativeEngineActive() == true) {
       attachedHost.nativeSetVideoAspect(aspect)
@@ -6774,6 +6774,7 @@ class PlayerViewModel(
     }
     _videoAspect.value = aspect
     _currentAspectRatio.value = -1.0 // Reset custom ratio when using standard modes
+    if (stoppedCrop) refreshRetainedMpvPan()
 
     if (_isAmbientEnabled.value) {
       restartAmbientIfActive()
@@ -6791,7 +6792,7 @@ class PlayerViewModel(
     showUpdate: Boolean = true,
     persistGlobal: Boolean = true,
   ) {
-    if (showUpdate && playerPreferences.dynamicCrop.get()) setDynamicCrop(false, restoreAspect = false)
+    val stoppedCrop = showUpdate && disableDynamicCropForManualAspect()
     val host = hostOrNull
     if (host?.isNativeEngineActive() == true) {
       host.nativeSetCustomAspectRatio(ratio)
@@ -6809,6 +6810,7 @@ class PlayerViewModel(
     setMpvAspectOverrideIfChanged(ratio.takeUnless { _mpvDynamicCrop.value })
     if (persistGlobal) playerPreferences.lastCustomAspectRatio.set(ratio.toFloat())
     _currentAspectRatio.value = ratio
+    if (stoppedCrop) refreshRetainedMpvPan()
     if (_isAmbientEnabled.value) {
       restartAmbientIfActive()
     }
@@ -6847,6 +6849,19 @@ class PlayerViewModel(
     changeVideoAspect(aspect, showUpdate, persistGlobal = false)
   }
 
+  private fun disableDynamicCropForManualAspect(): Boolean {
+    val wasActive = _mpvDynamicCrop.value
+    if (playerPreferences.dynamicCrop.get()) setDynamicCrop(false, restoreAspect = false)
+    return wasActive && !_mpvDynamicCrop.value
+  }
+
+  // The retained offsets are screen pixels. Normalize only after the new aspect is in place.
+  private fun refreshRetainedMpvPan() {
+    if (_videoPanX.value != 0f || _videoPanY.value != 0f) {
+      applyMpvNormalizedPan(_videoPanX.value, _videoPanY.value, _videoZoom.value)
+    }
+  }
+
   private fun syncDynamicCrop() {
     val enabled = playerPreferences.dynamicCrop.get()
     if (isNativeEngineActive()) {
@@ -6877,6 +6892,7 @@ class PlayerViewModel(
     syncDynamicCrop()
     if (wasActive && !enabled && restoreAspect) {
       restoreVideoAspect(_videoAspect.value.name, _currentAspectRatio.value.toFloat())
+      refreshRetainedMpvPan()
     }
   }
 
