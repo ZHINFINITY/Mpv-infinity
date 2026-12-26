@@ -658,13 +658,15 @@ object PermissionUtils {
               file.absolutePath to File(destination, file.relativeTo(source).path).absolutePath
             }.toList()
 
-        RecentlyPlayedOps.recordPendingRenames(context, mediaPaths)
-        if (!source.renameTo(destination)) {
-          RecentlyPlayedOps.clearPendingRenames(context, mediaPaths)
-          return@withContext false
+        RecentlyPlayedOps.beginFolderRename(context, mediaPaths)
+        var moved = false
+        try {
+          moved = source.renameTo(destination)
+        } finally {
+          RecentlyPlayedOps.completeFolderRename(context, mediaPaths, moved = moved)
         }
+        if (!moved) return@withContext false
 
-        RecentlyPlayedOps.flushPendingRenames(context)
         mediaPaths.forEach { (oldPath, newPath) ->
           PlaybackStateOps.onVideoRenamed(oldPath, newPath)
         }

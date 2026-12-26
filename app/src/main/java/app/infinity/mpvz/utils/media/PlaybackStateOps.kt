@@ -33,11 +33,22 @@ object PlaybackStateOps {
   ) {
     if (oldPath.isBlank() || newPath.isBlank()) return
 
+    if (oldPath != newPath) {
+      try {
+        val oldKey = PlaybackIdentity.forLocalPath(oldPath)
+        val newKey = PlaybackIdentity.forLocalPath(newPath)
+        repository.updateMediaTitle(oldKey, newKey)
+        Log.d(TAG, "✓ Updated path-keyed playback state for: $newPath")
+      } catch (e: Exception) {
+        Log.w(TAG, "Failed to update path-keyed playback state: ${e.message}")
+      }
+    }
+
     try {
       val oldFileName = File(oldPath).name
       val newFileName = File(newPath).name
 
-      // Only update if the filename actually changed
+      // Only update legacy basename entries if the filename actually changed
       if (oldFileName != newFileName) {
         repository.updateMediaTitle(oldFileName, newFileName)
         Log.d(TAG, "✓ Updated playback state: $oldFileName -> $newFileName")
@@ -49,7 +60,9 @@ object PlaybackStateOps {
 
   /**
    * Called when a video file is deleted
-   * Removes its playback state entries across current path-based identities and legacy aliases
+   * Removes its playback state entries across path-based identities unique to this file path.
+   * Legacy bare-filename rows are intentionally left untouched because other files with the same
+   * display name can fall back to them.
    *
    * @param filePath The path of the deleted file
    */
@@ -57,17 +70,15 @@ object PlaybackStateOps {
     if (filePath.isBlank()) return
 
     try {
-      val fileName = File(filePath).name
       val keys =
         buildSet {
           addAll(PlaybackIdentity.localPathAliases(filePath))
           add(filePath)
-          if (fileName.isNotBlank()) add(fileName)
         }
       keys.forEach { key ->
         repository.deleteByTitle(key)
       }
-      Log.d(TAG, "✓ Deleted playback state for: $fileName (${keys.size} key(s))")
+      Log.d(TAG, "✓ Deleted playback state for: $filePath (${keys.size} key(s))")
     } catch (e: Exception) {
       Log.w(TAG, "Failed to delete playback state: ${e.message}")
     }
