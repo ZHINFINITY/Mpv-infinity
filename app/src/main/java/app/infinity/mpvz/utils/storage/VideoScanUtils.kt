@@ -528,7 +528,7 @@ object FileTypeUtils {
   fun isVcdDatFile(file: File): Boolean {
     if (!file.isFile || !file.extension.equals("dat", ignoreCase = true)) return false
     val limit = minOf(file.length(), 4096L).toInt()
-    if (limit < 4) return false
+    if (limit < 8) return false
     return runCatching {
       val head = ByteArray(limit)
       file.inputStream().use { input ->
@@ -539,15 +539,56 @@ object FileTypeUtils {
           read += count
         }
         for (i in 0..read - 4) {
-          if (head[i] == 0.toByte() && head[i + 1] == 0.toByte() && head[i + 2] == 1.toByte() &&
-            (head[i + 3] == 0xBA.toByte() || head[i + 3] == 0xB3.toByte())
-          ) {
-            return@use true
+          if (head[i] != 0.toByte() || head[i + 1] != 0.toByte() || head[i + 2] != 1.toByte()) {
+            continue
+          }
+          when (head[i + 3].toInt() and 0xFF) {
+            0xBA -> if (isValidPackHeader(head, i, read)) return@use true
+            0xB3 -> if (isValidSequenceHeader(head, i, read)) return@use true
           }
         }
         false
       }
     }.getOrDefault(false)
+  }
+
+  private fun isValidPackHeader(head: ByteArray, offset: Int, read: Int): Boolean {
+    if (offset + 12 > read) return false
+    val b4 = head[offset + 4].toInt() and 0xFF
+    // MPEG-1 (VCD) pack header: '0010', three SCR bits, then the marker bit.
+    if ((b4 and 0xF1) == 0x21) {
+      val b6 = head[offset + 6].toInt() and 0xFF
+      val b8 = head[offset + 8].toInt() and 0xFF
+      val b9 = head[offset + 9].toInt() and 0xFF
+      val b11 = head[offset + 11].toInt() and 0xFF
+      return (b6 and 0x01) == 0x01 &&
+        (b8 and 0x01) == 0x01 &&
+        (b9 and 0x80) == 0x80 &&
+        (b11 and 0x01) == 0x01
+    }
+    // MPEG-2 program stream pack header: '01', three SCR bits, then the marker bit.
+    if ((b4 and 0xC4) == 0x44) {
+      if (offset + 14 > read) return false
+      val b6 = head[offset + 6].toInt() and 0xFF
+      val b8 = head[offset + 8].toInt() and 0xFF
+      val b9 = head[offset + 9].toInt() and 0xFF
+      val b12 = head[offset + 12].toInt() and 0xFF
+      return (b6 and 0x04) == 0x04 &&
+        (b8 and 0x04) == 0x04 &&
+        (b9 and 0x01) == 0x01 &&
+        (b12 and 0x03) == 0x03
+    }
+    return false
+  }
+
+  private fun isValidSequenceHeader(head: ByteArray, offset: Int, read: Int): Boolean {
+    if (offset + 8 > read) return false
+    val b4 = head[offset + 4].toInt() and 0xFF
+    val b5 = head[offset + 5].toInt() and 0xFF
+    val b6 = head[offset + 6].toInt() and 0xFF
+    val width = (b4 shl 4) or (b5 ushr 4)
+    val height = ((b5 and 0x0F) shl 8) or b6
+    return width in 1..4096 && height in 1..4096
   }
 
   fun isAudioFile(file: File): Boolean = file.extension.lowercase(Locale.getDefault()) in AUDIO_EXTENSIONS

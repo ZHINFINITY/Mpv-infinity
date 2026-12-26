@@ -3204,30 +3204,44 @@ fun AudioPlayerControls(
               .pointerInput(showVisualizer, showInPlaceLyrics) {
                 if (!showVisualizer || showInPlaceLyrics) return@pointerInput
                 val threshold = 72.dp.toPx()
+                val touchSlop = viewConfiguration.touchSlop
                 awaitEachGesture {
                   val down = awaitFirstDown(
                     requireUnconsumed = false,
                     pass = PointerEventPass.Initial,
                   )
-                  var drag = 0f
-                  var released = false
+                  var dragX = 0f
+                  var dragY = 0f
+                  var axis = 0 // 0 = undecided, 1 = horizontal, -1 = vertical, 2 = cancelled
                   while (true) {
                     val event = awaitPointerEvent(PointerEventPass.Initial)
-                    val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                    if (!change.pressed) {
-                      released = true
-                      break
+                    if (event.changes.none { it.pressed }) break
+                    if (axis == 2) continue
+                    if (event.changes.size > 1) {
+                      // A second finger joined: pinch or multi-touch, not a track swipe.
+                      axis = 2
+                      continue
                     }
-                    drag += change.positionChange().x
+                    val change = event.changes.firstOrNull { it.id == down.id } ?: continue
+                    val delta = change.positionChange()
+                    if (axis == 0) {
+                      dragX += delta.x
+                      dragY += delta.y
+                      if (abs(dragX) > touchSlop || abs(dragY) > touchSlop) {
+                        axis = if (abs(dragX) > abs(dragY)) 1 else -1
+                      }
+                    } else if (axis == 1) {
+                      dragX += delta.x
+                    }
                   }
-                  if (!released) return@awaitEachGesture
-                  if (drag > threshold) {
+                  if (axis != 1) return@awaitEachGesture
+                  if (dragX > threshold) {
                     if (viewModel.hasPlaylistSupport()) {
                       viewModel.playPrevious()
                     } else {
                       runCatching { PlaybackSession.command("playlist-prev") }
                     }
-                  } else if (drag < -threshold) {
+                  } else if (dragX < -threshold) {
                     if (viewModel.hasPlaylistSupport()) {
                       viewModel.playNext()
                     } else {

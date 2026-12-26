@@ -30,6 +30,7 @@ internal class PeerlessAssMatroskaExtractor(
 ) : MatroskaExtractor(subtitleParserFactory) {
   private var attachmentName: String? = null
   private var attachmentMime: String? = null
+  private var pendingFontData: ByteArray? = null
   private val subtitleSample = subtitleSampleField.get(this) as ParsableByteArray
 
   override fun getElementType(id: Int): Int = when (id) {
@@ -75,8 +76,14 @@ internal class PeerlessAssMatroskaExtractor(
 
   override fun stringElement(id: Int, value: String) {
     when (id) {
-      ID_FILE_NAME -> attachmentName = value
-      ID_FILE_MIME_TYPE -> attachmentMime = value
+      ID_FILE_NAME -> {
+        attachmentName = value
+        deliverPendingFontIfResolved()
+      }
+      ID_FILE_MIME_TYPE -> {
+        attachmentMime = value
+        deliverPendingFontIfResolved()
+      }
       else -> super.stringElement(id, value)
     }
   }
@@ -86,24 +93,74 @@ internal class PeerlessAssMatroskaExtractor(
       super.binaryElement(id, contentSize, input)
       return
     }
-    val name = attachmentName.orEmpty()
-    val mime = attachmentMime.orEmpty().lowercase(Locale.ROOT)
-    val isFont = mime in FONT_MIME_TYPES ||
-      ((mime == "application/octet-stream" || mime.isEmpty()) &&
-        FONT_EXTENSIONS.any { name.lowercase(Locale.ROOT).endsWith(it) })
-    if (isFont) {
-      val bytes = ByteArray(contentSize)
-      input.readFully(bytes, 0, contentSize)
-      assHandler.addFont(name.ifEmpty { "attached-font" }, bytes)
-    } else {
-      input.skipFully(contentSize)
+    if (contentSize <= 0) return
+    when (classifyAttachment()) {
+      AttachmentKind.FONT -> {
+        if (contentSize <= MAX_FONT_ATTACHMENT_BYTES) {
+          val bytes = ByteArray(contentSize)
+          input.readFully(bytes, 0, contentSize)
+          deliverFont(bytes)
+        } else {
+          input.skipFully(contentSize)
+        }
+      }
+      AttachmentKind.NON_FONT -> input.skipFully(contentSize)
+      AttachmentKind.UNKNOWN -> {
+        // Matroska allows FileData before FileName and FileMediaType. Buffer only while the
+        // classification is unresolved, up to the font size limit, and decide when metadata
+        // arrives. Confirmed non-font attachments are skipped above without buffering.
+        if (contentSize <= MAX_FONT_ATTACHMENT_BYTES) {
+          val bytes = ByteArray(contentSize)
+          input.readFully(bytes, 0, contentSize)
+          pendingFontData = bytes
+          deliverPendingFontIfResolved()
+        } else {
+          input.skipFully(contentSize)
+        }
+      }
     }
+  }
+
+  private fun classifyAttachment(): AttachmentKind {
+    val mime = attachmentMime.orEmpty().lowercase(Locale.ROOT)
+    val name = attachmentName.orEmpty()
+    if (mime in FONT_MIME_TYPES) return AttachmentKind.FONT
+    if (mime.isNotEmpty() && mime != "application/octet-stream") {
+      return AttachmentKind.NON_FONT
+    }
+    if (FONT_EXTENSIONS.any { name.lowercase(Locale.ROOT).endsWith(it) }) {
+      return AttachmentKind.FONT
+    }
+    if (mime == "application/octet-stream" && name.isNotEmpty()) {
+      return AttachmentKind.NON_FONT
+    }
+    return AttachmentKind.UNKNOWN
+  }
+
+  private fun deliverPendingFontIfResolved() {
+    val bytes = pendingFontData ?: return
+    when (classifyAttachment()) {
+      AttachmentKind.FONT -> {
+        pendingFontData = null
+        deliverFont(bytes)
+      }
+      AttachmentKind.NON_FONT -> pendingFontData = null
+      AttachmentKind.UNKNOWN -> Unit
+    }
+  }
+
+  private fun deliverFont(bytes: ByteArray) {
+    val name = attachmentName?.takeIf { it.isNotEmpty() } ?: "attached-font"
+    assHandler.addFont(name, bytes)
   }
 
   private fun clearAttachment() {
     attachmentName = null
     attachmentMime = null
+    pendingFontData = null
   }
+
+  private enum class AttachmentKind { FONT, NON_FONT, UNKNOWN }
 
   internal fun subtitleSampleData(): ParsableByteArray = subtitleSample
 
@@ -115,6 +172,7 @@ internal class PeerlessAssMatroskaExtractor(
     private const val ID_FILE_NAME = 0x466E
     private const val ID_FILE_MIME_TYPE = 0x4660
     private const val ID_FILE_DATA = 0x465C
+    private const val MAX_FONT_ATTACHMENT_BYTES = 16 * 1024 * 1024
     private val FONT_MIME_TYPES = setOf(
       "font/collection",
       "font/ttf",
