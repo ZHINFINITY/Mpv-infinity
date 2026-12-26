@@ -1152,10 +1152,14 @@ class RefreshStatusContractTest {
     assertTrue(
       Regex(
         """val rootExists = root\.exists\(\)\s*""" +
-          """val rootAccessible = rootExists && root\.canRead\(\) && root\.canExecute\(\)\s*""" +
+          """val rootIsDirectory = rootExists && root\.isDirectory\s*""" +
+          """val rootAccessible = rootIsDirectory && root\.canRead\(\) && root\.canExecute\(\)\s*""" +
           """val confirmedMissing =\s*""" +
           """!rootExists && isConfirmedMissingStorageDirectory\(root, storageVolumeRoots\)\s*""" +
-          """if \(\(!rootExists \|\| !rootAccessible\) && !confirmedMissing\) \{\s*""" +
+          """if \(rootExists && !rootIsDirectory\) \{\s*""" +
+          """dao\.deleteRoot\(scanKey, rootPath\)\s*""" +
+          """removeCachedRoot\(cached, rootPath\)\s*""" +
+          """} else if \(\(!rootExists \|\| !rootAccessible\) && !confirmedMissing\) \{\s*""" +
           """onVerificationIncomplete\(\)\s*""" +
           """if \(forceVerification && rootExists\) \{\s*""" +
           """roots\[scanEntryKey\(rootPath\)\] = root\s*""" +
@@ -1163,6 +1167,13 @@ class RefreshStatusContractTest {
           """} else if \(rootAccessible && isHiddenMediaRoot\(root, options\)\) \{""",
       ).containsMatchIn(scanBody),
     )
+    val nonDirectoryRootBranch =
+      scanBody
+        .substringAfter("if (rootExists && !rootIsDirectory) {")
+        .substringBefore("} else if ((!rootExists || !rootAccessible) && !confirmedMissing) {")
+    assertTrue(nonDirectoryRootBranch.contains("dao.deleteRoot(scanKey, rootPath)"))
+    assertTrue(nonDirectoryRootBranch.contains("removeCachedRoot(cached, rootPath)"))
+    assertFalse(nonDirectoryRootBranch.contains("onVerificationIncomplete"))
     val unavailableRootBranch =
       scanBody
         .substringAfter("if ((!rootExists || !rootAccessible) && !confirmedMissing) {")
