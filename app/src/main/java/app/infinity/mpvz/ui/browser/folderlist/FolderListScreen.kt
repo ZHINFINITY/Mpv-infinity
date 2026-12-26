@@ -416,6 +416,8 @@ object FolderListScreen : Screen {
                 deletedAnyFile = true
               } else {
                 failed++
+                // A failed recursive delete can remove files before it fails.
+                deletedAnyFile = true
               }
             }
           } else {

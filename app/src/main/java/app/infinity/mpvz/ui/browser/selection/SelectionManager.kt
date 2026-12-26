@@ -319,11 +319,13 @@ fun <T, ID> rememberSelectionManager(
   onDeleteItems: suspend (List<T>, Boolean) -> Pair<Int, Int>,
   onRenameItem: (suspend (T, String) -> Result<Unit>)? = null,
   onOperationComplete: () -> Unit = {},
+  validIds: List<ID>? = null,
 ): SelectionManager<T, ID> {
   val context = LocalContext.current
   val scope = rememberCoroutineScope()
   val latestItems by rememberUpdatedState(items)
   val latestGetId by rememberUpdatedState(getId)
+  val latestValidIds by rememberUpdatedState(validIds)
   val latestOnDeleteItems by rememberUpdatedState(onDeleteItems)
   val latestOnRenameItem by rememberUpdatedState(onRenameItem)
   val latestOnOperationComplete by rememberUpdatedState(onOperationComplete)
@@ -350,9 +352,11 @@ fun <T, ID> rememberSelectionManager(
       )
     }
   // Drop IDs of deleted items after the list refreshes, while keeping failed items selected.
-  LaunchedEffect(items) {
-    if (items.isNotEmpty()) {
-      manager.retainIds(items.map(latestGetId).toSet())
+  // Use validIds when items is only a filtered view (for example, music search results).
+  LaunchedEffect(items, validIds) {
+    val valid = validIds ?: if (items.isNotEmpty()) items.map(latestGetId) else return@LaunchedEffect
+    if (valid.isNotEmpty()) {
+      manager.retainIds(valid.toSet())
     }
   }
   return manager
