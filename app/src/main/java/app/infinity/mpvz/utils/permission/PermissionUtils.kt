@@ -652,15 +652,22 @@ object PermissionUtils {
             .filter { file ->
               file.isFile &&
                 (file.extension.lowercase() in FileTypeUtils.VIDEO_EXTENSIONS ||
-                  file.extension.lowercase() in FileTypeUtils.AUDIO_EXTENSIONS)
+                  file.extension.lowercase() in FileTypeUtils.AUDIO_EXTENSIONS ||
+                  FileTypeUtils.isVcdDatFile(file))
             }.map { file ->
               file.absolutePath to File(destination, file.relativeTo(source).path).absolutePath
             }.toList()
 
-        if (!source.renameTo(destination)) return@withContext false
+        RecentlyPlayedOps.beginFolderRename(context, mediaPaths)
+        var moved = false
+        try {
+          moved = source.renameTo(destination)
+        } finally {
+          RecentlyPlayedOps.completeFolderRename(context, mediaPaths, moved = moved)
+        }
+        if (!moved) return@withContext false
 
         mediaPaths.forEach { (oldPath, newPath) ->
-          RecentlyPlayedOps.onVideoRenamed(context, oldPath, newPath)
           PlaybackStateOps.onVideoRenamed(oldPath, newPath)
         }
         scanChangedPaths(context, mediaPaths.flatMap { (oldPath, newPath) -> listOf(oldPath, newPath) })

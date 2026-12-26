@@ -28,9 +28,11 @@ import app.infinity.mpvz.ui.browser.videolist.explicitVideoWatchedOverride
 import app.infinity.mpvz.ui.browser.videolist.setExplicitVideoWatchedOverride
 import app.infinity.mpvz.ui.browser.videolist.videoPlaybackIdentifiers
 import app.infinity.mpvz.ui.player.PlaybackIdentity
+import app.infinity.mpvz.utils.history.RecentlyPlayedOps
 import app.infinity.mpvz.utils.media.MediaLibraryEvents
 import app.infinity.mpvz.utils.media.MetadataRetrieval
 import app.infinity.mpvz.utils.media.PlaybackStateEvents
+import app.infinity.mpvz.utils.media.PlaybackStateOps
 import app.infinity.mpvz.utils.permission.PermissionUtils.StorageOps
 import app.infinity.mpvz.utils.sort.SortUtils
 import app.infinity.mpvz.utils.storage.FileTypeUtils
@@ -371,6 +373,8 @@ class FileSystemBrowserViewModel(
   fun deleteFolders(folders: List<FileSystemItem.Folder>): Pair<Int, Int> {
     var successCount = 0
     var failureCount = 0
+    var deletedAnyFile = false
+    val deletedPaths = mutableListOf<String>()
     val deleteAll = browserPreferences.deleteFolderAllContents.get()
     val includeAudio = browserPreferences.includeAudioBrowser.get()
 
@@ -386,22 +390,42 @@ class FileSystemBrowserViewModel(
         }
 
         if (deleteAll) {
+          val mediaPaths =
+            dir.walkTopDown()
+              .filter { file ->
+                file.isFile &&
+                  (file.extension.lowercase() in FileTypeUtils.VIDEO_EXTENSIONS ||
+                    file.extension.lowercase() in FileTypeUtils.AUDIO_EXTENSIONS ||
+                    FileTypeUtils.isVcdDatFile(file))
+              }.map { it.absolutePath }
+              .toList()
           if (dir.deleteRecursively()) {
             successCount++
+            deletedAnyFile = true
             Log.d(TAG, "Successfully deleted folder (all contents): ${folder.path}")
           } else {
             failureCount++
             Log.w(TAG, "Failed to delete folder: ${folder.path}")
           }
+          deletedPaths += mediaPaths.filter { path -> !File(path).exists() }
         } else {
           var deletedAny = false
+          var deleteFailed = false
           dir.listFiles()?.forEach { file ->
             if (file.isFile) {
               val ext = file.extension.lowercase()
-              val isVideo = ext in FileTypeUtils.VIDEO_EXTENSIONS
+              val isVideo =
+                ext in FileTypeUtils.VIDEO_EXTENSIONS ||
+                  FileTypeUtils.isVcdDatFile(file) { deleteFailed = true }
               val isAudio = includeAudio && ext in FileTypeUtils.AUDIO_EXTENSIONS
               if (isVideo || isAudio) {
-                if (file.delete()) deletedAny = true
+                if (file.delete()) {
+                  deletedAny = true
+                  deletedAnyFile = true
+                  deletedPaths += file.absolutePath
+                } else {
+                  deleteFailed = true
+                }
               }
             }
           }
@@ -409,7 +433,10 @@ class FileSystemBrowserViewModel(
           dir.listFiles()?.forEach { file ->
             if (file.isDirectory) file.delete()
           }
-          if (deletedAny) {
+          if (deleteFailed) {
+            failureCount++
+            Log.w(TAG, "Failed to delete all media files from folder: ${folder.path}")
+          } else if (deletedAny) {
             successCount++
             Log.d(TAG, "Deleted media files from folder: ${folder.path}")
           } else {
@@ -423,7 +450,16 @@ class FileSystemBrowserViewModel(
       }
     }
 
-    if (successCount > 0) {
+    if (deletedPaths.isNotEmpty()) {
+      viewModelScope.launch(Dispatchers.IO) {
+        deletedPaths.forEach { path ->
+          RecentlyPlayedOps.onVideoDeleted(path)
+          PlaybackStateOps.onVideoDeleted(path)
+        }
+      }
+    }
+
+    if (successCount > 0 || deletedAnyFile) {
       _itemsWereDeletedOrMoved.value = true
       MediaLibraryEvents.notifyChanged()
     }

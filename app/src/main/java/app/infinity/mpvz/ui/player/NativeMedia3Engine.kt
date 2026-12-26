@@ -61,7 +61,6 @@ import app.infinity.mpvz.preferences.MpvFlowComputeApi
 import app.infinity.mpvz.preferences.BUNDLED_DEFAULT_SUBTITLE_FONT_FAMILY
 import androidx.media3.subtitle.libass.LibassSubtitleRenderer
 import io.github.peerless2012.ass.media.AssHandler
-import io.github.peerless2012.ass.media.extractor.AssMatroskaExtractor
 import io.github.peerless2012.ass.media.kt.withAssSupport
 import io.github.peerless2012.ass.media.parser.AssSubtitleParserFactory
 import io.github.peerless2012.ass.media.type.AssRenderType
@@ -361,7 +360,7 @@ class NativeMedia3Engine internal constructor(
     // accept the bitmap passthrough policy. Keep the same ASS/font-aware Matroska extractor.
     defaultExtractorsFactory.createExtractors().map { extractor ->
       if (extractor is androidx.media3.extractor.mkv.MatroskaExtractor) {
-        AssMatroskaExtractor(assSubtitleParserFactory, assHandler)
+        PeerlessAssMatroskaExtractor(assSubtitleParserFactory, assHandler)
       } else {
         extractor
       }

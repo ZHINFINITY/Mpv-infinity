@@ -93,12 +93,19 @@ object VideoScanUtils : KoinComponent {
 
       // Manual refreshes force a filesystem verification pass so new/deleted files are reflected
       // even before MediaStore catches up.
-      if (
-        folder.exists() &&
-        folder.canRead() &&
-        shouldRunFilesystemVideoCheck(forceFileSystemCheck, videosMap.size)
-      ) {
-        scanVideosFromFileSystem(context, folder, videosMap, options, noMediaPathFilter)
+      if (folder.exists() && folder.canRead()) {
+        val fullFilesystemScan =
+          shouldRunFilesystemVideoCheck(forceFileSystemCheck, videosMap.size)
+        // MediaStore often leaves VCD .dat files unindexed. Even when MediaStore returned other
+        // videos, do a cheap direct-folder pass for .dat files only.
+        scanVideosFromFileSystem(
+          context,
+          folder,
+          videosMap,
+          options,
+          noMediaPathFilter,
+          vcdDatOnly = !fullFilesystemScan,
+        )
       }
 
       videosMap.values.sortedBy { it.displayName.lowercase(Locale.getDefault()) }
@@ -310,6 +317,7 @@ object VideoScanUtils : KoinComponent {
     videosMap: MutableMap<String, Video>,
     options: MediaScanOptions,
     noMediaPathFilter: NoMediaPathFilter,
+    vcdDatOnly: Boolean = false,
   ) {
     try {
       val files = folder.listFiles() ?: return
@@ -317,6 +325,7 @@ object VideoScanUtils : KoinComponent {
 
       for (file in files) {
         if (!file.isFile) continue
+        if (vcdDatOnly && !FileTypeUtils.isVcdDatFile(file)) continue
         if (FileFilterUtils.shouldSkipFile(file, options, noMediaPathFilter)) continue
 
         if (!FileTypeUtils.isSupportedMediaFile(file, options)) continue
@@ -505,11 +514,80 @@ object FileTypeUtils {
     )
 
   /**
-   * Checks if a file is a video based on extension
+   * Checks if a file is a video based on extension or VCD DAT content.
    */
   fun isVideoFile(file: File): Boolean {
     val extension = file.extension.lowercase(Locale.getDefault())
-    return VIDEO_EXTENSIONS.contains(extension)
+    return VIDEO_EXTENSIONS.contains(extension) || isVcdDatFile(file)
+  }
+
+  /**
+   * Video CD .dat files hold an MPEG program stream (e.g. AVSEQ01.DAT). The extension alone is
+   * too generic, so require an MPEG pack/video start code near the beginning of the file.
+   */
+  fun isVcdDatFile(file: File, onReadError: () -> Unit = {}): Boolean {
+    if (!file.isFile || !file.extension.equals("dat", ignoreCase = true)) return false
+    val limit = minOf(file.length(), 4096L).toInt()
+    if (limit < 8) return false
+    return runCatching {
+      val head = ByteArray(limit)
+      file.inputStream().use { input ->
+        var read = 0
+        while (read < limit) {
+          val count = input.read(head, read, limit - read)
+          if (count <= 0) break
+          read += count
+        }
+        for (i in 0..read - 4) {
+          if (head[i] != 0.toByte() || head[i + 1] != 0.toByte() || head[i + 2] != 1.toByte()) {
+            continue
+          }
+          when (head[i + 3].toInt() and 0xFF) {
+            0xBA -> if (isValidPackHeader(head, i, read)) return@use true
+            0xB3 -> if (isValidSequenceHeader(head, i, read)) return@use true
+          }
+        }
+        false
+      }
+    }.onFailure { onReadError() }.getOrDefault(false)
+  }
+
+  private fun isValidPackHeader(head: ByteArray, offset: Int, read: Int): Boolean {
+    if (offset + 12 > read) return false
+    val b4 = head[offset + 4].toInt() and 0xFF
+    // MPEG-1 (VCD) pack header: '0010', three SCR bits, then the marker bit.
+    if ((b4 and 0xF1) == 0x21) {
+      val b6 = head[offset + 6].toInt() and 0xFF
+      val b8 = head[offset + 8].toInt() and 0xFF
+      val b11 = head[offset + 11].toInt() and 0xFF
+      // Only the trailing bit is a marker; the other bits of b11 are part of the mux rate.
+      return (b6 and 0x01) == 0x01 &&
+        (b8 and 0x01) == 0x01 &&
+        (b11 and 0x01) == 0x01
+    }
+    // MPEG-2 program stream pack header: '01', three SCR bits, then the marker bit.
+    if ((b4 and 0xC4) == 0x44) {
+      if (offset + 14 > read) return false
+      val b6 = head[offset + 6].toInt() and 0xFF
+      val b8 = head[offset + 8].toInt() and 0xFF
+      val b9 = head[offset + 9].toInt() and 0xFF
+      val b12 = head[offset + 12].toInt() and 0xFF
+      return (b6 and 0x04) == 0x04 &&
+        (b8 and 0x04) == 0x04 &&
+        (b9 and 0x01) == 0x01 &&
+        (b12 and 0x03) == 0x03
+    }
+    return false
+  }
+
+  private fun isValidSequenceHeader(head: ByteArray, offset: Int, read: Int): Boolean {
+    if (offset + 8 > read) return false
+    val b4 = head[offset + 4].toInt() and 0xFF
+    val b5 = head[offset + 5].toInt() and 0xFF
+    val b6 = head[offset + 6].toInt() and 0xFF
+    val width = (b4 shl 4) or (b5 ushr 4)
+    val height = ((b5 and 0x0F) shl 8) or b6
+    return width in 1..4096 && height in 1..4096
   }
 
   fun isAudioFile(file: File): Boolean = file.extension.lowercase(Locale.getDefault()) in AUDIO_EXTENSIONS
@@ -596,7 +674,7 @@ object FileTypeUtils {
       "m4v" -> "video/x-m4v"
       "3gp" -> "video/3gpp"
       "3g2" -> "video/3gpp2"
-      "mpg", "mpeg" -> "video/mpeg"
+      "mpg", "mpeg", "dat" -> "video/mpeg"
       "mp1", "mp2", "mp3", "mpa" -> "audio/mpeg"
       "m4a", "m4b", "aac", "m4p" -> "audio/mp4"
       "aa", "aax", "aaxc" -> "audio/audible"

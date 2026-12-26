@@ -220,6 +220,9 @@ fun MusicLibraryContent(
   val songs by musicViewModel.filteredSongs.collectAsState()
   val albums by musicViewModel.filteredAlbums.collectAsState()
   val artists by musicViewModel.filteredArtists.collectAsState()
+  val allSongs by musicViewModel.songs.collectAsState()
+  val allAlbums by musicViewModel.albums.collectAsState()
+  val allArtists by musicViewModel.artists.collectAsState()
   val playlists by musicViewModel.playlists.collectAsState()
 
   val selectedAlbum by musicViewModel.selectedAlbum.collectAsState()
@@ -255,6 +258,7 @@ fun MusicLibraryContent(
   val songSelectionManager = rememberSelectionManager(
     items = songs,
     getId = { it.id },
+    validIds = allSongs.map { it.id },
     onDeleteItems = { selectedSongs, _ ->
       musicViewModel.deleteSongs(context, selectedSongs)
     },
@@ -264,12 +268,14 @@ fun MusicLibraryContent(
   val albumSelectionManager = rememberSelectionManager(
     items = albums,
     getId = { it.id },
+    validIds = allAlbums.map { it.id },
     onDeleteItems = { _, _ -> Pair(0, 0) }
   )
 
   val artistSelectionManager = rememberSelectionManager(
     items = artists,
     getId = { it.id },
+    validIds = allArtists.map { it.id },
     onDeleteItems = { _, _ -> Pair(0, 0) }
   )
 

@@ -112,8 +112,13 @@ class RecentlyPlayedRepositoryImpl(
     oldPath: String,
     newPath: String,
     newFileName: String,
-  ) {
-    recentlyPlayedDao.updateFilePath(oldPath, newPath, newFileName)
+  ) = addMutex.withLock {
+    if (oldPath == newPath) return@withLock
+    if (recentlyPlayedDao.getByFilePath(newPath) != null) {
+      recentlyPlayedDao.deleteByFilePath(oldPath)
+    } else {
+      recentlyPlayedDao.updateFilePath(oldPath, newPath, newFileName)
+    }
   }
 
   override suspend fun updateVideoTitle(

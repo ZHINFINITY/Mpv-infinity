@@ -14,14 +14,20 @@ import android.provider.MediaStore
 import app.infinity.mpvz.database.entities.RecentlyPlayedEntity
 import app.infinity.mpvz.domain.recentlyplayed.repository.RecentlyPlayedRepository
 import app.infinity.mpvz.preferences.AdvancedPreferences
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.mapLatest
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
 import org.koin.java.KoinJavaComponent.inject
 
 internal fun shouldTrackWatchStatistics(
@@ -35,6 +41,7 @@ internal fun <T> visibleRecentlyPlayedItems(
 ): List<T> = if (enabled) items else emptyList()
 
 object RecentlyPlayedOps {
+  private val appContext: Context by inject(Context::class.java)
   private val repository: RecentlyPlayedRepository by inject(RecentlyPlayedRepository::class.java)
   private val preferences: AdvancedPreferences by inject(AdvancedPreferences::class.java)
 
@@ -59,23 +66,39 @@ object RecentlyPlayedOps {
     if (uri.scheme in listOf("smb", "ftp", "ftps", "webdav", "webdavs")) return
     if (uri.host?.lowercase() in listOf("127.0.0.1", "localhost", "0.0.0.0")) return
 
-    repository.addRecentlyPlayed(
-      filePath,
-      fileName,
-      videoTitle,
-      duration,
-      fileSize,
-      width,
-      height,
-      launchSource,
-      playlistId,
-    )
-    try {
-      recordWatchStatistics(context, filePath, aliases = aliases)
-    } catch (cancelled: kotlinx.coroutines.CancellationException) {
-      throw cancelled
-    } catch (failure: Exception) {
-      android.util.Log.w("RecentlyPlayedOps", "Watch statistics update failed", failure)
+    pendingRenamesMutex.withLock {
+      flushPendingRenamesUnlocked(context)
+      // Explicit policy: keep recording the fresh playback at filePath rather than dropping it.
+      // If a prior rename from filePath is still stuck after flushing (and not actively moving),
+      // drop that stale transfer so a later replay cannot move this new playback record onto the
+      // old rename target.
+      withContext(Dispatchers.IO) {
+        if (dropPendingRenamesForSource(context, filePath)) {
+          android.util.Log.w(
+            "RecentlyPlayedOps",
+            "Dropped unresolved pending rename for reused path before recording new playback: $filePath",
+          )
+        }
+      }
+
+      repository.addRecentlyPlayed(
+        filePath,
+        fileName,
+        videoTitle,
+        duration,
+        fileSize,
+        width,
+        height,
+        launchSource,
+        playlistId,
+      )
+      try {
+        recordWatchStatisticsUnlocked(context, filePath, aliases = aliases)
+      } catch (cancelled: CancellationException) {
+        throw cancelled
+      } catch (failure: Exception) {
+        android.util.Log.w("RecentlyPlayedOps", "Watch statistics update failed", failure)
+      }
     }
   }
 
@@ -103,6 +126,13 @@ object RecentlyPlayedOps {
     }
 
   suspend fun backfillWatchStatistics(context: Context) {
+    pendingRenamesMutex.withLock {
+      flushPendingRenamesUnlocked(context)
+      backfillWatchStatisticsUnlocked(context)
+    }
+  }
+
+  private suspend fun backfillWatchStatisticsUnlocked(context: Context) {
     if (!shouldTrackWatchStatistics(preferences.enableRecentlyPlayed.get(), preferences.enableWatchStatistics.get())) return
     withContext(Dispatchers.IO) {
       val history = repository.getRecentlyPlayed(limit = WatchStatisticsState.MAX_ITEMS)
@@ -110,9 +140,9 @@ object RecentlyPlayedOps {
     }
   }
 
-  private suspend fun recordWatchStatistics(context: Context, itemKey: String, aliases: List<String>) {
+  private suspend fun recordWatchStatisticsUnlocked(context: Context, itemKey: String, aliases: List<String>) {
     if (!shouldTrackWatchStatistics(preferences.enableRecentlyPlayed.get(), preferences.enableWatchStatistics.get())) return
-    if (!WatchStatisticsStore.isInitialized(context)) backfillWatchStatistics(context)
+    if (!WatchStatisticsStore.isInitialized(context)) backfillWatchStatisticsUnlocked(context)
     if (!WatchStatisticsStore.isInitialized(context)) return
     withContext(Dispatchers.IO) {
       WatchStatisticsStore.record(context, itemKey, aliases)
@@ -144,40 +174,48 @@ object RecentlyPlayedOps {
   }
 
   suspend fun getLastPlayed(): String? {
-    return withContext(Dispatchers.IO) {
-      if (!isRecentlyPlayedEnabled()) return@withContext null
-      val recent = kotlin.runCatching { repository.getRecentlyPlayed(limit = 50) }.getOrDefault(emptyList())
-      for (entity in recent) {
-        val path = entity.filePath
-        if (isNonFileUri(path)) {
-          return@withContext path
+    return pendingRenamesMutex.withLock {
+      withContext(Dispatchers.IO) {
+        if (!isRecentlyPlayedEnabled()) return@withContext null
+        flushPendingRenamesUnlocked(appContext)
+        val pendingSources = pendingSourcePaths(appContext)
+        val recent = kotlin.runCatching { repository.getRecentlyPlayed(limit = 50) }.getOrDefault(emptyList())
+        for (entity in recent) {
+          val path = entity.filePath
+          if (isNonFileUri(path)) {
+            return@withContext path
+          }
+          if (fileExists(path)) {
+            return@withContext path
+          } else if (path !in pendingSources) {
+            kotlin.runCatching { repository.deleteByFilePath(path) }
+          }
         }
-        if (fileExists(path)) {
-          return@withContext path
-        } else {
-          kotlin.runCatching { repository.deleteByFilePath(path) }
-        }
+        null
       }
-      null
     }
   }
 
   suspend fun getLastPlayedEntity(): app.infinity.mpvz.database.entities.RecentlyPlayedEntity? {
-    return withContext(Dispatchers.IO) {
-      if (!isRecentlyPlayedEnabled()) return@withContext null
-      val recent = kotlin.runCatching { repository.getRecentlyPlayed(limit = 50) }.getOrDefault(emptyList())
-      for (entity in recent) {
-        val path = entity.filePath
-        if (isNonFileUri(path)) {
-          return@withContext entity
+    return pendingRenamesMutex.withLock {
+      withContext(Dispatchers.IO) {
+        if (!isRecentlyPlayedEnabled()) return@withContext null
+        flushPendingRenamesUnlocked(appContext)
+        val pendingSources = pendingSourcePaths(appContext)
+        val recent = kotlin.runCatching { repository.getRecentlyPlayed(limit = 50) }.getOrDefault(emptyList())
+        for (entity in recent) {
+          val path = entity.filePath
+          if (isNonFileUri(path)) {
+            return@withContext entity
+          }
+          if (fileExists(path)) {
+            return@withContext entity
+          } else if (path !in pendingSources) {
+            kotlin.runCatching { repository.deleteByFilePath(path) }
+          }
         }
-        if (fileExists(path)) {
-          return@withContext entity
-        } else {
-          kotlin.runCatching { repository.deleteByFilePath(path) }
-        }
+        null
       }
-      null
     }
   }
 
@@ -244,22 +282,216 @@ object RecentlyPlayedOps {
     }
   }
 
+  private const val PENDING_RENAMES_PREFS = "recently_played_pending_renames"
+  private const val PENDING_RENAMES_KEY = "entries"
+  private val pendingRenamesLock = Any()
+  private val pendingRenamesMutex = Mutex()
+  private val activeFolderMoves = mutableMapOf<Pair<String, String>, Int>()
+
   suspend fun onVideoRenamed(
     context: Context,
     oldPath: String,
     newPath: String,
   ) {
-    if (oldPath.isBlank() || newPath.isBlank()) return
+    if (oldPath.isBlank() || newPath.isBlank() || oldPath == newPath) return
 
-    val newFileName = java.io.File(newPath).name
-    kotlin
-      .runCatching {
-        repository.updateFilePath(oldPath, newPath, newFileName)
-        withContext(Dispatchers.IO) { WatchStatisticsStore.rename(context, oldPath, newPath) }
-        android.util.Log.d("RecentlyPlayedOps", "Updated history: $oldPath -> $newPath")
-      }.onFailure { e ->
-        android.util.Log.w("RecentlyPlayedOps", "Failed to update history path: ${e.message}")
+    pendingRenamesMutex.withLock {
+      withContext(Dispatchers.IO) {
+        enqueuePendingRename(context, oldPath, newPath)
       }
+      flushPendingRenamesUnlocked(context)
+    }
+  }
+
+  internal suspend fun beginFolderRename(
+    context: Context,
+    entries: List<Pair<String, String>>,
+  ) {
+    val valid = entries.filter { (oldPath, newPath) ->
+      oldPath.isNotBlank() && newPath.isNotBlank() && oldPath != newPath
+    }
+    if (valid.isEmpty()) return
+    pendingRenamesMutex.withLock {
+      withContext(Dispatchers.IO) {
+        synchronized(pendingRenamesLock) {
+          val current = readPendingRenames(context)
+          writePendingRenames(context, current + valid)
+          valid.forEach { entry ->
+            activeFolderMoves[entry] = (activeFolderMoves[entry] ?: 0) + 1
+          }
+        }
+      }
+    }
+  }
+
+  internal suspend fun completeFolderRename(
+    context: Context,
+    entries: List<Pair<String, String>>,
+    moved: Boolean,
+  ) {
+    val valid = entries.filter { (oldPath, newPath) ->
+      oldPath.isNotBlank() && newPath.isNotBlank() && oldPath != newPath
+    }
+    if (valid.isEmpty()) return
+    withContext(NonCancellable) {
+      pendingRenamesMutex.withLock {
+        withContext(Dispatchers.IO) {
+          synchronized(pendingRenamesLock) {
+            valid.forEach { entry ->
+              val remaining = (activeFolderMoves[entry] ?: 0) - 1
+              if (remaining <= 0) {
+                activeFolderMoves.remove(entry)
+              } else {
+                activeFolderMoves[entry] = remaining
+              }
+            }
+          }
+          if (!moved) {
+            removeCompletedPendingRenames(context, valid)
+          }
+        }
+        if (moved) {
+          flushPendingRenamesUnlocked(context)
+        }
+      }
+    }
+  }
+
+  internal suspend fun flushPendingRenames(context: Context) {
+    pendingRenamesMutex.withLock {
+      flushPendingRenamesUnlocked(context)
+    }
+  }
+
+  private suspend fun flushPendingRenamesUnlocked(context: Context) {
+    withContext(Dispatchers.IO) {
+      val pending = readPendingRenames(context)
+      if (pending.isEmpty()) return@withContext
+      val completed = mutableListOf<Pair<String, String>>()
+      val blockedPaths = mutableSetOf<String>()
+      for (entry in pending) {
+        val (oldPath, newPath) = entry
+        if (oldPath in blockedPaths || newPath in blockedPaths || isActiveFolderMove(entry)) {
+          blockedPaths.add(oldPath)
+          blockedPaths.add(newPath)
+          continue
+        }
+        // Only treat an entry as abandoned after its owner has stopped (no active move):
+        // if the old file still exists and the destination does not, the rename never completed.
+        if (java.io.File(oldPath).exists() && !java.io.File(newPath).exists()) {
+          completed.add(entry)
+          continue
+        }
+        try {
+          val newFileName = java.io.File(newPath).name
+          repository.updateFilePath(oldPath, newPath, newFileName)
+          WatchStatisticsStore.rename(context, oldPath, newPath)
+          completed.add(entry)
+          android.util.Log.d("RecentlyPlayedOps", "Updated history: $oldPath -> $newPath")
+        } catch (c: CancellationException) {
+          if (completed.isNotEmpty()) {
+            removeCompletedPendingRenames(context, completed)
+          }
+          throw c
+        } catch (e: Exception) {
+          android.util.Log.w("RecentlyPlayedOps", "Failed to update history path: ${e.message}")
+          blockedPaths.add(oldPath)
+          blockedPaths.add(newPath)
+        }
+      }
+      if (completed.isNotEmpty()) {
+        removeCompletedPendingRenames(context, completed)
+      }
+    }
+  }
+
+  private fun isActiveFolderMove(entry: Pair<String, String>): Boolean =
+    synchronized(pendingRenamesLock) {
+      (activeFolderMoves[entry] ?: 0) > 0
+    }
+
+  private fun pendingSourcePaths(context: Context): Set<String> =
+    readPendingRenames(context).mapTo(mutableSetOf()) { it.first }
+
+  private fun dropPendingRenamesForSource(
+    context: Context,
+    sourcePath: String,
+  ): Boolean {
+    synchronized(pendingRenamesLock) {
+      val current = readPendingRenames(context)
+      val filtered = current.filterNot { entry ->
+        entry.first == sourcePath && (activeFolderMoves[entry] ?: 0) <= 0
+      }
+      if (filtered.size == current.size) return false
+      writePendingRenames(context, filtered)
+      return true
+    }
+  }
+
+  private fun pendingRenamesPrefs(context: Context) =
+    context.applicationContext.getSharedPreferences(PENDING_RENAMES_PREFS, Context.MODE_PRIVATE)
+
+  private fun readPendingRenames(context: Context): List<Pair<String, String>> =
+    synchronized(pendingRenamesLock) {
+      val raw = pendingRenamesPrefs(context).getString(PENDING_RENAMES_KEY, null) ?: return emptyList()
+      runCatching {
+        val array = JSONArray(raw)
+        buildList {
+          for (i in 0 until array.length()) {
+            val obj = array.optJSONObject(i) ?: continue
+            val oldPath = obj.optString("old")
+            val newPath = obj.optString("new")
+            if (oldPath.isNotBlank() && newPath.isNotBlank() && oldPath != newPath) {
+              add(oldPath to newPath)
+            }
+          }
+        }
+      }.getOrDefault(emptyList())
+    }
+
+  private fun writePendingRenames(
+    context: Context,
+    entries: List<Pair<String, String>>,
+  ) {
+    synchronized(pendingRenamesLock) {
+      val editor = pendingRenamesPrefs(context).edit()
+      if (entries.isEmpty()) {
+        editor.remove(PENDING_RENAMES_KEY)
+      } else {
+        val array = JSONArray()
+        entries.forEach { (oldPath, newPath) ->
+          array.put(JSONObject().put("old", oldPath).put("new", newPath))
+        }
+        editor.putString(PENDING_RENAMES_KEY, array.toString())
+      }
+      editor.commit()
+    }
+  }
+
+  private fun enqueuePendingRename(
+    context: Context,
+    oldPath: String,
+    newPath: String,
+  ) {
+    synchronized(pendingRenamesLock) {
+      val current = readPendingRenames(context)
+      if (current.lastOrNull() == (oldPath to newPath)) return
+      writePendingRenames(context, current + (oldPath to newPath))
+    }
+  }
+
+  private fun removeCompletedPendingRenames(
+    context: Context,
+    completed: List<Pair<String, String>>,
+  ) {
+    synchronized(pendingRenamesLock) {
+      val current = readPendingRenames(context).toMutableList()
+      completed.forEach { done ->
+        val index = current.indexOf(done)
+        if (index >= 0) current.removeAt(index)
+      }
+      writePendingRenames(context, current)
+    }
   }
 
   @SuppressLint("UseKtx")
