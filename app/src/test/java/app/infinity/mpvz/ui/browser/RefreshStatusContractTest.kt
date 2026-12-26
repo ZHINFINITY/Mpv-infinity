@@ -735,16 +735,38 @@ class RefreshStatusContractTest {
 
     assertTrue(scanner.contains("private val folderCacheLock = Any()"))
     assertTrue(scanner.contains("private var folderCacheGeneration = 0L"))
+    assertTrue(scanner.contains("private var folderScanSequence = 0L"))
+    assertTrue(scanner.contains("private var folderCacheWriteSequence = 0L"))
     assertTrue(clearBody.contains("folderCache = null"))
     assertTrue(clearBody.contains("folderCacheGeneration++"))
-    assertTrue(scanBody.contains("val cacheGeneration ="))
+    assertTrue(
+      Regex(
+        """fun clearCache\(\) \{\s*""" +
+          """synchronized\(folderCacheLock\) \{\s*""" +
+          """folderCache = null\s*""" +
+          """folderCacheGeneration\+\+\s*}\s*}""",
+      ).containsMatchIn(scanner),
+    )
+    assertTrue(scanBody.contains("val (cacheGeneration, scanSequence) ="))
+    assertTrue(
+      Regex(
+        """val \(cacheGeneration, scanSequence\) =\s*""" +
+          """synchronized\(folderCacheLock\) \{\s*""" +
+          """.*?folderCacheGeneration to \+\+folderScanSequence\s*}""",
+        RegexOption.DOT_MATCHES_ALL,
+      ).containsMatchIn(scanBody),
+    )
     assertTrue(
       Regex(
         """if \(providerReadSucceeded\) \{\s*""" +
           """currentCoroutineContext\(\)\.ensureActive\(\)\s*""" +
           """synchronized\(folderCacheLock\) \{\s*""" +
-          """if \(folderCacheGeneration == cacheGeneration\) \{\s*""" +
-          """folderCache = FolderCache\(result, now, options\.cacheKey\)\s*}\s*}\s*}""",
+          """if \(\s*""" +
+          """folderCacheGeneration == cacheGeneration &&\s*""" +
+          """scanSequence > folderCacheWriteSequence\s*""" +
+          """\) \{\s*""" +
+          """folderCache = FolderCache\(result, now, options\.cacheKey\)\s*""" +
+          """folderCacheWriteSequence = scanSequence\s*}\s*}\s*}""",
       ).containsMatchIn(scanBody),
     )
   }
@@ -861,7 +883,7 @@ class RefreshStatusContractTest {
     assertTrue(lockIndex in 0 until scanKeyIndex)
     assertTrue(ensureActiveIndex in lockIndex until finallyFlushIndex)
     assertTrue(finallyFlushIndex >= 0)
-    assertEquals(2, Regex("""currentCoroutineContext\(\)\.ensureActive\(\)""").findAll(scanner).count())
+    assertEquals(3, Regex("""currentCoroutineContext\(\)\.ensureActive\(\)""").findAll(scanner).count())
     assertTrue(scanner.contains("withContext(NonCancellable) { dao.upsert(updates) }"))
   }
 

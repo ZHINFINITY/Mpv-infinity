@@ -49,6 +49,8 @@ object FolderViewScanner {
   private val folderCacheLock = Any()
   private var folderCache: FolderCache? = null
   private var folderCacheGeneration = 0L
+  private var folderScanSequence = 0L
+  private var folderCacheWriteSequence = 0L
   private const val CACHE_TTL_MS = 5 * 60_000L
 
   // A cancelled scan can still be flushing its final non-cancellable REPLACE batch. Serialize
@@ -149,7 +151,7 @@ object FolderViewScanner {
 
       // Return cached data if still valid
       var cachedResult: FolderScanResult? = null
-      val cacheGeneration =
+      val (cacheGeneration, scanSequence) =
         synchronized(folderCacheLock) {
           folderCache?.let { cached ->
             if (
@@ -160,7 +162,7 @@ object FolderViewScanner {
               cachedResult = FolderScanResult(cached.folders, providerReadSucceeded = true)
             }
           }
-          folderCacheGeneration
+          folderCacheGeneration to ++folderScanSequence
         }
       cachedResult?.let { return@withContext it }
 
@@ -195,12 +197,17 @@ object FolderViewScanner {
           }.sortedBy { it.name.lowercase(Locale.getDefault()) }
 
       // Only cache complete MediaStore snapshots from the current cache generation; a partial
-      // result must be retried and a superseded scan must not restore a cleared snapshot.
+      // result must be retried, a superseded scan must not restore a cleared snapshot, and an
+      // older overlapping scan must not overwrite a newer scan's result.
       if (providerReadSucceeded) {
         currentCoroutineContext().ensureActive()
         synchronized(folderCacheLock) {
-          if (folderCacheGeneration == cacheGeneration) {
+          if (
+            folderCacheGeneration == cacheGeneration &&
+              scanSequence > folderCacheWriteSequence
+          ) {
             folderCache = FolderCache(result, now, options.cacheKey)
+            folderCacheWriteSequence = scanSequence
           }
         }
       }
