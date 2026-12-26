@@ -453,7 +453,6 @@ object FolderViewScanner {
                   forceVerification = requireCompleteScan,
                   onVerificationIncomplete = onVerificationIncomplete,
                 )
-              markVerificationAttempt(pathKey)
               cached[pathKey] = snapshot.entity
               indexUpdates[pathKey] = snapshot.entity
 
@@ -498,6 +497,9 @@ object FolderViewScanner {
                   childrenByParent.getOrPut(pathKey, ::hashSetOf) += childKey
                 }
               }
+              // Acknowledge the parent only after newly found children are queued, so a
+              // cancellation at an emit boundary leaves the parent retryable by its successor.
+              markVerificationAttempt(pathKey)
 
               if (indexUpdates.size >= INDEX_WRITE_BATCH_SIZE) {
                 flushIndexUpdates(dao, indexUpdates, verificationToken)

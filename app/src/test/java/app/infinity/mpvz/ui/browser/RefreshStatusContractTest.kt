@@ -913,6 +913,17 @@ class RefreshStatusContractTest {
     assertTrue(scanBody.contains("verificationProgressState = it"))
     assertTrue(scanBody.contains("scanEntryKey(entry.path) !in verificationProgress.attemptedPaths"))
     assertTrue(scanBody.contains("markVerificationAttempt(pathKey)"))
+    val successfulDirectoryBody =
+      scanBody
+        .substringAfter("val snapshot =")
+        .substringBefore("if (indexUpdates.size >= INDEX_WRITE_BATCH_SIZE) {")
+    val emitIndex = successfulDirectoryBody.indexOf("emit(folderUpdates.toList())")
+    val enqueueChildrenIndex =
+      successfulDirectoryBody.indexOf("enqueueNewDirectory(child, isNoMediaRoot = false)")
+    val attemptParentIndex = successfulDirectoryBody.indexOf("markVerificationAttempt(pathKey)")
+    assertTrue(emitIndex >= 0)
+    assertTrue(enqueueChildrenIndex > emitIndex)
+    assertTrue(attemptParentIndex > enqueueChildrenIndex)
     assertTrue(scanBody.contains("verificationProgress != null ->"))
     assertFalse(scanBody.contains("lastScanned < scanEpoch"))
     assertTrue(scanBody.contains("deferIndexedDirectory(pathKey, cached, indexUpdates)"))
