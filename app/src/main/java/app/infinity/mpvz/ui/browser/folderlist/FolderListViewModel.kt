@@ -133,6 +133,9 @@ class FolderListViewModel(
   // Completed by the first qualifying folder snapshot published at or after each waiter's minimum
   // generation, including by a replacement scan/load that superseded the awaiting refresh.
   private val folderPublicationWaiters = mutableListOf<FolderPublicationWaiter>()
+  // A resume soft refresh requested while a manual refresh was in flight; run it once the manual
+  // refresh finishes publishing or fails so its hidden-folder work is neither cancelled nor lost.
+  private var deferredSoftRefresh = false
   // The newest manual refresh wins. This prevents rapid gestures or repeated taps from starting
   // competing MediaStore/provider scans and emitting stale lists while Compose is animating.
   private var refreshJob: Job? = null
@@ -448,12 +451,13 @@ class FolderListViewModel(
    * Light refresh for lifecycle resume/back navigation: re-query MediaStore after invalidating
    * only the folder snapshot, keeping the current rows visible while loading. An incomplete or
    * unverified read leaves the last good listing in place instead of replacing it. A manual
-   * refresh that is still scanning or owes its post-scan hidden-folder work is not superseded,
-   * since this load could retain old rows and settle its waiter before that work runs.
+   * refresh that is still scanning or owes its post-scan hidden-folder work is not superseded;
+   * this resume load is deferred until that refresh finishes publishing or fails.
    */
   fun softRefresh() {
     synchronized(publicationLock) {
       if (refreshScanPending || refreshVerificationPending || folderPublicationWaiters.isNotEmpty()) {
+        deferredSoftRefresh = true
         return
       }
       MediaFileRepository.invalidateFolderCache()
@@ -462,6 +466,21 @@ class FolderListViewModel(
         retainOnUnverifiedRead = true,
       )
     }
+  }
+
+  private fun launchDeferredSoftRefreshIfIdle() {
+    synchronized(publicationLock) {
+      if (
+        !deferredSoftRefresh ||
+          refreshScanPending ||
+          refreshVerificationPending ||
+          folderPublicationWaiters.isNotEmpty()
+      ) {
+        return
+      }
+      deferredSoftRefresh = false
+    }
+    viewModelScope.launch(Dispatchers.IO) { softRefresh() }
   }
 
   private fun startFolderRefresh(publicationWaiter: CompletableDeferred<Boolean>? = null): Job {
@@ -527,6 +546,7 @@ class FolderListViewModel(
                 }
               }
             pending?.forEach { it.deferred.completeExceptionally(e) }
+            launchDeferredSoftRefreshIfIdle()
           }
         }
       refreshJob = job
@@ -551,6 +571,7 @@ class FolderListViewModel(
         refreshHiddenVerificationPending = false
         refreshHiddenDiscoveryPending = false
         refreshHiddenDiscoveryResetKeys.clear()
+        launchDeferredSoftRefreshIfIdle()
         return null
       }
       // The refresh load restarts hidden-folder discovery for its options; replacement loads
@@ -849,6 +870,7 @@ class FolderListViewModel(
                 _scanStatus.value = null
               }
             }
+            launchDeferredSoftRefreshIfIdle()
           }
         }
       currentScanJob = job
@@ -1042,6 +1064,7 @@ class FolderListViewModel(
                 _scanStatus.value = null
               }
             }
+            launchDeferredSoftRefreshIfIdle()
           }
         }
       currentScanJob = job

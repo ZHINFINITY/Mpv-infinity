@@ -293,19 +293,29 @@ class RefreshStatusContractTest {
     val softRefreshBody =
       viewModel
         .substringAfter("fun softRefresh()")
-        .substringBefore("private fun startFolderRefresh(")
+        .substringBefore("private fun launchDeferredSoftRefreshIfIdle(")
+    val startBody =
+      viewModel
+        .substringAfter("private fun startFolderRefresh(")
+        .substringBefore("private fun loadVideoFoldersForRefresh(")
+    val helperBody =
+      viewModel
+        .substringAfter("private fun loadVideoFoldersForRefresh(")
+        .substringBefore("private suspend fun triggerMediaScanAndAwait(")
     assertTrue(
       Regex(
         """fun softRefresh\(\) \{\s*""" +
           """synchronized\(publicationLock\) \{\s*""" +
           """if \(refreshScanPending \|\| refreshVerificationPending \|\| """ +
           """folderPublicationWaiters\.isNotEmpty\(\)\) \{\s*""" +
+          """deferredSoftRefresh = true\s*""" +
           """return\s*}\s*""" +
           """MediaFileRepository\.invalidateFolderCache\(\)\s*""" +
           """loadVideoFolders\(\s*forceFileSystemCheck = false,\s*""" +
           """retainOnUnverifiedRead = true,\s*\)\s*}\s*}""",
       ).containsMatchIn(viewModel),
     )
+    assertTrue(softRefreshBody.indexOf("deferredSoftRefresh = true") < softRefreshBody.indexOf("return"))
     assertTrue(
       softRefreshBody.indexOf("folderPublicationWaiters.isNotEmpty()") <
         softRefreshBody.indexOf("MediaFileRepository.invalidateFolderCache()"),
@@ -313,6 +323,28 @@ class RefreshStatusContractTest {
     assertTrue(
       softRefreshBody.indexOf("folderPublicationWaiters.isNotEmpty()") <
         softRefreshBody.indexOf("loadVideoFolders("),
+    )
+    assertTrue(viewModel.contains("private var deferredSoftRefresh = false"))
+    assertTrue(
+      Regex(
+        """private fun launchDeferredSoftRefreshIfIdle\(\) \{\s*""" +
+          """synchronized\(publicationLock\) \{\s*""" +
+          """if \(\s*""" +
+          """!deferredSoftRefresh \|\|\s*""" +
+          """refreshScanPending \|\|\s*""" +
+          """refreshVerificationPending \|\|\s*""" +
+          """folderPublicationWaiters\.isNotEmpty\(\)\s*""" +
+          """\) \{\s*""" +
+          """return\s*}\s*""" +
+          """deferredSoftRefresh = false\s*}\s*""" +
+          """viewModelScope\.launch\(Dispatchers\.IO\) \{ softRefresh\(\) \}""",
+      ).containsMatchIn(viewModel),
+    )
+    assertTrue(startBody.contains("launchDeferredSoftRefreshIfIdle()"))
+    assertTrue(helperBody.contains("launchDeferredSoftRefreshIfIdle()"))
+    assertEquals(
+      2,
+      Regex("""launchDeferredSoftRefreshIfIdle\(\)""").findAll(loadBody).count(),
     )
     assertTrue(loadBody.contains("retainOnUnverifiedRead: Boolean = false"))
     assertEquals(2, Regex("""shouldRetainExistingFolders\(""").findAll(loadBody).count())
@@ -344,7 +376,7 @@ class RefreshStatusContractTest {
     val viewModel = read("app/src/main/java/app/infinity/mpvz/ui/browser/folderlist/FolderListViewModel.kt")
     val guardedCleanup =
       Regex(
-        """finally \{\s*synchronized\(publicationLock\) \{\s*if \(generation == loadGeneration\.get\(\)\) \{\s*_isLoading\.value = false\s*_isEnriching\.value = false\s*_scanStatus\.value = null\s*}\s*}\s*}""",
+        """finally \{\s*synchronized\(publicationLock\) \{\s*if \(generation == loadGeneration\.get\(\)\) \{\s*_isLoading\.value = false\s*_isEnriching\.value = false\s*_scanStatus\.value = null\s*}\s*}\s*launchDeferredSoftRefreshIfIdle\(\)\s*}""",
       )
 
     assertEquals(2, guardedCleanup.findAll(viewModel).count())
