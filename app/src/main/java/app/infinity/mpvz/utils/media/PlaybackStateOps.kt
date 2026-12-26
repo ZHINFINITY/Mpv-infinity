@@ -30,9 +30,10 @@ object PlaybackStateOps {
   suspend fun onVideoRenamed(
     oldPath: String,
     newPath: String,
-  ) {
-    if (oldPath.isBlank() || newPath.isBlank()) return
+  ): Boolean {
+    if (oldPath.isBlank() || newPath.isBlank()) return true
 
+    var success = true
     if (oldPath != newPath) {
       try {
         val oldKey = PlaybackIdentity.forLocalPath(oldPath)
@@ -40,6 +41,7 @@ object PlaybackStateOps {
         repository.updateMediaTitle(oldKey, newKey)
         Log.d(TAG, "✓ Updated path-keyed playback state for: $newPath")
       } catch (e: Exception) {
+        success = false
         Log.w(TAG, "Failed to update path-keyed playback state: ${e.message}")
       }
     }
@@ -54,8 +56,10 @@ object PlaybackStateOps {
         Log.d(TAG, "✓ Updated playback state: $oldFileName -> $newFileName")
       }
     } catch (e: Exception) {
+      success = false
       Log.w(TAG, "Failed to update playback state: ${e.message}")
     }
+    return success
   }
 
   /**

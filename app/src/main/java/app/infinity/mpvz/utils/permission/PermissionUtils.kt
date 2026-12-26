@@ -667,9 +667,6 @@ object PermissionUtils {
         }
         if (!moved) return@withContext false
 
-        mediaPaths.forEach { (oldPath, newPath) ->
-          PlaybackStateOps.onVideoRenamed(oldPath, newPath)
-        }
         scanChangedPaths(context, mediaPaths.flatMap { (oldPath, newPath) -> listOf(oldPath, newPath) })
         MediaLibraryEvents.notifyChanged()
         true

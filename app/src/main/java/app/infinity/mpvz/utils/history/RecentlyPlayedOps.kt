@@ -14,6 +14,7 @@ import android.provider.MediaStore
 import app.infinity.mpvz.database.entities.RecentlyPlayedEntity
 import app.infinity.mpvz.domain.recentlyplayed.repository.RecentlyPlayedRepository
 import app.infinity.mpvz.preferences.AdvancedPreferences
+import app.infinity.mpvz.utils.media.PlaybackStateOps
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -288,6 +289,57 @@ object RecentlyPlayedOps {
   private val pendingRenamesMutex = Mutex()
   private val activeFolderMoves = mutableMapOf<Pair<String, String>, Int>()
 
+  private data class FileFingerprint(
+    val size: Long,
+    val lastModified: Long,
+    val fileKey: String?,
+  )
+
+  private data class PendingRenameEntry(
+    val oldPath: String,
+    val newPath: String,
+    val size: Long = -1L,
+    val lastModified: Long = -1L,
+    val fileKey: String? = null,
+  ) {
+    fun hasFingerprint(): Boolean = size >= 0L && lastModified >= 0L
+
+    fun matches(fingerprint: FileFingerprint): Boolean =
+      size == fingerprint.size &&
+        lastModified == fingerprint.lastModified &&
+        (fileKey == null || fingerprint.fileKey == null || fileKey == fingerprint.fileKey)
+  }
+
+  private fun fingerprint(path: String): FileFingerprint? =
+    runCatching {
+      val file = java.io.File(path)
+      if (!file.isFile) return@runCatching null
+      val fileKey =
+        runCatching {
+          java.nio.file.Files
+            .readAttributes(
+              java.nio.file.Paths.get(path),
+              java.nio.file.attribute.BasicFileAttributes::class.java,
+            ).fileKey()
+            ?.toString()
+        }.getOrNull()
+      FileFingerprint(file.length(), file.lastModified(), fileKey)
+    }.getOrNull()
+
+  private fun pendingEntry(
+    oldPath: String,
+    newPath: String,
+  ): PendingRenameEntry {
+    val fp = fingerprint(oldPath)
+    return PendingRenameEntry(
+      oldPath = oldPath,
+      newPath = newPath,
+      size = fp?.size ?: -1L,
+      lastModified = fp?.lastModified ?: -1L,
+      fileKey = fp?.fileKey,
+    )
+  }
+
   suspend fun onVideoRenamed(
     context: Context,
     oldPath: String,
@@ -315,7 +367,8 @@ object RecentlyPlayedOps {
       withContext(Dispatchers.IO) {
         synchronized(pendingRenamesLock) {
           val current = readPendingRenames(context)
-          if (!writePendingRenames(context, current + valid)) {
+          val additions = valid.map { (oldPath, newPath) -> pendingEntry(oldPath, newPath) }
+          if (!writePendingRenames(context, current + additions)) {
             false
           } else {
             valid.forEach { entry ->
@@ -373,30 +426,67 @@ object RecentlyPlayedOps {
       if (pending.isEmpty()) return@withContext
       val completed = mutableListOf<Pair<String, String>>()
       val blockedPaths = mutableSetOf<String>()
-      val pendingSources = pending.mapTo(mutableSetOf()) { it.first }
+      val pendingSources = pending.mapTo(mutableSetOf()) { it.oldPath }
       for (entry in pending) {
-        val (oldPath, newPath) = entry
-        if (oldPath in blockedPaths || newPath in blockedPaths || isActiveFolderMove(entry)) {
+        val oldPath = entry.oldPath
+        val newPath = entry.newPath
+        if (oldPath in blockedPaths || newPath in blockedPaths) {
           blockedPaths.add(oldPath)
           blockedPaths.add(newPath)
           continue
         }
-        // Only treat an entry as abandoned after its owner has stopped (no active move):
-        // if the old file still exists and the destination does not, the rename never completed.
-        // Never drop an entry whose destination is the source of another pending rename.
-        if (
-          newPath !in pendingSources &&
-          java.io.File(oldPath).exists() &&
-          !java.io.File(newPath).exists()
-        ) {
-          completed.add(entry)
-          continue
+        val active = isActiveFolderMove(oldPath to newPath)
+        val sourceFp = fingerprint(oldPath)
+        val destFp = fingerprint(newPath)
+        if (entry.hasFingerprint()) {
+          if (destFp != null && !entry.matches(destFp)) {
+            // Destination now holds an unrelated file. Do not move old records onto it.
+            completed.add(oldPath to newPath)
+            continue
+          }
+          if (destFp == null) {
+            if (active) {
+              blockedPaths.add(oldPath)
+              blockedPaths.add(newPath)
+            } else {
+              completed.add(oldPath to newPath)
+            }
+            continue
+          }
+          val sourceStillOriginal = sourceFp != null && entry.matches(sourceFp)
+          if (active && sourceStillOriginal) {
+            blockedPaths.add(oldPath)
+            blockedPaths.add(newPath)
+            continue
+          }
+          // If active and the source is now a different file, the move already finished.
+          // Flush now so playback recorded at the reused source cannot replace old history.
+        } else {
+          if (active) {
+            blockedPaths.add(oldPath)
+            blockedPaths.add(newPath)
+            continue
+          }
+          // Only treat an entry as abandoned after its owner has stopped (no active move):
+          // if the old file still exists and the destination does not, the rename never completed.
+          // Never drop an entry whose destination is the source of another pending rename.
+          if (
+            newPath !in pendingSources &&
+            java.io.File(oldPath).exists() &&
+            !java.io.File(newPath).exists()
+          ) {
+            completed.add(oldPath to newPath)
+            continue
+          }
         }
         try {
           val newFileName = java.io.File(newPath).name
           repository.updateFilePath(oldPath, newPath, newFileName)
           WatchStatisticsStore.rename(context, oldPath, newPath)
-          completed.add(entry)
+          if (!PlaybackStateOps.onVideoRenamed(oldPath, newPath)) {
+            throw IllegalStateException("Playback state migration failed")
+          }
+          completed.add(oldPath to newPath)
           android.util.Log.d("RecentlyPlayedOps", "Updated history: $oldPath -> $newPath")
         } catch (c: CancellationException) {
           if (completed.isNotEmpty()) {
@@ -421,7 +511,7 @@ object RecentlyPlayedOps {
     }
 
   private fun pendingSourcePaths(context: Context): Set<String> =
-    readPendingRenames(context).mapTo(mutableSetOf()) { it.first }
+    readPendingRenames(context).mapTo(mutableSetOf()) { it.oldPath }
 
   private fun dropPendingRenamesForSource(
     context: Context,
@@ -430,7 +520,7 @@ object RecentlyPlayedOps {
     synchronized(pendingRenamesLock) {
       val current = readPendingRenames(context)
       val filtered = current.filterNot { entry ->
-        entry.first == sourcePath && (activeFolderMoves[entry] ?: 0) <= 0
+        entry.oldPath == sourcePath && (activeFolderMoves[entry.oldPath to entry.newPath] ?: 0) <= 0
       }
       if (filtered.size == current.size) return false
       writePendingRenames(context, filtered)
@@ -441,7 +531,7 @@ object RecentlyPlayedOps {
   private fun pendingRenamesPrefs(context: Context) =
     context.applicationContext.getSharedPreferences(PENDING_RENAMES_PREFS, Context.MODE_PRIVATE)
 
-  private fun readPendingRenames(context: Context): List<Pair<String, String>> =
+  private fun readPendingRenames(context: Context): List<PendingRenameEntry> =
     synchronized(pendingRenamesLock) {
       val raw = pendingRenamesPrefs(context).getString(PENDING_RENAMES_KEY, null) ?: return emptyList()
       runCatching {
@@ -452,7 +542,15 @@ object RecentlyPlayedOps {
             val oldPath = obj.optString("old")
             val newPath = obj.optString("new")
             if (oldPath.isNotBlank() && newPath.isNotBlank() && oldPath != newPath) {
-              add(oldPath to newPath)
+              add(
+                PendingRenameEntry(
+                  oldPath = oldPath,
+                  newPath = newPath,
+                  size = obj.optLong("size", -1L),
+                  lastModified = obj.optLong("lastModified", -1L),
+                  fileKey = obj.optString("fileKey").takeIf { it.isNotBlank() },
+                ),
+              )
             }
           }
         }
@@ -461,7 +559,7 @@ object RecentlyPlayedOps {
 
   private fun writePendingRenames(
     context: Context,
-    entries: List<Pair<String, String>>,
+    entries: List<PendingRenameEntry>,
   ): Boolean {
     synchronized(pendingRenamesLock) {
       val editor = pendingRenamesPrefs(context).edit()
@@ -469,8 +567,17 @@ object RecentlyPlayedOps {
         editor.remove(PENDING_RENAMES_KEY)
       } else {
         val array = JSONArray()
-        entries.forEach { (oldPath, newPath) ->
-          array.put(JSONObject().put("old", oldPath).put("new", newPath))
+        entries.forEach { entry ->
+          val obj =
+            JSONObject()
+              .put("old", entry.oldPath)
+              .put("new", entry.newPath)
+          if (entry.hasFingerprint()) {
+            obj.put("size", entry.size)
+            obj.put("lastModified", entry.lastModified)
+            entry.fileKey?.let { obj.put("fileKey", it) }
+          }
+          array.put(obj)
         }
         editor.putString(PENDING_RENAMES_KEY, array.toString())
       }
@@ -485,8 +592,8 @@ object RecentlyPlayedOps {
   ) {
     synchronized(pendingRenamesLock) {
       val current = readPendingRenames(context)
-      if (current.lastOrNull() == (oldPath to newPath)) return
-      writePendingRenames(context, current + (oldPath to newPath))
+      if (current.lastOrNull()?.let { it.oldPath == oldPath && it.newPath == newPath } == true) return
+      writePendingRenames(context, current + pendingEntry(oldPath, newPath))
     }
   }
 
@@ -495,12 +602,14 @@ object RecentlyPlayedOps {
     completed: List<Pair<String, String>>,
   ) {
     synchronized(pendingRenamesLock) {
-      val current = readPendingRenames(context).toMutableList()
-      completed.forEach { done ->
-        val index = current.indexOf(done)
-        if (index >= 0) current.removeAt(index)
+      val current = readPendingRenames(context)
+      val filtered =
+        current.filterNot { entry ->
+          completed.any { done -> done.first == entry.oldPath && done.second == entry.newPath }
+        }
+      if (filtered.size != current.size) {
+        writePendingRenames(context, filtered)
       }
-      writePendingRenames(context, current)
     }
   }
 
