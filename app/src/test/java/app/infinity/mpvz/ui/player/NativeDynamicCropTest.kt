@@ -219,6 +219,20 @@ class NativeDynamicCropTest {
     assertEquals(100.0, offset * 1440 * 2 * 1.25, 0.001)
   }
 
+  @Test fun disablingMpvCropRefreshesPanAfterRestoringOrSelectingAspect() {
+    val vm = File(src, "PlayerViewModel.kt").readText()
+    fun checkRefresh(method: String, geometry: String) {
+      val body = vm.substringAfter("fun $method(").substringBefore("\n  }")
+      assertTrue(method, body.contains(geometry))
+      assertTrue(method, body.substringAfter(geometry).contains("refreshRetainedMpvPan()"))
+    }
+    checkRefresh("setDynamicCrop", "restoreVideoAspect(")
+    checkRefresh("changeVideoAspect", "_currentAspectRatio.value = -1.0")
+    checkRefresh("setCustomAspectRatio", "setMpvAspectOverrideIfChanged(")
+    val refresh = vm.substringAfter("private fun refreshRetainedMpvPan()").substringBefore("\n  }")
+    assertTrue(refresh.contains("applyMpvNormalizedPan(_videoPanX.value, _videoPanY.value, _videoZoom.value)"))
+  }
+
   @Test fun firstLockNeedsEvidenceThenKeepsTheWholeWidth() {
     val original = wide.clone()
     assertEquals(1f, observe(full), 0f)
