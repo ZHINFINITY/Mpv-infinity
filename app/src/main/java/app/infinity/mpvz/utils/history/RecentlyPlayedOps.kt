@@ -14,6 +14,7 @@ import android.provider.MediaStore
 import app.infinity.mpvz.database.entities.RecentlyPlayedEntity
 import app.infinity.mpvz.domain.recentlyplayed.repository.RecentlyPlayedRepository
 import app.infinity.mpvz.preferences.AdvancedPreferences
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -21,7 +22,11 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.mapLatest
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
 import org.koin.java.KoinJavaComponent.inject
 
 internal fun shouldTrackWatchStatistics(
@@ -103,6 +108,7 @@ object RecentlyPlayedOps {
     }
 
   suspend fun backfillWatchStatistics(context: Context) {
+    flushPendingRenames(context)
     if (!shouldTrackWatchStatistics(preferences.enableRecentlyPlayed.get(), preferences.enableWatchStatistics.get())) return
     withContext(Dispatchers.IO) {
       val history = repository.getRecentlyPlayed(limit = WatchStatisticsState.MAX_ITEMS)
@@ -244,22 +250,126 @@ object RecentlyPlayedOps {
     }
   }
 
+  private const val PENDING_RENAMES_PREFS = "recently_played_pending_renames"
+  private const val PENDING_RENAMES_KEY = "entries"
+  private val pendingRenamesLock = Any()
+  private val pendingRenamesMutex = Mutex()
+
   suspend fun onVideoRenamed(
     context: Context,
     oldPath: String,
     newPath: String,
   ) {
-    if (oldPath.isBlank() || newPath.isBlank()) return
+    if (oldPath.isBlank() || newPath.isBlank() || oldPath == newPath) return
 
-    val newFileName = java.io.File(newPath).name
-    kotlin
-      .runCatching {
-        repository.updateFilePath(oldPath, newPath, newFileName)
-        withContext(Dispatchers.IO) { WatchStatisticsStore.rename(context, oldPath, newPath) }
-        android.util.Log.d("RecentlyPlayedOps", "Updated history: $oldPath -> $newPath")
-      }.onFailure { e ->
-        android.util.Log.w("RecentlyPlayedOps", "Failed to update history path: ${e.message}")
+    withContext(Dispatchers.IO) {
+      enqueuePendingRename(context, oldPath, newPath)
+    }
+    flushPendingRenames(context)
+  }
+
+  private suspend fun flushPendingRenames(context: Context) {
+    pendingRenamesMutex.withLock {
+      withContext(Dispatchers.IO) {
+        val pending = readPendingRenames(context)
+        if (pending.isEmpty()) return@withContext
+        val completed = mutableListOf<Pair<String, String>>()
+        val blockedPaths = mutableSetOf<String>()
+        for (entry in pending) {
+          val (oldPath, newPath) = entry
+          if (oldPath in blockedPaths || newPath in blockedPaths) {
+            blockedPaths.add(oldPath)
+            blockedPaths.add(newPath)
+            continue
+          }
+          try {
+            val newFileName = java.io.File(newPath).name
+            repository.updateFilePath(oldPath, newPath, newFileName)
+            WatchStatisticsStore.rename(context, oldPath, newPath)
+            completed.add(entry)
+            android.util.Log.d("RecentlyPlayedOps", "Updated history: $oldPath -> $newPath")
+          } catch (c: CancellationException) {
+            if (completed.isNotEmpty()) {
+              removeCompletedPendingRenames(context, completed)
+            }
+            throw c
+          } catch (e: Exception) {
+            android.util.Log.w("RecentlyPlayedOps", "Failed to update history path: ${e.message}")
+            blockedPaths.add(oldPath)
+            blockedPaths.add(newPath)
+          }
+        }
+        if (completed.isNotEmpty()) {
+          removeCompletedPendingRenames(context, completed)
+        }
       }
+    }
+  }
+
+  private fun pendingRenamesPrefs(context: Context) =
+    context.applicationContext.getSharedPreferences(PENDING_RENAMES_PREFS, Context.MODE_PRIVATE)
+
+  private fun readPendingRenames(context: Context): List<Pair<String, String>> =
+    synchronized(pendingRenamesLock) {
+      val raw = pendingRenamesPrefs(context).getString(PENDING_RENAMES_KEY, null) ?: return emptyList()
+      runCatching {
+        val array = JSONArray(raw)
+        buildList {
+          for (i in 0 until array.length()) {
+            val obj = array.optJSONObject(i) ?: continue
+            val oldPath = obj.optString("old")
+            val newPath = obj.optString("new")
+            if (oldPath.isNotBlank() && newPath.isNotBlank() && oldPath != newPath) {
+              add(oldPath to newPath)
+            }
+          }
+        }
+      }.getOrDefault(emptyList())
+    }
+
+  private fun writePendingRenames(
+    context: Context,
+    entries: List<Pair<String, String>>,
+  ) {
+    synchronized(pendingRenamesLock) {
+      val editor = pendingRenamesPrefs(context).edit()
+      if (entries.isEmpty()) {
+        editor.remove(PENDING_RENAMES_KEY)
+      } else {
+        val array = JSONArray()
+        entries.forEach { (oldPath, newPath) ->
+          array.put(JSONObject().put("old", oldPath).put("new", newPath))
+        }
+        editor.putString(PENDING_RENAMES_KEY, array.toString())
+      }
+      editor.commit()
+    }
+  }
+
+  private fun enqueuePendingRename(
+    context: Context,
+    oldPath: String,
+    newPath: String,
+  ) {
+    synchronized(pendingRenamesLock) {
+      val current = readPendingRenames(context)
+      if (current.lastOrNull() == (oldPath to newPath)) return
+      writePendingRenames(context, current + (oldPath to newPath))
+    }
+  }
+
+  private fun removeCompletedPendingRenames(
+    context: Context,
+    completed: List<Pair<String, String>>,
+  ) {
+    synchronized(pendingRenamesLock) {
+      val current = readPendingRenames(context).toMutableList()
+      completed.forEach { done ->
+        val index = current.indexOf(done)
+        if (index >= 0) current.removeAt(index)
+      }
+      writePendingRenames(context, current)
+    }
   }
 
   @SuppressLint("UseKtx")
