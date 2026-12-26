@@ -538,10 +538,11 @@ class VideoListViewModel(
   ): Job {
     loadJob?.cancel()
     val generation = loadGeneration.incrementAndGet()
-    // Preserve forced verification for the refresh itself and any carried waiters across
-    // replacement loads until a qualifying snapshot publishes or the load fails.
+    // Preserve forced verification for the refresh itself, carried waiters, and event-driven
+    // reloads that can follow a snapshot containing filesystem-only files, until a qualifying
+    // snapshot publishes or the load fails.
     val effectiveForceFileSystemCheck =
-      forceFileSystemCheck || refreshVerificationPending || videoPublicationWaiters.isNotEmpty()
+      forceFileSystemCheck || refreshVerificationPending || videoPublicationWaiters.isNotEmpty() || !rescanIfEmpty
     val job =
       viewModelScope.launch(Dispatchers.IO) {
         try {
