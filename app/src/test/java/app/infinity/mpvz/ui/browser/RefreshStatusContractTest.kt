@@ -765,7 +765,12 @@ class RefreshStatusContractTest {
     assertTrue(scanUtils.contains("MediaStore audio scan returned null cursor"))
     assertTrue(scanUtils.contains("val shouldVerifyFileSystem ="))
     assertTrue(scanUtils.contains("if (!folder.exists())"))
-    assertTrue(scanUtils.contains("if (folder.isFile)"))
+    assertTrue(
+      scanUtils.contains(
+        "      if (folder.isFile) {\n" +
+          "        Log.w(TAG, \"Folder path is not a directory: \${folder.absolutePath}\")",
+      ),
+    )
     assertTrue(scanUtils.contains("} else if (folder.isFile) {"))
     assertFalse(scanUtils.contains("!folder.isDirectory"))
     assertTrue(scanUtils.contains("Folder path is not a directory"))
