@@ -668,16 +668,9 @@ class RefreshStatusContractTest {
     assertTrue(scanUtils.contains("val verifiedFresh: Boolean"))
     assertTrue(scanUtils.contains("providerReadSucceeded &&"))
     assertTrue(scanUtils.contains("filesystemVerificationSucceeded || !filesystemVerificationAttempted"))
-    assertTrue(scanUtils.contains("val filesystemConfirmedEmpty: Boolean"))
-    assertTrue(
-      Regex(
-        """val filesystemConfirmedEmpty: Boolean\s*""" +
-          """get\(\) =\s*""" +
-          """videos\.isEmpty\(\) &&\s*""" +
-          """filesystemVerificationAttempted &&\s*""" +
-          """filesystemVerificationSucceeded""",
-      ).containsMatchIn(scanUtils),
-    )
+    assertTrue(scanUtils.contains("fun isFilesystemConfirmedEmpty(audioOnly: Boolean): Boolean"))
+    assertTrue(scanUtils.contains("filesystemVerificationSucceeded &&"))
+    assertTrue(scanUtils.contains("videos.none { video -> !audioOnly || video.isAudio }"))
     assertTrue(scanUtils.contains("suspend fun getVideosInFolderScan("))
     assertTrue(scanUtils.contains("if (!result.isUsable)"))
     assertTrue(scanUtils.contains("throw IOException(\"Unable to read videos in folder:"))
@@ -813,7 +806,8 @@ class RefreshStatusContractTest {
     val lockIndex = scanBody.indexOf("indexScanMutex.withLock {")
     val scanKeyIndex = scanBody.indexOf("val scanKey = options.cacheKey")
     val ensureActiveIndex = scanBody.indexOf("currentCoroutineContext().ensureActive()")
-    val finallyFlushIndex = scanBody.indexOf("} finally {\n            flushIndexUpdates(dao, indexUpdates)")
+    val finallyFlushIndex =
+      scanBody.indexOf("} finally {\n            flushIndexUpdates(dao, indexUpdates, verificationToken)")
 
     assertTrue(lockIndex >= 0)
     assertTrue(lockIndex in 0 until scanKeyIndex)
@@ -857,8 +851,12 @@ class RefreshStatusContractTest {
       scanner
         .substringAfter("private suspend fun flushIndexUpdates(")
         .substringBefore("private fun removeCachedRoot(")
+    val invalidationBody =
+      scanner
+        .substringAfter("private fun invalidateVerificationProgress(")
+        .substringBefore("private suspend fun flushIndexUpdates(")
     assertTrue(flushBody.contains("invalidateVerificationProgress(verificationToken)"))
-    assertTrue(flushBody.contains("verificationProgressState = null"))
+    assertTrue(invalidationBody.contains("verificationProgressState = null"))
     assertTrue(scanner.contains("val scannedAt = System.currentTimeMillis()"))
   }
 
@@ -1293,8 +1291,12 @@ class RefreshStatusContractTest {
         .substringBefore("loadPlaybackInfo(publishedVideos, generation)")
 
     assertTrue(viewModel.contains("var scanFilesystemConfirmedEmpty ="))
-    assertTrue(viewModel.contains("initialScan?.filesystemConfirmedEmpty ?: false"))
-    assertTrue(viewModel.contains("scanFilesystemConfirmedEmpty = retryScan.filesystemConfirmedEmpty"))
+    assertTrue(viewModel.contains("initialScan?.isFilesystemConfirmedEmpty(includeAudio) ?: false"))
+    assertTrue(
+      viewModel.contains(
+        "scanFilesystemConfirmedEmpty = retryScan.isFilesystemConfirmedEmpty(includeAudio)",
+      ),
+    )
     assertTrue(
       Regex(
         """val retainUnverifiedEmpty =\s*""" +

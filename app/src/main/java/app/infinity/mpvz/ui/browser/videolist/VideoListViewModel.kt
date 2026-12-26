@@ -557,7 +557,7 @@ class VideoListViewModel(
           var videoList = initialScan?.videos.orEmpty()
           var scanFresh = initialScan?.verifiedFresh ?: false
           var scanFilesystemConfirmedEmpty =
-            initialScan?.filesystemConfirmedEmpty ?: false
+            initialScan?.isFilesystemConfirmedEmpty(includeAudio) ?: false
           if (includeAudio) {
             videoList = videoList.filter { it.isAudio }
           }
@@ -600,7 +600,7 @@ class VideoListViewModel(
               ).getOrThrow()
             var retryVideoList = retryScan.videos
             scanFresh = retryScan.verifiedFresh
-            scanFilesystemConfirmedEmpty = retryScan.filesystemConfirmedEmpty
+            scanFilesystemConfirmedEmpty = retryScan.isFilesystemConfirmedEmpty(includeAudio)
             if (includeAudio) {
               retryVideoList = retryVideoList.filter { it.isAudio }
             }
