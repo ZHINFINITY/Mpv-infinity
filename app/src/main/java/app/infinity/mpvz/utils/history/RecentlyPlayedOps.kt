@@ -40,6 +40,7 @@ internal fun <T> visibleRecentlyPlayedItems(
 ): List<T> = if (enabled) items else emptyList()
 
 object RecentlyPlayedOps {
+  private val appContext: Context by inject(Context::class.java)
   private val repository: RecentlyPlayedRepository by inject(RecentlyPlayedRepository::class.java)
   private val preferences: AdvancedPreferences by inject(AdvancedPreferences::class.java)
 
@@ -63,6 +64,19 @@ object RecentlyPlayedOps {
 
     if (uri.scheme in listOf("smb", "ftp", "ftps", "webdav", "webdavs")) return
     if (uri.host?.lowercase() in listOf("127.0.0.1", "localhost", "0.0.0.0")) return
+
+    flushPendingRenames(context)
+    // Explicit policy: keep recording the fresh playback at filePath rather than dropping it.
+    // If a prior rename from filePath is still stuck after flushing, drop that stale transfer
+    // so a later replay cannot move this new playback record onto the old rename target.
+    withContext(Dispatchers.IO) {
+      if (dropPendingRenamesForSource(context, filePath)) {
+        android.util.Log.w(
+          "RecentlyPlayedOps",
+          "Dropped unresolved pending rename for reused path before recording new playback: $filePath",
+        )
+      }
+    }
 
     repository.addRecentlyPlayed(
       filePath,
@@ -152,6 +166,8 @@ object RecentlyPlayedOps {
   suspend fun getLastPlayed(): String? {
     return withContext(Dispatchers.IO) {
       if (!isRecentlyPlayedEnabled()) return@withContext null
+      flushPendingRenames(appContext)
+      val pendingSources = pendingSourcePaths(appContext)
       val recent = kotlin.runCatching { repository.getRecentlyPlayed(limit = 50) }.getOrDefault(emptyList())
       for (entity in recent) {
         val path = entity.filePath
@@ -160,7 +176,7 @@ object RecentlyPlayedOps {
         }
         if (fileExists(path)) {
           return@withContext path
-        } else {
+        } else if (path !in pendingSources) {
           kotlin.runCatching { repository.deleteByFilePath(path) }
         }
       }
@@ -171,6 +187,8 @@ object RecentlyPlayedOps {
   suspend fun getLastPlayedEntity(): app.infinity.mpvz.database.entities.RecentlyPlayedEntity? {
     return withContext(Dispatchers.IO) {
       if (!isRecentlyPlayedEnabled()) return@withContext null
+      flushPendingRenames(appContext)
+      val pendingSources = pendingSourcePaths(appContext)
       val recent = kotlin.runCatching { repository.getRecentlyPlayed(limit = 50) }.getOrDefault(emptyList())
       for (entity in recent) {
         val path = entity.filePath
@@ -179,7 +197,7 @@ object RecentlyPlayedOps {
         }
         if (fileExists(path)) {
           return@withContext entity
-        } else {
+        } else if (path !in pendingSources) {
           kotlin.runCatching { repository.deleteByFilePath(path) }
         }
       }
@@ -268,7 +286,29 @@ object RecentlyPlayedOps {
     flushPendingRenames(context)
   }
 
-  private suspend fun flushPendingRenames(context: Context) {
+  internal fun recordPendingRenames(
+    context: Context,
+    entries: List<Pair<String, String>>,
+  ) {
+    val valid = entries.filter { (oldPath, newPath) ->
+      oldPath.isNotBlank() && newPath.isNotBlank() && oldPath != newPath
+    }
+    if (valid.isEmpty()) return
+    synchronized(pendingRenamesLock) {
+      val current = readPendingRenames(context)
+      writePendingRenames(context, current + valid)
+    }
+  }
+
+  internal fun clearPendingRenames(
+    context: Context,
+    entries: List<Pair<String, String>>,
+  ) {
+    if (entries.isEmpty()) return
+    removeCompletedPendingRenames(context, entries)
+  }
+
+  internal suspend fun flushPendingRenames(context: Context) {
     pendingRenamesMutex.withLock {
       withContext(Dispatchers.IO) {
         val pending = readPendingRenames(context)
@@ -280,6 +320,12 @@ object RecentlyPlayedOps {
           if (oldPath in blockedPaths || newPath in blockedPaths) {
             blockedPaths.add(oldPath)
             blockedPaths.add(newPath)
+            continue
+          }
+          // If a pre-move journaled rename crashed before renameTo() completed, the old file is
+          // still present and the destination does not exist — discard it instead of moving history.
+          if (java.io.File(oldPath).exists() && !java.io.File(newPath).exists()) {
+            completed.add(entry)
             continue
           }
           try {
@@ -303,6 +349,22 @@ object RecentlyPlayedOps {
           removeCompletedPendingRenames(context, completed)
         }
       }
+    }
+  }
+
+  private fun pendingSourcePaths(context: Context): Set<String> =
+    readPendingRenames(context).mapTo(mutableSetOf()) { it.first }
+
+  private fun dropPendingRenamesForSource(
+    context: Context,
+    sourcePath: String,
+  ): Boolean {
+    synchronized(pendingRenamesLock) {
+      val current = readPendingRenames(context)
+      val filtered = current.filterNot { it.first == sourcePath }
+      if (filtered.size == current.size) return false
+      writePendingRenames(context, filtered)
+      return true
     }
   }
 

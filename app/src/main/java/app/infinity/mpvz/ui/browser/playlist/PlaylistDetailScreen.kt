@@ -261,6 +261,7 @@ data class PlaylistDetailScreen(
     val selectionManager =
       rememberSelectionManager(
         items = filteredVideoItems,
+        validIds = videoItems.map { it.playlistItem.id },
         getId = { it.playlistItem.id },
         onDeleteItems = { itemsToDelete, _ ->
           val videosToRemove = itemsToDelete.map { it.video }

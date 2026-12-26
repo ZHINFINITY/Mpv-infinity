@@ -9,6 +9,7 @@ package app.infinity.mpvz.utils.media
 
 import android.util.Log
 import app.infinity.mpvz.domain.playbackstate.repository.PlaybackStateRepository
+import app.infinity.mpvz.ui.player.PlaybackIdentity
 import org.koin.java.KoinJavaComponent.inject
 import java.io.File
 
@@ -48,7 +49,7 @@ object PlaybackStateOps {
 
   /**
    * Called when a video file is deleted
-   * Removes its playback state entry
+   * Removes its playback state entries across current path-based identities and legacy aliases
    *
    * @param filePath The path of the deleted file
    */
@@ -57,8 +58,16 @@ object PlaybackStateOps {
 
     try {
       val fileName = File(filePath).name
-      repository.deleteByTitle(fileName)
-      Log.d(TAG, "✓ Deleted playback state for: $fileName")
+      val keys =
+        buildSet {
+          addAll(PlaybackIdentity.localPathAliases(filePath))
+          add(filePath)
+          if (fileName.isNotBlank()) add(fileName)
+        }
+      keys.forEach { key ->
+        repository.deleteByTitle(key)
+      }
+      Log.d(TAG, "✓ Deleted playback state for: $fileName (${keys.size} key(s))")
     } catch (e: Exception) {
       Log.w(TAG, "Failed to delete playback state: ${e.message}")
     }
