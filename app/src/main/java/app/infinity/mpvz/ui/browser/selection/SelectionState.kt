@@ -77,6 +77,18 @@ data class SelectionState<ID>(
   fun clear(): SelectionState<ID> = copy(selectedIds = emptySet(), lastSelectedId = null)
 
   /**
+   * Drop selected IDs that no longer exist in the current item list.
+   */
+  fun retain(validIds: Set<ID>): SelectionState<ID> {
+    val kept = selectedIds intersect validIds
+    if (kept == selectedIds) return this
+    return copy(
+      selectedIds = kept,
+      lastSelectedId = lastSelectedId?.takeIf { it in kept } ?: kept.lastOrNull(),
+    )
+  }
+
+  /**
    * Select all items
    */
   fun selectAll(ids: List<ID>): SelectionState<ID> =

@@ -428,7 +428,10 @@ object FolderListScreen : Screen {
                   val ext = file.extension.lowercase()
                   // In the audio-only browser, only touch audio files - never delete video files
                   // that might live alongside them in the same on-disk folder.
-                  val isVideo = !audioOnly && (ext in FileTypeUtils.VIDEO_EXTENSIONS || FileTypeUtils.isVcdDatFile(file))
+                  val isVideo =
+                    !audioOnly &&
+                      (ext in FileTypeUtils.VIDEO_EXTENSIONS ||
+                        FileTypeUtils.isVcdDatFile(file) { deleteFailed = true })
                   val isAudio = includeAudio && ext in FileTypeUtils.AUDIO_EXTENSIONS
                   if (isVideo || isAudio) {
                     if (file.delete()) {

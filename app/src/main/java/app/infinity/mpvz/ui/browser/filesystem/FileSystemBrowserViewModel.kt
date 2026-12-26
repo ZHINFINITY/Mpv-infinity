@@ -401,7 +401,9 @@ class FileSystemBrowserViewModel(
           dir.listFiles()?.forEach { file ->
             if (file.isFile) {
               val ext = file.extension.lowercase()
-              val isVideo = ext in FileTypeUtils.VIDEO_EXTENSIONS || FileTypeUtils.isVcdDatFile(file)
+              val isVideo =
+                ext in FileTypeUtils.VIDEO_EXTENSIONS ||
+                  FileTypeUtils.isVcdDatFile(file) { deleteFailed = true }
               val isAudio = includeAudio && ext in FileTypeUtils.AUDIO_EXTENSIONS
               if (isVideo || isAudio) {
                 if (file.delete()) {

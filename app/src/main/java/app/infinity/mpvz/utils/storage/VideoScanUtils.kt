@@ -525,7 +525,7 @@ object FileTypeUtils {
    * Video CD .dat files hold an MPEG program stream (e.g. AVSEQ01.DAT). The extension alone is
    * too generic, so require an MPEG pack/video start code near the beginning of the file.
    */
-  fun isVcdDatFile(file: File): Boolean {
+  fun isVcdDatFile(file: File, onReadError: () -> Unit = {}): Boolean {
     if (!file.isFile || !file.extension.equals("dat", ignoreCase = true)) return false
     val limit = minOf(file.length(), 4096L).toInt()
     if (limit < 8) return false
@@ -549,7 +549,7 @@ object FileTypeUtils {
         }
         false
       }
-    }.getOrDefault(false)
+    }.onFailure { onReadError() }.getOrDefault(false)
   }
 
   private fun isValidPackHeader(head: ByteArray, offset: Int, read: Int): Boolean {

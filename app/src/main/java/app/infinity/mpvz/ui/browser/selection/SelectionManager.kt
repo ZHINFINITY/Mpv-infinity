@@ -10,6 +10,7 @@ package app.infinity.mpvz.ui.browser.selection
 import android.content.Context
 import android.widget.Toast
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -97,6 +98,13 @@ class SelectionManager<T, ID>(
    */
   fun clear() {
     state = state.clear()
+  }
+
+  /**
+   * Keep only selected IDs that still exist in the item list.
+   */
+  fun retainIds(validIds: Set<ID>) {
+    state = state.retain(validIds)
   }
 
   /**
@@ -321,23 +329,31 @@ fun <T, ID> rememberSelectionManager(
   val latestOnOperationComplete by rememberUpdatedState(onOperationComplete)
   val hasRenameAction = onRenameItem != null
 
-  return remember(context, scope, hasRenameAction) {
-    SelectionManager(
-      items = { latestItems },
-      getId = { item -> latestGetId(item) },
-      context = context,
-      scope = scope,
-      onDeleteItems = { selectedItems, deleteFiles -> latestOnDeleteItems(selectedItems, deleteFiles) },
-      onRenameItem =
-        if (hasRenameAction) {
-          { item, newName ->
-            latestOnRenameItem?.invoke(item, newName)
-              ?: Result.failure(IllegalStateException("Rename is unavailable"))
-          }
-        } else {
-          null
-        },
-      onOperationComplete = { latestOnOperationComplete() },
-    )
+  val manager =
+    remember(context, scope, hasRenameAction) {
+      SelectionManager(
+        items = { latestItems },
+        getId = { item -> latestGetId(item) },
+        context = context,
+        scope = scope,
+        onDeleteItems = { selectedItems, deleteFiles -> latestOnDeleteItems(selectedItems, deleteFiles) },
+        onRenameItem =
+          if (hasRenameAction) {
+            { item, newName ->
+              latestOnRenameItem?.invoke(item, newName)
+                ?: Result.failure(IllegalStateException("Rename is unavailable"))
+            }
+          } else {
+            null
+          },
+        onOperationComplete = { latestOnOperationComplete() },
+      )
+    }
+  // Drop IDs of deleted items after the list refreshes, while keeping failed items selected.
+  LaunchedEffect(items) {
+    if (items.isNotEmpty()) {
+      manager.retainIds(items.map(latestGetId).toSet())
+    }
   }
+  return manager
 }
