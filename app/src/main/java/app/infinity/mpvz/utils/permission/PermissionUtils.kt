@@ -33,6 +33,7 @@ import app.infinity.mpvz.BuildConfig
 import app.infinity.mpvz.domain.media.model.Video
 import app.infinity.mpvz.utils.history.RecentlyPlayedOps
 import app.infinity.mpvz.utils.media.MediaLibraryEvents
+import app.infinity.mpvz.utils.media.MediaScanUtils
 import app.infinity.mpvz.utils.media.PlaybackStateOps
 import app.infinity.mpvz.utils.storage.FileTypeUtils
 import com.google.accompanist.permissions.ExperimentalPermissionsApi
@@ -506,16 +507,7 @@ object PermissionUtils {
           } catch (e: Exception) {
             Log.w(TAG, "Post-rename bookkeeping failed for $newDisplayName: ${e.message}")
           }
-          try {
-            android.media.MediaScannerConnection.scanFile(
-              context,
-              arrayOf(oldFile.absolutePath, newFile.absolutePath),
-              null,
-              null,
-            )
-          } catch (e: Exception) {
-            Log.w(TAG, "Media scan failed after rename: ${e.message}")
-          }
+          scanChangedPaths(context, listOf(oldFile.absolutePath, newFile.absolutePath))
           Result.success(Unit)
         } catch (e: Exception) {
           Log.e(TAG, "✗ Error renaming ${video.displayName}", e)
@@ -673,11 +665,7 @@ object PermissionUtils {
       paths: Collection<String>,
     ) {
       if (paths.isEmpty()) return
-      runCatching {
-        android.media.MediaScannerConnection.scanFile(context, paths.distinct().toTypedArray(), null, null)
-      }.onFailure { error ->
-        Log.w(TAG, "Media scan failed after storage operation", error)
-      }
+      MediaScanUtils.scanPathsAndNotifyOnCompletion(context, paths)
     }
 
     private fun isValidFileName(name: String): Boolean =

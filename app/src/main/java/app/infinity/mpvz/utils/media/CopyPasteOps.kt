@@ -1048,12 +1048,7 @@ object CopyPasteOps {
 
     try {
       Log.d(TAG, "Triggering media scan for ${filePaths.size} files...")
-      android.media.MediaScannerConnection.scanFile(
-        context,
-        filePaths.toTypedArray(),
-        null,
-        null,
-      )
+      MediaScanUtils.scanPathsAndNotifyOnCompletion(context, filePaths)
     } catch (e: Exception) {
       Log.w(TAG, "Media scan failed: ${e.message}")
       // Don't throw - the file operation succeeded

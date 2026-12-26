@@ -28,8 +28,10 @@ import app.infinity.mpvz.utils.storage.FolderViewScanner
 import app.infinity.mpvz.utils.storage.MediaScanOptions
 import app.infinity.mpvz.utils.storage.StorageVolumeUtils
 import app.infinity.mpvz.utils.storage.TreeViewScanner
+import app.infinity.mpvz.utils.storage.VideoFolderScanResult
 import app.infinity.mpvz.utils.storage.VideoScanUtils
 import app.infinity.mpvz.utils.storage.mediaPathKey
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.withContext
@@ -67,6 +69,8 @@ object MediaFileRepository : KoinComponent {
       includeAudio = includeAudioOverride ?: browserPreferences.includeAudioBrowser.get(),
       minimumAudioDurationSeconds = browserPreferences.minimumAudioDurationSeconds.get(),
     )
+
+  fun currentRootDiscoveryCacheKey(): String = currentScanOptions().rootDiscoveryCacheKey
 
   private suspend fun getTreeViewNewBadgeParams(): Triple<Boolean, Int, Set<String>> {
     val showNewLabels = appearancePreferences.showUnplayedOldVideoLabel.get()
@@ -155,6 +159,34 @@ object MediaFileRepository : KoinComponent {
         ).also { onProgress?.invoke(it.size) }
     }
 
+  /**
+   * Result variant that carries whether the MediaStore reads completed, so refresh paths do not
+   * treat an incomplete folder list as a verified snapshot.
+   */
+  suspend fun getAllVideoFoldersFastResult(
+    context: Context,
+    onProgress: ((Int) -> Unit)? = null,
+    forceFileSystemCheck: Boolean = false,
+    includeAudioOverride: Boolean? = null,
+  ): Result<FolderViewScanner.FolderScanResult> =
+    withContext(Dispatchers.IO) {
+      try {
+        Result.success(
+          FolderViewScanner
+            .getAllVideoFoldersScan(
+              context = context,
+              options = currentScanOptions(includeAudioOverride),
+              forceFileSystemCheck = forceFileSystemCheck,
+            ).also { onProgress?.invoke(it.folders.size) },
+        )
+      } catch (e: CancellationException) {
+        throw e
+      } catch (e: Exception) {
+        Log.e(TAG, "Error scanning video folders", e)
+        Result.failure(e)
+      }
+    }
+
   suspend fun getIndexedNoMediaFolders(): List<VideoFolder> =
     FolderViewScanner.getIndexedNoMediaFolders(currentScanOptions(), database.directoryScanDao())
 
@@ -166,8 +198,19 @@ object MediaFileRepository : KoinComponent {
     context: Context,
     minimumAudioDurationSeconds: Int = 0,
   ): List<VideoFolder> =
+    getAllAudioFoldersScan(context, minimumAudioDurationSeconds).folders
+
+  /**
+   * Scan variant carrying whether the MediaStore audio read completed, so refresh waiters do not
+   * certify a partial or failed audio read. Partial rows are still returned and published.
+   */
+  suspend fun getAllAudioFoldersScan(
+    context: Context,
+    minimumAudioDurationSeconds: Int = 0,
+  ): FolderViewScanner.FolderScanResult =
     withContext(Dispatchers.IO) {
       val aggregates = linkedMapOf<String, AudioFolderAggregate>()
+      var providerReadSucceeded = true
       try {
         val projection =
           arrayOf(
@@ -176,14 +219,19 @@ object MediaFileRepository : KoinComponent {
             MediaStore.Audio.Media.DURATION,
             MediaStore.Audio.Media.DATE_MODIFIED,
           )
-        context.contentResolver
-          .query(
+        val cursor =
+          context.contentResolver.query(
             MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
             projection,
             null,
             null,
             null,
-          )?.use { cursor ->
+          )
+        if (cursor == null) {
+          Log.e(TAG, "MediaStore audio folder scan returned null cursor")
+          providerReadSucceeded = false
+        } else {
+          cursor.use { cursor ->
             val dataColumn = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DATA)
             val sizeColumn = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.SIZE)
             val durationColumn = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DURATION)
@@ -203,21 +251,27 @@ object MediaFileRepository : KoinComponent {
               aggregate.count += 1
             }
           }
+        }
+      } catch (e: CancellationException) {
+        throw e
       } catch (e: Exception) {
         Log.e(TAG, "Error scanning for audio folders", e)
+        providerReadSucceeded = false
       }
-      aggregates.values
-        .map { agg ->
-          VideoFolder(
-            bucketId = agg.path,
-            name = leafName(agg.path),
-            path = agg.path,
-            videoCount = agg.count,
-            totalSize = agg.size,
-            totalDuration = agg.duration,
-            lastModified = agg.lastModified,
-          )
-        }.sortedBy { it.name.lowercase(Locale.getDefault()) }
+      val folders =
+        aggregates.values
+          .map { agg ->
+            VideoFolder(
+              bucketId = agg.path,
+              name = leafName(agg.path),
+              path = agg.path,
+              videoCount = agg.count,
+              totalSize = agg.size,
+              totalDuration = agg.duration,
+              lastModified = agg.lastModified,
+            )
+          }.sortedBy { it.name.lowercase(Locale.getDefault()) }
+      FolderViewScanner.FolderScanResult(folders, providerReadSucceeded)
     }
 
   /**
@@ -320,12 +374,26 @@ object MediaFileRepository : KoinComponent {
   fun scanNoMediaFoldersIncrementally(
     context: Context,
     forceDiscovery: Boolean = false,
+    forceVerification: Boolean = false,
+    requireVerifiedScan: Boolean = false,
+    verificationToken: Long = 0L,
+    onVerificationIncomplete: () -> Unit = {},
+    onVerificationPaused: () -> Unit = onVerificationIncomplete,
+    onDiscoveryStarted: (String) -> Unit = {},
+    onDiscoveryIncomplete: () -> Unit = {},
   ): Flow<List<VideoFolder>> =
     FolderViewScanner.scanNoMediaFoldersIncrementally(
       context = context,
       options = currentScanOptions(),
       dao = database.directoryScanDao(),
       forceDiscovery = forceDiscovery,
+      forceVerification = forceVerification,
+      requireVerifiedScan = requireVerifiedScan,
+      verificationToken = verificationToken,
+      onVerificationIncomplete = onVerificationIncomplete,
+      onVerificationPaused = onVerificationPaused,
+      onDiscoveryStarted = onDiscoveryStarted,
+      onDiscoveryIncomplete = onDiscoveryIncomplete,
     )
 
   /**
@@ -352,17 +420,57 @@ object MediaFileRepository : KoinComponent {
     forceFileSystemCheck: Boolean = false,
     includeAudioOverride: Boolean? = null,
   ): List<Video> =
+    getVideosInFolderResult(
+      context = context,
+      bucketId = bucketId,
+      forceFileSystemCheck = forceFileSystemCheck,
+      includeAudioOverride = includeAudioOverride,
+    ).getOrDefault(emptyList())
+
+  /**
+   * Like [getVideosInFolder], but keeps listing failures separate from a verified empty folder.
+   */
+  suspend fun getVideosInFolderResult(
+    context: Context,
+    bucketId: String,
+    forceFileSystemCheck: Boolean = false,
+    includeAudioOverride: Boolean? = null,
+  ): Result<List<Video>> =
+    getVideosInFolderScanResult(
+      context = context,
+      bucketId = bucketId,
+      forceFileSystemCheck = forceFileSystemCheck,
+      includeAudioOverride = includeAudioOverride,
+    ).fold(
+      onSuccess = { Result.success(it.videos) },
+      onFailure = { Result.failure(it) },
+    )
+
+  /**
+   * Result variant carrying provider and filesystem verification status, so refresh can publish a
+   * usable provider snapshot without certifying a failed filesystem verification.
+   */
+  suspend fun getVideosInFolderScanResult(
+    context: Context,
+    bucketId: String,
+    forceFileSystemCheck: Boolean = false,
+    includeAudioOverride: Boolean? = null,
+  ): Result<VideoFolderScanResult> =
     withContext(Dispatchers.IO) {
       try {
-        VideoScanUtils.getVideosInFolder(
-          context,
-          bucketId,
-          currentScanOptions(includeAudioOverride),
-          forceFileSystemCheck,
+        Result.success(
+          VideoScanUtils.getVideosInFolderScan(
+            context,
+            bucketId,
+            currentScanOptions(includeAudioOverride),
+            forceFileSystemCheck,
+          ),
         )
+      } catch (e: CancellationException) {
+        throw e
       } catch (e: Exception) {
         Log.e(TAG, "Error getting videos for bucket $bucketId", e)
-        emptyList()
+        Result.failure(e)
       }
     }
 

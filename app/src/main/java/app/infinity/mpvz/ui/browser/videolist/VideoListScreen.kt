@@ -547,7 +547,7 @@ data class VideoListScreen(
           recentlyPlayedFilePath = lastPlayedInFolderPath ?: recentlyPlayedFilePath,
           videosWereDeletedOrMoved = videosWereDeletedOrMoved,
           autoScrollToLastPlayed = autoScrollToLastPlayed,
-          onRefresh = { viewModel.refresh() },
+          onRefresh = { viewModel.refreshAwait() },
           selectionManager = selectionManager,
           onVideoClick = { video ->
             if (selectionManager.isInSelectionMode) {
