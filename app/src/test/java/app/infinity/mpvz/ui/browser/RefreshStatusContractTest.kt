@@ -722,6 +722,34 @@ class RefreshStatusContractTest {
   }
 
   @Test
+  fun staleFolderScanCannotRestoreCacheClearedByResume() {
+    val scanner = read("app/src/main/java/app/infinity/mpvz/utils/storage/FolderViewScanner.kt")
+    val scanBody =
+      scanner
+        .substringAfter("suspend fun getAllVideoFoldersScan(")
+        .substringBefore("suspend fun getIndexedNoMediaFolders(")
+    val clearBody =
+      scanner
+        .substringAfter("fun clearCache()")
+        .substringBefore("data class FolderData(")
+
+    assertTrue(scanner.contains("private val folderCacheLock = Any()"))
+    assertTrue(scanner.contains("private var folderCacheGeneration = 0L"))
+    assertTrue(clearBody.contains("folderCache = null"))
+    assertTrue(clearBody.contains("folderCacheGeneration++"))
+    assertTrue(scanBody.contains("val cacheGeneration ="))
+    assertTrue(
+      Regex(
+        """if \(providerReadSucceeded\) \{\s*""" +
+          """currentCoroutineContext\(\)\.ensureActive\(\)\s*""" +
+          """synchronized\(folderCacheLock\) \{\s*""" +
+          """if \(folderCacheGeneration == cacheGeneration\) \{\s*""" +
+          """folderCache = FolderCache\(result, now, options\.cacheKey\)\s*}\s*}\s*}""",
+      ).containsMatchIn(scanBody),
+    )
+  }
+
+  @Test
   fun folderRefreshDoesNotCertifyFailedMediaStoreReads() {
     val scanner = read("app/src/main/java/app/infinity/mpvz/utils/storage/FolderViewScanner.kt")
     val repository = read("app/src/main/java/app/infinity/mpvz/repository/MediaFileRepository.kt")
