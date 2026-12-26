@@ -30,6 +30,7 @@ object PlaybackStateOps {
   suspend fun onVideoRenamed(
     oldPath: String,
     newPath: String,
+    destinationFreshAfter: Long = 0L,
   ): Boolean {
     if (oldPath.isBlank() || newPath.isBlank()) return true
 
@@ -38,7 +39,7 @@ object PlaybackStateOps {
       try {
         val oldKey = PlaybackIdentity.forLocalPath(oldPath)
         val newKey = PlaybackIdentity.forLocalPath(newPath)
-        repository.updateMediaTitle(oldKey, newKey)
+        repository.updateMediaTitle(oldKey, newKey, destinationFreshAfter)
         PlaybackStateEvents.notifyChanged(newKey)
         Log.d(TAG, "✓ Updated path-keyed playback state for: $newPath")
       } catch (e: Exception) {
@@ -51,11 +52,18 @@ object PlaybackStateOps {
       val oldFileName = File(oldPath).name
       val newFileName = File(newPath).name
 
-      // Only update legacy basename entries if the filename actually changed
+      // Legacy basename rows are shared by other files with the same name. Do not rename or
+      // delete them; copy needed state into the moved file's path identity instead.
       if (oldFileName != newFileName) {
-        repository.updateMediaTitle(oldFileName, newFileName)
-        PlaybackStateEvents.notifyChanged(newFileName)
-        Log.d(TAG, "✓ Updated playback state: $oldFileName -> $newFileName")
+        val newKey = PlaybackIdentity.forLocalPath(newPath)
+        if (repository.getVideoDataByTitle(newKey) == null) {
+          val legacyState = repository.getVideoDataByTitle(oldFileName)
+          if (legacyState != null) {
+            repository.upsert(legacyState.copy(mediaTitle = newKey))
+            PlaybackStateEvents.notifyChanged(newKey)
+            Log.d(TAG, "✓ Copied legacy playback state: $oldFileName -> path identity")
+          }
+        }
       }
     } catch (e: Exception) {
       success = false

@@ -27,8 +27,9 @@ class PlaybackStateRepositoryImpl(
   private val fullLoadMutex = Mutex()
 
   override suspend fun upsert(playbackState: PlaybackStateEntity) {
-    database.videoDataDao().upsert(playbackState)
-    stateCache[playbackState.mediaTitle] = playbackState
+    val stamped = playbackState.copy(updatedAt = System.currentTimeMillis())
+    database.videoDataDao().upsert(stamped)
+    stateCache[stamped.mediaTitle] = stamped
   }
 
   override suspend fun getVideoDataByTitle(mediaTitle: String): PlaybackStateEntity? {
@@ -71,15 +72,27 @@ class PlaybackStateRepositoryImpl(
   override suspend fun updateMediaTitle(
     oldTitle: String,
     newTitle: String,
+    destinationFreshAfter: Long,
   ) {
     if (oldTitle == newTitle) return
     val migrated =
       database.withTransaction {
         val dao = database.videoDataDao()
         val source = dao.getVideoDataByTitle(oldTitle) ?: return@withTransaction null
-        // The moved file owns the destination state. Remove any stale destination row so the
-        // primary-key update cannot fail and the journal can complete.
-        if (dao.getVideoDataByTitle(newTitle) != null) {
+        val destination = dao.getVideoDataByTitle(newTitle)
+        if (destination != null) {
+          val destinationIsFresh =
+            if (destinationFreshAfter > 0L) {
+              destination.updatedAt > destinationFreshAfter
+            } else {
+              destination.updatedAt > source.updatedAt
+            }
+          if (destinationIsFresh) {
+            // The moved file was saved at the destination after bookkeeping stopped. Keep it.
+            dao.deleteByTitle(oldTitle)
+            return@withTransaction destination
+          }
+          // Remove a stale destination row so the primary-key update cannot fail.
           dao.deleteByTitle(newTitle)
         }
         dao.updateMediaTitle(oldTitle, newTitle)

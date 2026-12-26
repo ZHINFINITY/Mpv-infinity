@@ -868,6 +868,15 @@ val MIGRATION_27_28 =
     }
   }
 
+val MIGRATION_28_29 =
+  object : Migration(28, 29) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+      db.execSQL(
+        "ALTER TABLE `PlaybackStateEntity` ADD COLUMN `updatedAt` INTEGER NOT NULL DEFAULT 0",
+      )
+    }
+  }
+
 val DatabaseModule =
   module {
     single<Json> {
@@ -902,14 +911,15 @@ val DatabaseModule =
           MIGRATION_17_18,
           MIGRATION_18_19,
           MIGRATION_19_20,
-	          MIGRATION_20_21,
-	          MIGRATION_21_22,
+          MIGRATION_20_21,
+          MIGRATION_21_22,
           MIGRATION_22_23,
           MIGRATION_23_24,
           MIGRATION_24_25,
           MIGRATION_25_26,
           MIGRATION_26_27,
           MIGRATION_27_28,
+          MIGRATION_28_29,
         ).build()
     }
 

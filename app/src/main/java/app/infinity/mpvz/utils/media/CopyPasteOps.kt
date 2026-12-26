@@ -318,21 +318,24 @@ object CopyPasteOps {
         resetOperation()
         val copiedUris = performTreeCopyOperation(context, videos, destinationTreeUri)
 
-        // Delete all source files in a single batch to show one permission dialog
-        checkCancellation()
-        val (deleted, failed) = PermissionUtils.StorageOps.deleteVideos(context, videos)
-        if (deleted != videos.size || failed > 0) {
-          throw IOException("Failed to delete source files after move: deleted=$deleted, failed=$failed")
-        }
-
-        val historyUpdates = mutableListOf<Pair<String, String>>()
+        val destinationBySourcePath = mutableMapOf<String, String>()
         videos.forEachIndexed { index, video ->
           val newPath = copiedUris.getOrNull(index)?.toString() ?: video.path
-          historyUpdates.add(video.path to newPath)
+          destinationBySourcePath[video.path] = newPath
         }
 
-        historyUpdates.forEach { (oldPath, newPath) ->
-          RecentlyPlayedOps.onVideoRenamed(context, oldPath, newPath)
+        // Delete the source batch with one permission dialog. Move each file's bookkeeping
+        // immediately after its own source is deleted, before another deletion can fail.
+        checkCancellation()
+        val (deleted, failed) =
+          PermissionUtils.StorageOps.deleteVideos(context, videos) { video ->
+            val newPath = destinationBySourcePath[video.path]
+            if (!newPath.isNullOrBlank() && newPath != video.path) {
+              RecentlyPlayedOps.onVideoRenamed(context, video.path, newPath)
+            }
+          }
+        if (deleted != videos.size || failed > 0) {
+          throw IOException("Failed to delete source files after move: deleted=$deleted, failed=$failed")
         }
 
         MediaLibraryEvents.notifyChanged()
@@ -919,10 +922,10 @@ object CopyPasteOps {
       throw IOException("Copy verification failed for: $fileName")
     }
 
-    // Delete source
+    // Delete source. If it cannot be removed, roll back the copy so bookkeeping stays with source.
     if (!source.delete()) {
-      Log.w(TAG, "Failed to delete source file after copy: ${source.absolutePath}")
-      // Don't throw - the file was successfully copied
+      destination.delete()
+      throw IOException("Failed to delete source file after copy: ${source.absolutePath}")
     }
   }
 

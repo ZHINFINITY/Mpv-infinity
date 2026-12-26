@@ -63,7 +63,7 @@ import app.infinity.mpvz.domain.network.NetworkConnection
     app.infinity.mpvz.database.entities.FrameCaptureEntity::class,
     app.infinity.mpvz.database.entities.SnapshotFolderEntity::class,
   ],
-  version = 28,
+  version = 29,
   exportSchema = true,
 )
 @TypeConverters(NetworkProtocolConverter::class, NetworkStreamEntryTypeConverter::class)

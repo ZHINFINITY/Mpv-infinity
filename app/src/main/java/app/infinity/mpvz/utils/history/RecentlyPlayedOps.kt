@@ -301,6 +301,7 @@ object RecentlyPlayedOps {
     val size: Long = -1L,
     val lastModified: Long = -1L,
     val fileKey: String? = null,
+    val startedAt: Long = 0L,
   ) {
     fun hasFingerprint(): Boolean = size >= 0L && lastModified >= 0L
 
@@ -343,6 +344,7 @@ object RecentlyPlayedOps {
       size = fp?.size ?: -1L,
       lastModified = fp?.lastModified ?: -1L,
       fileKey = fp?.fileKey,
+      startedAt = System.currentTimeMillis(),
     )
   }
 
@@ -444,9 +446,16 @@ object RecentlyPlayedOps {
         val active = isActiveFolderMove(oldPath to newPath)
         val sourceFp = fingerprint(oldPath)
         val destFp = fingerprint(newPath)
+        val sourceStillOriginal =
+          entry.hasFingerprint() && sourceFp != null && entry.matches(sourceFp)
         if (entry.hasFingerprint()) {
           if (destFp != null && !entry.matches(destFp)) {
             // Destination now holds an unrelated file. Do not move old records onto it.
+            completed.add(oldPath to newPath)
+            continue
+          }
+          if (destFp != null && sourceStillOriginal && !active) {
+            // The source file was not removed. Keep its records with the source file.
             completed.add(oldPath to newPath)
             continue
           }
@@ -456,13 +465,18 @@ object RecentlyPlayedOps {
               blockedPaths.add(newPath)
               continue
             }
-            // Keep a chain link whose destination is the source of another pending rename.
-            if (newPath !in pendingSources) {
+            // The original file is still at the source, so this chain link never ran.
+            if (sourceStillOriginal) {
+              completed.add(oldPath to newPath)
+              continue
+            }
+            // Keep a genuine chain link only when the original source is gone and its
+            // destination is the source of another pending rename.
+            if (newPath !in pendingSources || sourceFp != null) {
               completed.add(oldPath to newPath)
               continue
             }
           }
-          val sourceStillOriginal = sourceFp != null && entry.matches(sourceFp)
           if (active && sourceStillOriginal) {
             blockedPaths.add(oldPath)
             blockedPaths.add(newPath)
@@ -492,7 +506,7 @@ object RecentlyPlayedOps {
           val newFileName = java.io.File(newPath).name
           repository.updateFilePath(oldPath, newPath, newFileName)
           WatchStatisticsStore.rename(context, oldPath, newPath)
-          if (!PlaybackStateOps.onVideoRenamed(oldPath, newPath)) {
+          if (!PlaybackStateOps.onVideoRenamed(oldPath, newPath, entry.startedAt)) {
             throw IllegalStateException("Playback state migration failed")
           }
           completed.add(oldPath to newPath)
@@ -558,6 +572,7 @@ object RecentlyPlayedOps {
                   size = obj.optLong("size", -1L),
                   lastModified = obj.optLong("lastModified", -1L),
                   fileKey = obj.optString("fileKey").takeIf { it.isNotBlank() },
+                  startedAt = obj.optLong("startedAt", 0L),
                 ),
               )
             }
@@ -584,6 +599,7 @@ object RecentlyPlayedOps {
           if (entry.hasFingerprint()) {
             obj.put("size", entry.size)
             obj.put("lastModified", entry.lastModified)
+            obj.put("startedAt", entry.startedAt)
             entry.fileKey?.let { obj.put("fileKey", it) }
           }
           array.put(obj)

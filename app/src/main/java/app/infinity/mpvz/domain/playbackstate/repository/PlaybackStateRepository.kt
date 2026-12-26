@@ -25,5 +25,6 @@ interface PlaybackStateRepository {
   suspend fun updateMediaTitle(
     oldTitle: String,
     newTitle: String,
+    destinationFreshAfter: Long = 0L,
   )
 }

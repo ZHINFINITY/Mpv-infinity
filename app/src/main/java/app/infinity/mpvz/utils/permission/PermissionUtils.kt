@@ -323,14 +323,27 @@ object PermissionUtils {
     suspend fun deleteVideos(
       context: Context,
       videos: List<Video>,
+      onDeleted: (suspend (Video) -> Unit)? = null,
     ): Pair<Int, Int> =
       withContext(Dispatchers.IO) {
         if (!BuildConfig.SCOPED_STORAGE_ONLY || hasManageStoragePermission()) {
-          deleteVideosDirectly(context, videos)
+          deleteVideosDirectly(context, videos, onDeleted)
         } else {
-          deleteVideosScoped(context, videos)
+          deleteVideosScoped(context, videos, onDeleted)
         }
       }
+
+    private suspend fun handleDeletedVideo(
+      video: Video,
+      onDeleted: (suspend (Video) -> Unit)?,
+    ) {
+      if (onDeleted != null) {
+        onDeleted(video)
+      } else {
+        RecentlyPlayedOps.onVideoDeleted(video.path)
+        PlaybackStateOps.onVideoDeleted(video.path)
+      }
+    }
 
     /**
      * Delete videos using direct file operations (requires MANAGE_EXTERNAL_STORAGE on Android 11+)
@@ -338,6 +351,7 @@ object PermissionUtils {
     private suspend fun deleteVideosDirectly(
       context: Context,
       videos: List<Video>,
+      onDeleted: (suspend (Video) -> Unit)?,
     ): Pair<Int, Int> =
       withContext(Dispatchers.IO) {
         var deleted = 0
@@ -350,8 +364,7 @@ object PermissionUtils {
             if (file.exists() && file.delete()) {
               deleted++
               deletedPaths += video.path
-              RecentlyPlayedOps.onVideoDeleted(video.path)
-              PlaybackStateOps.onVideoDeleted(video.path)
+              handleDeletedVideo(video, onDeleted)
               Log.d(TAG, "✓ Deleted: ${video.displayName}")
             } else {
               failed++
@@ -378,6 +391,7 @@ object PermissionUtils {
     private suspend fun deleteVideosScoped(
       context: Context,
       videos: List<Video>,
+      onDeleted: (suspend (Video) -> Unit)?,
     ): Pair<Int, Int> =
       withContext(Dispatchers.IO) {
         var deleted = 0
@@ -392,8 +406,7 @@ object PermissionUtils {
           if (granted) {
             contentVideos.forEach { video ->
               deleted++
-              RecentlyPlayedOps.onVideoDeleted(video.path)
-              PlaybackStateOps.onVideoDeleted(video.path)
+              handleDeletedVideo(video, onDeleted)
               Log.d(TAG, "✓ Deleted (scoped request): ${video.displayName}")
             }
           } else {
@@ -406,8 +419,7 @@ object PermissionUtils {
               val rows = context.contentResolver.delete(video.uri, null, null)
               if (rows > 0) {
                 deleted++
-                RecentlyPlayedOps.onVideoDeleted(video.path)
-                PlaybackStateOps.onVideoDeleted(video.path)
+                handleDeletedVideo(video, onDeleted)
                 Log.d(TAG, "✓ Deleted (scoped): ${video.displayName}")
               } else {
                 failed++
@@ -426,8 +438,7 @@ object PermissionUtils {
             if (!file.exists() || file.delete()) {
               deleted++
               deletedFilePaths += video.path
-              RecentlyPlayedOps.onVideoDeleted(video.path)
-              PlaybackStateOps.onVideoDeleted(video.path)
+              handleDeletedVideo(video, onDeleted)
               Log.d(TAG, "✓ Deleted (file fallback): ${video.displayName}")
             } else {
               failed++
