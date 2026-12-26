@@ -212,7 +212,7 @@ object FolderViewScanner {
     verificationToken: Long = 0L,
     onVerificationIncomplete: () -> Unit = {},
     onVerificationPaused: () -> Unit = onVerificationIncomplete,
-    onDiscoveryStarted: () -> Unit = {},
+    onDiscoveryStarted: (String) -> Unit = {},
     onDiscoveryIncomplete: () -> Unit = {},
   ): Flow<List<VideoFolder>> =
     flow {
@@ -559,7 +559,7 @@ object FolderViewScanner {
     forceDiscovery: Boolean,
     failOnIncomplete: Boolean,
     onVerificationIncomplete: () -> Unit,
-    onDiscoveryStarted: () -> Unit = {},
+    onDiscoveryStarted: (String) -> Unit = {},
     onDiscoveryIncomplete: () -> Unit = {},
   ): List<File> {
     val discoveryScanKey = options.rootDiscoveryCacheKey
@@ -585,7 +585,7 @@ object FolderViewScanner {
       }
       cached.clear()
       pendingFrontier.forEach { entry -> cached[scanEntryKey(entry.path)] = entry }
-      onDiscoveryStarted()
+      onDiscoveryStarted(discoveryScanKey)
     }
     val primary = Environment.getExternalStorageDirectory()
     val searchRoots = linkedSetOf(primary)
