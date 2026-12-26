@@ -277,10 +277,14 @@ object FolderViewScanner {
         knownRoots.forEach { root ->
           val rootPath = normalizeStoragePath(root.absolutePath) ?: root.absolutePath
           val rootExists = root.exists()
-          val rootAccessible = rootExists && root.canRead() && root.canExecute()
+          val rootIsDirectory = rootExists && root.isDirectory
+          val rootAccessible = rootIsDirectory && root.canRead() && root.canExecute()
           val confirmedMissing =
             !rootExists && isConfirmedMissingStorageDirectory(root, storageVolumeRoots)
-          if ((!rootExists || !rootAccessible) && !confirmedMissing) {
+          if (rootExists && !rootIsDirectory) {
+            dao.deleteRoot(scanKey, rootPath)
+            removeCachedRoot(cached, rootPath)
+          } else if ((!rootExists || !rootAccessible) && !confirmedMissing) {
             onVerificationIncomplete()
             if (forceVerification && rootExists) {
               roots[scanEntryKey(rootPath)] = root
