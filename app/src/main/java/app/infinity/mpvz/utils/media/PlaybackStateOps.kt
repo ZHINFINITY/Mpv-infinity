@@ -39,6 +39,7 @@ object PlaybackStateOps {
         val oldKey = PlaybackIdentity.forLocalPath(oldPath)
         val newKey = PlaybackIdentity.forLocalPath(newPath)
         repository.updateMediaTitle(oldKey, newKey)
+        PlaybackStateEvents.notifyChanged(newKey)
         Log.d(TAG, "✓ Updated path-keyed playback state for: $newPath")
       } catch (e: Exception) {
         success = false
@@ -53,6 +54,7 @@ object PlaybackStateOps {
       // Only update legacy basename entries if the filename actually changed
       if (oldFileName != newFileName) {
         repository.updateMediaTitle(oldFileName, newFileName)
+        PlaybackStateEvents.notifyChanged(newFileName)
         Log.d(TAG, "✓ Updated playback state: $oldFileName -> $newFileName")
       }
     } catch (e: Exception) {

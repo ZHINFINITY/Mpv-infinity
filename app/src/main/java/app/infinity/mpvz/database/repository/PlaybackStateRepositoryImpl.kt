@@ -7,6 +7,7 @@
 
 package app.infinity.mpvz.database.repository
 
+import androidx.room.withTransaction
 import app.infinity.mpvz.database.MpvInfinityDatabase
 import app.infinity.mpvz.database.entities.PlaybackStateEntity
 import app.infinity.mpvz.domain.playbackstate.repository.PlaybackStateRepository
@@ -71,9 +72,22 @@ class PlaybackStateRepositoryImpl(
     oldTitle: String,
     newTitle: String,
   ) {
-    database.videoDataDao().updateMediaTitle(oldTitle, newTitle)
-    stateCache.remove(oldTitle)?.let { state ->
-      stateCache[newTitle] = state.copy(mediaTitle = newTitle)
+    if (oldTitle == newTitle) return
+    val migrated =
+      database.withTransaction {
+        val dao = database.videoDataDao()
+        val source = dao.getVideoDataByTitle(oldTitle) ?: return@withTransaction null
+        // The moved file owns the destination state. Remove any stale destination row so the
+        // primary-key update cannot fail and the journal can complete.
+        if (dao.getVideoDataByTitle(newTitle) != null) {
+          dao.deleteByTitle(newTitle)
+        }
+        dao.updateMediaTitle(oldTitle, newTitle)
+        source.copy(mediaTitle = newTitle)
+      }
+    if (migrated != null) {
+      stateCache.remove(oldTitle)
+      stateCache[newTitle] = migrated
     }
   }
 }

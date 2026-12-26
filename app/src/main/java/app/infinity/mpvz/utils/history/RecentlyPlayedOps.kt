@@ -329,8 +329,14 @@ object RecentlyPlayedOps {
   private fun pendingEntry(
     oldPath: String,
     newPath: String,
+    preferDestination: Boolean = false,
   ): PendingRenameEntry {
-    val fp = fingerprint(oldPath)
+    val fp =
+      if (preferDestination) {
+        fingerprint(newPath) ?: fingerprint(oldPath)
+      } else {
+        fingerprint(oldPath)
+      }
     return PendingRenameEntry(
       oldPath = oldPath,
       newPath = newPath,
@@ -448,10 +454,13 @@ object RecentlyPlayedOps {
             if (active) {
               blockedPaths.add(oldPath)
               blockedPaths.add(newPath)
-            } else {
-              completed.add(oldPath to newPath)
+              continue
             }
-            continue
+            // Keep a chain link whose destination is the source of another pending rename.
+            if (newPath !in pendingSources) {
+              completed.add(oldPath to newPath)
+              continue
+            }
           }
           val sourceStillOriginal = sourceFp != null && entry.matches(sourceFp)
           if (active && sourceStillOriginal) {
@@ -593,7 +602,8 @@ object RecentlyPlayedOps {
     synchronized(pendingRenamesLock) {
       val current = readPendingRenames(context)
       if (current.lastOrNull()?.let { it.oldPath == oldPath && it.newPath == newPath } == true) return
-      writePendingRenames(context, current + pendingEntry(oldPath, newPath))
+      // Single-file callers invoke this after the move, so fingerprint the moved destination.
+      writePendingRenames(context, current + pendingEntry(oldPath, newPath, preferDestination = true))
     }
   }
 

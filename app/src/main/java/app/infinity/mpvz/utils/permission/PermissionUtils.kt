@@ -500,7 +500,6 @@ object PermissionUtils {
           // rename itself as failed.
           try {
             RecentlyPlayedOps.onVideoRenamed(context, oldFile.absolutePath, newFile.absolutePath)
-            PlaybackStateOps.onVideoRenamed(oldFile.absolutePath, newFile.absolutePath)
             MediaLibraryEvents.notifyChanged()
             Log.d(TAG, "✓ Renamed: ${video.displayName} -> $newDisplayName")
           } catch (e: Exception) {
@@ -744,7 +743,6 @@ object PermissionUtils {
             // report the rename itself as failed.
             try {
               RecentlyPlayedOps.onVideoRenamed(context, oldPath, newPath)
-              PlaybackStateOps.onVideoRenamed(oldPath, newPath)
               MediaLibraryEvents.notifyChanged()
               Log.d(TAG, "✓ Renamed (scoped): ${video.displayName} -> $newDisplayName")
             } catch (e: Exception) {

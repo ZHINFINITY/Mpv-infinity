@@ -252,7 +252,6 @@ object CopyPasteOps {
             // Update history for moved files
             historyUpdates.forEach { (oldPath, newPath) ->
               RecentlyPlayedOps.onVideoRenamed(context, oldPath, newPath)
-              PlaybackStateOps.onVideoRenamed(oldPath, newPath)
             }
             movedPaths
           } else {
@@ -334,7 +333,6 @@ object CopyPasteOps {
 
         historyUpdates.forEach { (oldPath, newPath) ->
           RecentlyPlayedOps.onVideoRenamed(context, oldPath, newPath)
-          PlaybackStateOps.onVideoRenamed(oldPath, newPath)
         }
 
         MediaLibraryEvents.notifyChanged()
@@ -676,7 +674,6 @@ object CopyPasteOps {
       val newPath = movedPaths.getOrNull(index)
       if (newPath != null) {
         RecentlyPlayedOps.onVideoRenamed(context, video.path, newPath)
-        PlaybackStateOps.onVideoRenamed(video.path, newPath)
       }
     }
 
