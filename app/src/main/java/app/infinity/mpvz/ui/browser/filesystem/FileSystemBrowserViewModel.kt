@@ -371,6 +371,7 @@ class FileSystemBrowserViewModel(
   fun deleteFolders(folders: List<FileSystemItem.Folder>): Pair<Int, Int> {
     var successCount = 0
     var failureCount = 0
+    var deletedAnyFile = false
     val deleteAll = browserPreferences.deleteFolderAllContents.get()
     val includeAudio = browserPreferences.includeAudioBrowser.get()
 
@@ -388,6 +389,7 @@ class FileSystemBrowserViewModel(
         if (deleteAll) {
           if (dir.deleteRecursively()) {
             successCount++
+            deletedAnyFile = true
             Log.d(TAG, "Successfully deleted folder (all contents): ${folder.path}")
           } else {
             failureCount++
@@ -402,7 +404,12 @@ class FileSystemBrowserViewModel(
               val isVideo = ext in FileTypeUtils.VIDEO_EXTENSIONS || FileTypeUtils.isVcdDatFile(file)
               val isAudio = includeAudio && ext in FileTypeUtils.AUDIO_EXTENSIONS
               if (isVideo || isAudio) {
-                if (file.delete()) deletedAny = true else deleteFailed = true
+                if (file.delete()) {
+                  deletedAny = true
+                  deletedAnyFile = true
+                } else {
+                  deleteFailed = true
+                }
               }
             }
           }
@@ -427,7 +434,7 @@ class FileSystemBrowserViewModel(
       }
     }
 
-    if (successCount > 0) {
+    if (successCount > 0 || deletedAnyFile) {
       _itemsWereDeletedOrMoved.value = true
       MediaLibraryEvents.notifyChanged()
     }
