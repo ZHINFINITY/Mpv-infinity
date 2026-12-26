@@ -133,7 +133,14 @@ class SelectionManager<T, ID>(
     scope.launch {
       runCatching {
         val (deleted, failed) = onDeleteItems(selected, deleteFiles)
-        if (deleted > 0) {
+        if (failed > 0 && deleted > 0) {
+          Toast
+            .makeText(
+              context,
+              context.getString(app.infinity.mpvz.R.string.ui_deleted_partial, deleted, failed),
+              Toast.LENGTH_SHORT,
+            ).show()
+        } else if (deleted > 0) {
           Toast
             .makeText(
               context,
@@ -148,6 +155,8 @@ class SelectionManager<T, ID>(
               Toast.LENGTH_SHORT,
             ).show()
         }
+        // Keep the selection so the user can retry items that failed.
+        if (failed == 0) clear()
       }.onFailure {
         Toast
           .makeText(
@@ -158,8 +167,8 @@ class SelectionManager<T, ID>(
             ),
             Toast.LENGTH_SHORT,
           ).show()
+        clear()
       }
-      clear()
       onOperationComplete()
     }
   }

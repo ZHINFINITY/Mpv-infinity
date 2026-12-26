@@ -560,9 +560,10 @@ object FileTypeUtils {
       val b6 = head[offset + 6].toInt() and 0xFF
       val b8 = head[offset + 8].toInt() and 0xFF
       val b11 = head[offset + 11].toInt() and 0xFF
+      // Only the trailing bit is a marker; the other bits of b11 are part of the mux rate.
       return (b6 and 0x01) == 0x01 &&
         (b8 and 0x01) == 0x01 &&
-        (b11 and 0x03) == 0x03
+        (b11 and 0x01) == 0x01
     }
     // MPEG-2 program stream pack header: '01', three SCR bits, then the marker bit.
     if ((b4 and 0xC4) == 0x44) {

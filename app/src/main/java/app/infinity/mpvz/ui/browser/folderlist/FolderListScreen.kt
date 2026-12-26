@@ -139,6 +139,7 @@ import app.infinity.mpvz.ui.utils.LocalBackStack
 import app.infinity.mpvz.ui.utils.calculateResponsiveGridSpans
 import app.infinity.mpvz.utils.history.RecentlyPlayedOps
 import app.infinity.mpvz.utils.media.CopyPasteOps
+import app.infinity.mpvz.utils.media.MediaLibraryEvents
 import app.infinity.mpvz.utils.media.MediaSearchEngine
 import app.infinity.mpvz.utils.media.MediaUtils
 import app.infinity.mpvz.utils.media.OpenDocumentTreeContract
@@ -390,6 +391,7 @@ object FolderListScreen : Screen {
     suspend fun deleteFolders(folders: List<VideoFolder>): Pair<Int, Int> {
       var deleted = 0
       var failed = 0
+      var deletedAnyFile = false
       val deleteAll = browserPreferences.deleteFolderAllContents.get()
       // The audio-only folder browser must always be able to delete the audio files it shows,
       // regardless of the general "include audio in browser" preference (which only governs the
@@ -411,6 +413,7 @@ object FolderListScreen : Screen {
             if (dir.exists()) {
               if (dir.deleteRecursively()) {
                 deleted++
+                deletedAnyFile = true
               } else {
                 failed++
               }
@@ -428,7 +431,12 @@ object FolderListScreen : Screen {
                   val isVideo = !audioOnly && (ext in FileTypeUtils.VIDEO_EXTENSIONS || FileTypeUtils.isVcdDatFile(file))
                   val isAudio = includeAudio && ext in FileTypeUtils.AUDIO_EXTENSIONS
                   if (isVideo || isAudio) {
-                    if (file.delete()) deletedAny = true else deleteFailed = true
+                    if (file.delete()) {
+                      deletedAny = true
+                      deletedAnyFile = true
+                    } else {
+                      deleteFailed = true
+                    }
                   }
                 }
               }
@@ -445,6 +453,9 @@ object FolderListScreen : Screen {
           Log.e("FolderListScreen", "Error deleting folder ${folder.path}", e)
           failed++
         }
+      }
+      if (deletedAnyFile) {
+        MediaLibraryEvents.notifyChanged()
       }
       return Pair(deleted, failed)
     }
@@ -1388,7 +1399,14 @@ object FolderListScreen : Screen {
           coroutineScope.launch {
             runCatching {
               val (deleted, failed) = deleteFolders(foldersToDelete)
-              if (deleted > 0) {
+              if (failed > 0 && deleted > 0) {
+                android.widget.Toast
+                  .makeText(
+                    context,
+                    context.getString(app.infinity.mpvz.R.string.ui_deleted_partial, deleted, failed),
+                    android.widget.Toast.LENGTH_SHORT,
+                  ).show()
+              } else if (deleted > 0) {
                 android.widget.Toast
                   .makeText(
                     context,
@@ -1403,6 +1421,8 @@ object FolderListScreen : Screen {
                     android.widget.Toast.LENGTH_SHORT,
                   ).show()
               }
+              // Keep the selection so the user can retry folders that failed.
+              if (failed == 0) selectionManager.clear()
             }.onFailure {
               android.widget.Toast
                 .makeText(
@@ -1413,8 +1433,8 @@ object FolderListScreen : Screen {
                   ),
                   android.widget.Toast.LENGTH_SHORT,
                 ).show()
+              selectionManager.clear()
             }
-            selectionManager.clear()
             viewModel.refresh()
           }
         },
