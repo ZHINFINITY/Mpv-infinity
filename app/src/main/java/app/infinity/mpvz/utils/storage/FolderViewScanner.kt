@@ -44,8 +44,11 @@ object FolderViewScanner {
   )
 
   // MediaStore is already invalidated by library events; keep it warm between screen visits.
-  @Volatile
+  // Serialized by folderCacheLock; clearCache() advances the generation so a scan that began
+  // before the clear cannot restore its snapshot while a replacement load is starting.
+  private val folderCacheLock = Any()
   private var folderCache: FolderCache? = null
+  private var folderCacheGeneration = 0L
   private const val CACHE_TTL_MS = 5 * 60_000L
 
   // A cancelled scan can still be flushing its final non-cancellable REPLACE batch. Serialize
@@ -65,7 +68,10 @@ object FolderViewScanner {
    * Clear cache (call when media library changes)
    */
   fun clearCache() {
-    folderCache = null
+    synchronized(folderCacheLock) {
+      folderCache = null
+      folderCacheGeneration++
+    }
   }
 
   /**
@@ -142,11 +148,21 @@ object FolderViewScanner {
       val now = System.currentTimeMillis()
 
       // Return cached data if still valid
-      folderCache?.let { cached ->
-        if (!forceFileSystemCheck && now - cached.createdAt < CACHE_TTL_MS && cached.optionsKey == options.cacheKey) {
-          return@withContext FolderScanResult(cached.folders, providerReadSucceeded = true)
+      var cachedResult: FolderScanResult? = null
+      val cacheGeneration =
+        synchronized(folderCacheLock) {
+          folderCache?.let { cached ->
+            if (
+              !forceFileSystemCheck &&
+                now - cached.createdAt < CACHE_TTL_MS &&
+                cached.optionsKey == options.cacheKey
+            ) {
+              cachedResult = FolderScanResult(cached.folders, providerReadSucceeded = true)
+            }
+          }
+          folderCacheGeneration
         }
-      }
+      cachedResult?.let { return@withContext it }
 
       // Build fresh data
       val allFolders = mutableMapOf<String, FolderData>()
@@ -178,9 +194,15 @@ object FolderViewScanner {
             )
           }.sortedBy { it.name.lowercase(Locale.getDefault()) }
 
-      // Only cache complete MediaStore snapshots; a partial result must be retried.
+      // Only cache complete MediaStore snapshots from the current cache generation; a partial
+      // result must be retried and a superseded scan must not restore a cleared snapshot.
       if (providerReadSucceeded) {
-        folderCache = FolderCache(result, now, options.cacheKey)
+        currentCoroutineContext().ensureActive()
+        synchronized(folderCacheLock) {
+          if (folderCacheGeneration == cacheGeneration) {
+            folderCache = FolderCache(result, now, options.cacheKey)
+          }
+        }
       }
 
       FolderScanResult(result, providerReadSucceeded)
