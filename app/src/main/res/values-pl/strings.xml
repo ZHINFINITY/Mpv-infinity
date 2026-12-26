@@ -2536,4 +2536,8 @@
 <string name="home_empty_audiobook_message">Wybierz folder audiobooka, aby zobaczyć jego foldery i pliki tutaj</string>
 <string name="home_empty_audio_message">Dodaj pliki audio na urządzenie, aby zobaczyć je tutaj</string>
 <string name="home_empty_video_message">Dodaj pliki wideo na urządzenie, aby zobaczyć je tutaj</string>
+  <string name="dynamic_crop">Dynamiczne kadrowanie</string>
+  <string name="dynamic_crop_info">Używaj w poziomie. W ciemnych scenach powiększenie pozostaje bez zmian. Po cięciu może zmienić się z opóźnieniem. Jeśli pierwsze klatki są niedostępne, odtwarzanie rozpocznie się z obrazem dopasowanym do ekranu.</string>
+  <string name="dynamic_crop_config">Geometrię obrazu określa plik mpv.conf.</string>
+  <string name="static_crop_mpv_only">Stałe kadrowanie jest dostępne tylko w MPV. W trybie Native użyj kadrowania dynamicznego.</string>
 </resources>

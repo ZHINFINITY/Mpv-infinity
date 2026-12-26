@@ -2537,4 +2537,8 @@ Bitte starten Sie die App neu, damit alle Änderungen wirksam werden.</string>
 <string name="home_empty_audiobook_message">Wähle einen Hörbuchordner, um seine Ordner und Dateien hier zu sehen</string>
 <string name="home_empty_audio_message">Füge deinem Gerät Audiodateien hinzu, um sie hier zu sehen</string>
 <string name="home_empty_video_message">Füge deinem Gerät Videodateien hinzu, um sie hier zu sehen</string>
+  <string name="dynamic_crop">Dynamischer Zuschnitt</string>
+  <string name="dynamic_crop_info">Im Querformat verwenden. In dunklen Szenen bleibt der Zoom erhalten. Bei Schnitten kann er sich leicht verzögert ändern. Sind anfangs keine Bilder verfügbar, startet die Wiedergabe mit eingepasstem Bild.</string>
+  <string name="dynamic_crop_config">Die Bildgeometrie wird über mpv.conf gesteuert.</string>
+  <string name="static_crop_mpv_only">Fester Zuschnitt ist nur in MPV verfügbar. Verwende in Native den dynamischen Zuschnitt.</string>
 </resources>

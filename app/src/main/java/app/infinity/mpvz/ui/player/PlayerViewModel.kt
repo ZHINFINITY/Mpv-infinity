@@ -714,6 +714,7 @@ class PlayerViewModel(
   private var nativeExternalSubtitleToggleListener: ((Int) -> Unit)? = null
   private var nativeAudioToggleListener: ((Int) -> Unit)? = null
   fun setNativeEngineActive(active: Boolean) {
+    if (active) _mpvDynamicCrop.value = false
     activePlaybackEngine.value = if (active) PlaybackEngineMode.NATIVE else PlaybackEngineMode.MPV
     // Carry over chapters already read by mpv (e.g. engine switched mid-file) so local skip
     // markers keep working on Native until Media3 publishes its own chapter list.
@@ -2239,6 +2240,10 @@ class PlayerViewModel(
   val videoZoom: StateFlow<Float> = _videoZoom.asStateFlow()
 
   // Video aspect ratio (persisted in player preferences)
+  private val _mpvDynamicCrop = MutableStateFlow(false)
+  internal val mpvDynamicCrop = _mpvDynamicCrop.asStateFlow()
+  internal val mpvCropScale = MutableStateFlow(1f)
+  internal val activeMpvCropScale: Float? get() = mpvCropScale.value.takeIf { _mpvDynamicCrop.value }
   private val _videoAspect = MutableStateFlow(VideoAspect.Fit)
   val videoAspect: StateFlow<VideoAspect> = _videoAspect.asStateFlow()
 
@@ -2685,6 +2690,7 @@ class PlayerViewModel(
         .distinctUntilChanged()
         .collect { (_, generation, coreReady) ->
           if (!coreReady || generation == null) return@collect
+          if (playerPreferences.dynamicCrop.get()) syncDynamicCrop()
           refreshStretchAspectAfterCropChange()
           restartAmbientIfActive()
         }
@@ -3056,6 +3062,7 @@ class PlayerViewModel(
 
   fun onVideoLoadStarted() {
     showControls()
+    _mpvDynamicCrop.value = false
     introLookupJob?.cancel()
     autoCropJob?.cancel()
     autoCropJob = null
@@ -3106,6 +3113,7 @@ class PlayerViewModel(
     syncplayManager.updateFileInfo(currentSyncplayFileInfo())
     applyEqualizerMpvFilters()
     loadLyricsForCurrentTrack()
+    syncDynamicCrop()
     scheduleAutoCropAnalysis()
     // Shared by both engines (including direct Native loads that skip setMediaTitle).
     lookupExtraSkipSegments()
@@ -3113,6 +3121,7 @@ class PlayerViewModel(
 
   fun onVideoLoadFailed() {
     showControls()
+    _mpvDynamicCrop.value = false
     _videoOpenAnimationState.update { current ->
       if (current.isWaitingForVideo) current.copy(isWaitingForVideo = false) else current
     }
@@ -6699,6 +6708,7 @@ class PlayerViewModel(
     showUpdate: Boolean = true,
     persistGlobal: Boolean = true,
   ) {
+    val stoppedCrop = showUpdate && disableDynamicCropForManualAspect()
     val attachedHost = hostOrNull
     if (attachedHost?.isNativeEngineActive() == true) {
       attachedHost.nativeSetVideoAspect(aspect)
@@ -6716,7 +6726,8 @@ class PlayerViewModel(
     }
     if (MpvConfigOverridePolicy.ownsAny(MpvConfigControlledFeatures.VIDEO_ASPECT)) return
     PlaybackSession.rememberMpvVideoTrackForRecovery()
-    when (aspect) {
+    // Fit is a rendering constraint, not a change to the saved manual mode.
+    when (if (_mpvDynamicCrop.value) VideoAspect.Fit else aspect) {
       VideoAspect.Fit -> {
         // To FIT: Reset both properties to their defaults.
         setMpvAspectPanscanIfChanged(0.0)
@@ -6763,6 +6774,7 @@ class PlayerViewModel(
     }
     _videoAspect.value = aspect
     _currentAspectRatio.value = -1.0 // Reset custom ratio when using standard modes
+    if (stoppedCrop) refreshRetainedMpvPan()
 
     if (_isAmbientEnabled.value) {
       restartAmbientIfActive()
@@ -6780,6 +6792,7 @@ class PlayerViewModel(
     showUpdate: Boolean = true,
     persistGlobal: Boolean = true,
   ) {
+    val stoppedCrop = showUpdate && disableDynamicCropForManualAspect()
     val host = hostOrNull
     if (host?.isNativeEngineActive() == true) {
       host.nativeSetCustomAspectRatio(ratio)
@@ -6794,9 +6807,10 @@ class PlayerViewModel(
     if (MpvConfigOverridePolicy.ownsAny(MpvConfigControlledFeatures.VIDEO_ASPECT)) return
     PlaybackSession.rememberMpvVideoTrackForRecovery()
     setMpvAspectPanscanIfChanged(0.0)
-    setMpvAspectOverrideIfChanged(ratio)
+    setMpvAspectOverrideIfChanged(ratio.takeUnless { _mpvDynamicCrop.value })
     if (persistGlobal) playerPreferences.lastCustomAspectRatio.set(ratio.toFloat())
     _currentAspectRatio.value = ratio
+    if (stoppedCrop) refreshRetainedMpvPan()
     if (_isAmbientEnabled.value) {
       restartAmbientIfActive()
     }
@@ -6835,7 +6849,55 @@ class PlayerViewModel(
     changeVideoAspect(aspect, showUpdate, persistGlobal = false)
   }
 
+  private fun disableDynamicCropForManualAspect(): Boolean {
+    val wasActive = _mpvDynamicCrop.value
+    if (playerPreferences.dynamicCrop.get()) setDynamicCrop(false, restoreAspect = false)
+    return wasActive && !_mpvDynamicCrop.value
+  }
+
+  // The retained offsets are screen pixels. Normalize only after the new aspect is in place.
+  private fun refreshRetainedMpvPan() {
+    if (_videoPanX.value != 0f || _videoPanY.value != 0f) {
+      applyMpvNormalizedPan(_videoPanX.value, _videoPanY.value, _videoZoom.value)
+    }
+  }
+
+  private fun syncDynamicCrop() {
+    val enabled = playerPreferences.dynamicCrop.get()
+    if (isNativeEngineActive()) {
+      _mpvDynamicCrop.value = false
+      hostOrNull?.nativeSetDynamicCrop(enabled)
+      return
+    }
+    val apply = enabled && PlaybackSession.state.value.readyForCrop &&
+      !MpvConfigOverridePolicy.ownsAny(MpvConfigControlledFeatures.DYNAMIC_CROP)
+    if (apply) {
+      if (PlaybackSession.getPropertyBoolean("keepaspect") != true) {
+        PlaybackSession.setPropertyBoolean("keepaspect", true)
+      }
+      setMpvAspectPanscanIfChanged(0.0)
+      setMpvAspectOverrideIfChanged(null)
+    }
+    _mpvDynamicCrop.value = apply
+  }
+
+  fun setDynamicCrop(enabled: Boolean, restoreAspect: Boolean = true) {
+    if (enabled == playerPreferences.dynamicCrop.get()) return
+    if (enabled) {
+      if (!isNativeEngineActive() && MpvConfigOverridePolicy.ownsAny(MpvConfigControlledFeatures.DYNAMIC_CROP)) return
+      if (playerPreferences.autoCropBlackBars.get()) setAutoCropBlackBars(false)
+    }
+    val wasActive = _mpvDynamicCrop.value
+    playerPreferences.dynamicCrop.set(enabled)
+    syncDynamicCrop()
+    if (wasActive && !enabled && restoreAspect) {
+      restoreVideoAspect(_videoAspect.value.name, _currentAspectRatio.value.toFloat())
+      refreshRetainedMpvPan()
+    }
+  }
+
   fun setAutoCropBlackBars(enabled: Boolean) {
+    if (enabled) setDynamicCrop(false)
     playerPreferences.autoCropBlackBars.set(enabled)
     autoCropJob?.cancel()
     autoCropJob = null
@@ -6856,7 +6918,7 @@ class PlayerViewModel(
   }
 
   private fun scheduleAutoCropAnalysis(force: Boolean = false) {
-    if (!playerPreferences.autoCropBlackBars.get()) return
+    if (isNativeEngineActive() || playerPreferences.dynamicCrop.get() || !playerPreferences.autoCropBlackBars.get()) return
     if (MpvConfigOverridePolicy.ownsAny(MpvConfigControlledFeatures.AUTO_CROP)) {
       _autoCropState.value = AutoCropState.UNSUPPORTED
       return
@@ -7091,6 +7153,7 @@ class PlayerViewModel(
   }
 
   private fun refreshStretchAspectAfterCropChange() {
+    if (_mpvDynamicCrop.value) return
     if (playerPreferences.rememberVideoAspectPerVideo.get()) return
     if (playerPreferences.lastCustomAspectRatio.get() > 0f) return
     if (playerPreferences.lastVideoAspect.get() != VideoAspect.Stretch) return
@@ -7381,6 +7444,7 @@ class PlayerViewModel(
     val sourceAspect =
       VideoAspectGeometry.currentEffectiveDisplayAspect()
         ?: runCatching { PlaybackSession.getPropertyDouble("video-params/aspect") }.getOrNull()
+    val cropScale = activeMpvCropScale
     val (renderedWidth, renderedHeight) =
       VideoZoomPanMath.renderedVideoDimensions(
         viewportWidth = width,
@@ -7388,6 +7452,7 @@ class PlayerViewModel(
         videoAspect = _videoAspect.value,
         customAspectRatio = _currentAspectRatio.value,
         sourceAspect = sourceAspect,
+        cropScale = cropScale,
       )
     // Ambient glow scales the picture via video-scale-x/y; mpv applies the pan extent over the
     // scaled size, so clamp and normalize against the live scaled dimensions.
@@ -7400,10 +7465,12 @@ class PlayerViewModel(
     val effectiveZoom =
       runCatching { PlaybackSession.getPropertyDouble("video-zoom") }.getOrNull()
         ?.takeIf { it.isFinite() }?.toFloat() ?: zoom
+    // Keep the unzoomed buffer centered when automatic sampling resumes.
+    val center = cropScale != null && effectiveZoom <= 0f
     val (clampedX, clampedY) =
       VideoZoomPanMath.clampPan(
-        panX = x,
-        panY = y,
+        panX = if (center) 0f else x,
+        panY = if (center) 0f else y,
         zoom = effectiveZoom,
         viewportWidth = width,
         viewportHeight = height,

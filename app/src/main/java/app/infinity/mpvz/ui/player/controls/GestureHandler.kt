@@ -1299,6 +1299,7 @@ fun GestureHandler(
                           customAspectRatio = currentCustomAspectRatio,
                           sourceAspect =
                             VideoAspectGeometry.currentEffectiveDisplayAspect() ?: videoAspectState,
+                          cropScale = viewModel.activeMpvCropScale,
                         )
                       val updated =
                         VideoZoomPanMath.stepPinchAndPan(

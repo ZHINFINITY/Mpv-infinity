@@ -2541,4 +2541,8 @@
 <string name="home_empty_audiobook_message">اختر مجلد كتاب صوتي لعرض مجلداته وملفاته هنا</string>
 <string name="home_empty_audio_message">أضِف بعض ملفات الصوت إلى جهازك لتظهر هنا</string>
 <string name="home_empty_video_message">أضِف بعض ملفات الفيديو إلى جهازك لتظهر هنا</string>
+  <string name="dynamic_crop">القص الديناميكي</string>
+  <string name="dynamic_crop_info">استخدم الوضع الأفقي. يبقى التكبير ثابتًا في المشاهد المظلمة وقد يتأخر قليلًا عند انتقال المشاهد. إذا تعذّرت قراءة الإطارات الأولى، يبدأ العرض بحجم يناسب الشاشة.</string>
+  <string name="dynamic_crop_config">يتحكم ملف mpv.conf في أبعاد الصورة أو موضعها.</string>
+  <string name="static_crop_mpv_only">القص الثابت متاح في MPV فقط. استخدم القص الديناميكي في Native.</string>
 </resources>
