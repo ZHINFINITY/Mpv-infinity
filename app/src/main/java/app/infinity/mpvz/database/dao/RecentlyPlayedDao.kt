@@ -99,6 +99,9 @@ interface RecentlyPlayedDao {
   @Query("DELETE FROM RecentlyPlayedEntity WHERE filePath = :filePath")
   suspend fun deleteByFilePath(filePath: String)
 
+  @Query("DELETE FROM RecentlyPlayedEntity WHERE filePath = :filePath AND timestamp <= :cutoffTime")
+  suspend fun deleteByFilePathBefore(filePath: String, cutoffTime: Long)
+
   @Query("DELETE FROM RecentlyPlayedEntity WHERE playlistId = :playlistId")
   suspend fun deleteByPlaylistId(playlistId: Int)
 

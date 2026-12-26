@@ -393,7 +393,7 @@ object FolderListScreen : Screen {
       var deleted = 0
       var failed = 0
       var deletedAnyFile = false
-      val deletedPaths = mutableListOf<String>()
+      val deletedPaths = mutableListOf<Pair<String, Long>>()
       val deleteAll = browserPreferences.deleteFolderAllContents.get()
       // The audio-only folder browser must always be able to delete the audio files it shows,
       // regardless of the general "include audio in browser" preference (which only governs the
@@ -422,6 +422,7 @@ object FolderListScreen : Screen {
                         FileTypeUtils.isVcdDatFile(file))
                   }.map { it.absolutePath }
                   .toList()
+              val deletedAt = System.currentTimeMillis()
               if (dir.deleteRecursively()) {
                 deleted++
                 deletedAnyFile = true
@@ -430,7 +431,9 @@ object FolderListScreen : Screen {
                 // A failed recursive delete can remove files before it fails.
                 deletedAnyFile = true
               }
-              deletedPaths += mediaPaths.filter { path -> !java.io.File(path).exists() }
+              deletedPaths += mediaPaths
+                .filter { path -> !java.io.File(path).exists() }
+                .map { path -> path to deletedAt }
             }
           } else {
             var deletedAny = false
@@ -448,10 +451,11 @@ object FolderListScreen : Screen {
                         FileTypeUtils.isVcdDatFile(file) { deleteFailed = true })
                   val isAudio = includeAudio && ext in FileTypeUtils.AUDIO_EXTENSIONS
                   if (isVideo || isAudio) {
+                    val deletedAt = System.currentTimeMillis()
                     if (file.delete()) {
                       deletedAny = true
                       deletedAnyFile = true
-                      deletedPaths += file.absolutePath
+                      deletedPaths += file.absolutePath to deletedAt
                     } else {
                       deleteFailed = true
                     }
@@ -472,12 +476,11 @@ object FolderListScreen : Screen {
           failed++
         }
       }
-      deletedPaths.forEach { path ->
-        // Skip cleanup if a new file already exists at this path; it owns any new state.
-        if (!java.io.File(path).exists()) {
-          RecentlyPlayedOps.onVideoDeleted(path)
-          PlaybackStateOps.onVideoDeleted(path)
-        }
+      deletedPaths.forEach { (path, deletedAt) ->
+        // Keep state saved after this delete started; a replacement file at the same path may
+        // already own a fresh resume row.
+        RecentlyPlayedOps.onVideoDeleted(path, deletedAt)
+        PlaybackStateOps.onVideoDeleted(path, deletedAt)
       }
       if (deletedAnyFile) {
         MediaLibraryEvents.notifyChanged()

@@ -185,7 +185,9 @@ internal fun PlaybackItem.declaredMediaKind(videoHint: Boolean = false): Declare
       .map(String::fileExtension)
       .filter(String::isNotBlank)
       .toSet()
-  if (extensions.any(FileTypeUtils.VIDEO_EXTENSIONS::contains)) return DeclaredPlaybackMediaKind.VIDEO
+  if (extensions.any { ext -> ext in FileTypeUtils.VIDEO_EXTENSIONS || ext == VCD_DAT_EXTENSION }) {
+    return DeclaredPlaybackMediaKind.VIDEO
+  }
   if (extensions.any(FileTypeUtils.AUDIO_EXTENSIONS::contains)) return DeclaredPlaybackMediaKind.AUDIO
   if (sequenceOf(originalUri, playableUri).any { candidate ->
       candidate.contains("/Audio/", ignoreCase = true) ||
@@ -288,12 +290,19 @@ internal fun PlaybackItem.requiresWebPageResolutionBeforeNative(videoHint: Boole
 internal fun PlaybackItem.requiresArchiveEngine(): Boolean =
   playableUri.startsWith("archive://", ignoreCase = true)
 
+/** VCD MPEG-1 `.dat` files need MPV: Media3 opens them as audio-only and drops the video. */
+internal fun PlaybackItem.requiresVcdDatEngine(): Boolean =
+  sequenceOf(originalUri, playableUri, title)
+    .filterNotNull()
+    .any { it.fileExtension().equals(VCD_DAT_EXTENSION, ignoreCase = true) }
+
 internal fun resolvePlaybackEngineMode(
   configuredEngine: PlaybackEngineMode,
   item: PlaybackItem,
   videoHint: Boolean = false,
 ): PlaybackEngineMode {
   if (item.requiresArchiveEngine()) return PlaybackEngineMode.MPV
+  if (item.requiresVcdDatEngine()) return PlaybackEngineMode.MPV
   if (item.requiresWebPageResolutionBeforeNative(videoHint)) return PlaybackEngineMode.MPV
   return when (configuredEngine) {
     PlaybackEngineMode.AUTO -> if (item.isHdrOrDolbyVision()) PlaybackEngineMode.NATIVE else PlaybackEngineMode.MPV
@@ -311,6 +320,8 @@ internal fun PlaybackItem.isAutoNativeCandidate(): Boolean {
       .joinToString(" ")
   return UHD_MARKERS.any { marker -> metadata.contains(marker, ignoreCase = true) }
 }
+
+private const val VCD_DAT_EXTENSION = "dat"
 
 private val HDR_MARKERS =
   setOf("dolby vision", "dolby-vision", "dolbyvision", "dovi", "hdr10+", "hdr10", "hdr", "hlg")

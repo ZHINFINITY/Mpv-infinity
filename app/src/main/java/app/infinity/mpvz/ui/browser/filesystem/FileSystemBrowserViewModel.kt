@@ -374,7 +374,7 @@ class FileSystemBrowserViewModel(
     var successCount = 0
     var failureCount = 0
     var deletedAnyFile = false
-    val deletedPaths = mutableListOf<String>()
+    val deletedPaths = mutableListOf<Pair<String, Long>>()
     val deleteAll = browserPreferences.deleteFolderAllContents.get()
     val includeAudio = browserPreferences.includeAudioBrowser.get()
 
@@ -399,6 +399,7 @@ class FileSystemBrowserViewModel(
                     FileTypeUtils.isVcdDatFile(file))
               }.map { it.absolutePath }
               .toList()
+          val deletedAt = System.currentTimeMillis()
           if (dir.deleteRecursively()) {
             successCount++
             deletedAnyFile = true
@@ -407,7 +408,9 @@ class FileSystemBrowserViewModel(
             failureCount++
             Log.w(TAG, "Failed to delete folder: ${folder.path}")
           }
-          deletedPaths += mediaPaths.filter { path -> !File(path).exists() }
+          deletedPaths += mediaPaths
+            .filter { path -> !File(path).exists() }
+            .map { path -> path to deletedAt }
         } else {
           var deletedAny = false
           var deleteFailed = false
@@ -419,10 +422,11 @@ class FileSystemBrowserViewModel(
                   FileTypeUtils.isVcdDatFile(file) { deleteFailed = true }
               val isAudio = includeAudio && ext in FileTypeUtils.AUDIO_EXTENSIONS
               if (isVideo || isAudio) {
+                val deletedAt = System.currentTimeMillis()
                 if (file.delete()) {
                   deletedAny = true
                   deletedAnyFile = true
-                  deletedPaths += file.absolutePath
+                  deletedPaths += file.absolutePath to deletedAt
                 } else {
                   deleteFailed = true
                 }
@@ -452,12 +456,11 @@ class FileSystemBrowserViewModel(
 
     if (deletedPaths.isNotEmpty()) {
       viewModelScope.launch(Dispatchers.IO) {
-        deletedPaths.forEach { path ->
-          // Skip cleanup if a new file already exists at this path; it owns any new state.
-          if (!File(path).exists()) {
-            RecentlyPlayedOps.onVideoDeleted(path)
-            PlaybackStateOps.onVideoDeleted(path)
-          }
+        deletedPaths.forEach { (path, deletedAt) ->
+          // Keep state saved after this delete started; a replacement file at the same path may
+          // already own a fresh resume row by the time this coroutine runs.
+          RecentlyPlayedOps.onVideoDeleted(path, deletedAt)
+          PlaybackStateOps.onVideoDeleted(path, deletedAt)
         }
       }
     }

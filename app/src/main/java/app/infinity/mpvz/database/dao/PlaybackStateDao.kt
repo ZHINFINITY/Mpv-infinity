@@ -8,6 +8,8 @@
 package app.infinity.mpvz.database.dao
 
 import androidx.room.Dao
+import androidx.room.Insert
+import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Upsert
 import app.infinity.mpvz.database.entities.PlaybackStateEntity
@@ -16,6 +18,9 @@ import app.infinity.mpvz.database.entities.PlaybackStateEntity
 interface PlaybackStateDao {
   @Upsert
   suspend fun upsert(playbackStateEntity: PlaybackStateEntity)
+
+  @Insert(onConflict = OnConflictStrategy.IGNORE)
+  suspend fun insertIfAbsent(playbackStateEntity: PlaybackStateEntity): Long
 
   @Query("SELECT * FROM PlaybackStateEntity WHERE mediaTitle = :mediaTitle LIMIT 1")
   suspend fun getVideoDataByTitle(mediaTitle: String): PlaybackStateEntity?

@@ -46,12 +46,15 @@ interface RecentlyPlayedRepository {
 
   suspend fun deleteByFilePath(filePath: String)
 
+  suspend fun deleteByFilePathBefore(filePath: String, cutoffTime: Long)
+
   suspend fun deleteByPlaylistId(playlistId: Int)
 
   suspend fun updateFilePath(
     oldPath: String,
     newPath: String,
     newFileName: String,
+    sourceFreshAfter: Long = 0L,
   )
 
   suspend fun updateVideoTitle(

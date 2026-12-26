@@ -104,6 +104,10 @@ class RecentlyPlayedRepositoryImpl(
     recentlyPlayedDao.deleteByFilePath(filePath)
   }
 
+  override suspend fun deleteByFilePathBefore(filePath: String, cutoffTime: Long) {
+    recentlyPlayedDao.deleteByFilePathBefore(filePath, cutoffTime)
+  }
+
   override suspend fun deleteByPlaylistId(playlistId: Int) {
     recentlyPlayedDao.deleteByPlaylistId(playlistId)
   }
@@ -112,9 +116,15 @@ class RecentlyPlayedRepositoryImpl(
     oldPath: String,
     newPath: String,
     newFileName: String,
+    sourceFreshAfter: Long,
   ) = addMutex.withLock {
     if (oldPath == newPath) return@withLock
     val oldRow = recentlyPlayedDao.getByFilePath(oldPath)
+    // The source path was reused and has fresh history for the replacement file. Do not move or
+    // delete it on behalf of the stale pending rename.
+    if (sourceFreshAfter > 0L && oldRow != null && oldRow.timestamp > sourceFreshAfter) {
+      return@withLock
+    }
     val newRow = recentlyPlayedDao.getByFilePath(newPath)
     when {
       newRow == null -> recentlyPlayedDao.updateFilePath(oldPath, newPath, newFileName)

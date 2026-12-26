@@ -246,14 +246,12 @@ object CopyPasteOps {
             // Check available disk space (only needed if move crosses filesystems)
             val totalBytes = validVideos.sumOf { it.size }
 
-            // Perform move operation
-            val (movedPaths, historyUpdates) = performMoveOperation(validVideos, destDir, totalBytes)
-
-            // Update history for moved files
-            historyUpdates.forEach { (oldPath, newPath) ->
-              RecentlyPlayedOps.onVideoRenamed(context, oldPath, newPath)
-            }
-            movedPaths
+            // Perform move operation. Record each completed file immediately so a later failure
+            // cannot strand the files that already moved.
+            val movedFilePaths =
+              performMoveOperation(validVideos, destDir, totalBytes) { oldPath, newPath, startedAt ->
+                RecentlyPlayedOps.onVideoRenamed(context, oldPath, newPath, startedAt)
+              }
           } else {
             performScopedMoveOperation(context, videos, destinationPath)
           }
@@ -316,6 +314,7 @@ object CopyPasteOps {
         }
 
         resetOperation()
+        val renameStartedAt = System.currentTimeMillis()
         val copiedUris = performTreeCopyOperation(context, videos, destinationTreeUri)
 
         val destinationBySourcePath = mutableMapOf<String, String>()
@@ -331,7 +330,7 @@ object CopyPasteOps {
           PermissionUtils.StorageOps.deleteVideos(context, videos) { video ->
             val newPath = destinationBySourcePath[video.path]
             if (!newPath.isNullOrBlank() && newPath != video.path) {
-              RecentlyPlayedOps.onVideoRenamed(context, video.path, newPath)
+              RecentlyPlayedOps.onVideoRenamed(context, video.path, newPath, renameStartedAt)
             }
           }
         if (deleted != videos.size || failed > 0) {
@@ -639,6 +638,7 @@ object CopyPasteOps {
     videos: List<Video>,
     destinationPath: String,
   ): List<String> {
+    val renameStartedAt = System.currentTimeMillis()
     val movedPaths = performScopedCopyOperation(context, videos, destinationPath)
 
     val contentUrisToDelete =
@@ -676,7 +676,7 @@ object CopyPasteOps {
 
       val newPath = movedPaths.getOrNull(index)
       if (newPath != null) {
-        RecentlyPlayedOps.onVideoRenamed(context, video.path, newPath)
+        RecentlyPlayedOps.onVideoRenamed(context, video.path, newPath, renameStartedAt)
       }
     }
 
@@ -798,13 +798,13 @@ object CopyPasteOps {
   // Private Helper - Move Operation
   // ============================================================================
 
-  private fun performMoveOperation(
+  private suspend fun performMoveOperation(
     videos: List<Video>,
     destDir: File,
     totalBytes: Long,
-  ): Pair<List<String>, List<Pair<String, String>>> {
+    onFileMoved: suspend (oldPath: String, newPath: String, startedAt: Long) -> Unit,
+  ): List<String> {
     val movedFilePaths = mutableListOf<String>()
-    val historyUpdates = mutableListOf<Pair<String, String>>()
     var processedBytes = 0L
 
     _operationProgress.value =
@@ -828,6 +828,9 @@ object CopyPasteOps {
         totalBytes = totalBytes,
       )
 
+      // Capture before the physical move so a playback save at the destination during the move
+      // is newer than this timestamp and wins over the source resume state.
+      val renameStartedAt = System.currentTimeMillis()
       // Try direct move first (faster if same filesystem)
       val moved = tryDirectMove(sourceFile, finalDestFile)
 
@@ -851,7 +854,7 @@ object CopyPasteOps {
       }
 
       movedFilePaths.add(finalDestFile.absolutePath)
-      historyUpdates.add(sourceFile.absolutePath to finalDestFile.absolutePath)
+      onFileMoved(sourceFile.absolutePath, finalDestFile.absolutePath, renameStartedAt)
       processedBytes += video.size
 
       updateProgress(
@@ -873,7 +876,7 @@ object CopyPasteOps {
         bytesProcessed = totalBytes,
       )
 
-    return Pair(movedFilePaths, historyUpdates)
+    return movedFilePaths
   }
 
   private fun tryDirectMove(

@@ -33,5 +33,4 @@ data class PlaybackStateEntity(
   val secondarySubtitleSelection: String? = null,
   @ColumnInfo(defaultValue = "-1") val secondarySubDelay: Int = -1,
   @ColumnInfo(defaultValue = "-1.0") val secondarySubSpeed: Double = -1.0,
-  @ColumnInfo(defaultValue = "0") val updatedAt: Long = 0L,
 )

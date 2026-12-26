@@ -336,12 +336,13 @@ object PermissionUtils {
     private suspend fun handleDeletedVideo(
       video: Video,
       onDeleted: (suspend (Video) -> Unit)?,
+      deletedAt: Long,
     ) {
       if (onDeleted != null) {
         onDeleted(video)
       } else {
-        RecentlyPlayedOps.onVideoDeleted(video.path)
-        PlaybackStateOps.onVideoDeleted(video.path)
+        RecentlyPlayedOps.onVideoDeleted(video.path, deletedAt)
+        PlaybackStateOps.onVideoDeleted(video.path, deletedAt)
       }
     }
 
@@ -361,10 +362,11 @@ object PermissionUtils {
         for (video in videos) {
           try {
             val file = File(video.path)
+            val deletedAt = System.currentTimeMillis()
             if (file.exists() && file.delete()) {
               deleted++
               deletedPaths += video.path
-              handleDeletedVideo(video, onDeleted)
+              handleDeletedVideo(video, onDeleted, deletedAt)
               Log.d(TAG, "✓ Deleted: ${video.displayName}")
             } else {
               failed++
@@ -402,11 +404,12 @@ object PermissionUtils {
         val fileVideos = videos.filter { it.uri.scheme != "content" }
 
         if (contentVideos.isNotEmpty() && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+          val deletedAt = System.currentTimeMillis()
           val granted = requestDeleteAccess(context, contentVideos.map { it.uri })
           if (granted) {
             contentVideos.forEach { video ->
               deleted++
-              handleDeletedVideo(video, onDeleted)
+              handleDeletedVideo(video, onDeleted, deletedAt)
               Log.d(TAG, "✓ Deleted (scoped request): ${video.displayName}")
             }
           } else {
@@ -416,10 +419,11 @@ object PermissionUtils {
         } else {
           for (video in contentVideos) {
             try {
+              val deletedAt = System.currentTimeMillis()
               val rows = context.contentResolver.delete(video.uri, null, null)
               if (rows > 0) {
                 deleted++
-                handleDeletedVideo(video, onDeleted)
+                handleDeletedVideo(video, onDeleted, deletedAt)
                 Log.d(TAG, "✓ Deleted (scoped): ${video.displayName}")
               } else {
                 failed++
@@ -435,10 +439,11 @@ object PermissionUtils {
         for (video in fileVideos) {
           try {
             val file = File(video.path)
+            val deletedAt = System.currentTimeMillis()
             if (!file.exists() || file.delete()) {
               deleted++
               deletedFilePaths += video.path
-              handleDeletedVideo(video, onDeleted)
+              handleDeletedVideo(video, onDeleted, deletedAt)
               Log.d(TAG, "✓ Deleted (file fallback): ${video.displayName}")
             } else {
               failed++
@@ -502,6 +507,7 @@ object PermissionUtils {
             Log.w(TAG, "✗ Rename failed: ${video.displayName}")
             return@withContext Result.failure(IllegalStateException("Rename operation failed"))
           }
+          val renameStartedAt = System.currentTimeMillis()
           val moved = moveFileNoReplace(oldFile, newFile)
           if (moved.isFailure) {
             Log.w(TAG, "✗ Rename failed: ${video.displayName}: ${moved.exceptionOrNull()?.message}")
@@ -510,7 +516,12 @@ object PermissionUtils {
           // The file has been moved; post-move bookkeeping failures must not report the
           // rename itself as failed.
           try {
-            RecentlyPlayedOps.onVideoRenamed(context, oldFile.absolutePath, newFile.absolutePath)
+            RecentlyPlayedOps.onVideoRenamed(
+              context,
+              oldFile.absolutePath,
+              newFile.absolutePath,
+              renameStartedAt,
+            )
             MediaLibraryEvents.notifyChanged()
             Log.d(TAG, "✓ Renamed: ${video.displayName} -> $newDisplayName")
           } catch (e: Exception) {
@@ -744,6 +755,7 @@ object PermissionUtils {
               put(MediaStore.MediaColumns.DISPLAY_NAME, newDisplayName)
             }
 
+          val renameStartedAt = System.currentTimeMillis()
           val updated = context.contentResolver.update(video.uri, values, null, null)
           if (updated > 0) {
             val oldPath = video.path
@@ -753,7 +765,7 @@ object PermissionUtils {
             // The MediaStore row has been updated; post-move bookkeeping failures must not
             // report the rename itself as failed.
             try {
-              RecentlyPlayedOps.onVideoRenamed(context, oldPath, newPath)
+              RecentlyPlayedOps.onVideoRenamed(context, oldPath, newPath, renameStartedAt)
               MediaLibraryEvents.notifyChanged()
               Log.d(TAG, "✓ Renamed (scoped): ${video.displayName} -> $newDisplayName")
             } catch (e: Exception) {

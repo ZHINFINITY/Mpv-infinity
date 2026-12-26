@@ -12,6 +12,8 @@ import app.infinity.mpvz.database.entities.PlaybackStateEntity
 interface PlaybackStateRepository {
   suspend fun upsert(playbackState: PlaybackStateEntity)
 
+  suspend fun insertIfAbsent(playbackState: PlaybackStateEntity): Boolean
+
   suspend fun getVideoDataByTitle(mediaTitle: String): PlaybackStateEntity?
 
   suspend fun getAllPlaybackStates(): List<PlaybackStateEntity>
@@ -20,11 +22,15 @@ interface PlaybackStateRepository {
 
   suspend fun clearAllPlaybackStates()
 
-  suspend fun deleteByTitle(mediaTitle: String)
+  suspend fun deleteByTitle(
+    mediaTitle: String,
+    writtenBefore: Long = Long.MAX_VALUE,
+  )
 
   suspend fun updateMediaTitle(
     oldTitle: String,
     newTitle: String,
     destinationFreshAfter: Long = 0L,
+    sourceFreshAfter: Long = 0L,
   )
 }

@@ -868,15 +868,6 @@ val MIGRATION_27_28 =
     }
   }
 
-val MIGRATION_28_29 =
-  object : Migration(28, 29) {
-    override fun migrate(db: SupportSQLiteDatabase) {
-      db.execSQL(
-        "ALTER TABLE `PlaybackStateEntity` ADD COLUMN `updatedAt` INTEGER NOT NULL DEFAULT 0",
-      )
-    }
-  }
-
 val DatabaseModule =
   module {
     single<Json> {
@@ -919,7 +910,6 @@ val DatabaseModule =
           MIGRATION_25_26,
           MIGRATION_26_27,
           MIGRATION_27_28,
-          MIGRATION_28_29,
         ).build()
     }
 
@@ -931,7 +921,8 @@ val DatabaseModule =
 
     singleOf(::WatchStatsRepository)
 
-    singleOf(::PlaybackStateRepositoryImpl).bind(PlaybackStateRepository::class)
+    single { PlaybackStateRepositoryImpl(get(), androidContext()) }
+      .bind(PlaybackStateRepository::class)
 
     single<RecentlyPlayedRepository> {
       RecentlyPlayedRepositoryImpl(get<MpvInfinityDatabase>().recentlyPlayedDao())

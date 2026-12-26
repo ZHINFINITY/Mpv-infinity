@@ -1349,7 +1349,10 @@ object PlaybackSession : MPVLib.EventObserver {
         buildList {
           add("pause=yes")
           add(if (selectVideoForNewFile) "vid=auto" else "vid=no")
-          if (resolvedItem.isDefinitelyAudioOnly()) add("aid=auto")
+          // Always reset the audio track for a replacement file. mpv otherwise keeps the
+          // previous file's selected audio track id, which can pick the wrong track on the next
+          // video (for example after a single-audio VCD .dat).
+          add("aid=auto")
           if (shouldSkipRemoteMkvDurationProbe(playableUri)) {
             // Avoid MPV's optional end-of-file duration compatibility scan on HTTP sources.
             add("demuxer-mkv-probe-video-duration=no")

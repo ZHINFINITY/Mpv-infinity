@@ -267,10 +267,19 @@ object RecentlyPlayedOps {
       }.distinctUntilChanged()
       .flowOn(Dispatchers.IO)
 
-  suspend fun onVideoDeleted(filePath: String) {
+  suspend fun onVideoDeleted(
+    filePath: String,
+    deletedBefore: Long = Long.MAX_VALUE,
+  ) {
     if (filePath.isBlank()) return
     withContext(Dispatchers.IO) {
-      kotlin.runCatching { repository.deleteByFilePath(filePath) }
+      kotlin.runCatching {
+        if (deletedBefore == Long.MAX_VALUE) {
+          repository.deleteByFilePath(filePath)
+        } else {
+          repository.deleteByFilePathBefore(filePath, deletedBefore)
+        }
+      }
     }
   }
 
@@ -302,6 +311,7 @@ object RecentlyPlayedOps {
     val lastModified: Long = -1L,
     val fileKey: String? = null,
     val startedAt: Long = 0L,
+    val playbackMigrated: Boolean = false,
   ) {
     fun hasFingerprint(): Boolean = size >= 0L && lastModified >= 0L
 
@@ -331,6 +341,7 @@ object RecentlyPlayedOps {
     oldPath: String,
     newPath: String,
     preferDestination: Boolean = false,
+    startedAt: Long = System.currentTimeMillis(),
   ): PendingRenameEntry {
     val fp =
       if (preferDestination) {
@@ -344,7 +355,7 @@ object RecentlyPlayedOps {
       size = fp?.size ?: -1L,
       lastModified = fp?.lastModified ?: -1L,
       fileKey = fp?.fileKey,
-      startedAt = System.currentTimeMillis(),
+      startedAt = startedAt,
     )
   }
 
@@ -352,12 +363,13 @@ object RecentlyPlayedOps {
     context: Context,
     oldPath: String,
     newPath: String,
+    startedAt: Long = System.currentTimeMillis(),
   ) {
     if (oldPath.isBlank() || newPath.isBlank() || oldPath == newPath) return
 
     pendingRenamesMutex.withLock {
       withContext(Dispatchers.IO) {
-        enqueuePendingRename(context, oldPath, newPath)
+        enqueuePendingRename(context, oldPath, newPath, startedAt)
       }
       flushPendingRenamesUnlocked(context)
     }
@@ -448,6 +460,7 @@ object RecentlyPlayedOps {
         val destFp = fingerprint(newPath)
         val sourceStillOriginal =
           entry.hasFingerprint() && sourceFp != null && entry.matches(sourceFp)
+        val sourceReused = sourceFp != null && !sourceStillOriginal
         if (entry.hasFingerprint()) {
           if (destFp != null && !entry.matches(destFp)) {
             // Destination now holds an unrelated file. Do not move old records onto it.
@@ -470,9 +483,9 @@ object RecentlyPlayedOps {
               completed.add(oldPath to newPath)
               continue
             }
-            // Keep a genuine chain link only when the original source is gone and its
-            // destination is the source of another pending rename.
-            if (newPath !in pendingSources || sourceFp != null) {
+            // Keep a genuine chain link only when its destination is the source of another
+            // pending rename. Reused source paths must still let completed chains replay.
+            if (newPath !in pendingSources) {
               completed.add(oldPath to newPath)
               continue
             }
@@ -503,12 +516,22 @@ object RecentlyPlayedOps {
           }
         }
         try {
-          val newFileName = java.io.File(newPath).name
-          repository.updateFilePath(oldPath, newPath, newFileName)
-          WatchStatisticsStore.rename(context, oldPath, newPath)
-          if (!PlaybackStateOps.onVideoRenamed(oldPath, newPath, entry.startedAt)) {
-            throw IllegalStateException("Playback state migration failed")
+          // Migrate resume state before history. If it fails, history stays at the source so a
+          // retry can still finish both steps without touching a reused source path.
+          val sourceFreshAfter = if (sourceReused) entry.startedAt else 0L
+          if (!entry.playbackMigrated) {
+            if (!PlaybackStateOps.onVideoRenamed(oldPath, newPath, entry.startedAt, sourceFreshAfter)) {
+              throw IllegalStateException("Playback state migration failed")
+            }
+            if (!markPendingPlaybackMigrated(context, oldPath, newPath)) {
+              throw IllegalStateException("Could not persist rename progress")
+            }
           }
+          val newFileName = java.io.File(newPath).name
+          repository.updateFilePath(oldPath, newPath, newFileName, sourceFreshAfter)
+          // Watch statistics use a single digest per path. When the source path was reused, keep
+          // the replacement file's statistics instead of moving them onto the old destination.
+          if (!sourceReused) WatchStatisticsStore.rename(context, oldPath, newPath)
           completed.add(oldPath to newPath)
           android.util.Log.d("RecentlyPlayedOps", "Updated history: $oldPath -> $newPath")
         } catch (c: CancellationException) {
@@ -542,9 +565,9 @@ object RecentlyPlayedOps {
   ): Boolean {
     synchronized(pendingRenamesLock) {
       val current = readPendingRenames(context)
-      val filtered = current.filterNot { entry ->
-        entry.oldPath == sourcePath && (activeFolderMoves[entry.oldPath to entry.newPath] ?: 0) <= 0
-      }
+      // A new playback at the old path owns that path now, even when a folder move is still
+      // marked active. Drop the stale transfer so a later retry cannot move replacement state.
+      val filtered = current.filterNot { entry -> entry.oldPath == sourcePath }
       if (filtered.size == current.size) return false
       writePendingRenames(context, filtered)
       return true
@@ -573,6 +596,7 @@ object RecentlyPlayedOps {
                   lastModified = obj.optLong("lastModified", -1L),
                   fileKey = obj.optString("fileKey").takeIf { it.isNotBlank() },
                   startedAt = obj.optLong("startedAt", 0L),
+                  playbackMigrated = obj.optBoolean("playbackMigrated", false),
                 ),
               )
             }
@@ -596,10 +620,11 @@ object RecentlyPlayedOps {
             JSONObject()
               .put("old", entry.oldPath)
               .put("new", entry.newPath)
+              .put("startedAt", entry.startedAt)
+          if (entry.playbackMigrated) obj.put("playbackMigrated", true)
           if (entry.hasFingerprint()) {
             obj.put("size", entry.size)
             obj.put("lastModified", entry.lastModified)
-            obj.put("startedAt", entry.startedAt)
             entry.fileKey?.let { obj.put("fileKey", it) }
           }
           array.put(obj)
@@ -614,14 +639,42 @@ object RecentlyPlayedOps {
     context: Context,
     oldPath: String,
     newPath: String,
+    startedAt: Long,
   ) {
     synchronized(pendingRenamesLock) {
       val current = readPendingRenames(context)
       if (current.lastOrNull()?.let { it.oldPath == oldPath && it.newPath == newPath } == true) return
       // Single-file callers invoke this after the move, so fingerprint the moved destination.
-      writePendingRenames(context, current + pendingEntry(oldPath, newPath, preferDestination = true))
+      writePendingRenames(
+        context,
+        current + pendingEntry(oldPath, newPath, preferDestination = true, startedAt = startedAt),
+      )
     }
   }
+
+  private fun markPendingPlaybackMigrated(
+    context: Context,
+    oldPath: String,
+    newPath: String,
+  ): Boolean =
+    synchronized(pendingRenamesLock) {
+      val current = readPendingRenames(context)
+      var changed = false
+      val updated =
+        current.map { entry ->
+          if (entry.oldPath == oldPath && entry.newPath == newPath && !entry.playbackMigrated) {
+            changed = true
+            entry.copy(playbackMigrated = true)
+          } else {
+            entry
+          }
+        }
+      if (!changed) {
+        true
+      } else {
+        writePendingRenames(context, updated)
+      }
+    }
 
   private fun removeCompletedPendingRenames(
     context: Context,
