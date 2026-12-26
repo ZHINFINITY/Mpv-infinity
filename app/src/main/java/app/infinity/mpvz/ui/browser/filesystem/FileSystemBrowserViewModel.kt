@@ -453,8 +453,11 @@ class FileSystemBrowserViewModel(
     if (deletedPaths.isNotEmpty()) {
       viewModelScope.launch(Dispatchers.IO) {
         deletedPaths.forEach { path ->
-          RecentlyPlayedOps.onVideoDeleted(path)
-          PlaybackStateOps.onVideoDeleted(path)
+          // Skip cleanup if a new file already exists at this path; it owns any new state.
+          if (!File(path).exists()) {
+            RecentlyPlayedOps.onVideoDeleted(path)
+            PlaybackStateOps.onVideoDeleted(path)
+          }
         }
       }
     }
