@@ -290,13 +290,29 @@ class RefreshStatusContractTest {
         .substringAfter("private fun shouldRetainExistingFolders(")
         .substringBefore("private fun publishFoldersIfCurrent(")
 
+    val softRefreshBody =
+      viewModel
+        .substringAfter("fun softRefresh()")
+        .substringBefore("private fun startFolderRefresh(")
     assertTrue(
       Regex(
         """fun softRefresh\(\) \{\s*""" +
+          """synchronized\(publicationLock\) \{\s*""" +
+          """if \(refreshScanPending \|\| refreshVerificationPending \|\| """ +
+          """folderPublicationWaiters\.isNotEmpty\(\)\) \{\s*""" +
+          """return\s*}\s*""" +
           """MediaFileRepository\.invalidateFolderCache\(\)\s*""" +
           """loadVideoFolders\(\s*forceFileSystemCheck = false,\s*""" +
-          """retainOnUnverifiedRead = true,\s*\)\s*}""",
+          """retainOnUnverifiedRead = true,\s*\)\s*}\s*}""",
       ).containsMatchIn(viewModel),
+    )
+    assertTrue(
+      softRefreshBody.indexOf("folderPublicationWaiters.isNotEmpty()") <
+        softRefreshBody.indexOf("MediaFileRepository.invalidateFolderCache()"),
+    )
+    assertTrue(
+      softRefreshBody.indexOf("folderPublicationWaiters.isNotEmpty()") <
+        softRefreshBody.indexOf("loadVideoFolders("),
     )
     assertTrue(loadBody.contains("retainOnUnverifiedRead: Boolean = false"))
     assertEquals(2, Regex("""shouldRetainExistingFolders\(""").findAll(loadBody).count())

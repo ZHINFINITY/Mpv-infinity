@@ -447,14 +447,21 @@ class FolderListViewModel(
   /**
    * Light refresh for lifecycle resume/back navigation: re-query MediaStore after invalidating
    * only the folder snapshot, keeping the current rows visible while loading. An incomplete or
-   * unverified read leaves the last good listing in place instead of replacing it.
+   * unverified read leaves the last good listing in place instead of replacing it. A manual
+   * refresh that is still scanning or owes its post-scan hidden-folder work is not superseded,
+   * since this load could retain old rows and settle its waiter before that work runs.
    */
   fun softRefresh() {
-    MediaFileRepository.invalidateFolderCache()
-    loadVideoFolders(
-      forceFileSystemCheck = false,
-      retainOnUnverifiedRead = true,
-    )
+    synchronized(publicationLock) {
+      if (refreshScanPending || refreshVerificationPending || folderPublicationWaiters.isNotEmpty()) {
+        return
+      }
+      MediaFileRepository.invalidateFolderCache()
+      loadVideoFolders(
+        forceFileSystemCheck = false,
+        retainOnUnverifiedRead = true,
+      )
+    }
   }
 
   private fun startFolderRefresh(publicationWaiter: CompletableDeferred<Boolean>? = null): Job {
