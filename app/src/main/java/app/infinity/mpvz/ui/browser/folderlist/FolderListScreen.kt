@@ -142,6 +142,7 @@ import app.infinity.mpvz.utils.media.CopyPasteOps
 import app.infinity.mpvz.utils.media.MediaLibraryEvents
 import app.infinity.mpvz.utils.media.MediaSearchEngine
 import app.infinity.mpvz.utils.media.MediaUtils
+import app.infinity.mpvz.utils.media.PlaybackStateOps
 import app.infinity.mpvz.utils.media.OpenDocumentTreeContract
 import app.infinity.mpvz.utils.permission.PermissionUtils
 import app.infinity.mpvz.utils.sort.SortUtils
@@ -392,6 +393,7 @@ object FolderListScreen : Screen {
       var deleted = 0
       var failed = 0
       var deletedAnyFile = false
+      val deletedPaths = mutableListOf<String>()
       val deleteAll = browserPreferences.deleteFolderAllContents.get()
       // The audio-only folder browser must always be able to delete the audio files it shows,
       // regardless of the general "include audio in browser" preference (which only governs the
@@ -411,6 +413,15 @@ object FolderListScreen : Screen {
             }
             val dir = java.io.File(folder.path)
             if (dir.exists()) {
+              val mediaPaths =
+                dir.walkTopDown()
+                  .filter { file ->
+                    file.isFile &&
+                      (file.extension.lowercase() in FileTypeUtils.VIDEO_EXTENSIONS ||
+                        file.extension.lowercase() in FileTypeUtils.AUDIO_EXTENSIONS ||
+                        FileTypeUtils.isVcdDatFile(file))
+                  }.map { it.absolutePath }
+                  .toList()
               if (dir.deleteRecursively()) {
                 deleted++
                 deletedAnyFile = true
@@ -419,6 +430,7 @@ object FolderListScreen : Screen {
                 // A failed recursive delete can remove files before it fails.
                 deletedAnyFile = true
               }
+              deletedPaths += mediaPaths.filter { path -> !java.io.File(path).exists() }
             }
           } else {
             var deletedAny = false
@@ -439,6 +451,7 @@ object FolderListScreen : Screen {
                     if (file.delete()) {
                       deletedAny = true
                       deletedAnyFile = true
+                      deletedPaths += file.absolutePath
                     } else {
                       deleteFailed = true
                     }
@@ -458,6 +471,10 @@ object FolderListScreen : Screen {
           Log.e("FolderListScreen", "Error deleting folder ${folder.path}", e)
           failed++
         }
+      }
+      deletedPaths.forEach { path ->
+        RecentlyPlayedOps.onVideoDeleted(path)
+        PlaybackStateOps.onVideoDeleted(path)
       }
       if (deletedAnyFile) {
         MediaLibraryEvents.notifyChanged()
@@ -1426,8 +1443,7 @@ object FolderListScreen : Screen {
                     android.widget.Toast.LENGTH_SHORT,
                   ).show()
               }
-              // Keep the selection so the user can retry folders that failed.
-              if (failed == 0) selectionManager.clear()
+              selectionManager.clear()
             }.onFailure {
               android.widget.Toast
                 .makeText(

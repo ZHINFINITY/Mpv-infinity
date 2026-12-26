@@ -163,8 +163,7 @@ class SelectionManager<T, ID>(
               Toast.LENGTH_SHORT,
             ).show()
         }
-        // Keep the selection so the user can retry items that failed.
-        if (failed == 0) clear()
+        clear()
       }.onFailure {
         Toast
           .makeText(
