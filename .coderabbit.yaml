@@ -1,5 +1,7 @@
 # CodeRabbit configuration
 reviews:
+  auto_review:
+    auto_pause_after_reviewed_commits: 0
   pre_merge_checks:
     issue_assessment:
       mode: "off"
