@@ -81,10 +81,10 @@ class PlaybackStateRepositoryImpl(
     return stored
   }
 
-  private fun setTombstone(mediaTitle: String, timestamp: Long) {
-    if (timestamp <= tombstoneOf(mediaTitle)) return
+  private fun setTombstone(mediaTitle: String, timestamp: Long): Boolean {
+    if (timestamp <= tombstoneOf(mediaTitle)) return true
     tombstones[mediaTitle] = timestamp
-    tombstonesPrefs.edit().putLong(mediaTitle, timestamp).commit()
+    return tombstonesPrefs.edit().putLong(mediaTitle, timestamp).commit()
   }
 
   private fun writeJournal(journal: WriteJournal) {
@@ -159,11 +159,14 @@ class PlaybackStateRepositoryImpl(
           row != null && stateFingerprint(row) == fingerprint
         }
       }
-    if (matches) {
-      commits.forEach { (title, timestamp) -> setWriteTime(title, timestamp) }
-      tombstoneEntries.forEach { (title, timestamp) -> setTombstone(title, timestamp) }
-    }
-    clearJournal()
+    val tombstonesCommitted =
+      if (matches) {
+        commits.forEach { (title, timestamp) -> setWriteTime(title, timestamp) }
+        tombstoneEntries.all { (title, timestamp) -> setTombstone(title, timestamp) }
+      } else {
+        true
+      }
+    if (tombstonesCommitted) clearJournal()
   }
 
   override suspend fun upsert(
@@ -288,8 +291,8 @@ class PlaybackStateRepositoryImpl(
       database.videoDataDao().deleteByTitle(mediaTitle)
       stateCache.remove(mediaTitle)
       setWriteTime(mediaTitle, 0L)
-      setTombstone(mediaTitle, removedAt)
-      clearJournal()
+      val tombstoneCommitted = setTombstone(mediaTitle, removedAt)
+      if (tombstoneCommitted) clearJournal()
     } catch (failure: Throwable) {
       clearJournal()
       throw failure
@@ -372,7 +375,11 @@ class PlaybackStateRepositoryImpl(
           stateCache[state.mediaTitle] = state
           setWriteTime(oldTitle, 0L)
           setWriteTime(newTitle, writeTime)
-          setTombstone(oldTitle, removedAt)
+          val tombstoneCommitted = setTombstone(oldTitle, removedAt)
+          if (!tombstoneCommitted) {
+            // Keep the journal so recovery can retry the tombstone commit.
+            return@withLock
+          }
         }
         clearJournal()
       } catch (failure: Throwable) {

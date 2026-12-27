@@ -424,7 +424,7 @@ object RecentlyPlayedOps {
             }
           }
           if (!moved) {
-            removeCompletedPendingRenames(context, valid)
+            removeCompletedPendingRenamesByPath(context, valid)
           }
         }
         if (moved) {
@@ -444,7 +444,7 @@ object RecentlyPlayedOps {
     withContext(Dispatchers.IO) {
       val pending = readPendingRenames(context)
       if (pending.isEmpty()) return@withContext
-      val completed = mutableListOf<Pair<String, String>>()
+      val completed = mutableListOf<PendingRenameEntry>()
       val blockedPaths = mutableSetOf<String>()
       val pendingSources = pending.mapTo(mutableSetOf()) { it.oldPath }
       for (entry in pending) {
@@ -464,12 +464,12 @@ object RecentlyPlayedOps {
         if (entry.hasFingerprint()) {
           if (destFp != null && !entry.matches(destFp)) {
             // Destination now holds an unrelated file. Do not move old records onto it.
-            completed.add(oldPath to newPath)
+            completed.add(entry)
             continue
           }
           if (destFp != null && sourceStillOriginal && !active) {
             // The source file was not removed. Keep its records with the source file.
-            completed.add(oldPath to newPath)
+            completed.add(entry)
             continue
           }
           if (destFp == null) {
@@ -480,13 +480,13 @@ object RecentlyPlayedOps {
             }
             // The original file is still at the source, so this chain link never ran.
             if (sourceStillOriginal) {
-              completed.add(oldPath to newPath)
+              completed.add(entry)
               continue
             }
             // Keep a genuine chain link only when its destination is the source of another
             // pending rename. Reused source paths must still let completed chains replay.
             if (newPath !in pendingSources) {
-              completed.add(oldPath to newPath)
+              completed.add(entry)
               continue
             }
           }
@@ -511,7 +511,7 @@ object RecentlyPlayedOps {
             java.io.File(oldPath).exists() &&
             !java.io.File(newPath).exists()
           ) {
-            completed.add(oldPath to newPath)
+            completed.add(entry)
             continue
           }
         }
@@ -538,11 +538,11 @@ object RecentlyPlayedOps {
           // Watch statistics use a single digest per path. When the source path was reused, keep
           // the replacement file's statistics instead of moving them onto the old destination.
           if (!sourceReused) WatchStatisticsStore.rename(context, oldPath, newPath)
-          completed.add(oldPath to newPath)
+          completed.add(entry)
           android.util.Log.d("RecentlyPlayedOps", "Updated history: $oldPath -> $newPath")
         } catch (c: CancellationException) {
           if (completed.isNotEmpty()) {
-            removeCompletedPendingRenames(context, completed)
+            removeCompletedPendingRenamesByInstance(context, completed)
           }
           throw c
         } catch (e: Exception) {
@@ -552,7 +552,7 @@ object RecentlyPlayedOps {
         }
       }
       if (completed.isNotEmpty()) {
-        removeCompletedPendingRenames(context, completed)
+        removeCompletedPendingRenamesByInstance(context, completed)
       }
     }
   }
@@ -661,7 +661,16 @@ object RecentlyPlayedOps {
   ) {
     synchronized(pendingRenamesLock) {
       val current = readPendingRenames(context)
-      if (current.lastOrNull()?.let { it.oldPath == oldPath && it.newPath == newPath } == true) return
+      // Fingerprint the moved destination so a second rename between the same two paths (a
+      // different file) is not mistaken for a duplicate of an earlier pending rename.
+      val newFingerprint = fingerprint(newPath) ?: fingerprint(oldPath)
+      val last = current.lastOrNull()
+      val isDuplicate =
+        last != null &&
+          last.oldPath == oldPath &&
+          last.newPath == newPath &&
+          (newFingerprint == null || !last.hasFingerprint() || last.matches(newFingerprint))
+      if (isDuplicate) return
       // Single-file callers invoke this after the move, so fingerprint the moved destination.
       writePendingRenames(
         context,
@@ -694,7 +703,7 @@ object RecentlyPlayedOps {
       }
     }
 
-  private fun removeCompletedPendingRenames(
+  private fun removeCompletedPendingRenamesByPath(
     context: Context,
     completed: List<Pair<String, String>>,
   ) {
@@ -703,6 +712,24 @@ object RecentlyPlayedOps {
       val filtered =
         current.filterNot { entry ->
           completed.any { done -> done.first == entry.oldPath && done.second == entry.newPath }
+        }
+      if (filtered.size != current.size) {
+        writePendingRenames(context, filtered)
+      }
+    }
+  }
+
+  private fun removeCompletedPendingRenamesByInstance(
+    context: Context,
+    completed: List<PendingRenameEntry>,
+  ) {
+    synchronized(pendingRenamesLock) {
+      val current = readPendingRenames(context)
+      val completedKeys =
+        completed.mapTo(mutableSetOf()) { done -> done.oldPath to done.newPath to done.startedAt }
+      val filtered =
+        current.filterNot { entry ->
+          completedKeys.contains(entry.oldPath to entry.newPath to entry.startedAt)
         }
       if (filtered.size != current.size) {
         writePendingRenames(context, filtered)

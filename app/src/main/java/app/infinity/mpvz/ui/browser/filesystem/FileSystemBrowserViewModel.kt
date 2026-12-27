@@ -455,21 +455,21 @@ class FileSystemBrowserViewModel(
       }
     }
 
-    if (deletedPaths.isNotEmpty()) {
-      // Run cleanup inline (not launched) so it cannot be skipped if the ViewModel is cleared
-      // before a queued coroutine starts. NonCancellable + IO keeps disk commits off the UI.
-      withContext(Dispatchers.IO + NonCancellable) {
-        deletedPaths.forEach { (path, deletedAt) ->
-          // Keep state saved after this delete started; a replacement file at the same path may
-          // already own a fresh resume row by the time this coroutine runs.
-          RecentlyPlayedOps.onVideoDeleted(path, deletedAt)
-          PlaybackStateOps.onVideoDeleted(path, deletedAt)
+    // Wrap cleanup and notification in one outer non-cancellable scope so cancellation while
+    // returning from the IO dispatcher cannot skip the deletion notification. Keep cleanup on IO.
+    withContext(NonCancellable) {
+      if (deletedPaths.isNotEmpty()) {
+        withContext(Dispatchers.IO) {
+          deletedPaths.forEach { (path, deletedAt) ->
+            // Keep state saved after this delete started; a replacement file at the same path may
+            // already own a fresh resume row by the time this coroutine runs.
+            RecentlyPlayedOps.onVideoDeleted(path, deletedAt)
+            PlaybackStateOps.onVideoDeleted(path, deletedAt)
+          }
         }
       }
-    }
 
-    if (successCount > 0 || deletedAnyFile) {
-      withContext(NonCancellable) {
+      if (successCount > 0 || deletedAnyFile) {
         _itemsWereDeletedOrMoved.value = true
         MediaLibraryEvents.notifyChanged()
       }

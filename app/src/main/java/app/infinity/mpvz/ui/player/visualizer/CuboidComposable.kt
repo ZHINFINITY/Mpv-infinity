@@ -245,9 +245,19 @@ internal fun CuboidOverlay(
                 )
               }
               // Consume in the Main pass so the press does not reach the viewport's long-click and
-              // short-press handlers. The landscape swipe handler reads the Initial pass first, so
-              // consumption here does not block track navigation.
-              primary?.consume()
+              // short-press handlers, but leave predominantly vertical movement unconsumed so the
+              // ancestor vertical-drag gesture (minimize player) can still recognize it. The
+              // landscape swipe handler reads the Initial pass first, so consumption here does not
+              // block track navigation.
+              if (primary != null) {
+                val verticalDelta =
+                  kotlin.math.abs(primary.position.y - primary.previousPosition.y)
+                val horizontalDelta =
+                  kotlin.math.abs(primary.position.x - primary.previousPosition.x)
+                if (verticalDelta <= horizontalDelta) {
+                  primary.consume()
+                }
+              }
             }
           }
         },
