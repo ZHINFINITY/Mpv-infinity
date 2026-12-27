@@ -317,6 +317,8 @@ class PlayerActivity :
   private var pendingAutoResumePlayback = false
   private var pendingAutoResumeAfterLongBackground = false
   private var pendingAutoResumeMediaIdentifier: String? = null
+  private var pendingAutoResumeForCurrentLoad = false
+  private var autoResumeRevokedForCurrentLoad = false
   val nativePlaybackSnapshot get() = nativeEngineOrNull()?.snapshot ?: idleNativePlaybackSnapshot
   private val nativeFirstFrame get() = nativeEngineOrNull()?.hasRenderedFirstFrame ?: idleNativeFirstFrame
   private var glassEngineMode by mutableStateOf(PlaybackEngineMode.MPV)
@@ -1748,6 +1750,7 @@ class PlayerActivity :
               backgroundPlaybackActive = isBackgroundPlaybackEnabled(),
               isUserFinishing = isUserFinishing,
               isFinishing = isFinishing,
+              isAudioMedia = viewModel.isAudioOnly.value || isCurrentMediaKnownAudio() || isKnownAudioLaunch(intent),
             )
           }
           Intent.ACTION_USER_PRESENT -> {
@@ -4351,6 +4354,16 @@ class PlayerActivity :
       return
     }
     wasStoppedInBackground = !isUserFinishing && !isFinishing && !isInPictureInPictureMode && !isBackgroundPlaybackSessionActive
+    if (pendingAutoResumeForCurrentLoad) {
+      autoResumeRevokedForCurrentLoad = true
+      pendingAutoResumeForCurrentLoad = false
+      pendingAutoResumeAfterBackgroundRebuild = false
+      pendingAutoResumePlaybackAfterRebuild = false
+      pendingAutoResumeAfterRebuild = false
+      pendingAutoResumePlayback = false
+      pendingAutoResumeAfterLongBackground = false
+      pendingAutoResumeMediaIdentifier = null
+    }
     MediaPlaybackService.activityForeground = false
     playerStoppedAtElapsedRealtime = android.os.SystemClock.elapsedRealtime()
     runCatching {
@@ -4386,6 +4399,7 @@ class PlayerActivity :
       ) {
         if (startBackgroundPlayback(allowUserPrompt = false) == BackgroundPlaybackStartResult.Started) {
           isBackgroundPlaybackSessionActive = true
+          wasStoppedInBackground = false
           // PiP still owns a visible MPV surface. Disabling vid here is appropriate for
           // audio/background playback, but makes the PiP window black while audio continues.
           if (!isInPictureInPictureMode) {
@@ -6546,6 +6560,7 @@ class PlayerActivity :
     if ((!mpvInitialized && !isNativeEngineActive()) || !ownsPlaybackSession() || isDeviceScreenOffOrLocked()) return false
     val shouldAutoResumePlayback = wasStoppedInBackground && playerPreferences.autoplayAfterScreenUnlock.get()
     wasStoppedInBackground = false
+    autoResumeRevokedForCurrentLoad = false
     val stoppedForMs =
       if (playerStoppedAtElapsedRealtime > 0L) {
         android.os.SystemClock.elapsedRealtime() - playerStoppedAtElapsedRealtime
@@ -6676,7 +6691,8 @@ class PlayerActivity :
     pendingAutoResumeAfterLongBackground = false
     pendingAutoResumeMediaIdentifier = null
     val pausedBase = if (isNativeEngineActive()) nativePaused ?: mpvPaused else mpvPaused
-    val paused = if (autoResumeAfterBackgroundRebuild) false else pausedBase
+    val paused = if (autoResumeAfterBackgroundRebuild && !isDeviceScreenOffOrLocked() && ownsPlaybackSession()) false else pausedBase
+    pendingAutoResumeForCurrentLoad = autoResumeAfterBackgroundRebuild && !isDeviceScreenOffOrLocked() && ownsPlaybackSession()
     val captured = pendingForegroundResumePositionSeconds
     pendingForegroundResumePositionSeconds = null
     val positionSeconds =
@@ -6709,6 +6725,7 @@ class PlayerActivity :
       backgroundPlaybackActive = false,
       isUserFinishing = isUserFinishing,
       isFinishing = isFinishing,
+      isAudioMedia = viewModel.isAudioOnly.value || isCurrentMediaKnownAudio() || isKnownAudioLaunch(intent),
     )
     wasPlayingBeforePause = activeEnginePausedState() == false || wasPlayingBeforePause
   }
@@ -9600,8 +9617,14 @@ class PlayerActivity :
         startMediaLoad(playableUri, originalUri, expandM3u, preserveTorrentSession, positionRestoreOverride)
       }
     ) return
-    val loadPositionRestoreOverride = positionRestoreOverride ?: pendingInterpolationRestore
+    var loadPositionRestoreOverride = positionRestoreOverride ?: pendingInterpolationRestore
       ?.takeIf { pendingInterpolationEngine?.first == mediaIdentifier }
+    if (pendingAutoResumeForCurrentLoad && (isFinishing || isDestroyed || !ownsPlaybackSession() || isDeviceScreenOffOrLocked())) {
+      loadPositionRestoreOverride = loadPositionRestoreOverride?.copy(paused = true) ?: loadPositionRestoreOverride
+    }
+    if (!pendingAutoResumeForCurrentLoad || isFinishing || isDestroyed || !ownsPlaybackSession() || isDeviceScreenOffOrLocked()) {
+      pendingAutoResumeForCurrentLoad = false
+    }
     pendingInterpolationRestore = null
     pendingInterpolationEngine = null
     mediaLoadJob?.cancel()
@@ -9935,6 +9958,13 @@ class PlayerActivity :
     streamVideoHint: Boolean = false,
     positionRestoreOverride: PlaybackPositionRestoreOverride? = null,
   ) {
+    val positionRestoreOverride =
+      if (autoResumeRevokedForCurrentLoad) {
+        autoResumeRevokedForCurrentLoad = false
+        positionRestoreOverride?.copy(paused = true) ?: positionRestoreOverride
+      } else {
+        positionRestoreOverride
+      }
     ensureCurrentMediaRequest(requestGeneration)
     // A new item owns the renderer handoff. Do not let a previous video's delayed first-frame
     // callback change visibility or playback state after this load has started.

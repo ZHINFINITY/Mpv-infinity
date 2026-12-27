@@ -17,9 +17,12 @@ internal class ScreenUnlockPlaybackController {
     backgroundPlaybackActive: Boolean,
     isUserFinishing: Boolean,
     isFinishing: Boolean,
+    isAudioMedia: Boolean = false,
   ) {
     pendingResumeAfterUnlock =
       autoplayAfterScreenUnlockEnabled &&
+      wasPlayingBeforePause &&
+      !isAudioMedia &&
       !backgroundPlaybackActive &&
       !isUserFinishing &&
       !isFinishing
