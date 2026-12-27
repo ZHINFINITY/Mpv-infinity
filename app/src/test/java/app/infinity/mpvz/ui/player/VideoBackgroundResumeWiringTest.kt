@@ -236,7 +236,7 @@ class VideoBackgroundResumeWiringTest {
     )
     assertInOrder(
       body("private fun restoreForegroundVideoAndAmbientIfUnlocked()"),
-      "playerPreferences.autoplayAfterScreenUnlock.get() &&",
+      "shouldAutoResumePlayback &&",
       "player.currentMediaItem != null",
       "engine.setPlaying(true)",
     )
@@ -246,7 +246,8 @@ class VideoBackgroundResumeWiringTest {
       "val nativePlayIntent = pendingNativeForegroundPlayIntent",
       "pendingNativeForegroundPlayIntent = null",
       "val nativePaused = nativePlayIntent?.let { wasPlaying -> !wasPlaying } ?: activeEnginePausedState()",
-      "val paused = if (isNativeEngineActive()) nativePaused ?: mpvPaused else mpvPaused",
+      "val pausedBase = if (isNativeEngineActive()) nativePaused ?: mpvPaused else mpvPaused",
+      "val paused = if (autoResumeAfterBackgroundRebuild) false else pausedBase",
       "startMediaLoad(",
     )
   }

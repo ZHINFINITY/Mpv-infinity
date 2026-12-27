@@ -316,6 +316,7 @@ class PlayerActivity :
   private var pendingAutoResumeAfterRebuild = false
   private var pendingAutoResumePlayback = false
   private var pendingAutoResumeAfterLongBackground = false
+  private var pendingAutoResumeMediaIdentifier: String? = null
   val nativePlaybackSnapshot get() = nativeEngineOrNull()?.snapshot ?: idleNativePlaybackSnapshot
   private val nativeFirstFrame get() = nativeEngineOrNull()?.hasRenderedFirstFrame ?: idleNativeFirstFrame
   private var glassEngineMode by mutableStateOf(PlaybackEngineMode.MPV)
@@ -6555,16 +6556,14 @@ class PlayerActivity :
     val audioMedia = viewModel.isAudioOnly.value || isCurrentMediaKnownAudio() || isKnownAudioLaunch(intent)
     if (PlayerLifecyclePolicy.shouldRebuildRendererAfterBackground(stoppedForMs, audioMedia)) {
       Log.w(TAG, "Rebuilding video renderer after ${stoppedForMs}ms in the background")
-      // pendingAutoResumeAfterBackgroundRebuild = shouldAutoResumePlayback
-      // pendingAutoResumePlaybackAfterRebuild = shouldAutoResumePlayback
-      // pendingAutoResumeAfterRebuild = shouldAutoResumePlayback
-      // pendingAutoResumePlayback = shouldAutoResumePlayback
-      // pendingAutoResumeAfterLongBackground = shouldAutoResumePlayback
-      pendingAutoResumeAfterBackgroundRebuild = shouldAutoResumePlayback
-      pendingAutoResumePlaybackAfterRebuild = shouldAutoResumePlayback
-      pendingAutoResumeAfterRebuild = shouldAutoResumePlayback
-      pendingAutoResumePlayback = shouldAutoResumePlayback
-      pendingAutoResumeAfterLongBackground = shouldAutoResumePlayback
+      if (shouldAutoResumePlayback) {
+        pendingAutoResumeAfterBackgroundRebuild = true
+        pendingAutoResumePlaybackAfterRebuild = true
+        pendingAutoResumeAfterRebuild = true
+        pendingAutoResumePlayback = true
+        pendingAutoResumeAfterLongBackground = true
+        pendingAutoResumeMediaIdentifier = mediaIdentifier
+      }
       requestRendererRebuildAfterBackground()
       viewModel.setAmbientLifecycleActive(true)
       return true
@@ -6581,16 +6580,14 @@ class PlayerActivity :
       val hasPlayableSource = !currentPlayableUri.isNullOrBlank() || !intent?.dataString.isNullOrBlank()
       if (shouldRecoverNative && hasPlayableSource) {
         Log.w(TAG, "Recovering Native video after foreground return from a missing or idle player")
-        // pendingAutoResumeAfterBackgroundRebuild = shouldAutoResumePlayback
-        // pendingAutoResumePlaybackAfterRebuild = shouldAutoResumePlayback
-        // pendingAutoResumeAfterRebuild = shouldAutoResumePlayback
-        // pendingAutoResumePlayback = shouldAutoResumePlayback
-        // pendingAutoResumeAfterLongBackground = shouldAutoResumePlayback
-        pendingAutoResumeAfterBackgroundRebuild = shouldAutoResumePlayback
-        pendingAutoResumePlaybackAfterRebuild = shouldAutoResumePlayback
-        pendingAutoResumeAfterRebuild = shouldAutoResumePlayback
-        pendingAutoResumePlayback = shouldAutoResumePlayback
-        pendingAutoResumeAfterLongBackground = shouldAutoResumePlayback
+        if (shouldAutoResumePlayback) {
+          pendingAutoResumeAfterBackgroundRebuild = true
+          pendingAutoResumePlaybackAfterRebuild = true
+          pendingAutoResumeAfterRebuild = true
+          pendingAutoResumePlayback = true
+          pendingAutoResumeAfterLongBackground = true
+          pendingAutoResumeMediaIdentifier = mediaIdentifier
+        }
         requestRendererRebuildAfterBackground()
         viewModel.setAmbientLifecycleActive(true)
         return true
@@ -6599,10 +6596,11 @@ class PlayerActivity :
       nativeEngineOrNull()?.let { engine ->
         engine.refreshAfterConfigurationChange()
         val player = engine.currentPlayer
-        if (playerPreferences.autoplayAfterScreenUnlock.get() &&
+        if (shouldAutoResumePlayback &&
           player.currentMediaItem != null &&
           player.playbackState != androidx.media3.common.Player.STATE_ENDED &&
-          !player.isPlaying
+          !player.isPlaying &&
+          !(viewModel.isAudioOnly.value || isCurrentMediaKnownAudio() || isKnownAudioLaunch(intent))
         ) {
           engine.setPlaying(true)
         }
@@ -6661,25 +6659,22 @@ class PlayerActivity :
     val nativePlayIntent = pendingNativeForegroundPlayIntent
     pendingNativeForegroundPlayIntent = null
     val nativePaused = nativePlayIntent?.let { wasPlaying -> !wasPlaying } ?: activeEnginePausedState()
-    // val paused = if (isNativeEngineActive()) nativePaused ?: mpvPaused else mpvPaused
+    val autoResumeMediaMatches =
+      pendingAutoResumeMediaIdentifier == null || pendingAutoResumeMediaIdentifier == mediaIdentifier
     val autoResumeAfterBackgroundRebuild =
-      pendingAutoResumeAfterBackgroundRebuild ||
+      (pendingAutoResumeAfterBackgroundRebuild ||
         pendingAutoResumePlaybackAfterRebuild ||
         pendingAutoResumeAfterRebuild ||
         pendingAutoResumePlayback ||
-        pendingAutoResumeAfterLongBackground
+        pendingAutoResumeAfterLongBackground) &&
+        autoResumeMediaMatches &&
+        !isDeviceScreenOffOrLocked() && ownsPlaybackSession()
     pendingAutoResumeAfterBackgroundRebuild = false
     pendingAutoResumePlaybackAfterRebuild = false
     pendingAutoResumeAfterRebuild = false
     pendingAutoResumePlayback = false
     pendingAutoResumeAfterLongBackground = false
-    // val paused = if (autoResumeAfterBackgroundRebuild) false else if (isNativeEngineActive()) nativePaused ?: mpvPaused else mpvPaused
-    // val paused = if (pendingAutoResumeAfterBackgroundRebuild) false else if (isNativeEngineActive()) nativePaused ?: mpvPaused else mpvPaused
-    // val paused = if (pendingAutoResumePlaybackAfterRebuild) false else if (isNativeEngineActive()) nativePaused ?: mpvPaused else mpvPaused
-    // val paused = if (pendingAutoResumeAfterRebuild) false else if (isNativeEngineActive()) nativePaused ?: mpvPaused else mpvPaused
-    // val paused = if (pendingAutoResumePlayback) false else if (isNativeEngineActive()) nativePaused ?: mpvPaused else mpvPaused
-    // val paused = if (pendingAutoResumeAfterLongBackground) false else if (isNativeEngineActive()) nativePaused ?: mpvPaused else mpvPaused
-    // val paused = if (autoResumeAfterBackgroundRebuild) false else (if (isNativeEngineActive()) nativePaused ?: mpvPaused else mpvPaused)
+    pendingAutoResumeMediaIdentifier = null
     val pausedBase = if (isNativeEngineActive()) nativePaused ?: mpvPaused else mpvPaused
     val paused = if (autoResumeAfterBackgroundRebuild) false else pausedBase
     val captured = pendingForegroundResumePositionSeconds
