@@ -10265,7 +10265,7 @@ class PlayerActivity :
         legacyMediaIdentifier = legacyMediaIdentifier,
         ytdlFormat = ytdlFormat,
         streamVideoHint = streamVideoHint,
-        positionRestoreOverride = effectivePositionRestoreOverride,
+        positionRestoreOverride = positionRestoreOverride,
         autoResumeRequested = autoResumeRequested,
       )
     withContext(Dispatchers.Main) { armPlaybackLoadRecovery(request) }
