@@ -418,9 +418,10 @@ class FileSystemBrowserViewModel(
           dir.listFiles()?.forEach { file ->
             if (file.isFile) {
               val ext = file.extension.lowercase()
-              val isVideo =
-                ext in FileTypeUtils.VIDEO_EXTENSIONS ||
-                  FileTypeUtils.isVcdDatFile(file) { deleteFailed = true }
+              // DAT files are sniffed only as a scan/playback hint. Do not unlink them in the
+              // media-only folder action: a header match does not prove the file is playable
+              // video, and the setting promises to remove only audio/video files.
+              val isVideo = ext in FileTypeUtils.VIDEO_EXTENSIONS
               val isAudio = includeAudio && ext in FileTypeUtils.AUDIO_EXTENSIONS
               if (isVideo || isAudio) {
                 val deletedAt = System.currentTimeMillis()

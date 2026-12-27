@@ -448,10 +448,11 @@ object FolderListScreen : Screen {
                   val ext = file.extension.lowercase()
                   // In the audio-only browser, only touch audio files - never delete video files
                   // that might live alongside them in the same on-disk folder.
+                  // DAT files are sniffed only as a scan/playback hint. Do not unlink them in
+                  // the media-only folder action; only deleteAll (which removes everything) or
+                  // an explicit per-file selection may remove them.
                   val isVideo =
-                    !audioOnly &&
-                      (ext in FileTypeUtils.VIDEO_EXTENSIONS ||
-                        FileTypeUtils.isVcdDatFile(file) { deleteFailed = true })
+                    !audioOnly && ext in FileTypeUtils.VIDEO_EXTENSIONS
                   val isAudio = includeAudio && ext in FileTypeUtils.AUDIO_EXTENSIONS
                   if (isVideo || isAudio) {
                     val deletedAt = System.currentTimeMillis()
