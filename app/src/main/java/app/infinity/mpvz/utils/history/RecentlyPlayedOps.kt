@@ -468,6 +468,11 @@ object RecentlyPlayedOps {
         if (entry.hasFingerprint()) {
           if (destFp != null && !entry.matches(destFp)) {
             // Destination now holds an unrelated file. Do not move old records onto it.
+            // If resume was already migrated to this destination, remove that migrated
+            // row so the successor cannot read progress it never wrote.
+            if (entry.playbackMigrated) {
+              runCatching { PlaybackStateOps.onVideoDeleted(newPath) }
+            }
             completed.add(entry)
             continue
           }

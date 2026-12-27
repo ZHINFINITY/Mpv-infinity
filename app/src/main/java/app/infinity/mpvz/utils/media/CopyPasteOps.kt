@@ -328,7 +328,12 @@ object CopyPasteOps {
         val (deleted, failed) =
           PermissionUtils.StorageOps.deleteVideos(context, videos) { video ->
             val newPath = destinationBySourcePath[video.path]
-            if (!newPath.isNullOrBlank() && newPath != video.path) {
+            // SAF destinations are document URIs, not filesystem paths. The rename
+            // bookkeeping cannot reliably fingerprint or reopen them, so do not
+            // retire the source progress for these moves (keep base behavior).
+            if (!newPath.isNullOrBlank() && newPath != video.path &&
+              !newPath.startsWith("content:", ignoreCase = true)
+            ) {
               RecentlyPlayedOps.onVideoRenamed(context, video.path, newPath, renameStartedAt)
             }
           }
