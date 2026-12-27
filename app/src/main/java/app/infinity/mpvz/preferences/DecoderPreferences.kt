@@ -86,14 +86,12 @@ class DecoderPreferences(
   // OpenGL on first launch (App.kt's first-run migration).
   val gpuNext = preferenceStore.getBoolean("gpu_next", true)
   val useVulkan = preferenceStore.getBoolean("use_vulkan", true)
-  // Native HDR output (target-colorspace-hint=yes) is on by default so HDR displays switch
-  // automatically without any mpv.conf edit. Users who explicitly turned it off keep that choice.
   val hdrScreenOutput = preferenceStore.getBoolean("hdr_screen_output", true)
   val hdrScreenMode = preferenceStore.getEnum("hdr_screen_mode", HdrScreenMode.LINEAR)
   val lastHdrMode = preferenceStore.getEnum("hdr_last_selected_mode", HdrScreenMode.LINEAR)
 
-  /** Optional SDR-to-HDR inverse tone mapping. Off by default so SDR keeps proper sRGB output. */
-  val boostSdrToHdr = preferenceStore.getBoolean("boost_sdr_to_hdr", false)
+  /** Boost SDR content into the HDR range when using the Linear HDR pipeline. */
+  val boostSdrToHdr = preferenceStore.getBoolean("boost_sdr_to_hdr", true)
   val useYUV420P = preferenceStore.getBoolean("use_yuv420p", false)
   val mpvFlowFrameInterpolation = preferenceStore.getBoolean("mpvflow_frame_interpolation", false)
   val mpvFlowTargetFps = preferenceStore.getInt("mpvflow_target_fps", DEFAULT_MPVFLOW_TARGET_FPS)

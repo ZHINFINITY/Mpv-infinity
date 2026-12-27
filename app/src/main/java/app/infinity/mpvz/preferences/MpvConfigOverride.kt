@@ -52,7 +52,6 @@ enum class MpvConfigOverride(
       setOf(
         "target-prim",
         "target-trc",
-        "target-contrast",
         "target-peak",
         "target-colorspace-hint",
         "target-colorspace-hint-mode",
@@ -273,7 +272,6 @@ object MpvConfigControlledFeatures {
       "target-colorspace-hint-mode",
       "target-prim",
       "target-trc",
-      "target-contrast",
       "target-peak",
       "inverse-tone-mapping",
       "tone-mapping",

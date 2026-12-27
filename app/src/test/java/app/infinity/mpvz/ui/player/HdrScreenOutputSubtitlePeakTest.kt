@@ -51,9 +51,9 @@ class HdrScreenOutputSubtitlePeakTest {
 
   @Test
   fun everyModeUsesCommonSettings() {
-    // offSettings and linearHdrSettings both delegate to commonSettings, which keeps the
-    // complete-profile invariant satisfied for every mode. The hdr-toys builders are gone.
-    listOf("offSettings()", "linearHdrSettings(").forEach { builder ->
+    // offSettings, hdrToysSettings and linearHdrSettings all delegate to commonSettings, which
+    // is what keeps the complete-profile invariant satisfied for every mode.
+    listOf("offSettings()", "hdrToysSettings(", "linearHdrSettings(").forEach { builder ->
       val start = source.indexOf("private fun $builder")
       assertTrue("$builder must exist", start >= 0)
       val end = source.indexOf("\nprivate fun ", start + 1).let { if (it < 0) source.length else it }
