@@ -169,14 +169,14 @@ class PlaybackStateRepositoryImpl(
   override suspend fun upsert(
     playbackState: PlaybackStateEntity,
     writtenAt: Long,
-  ) = writeMutex.withLock {
+  ): Boolean = writeMutex.withLock {
     recoverWriteJournalLocked()
     val title = playbackState.mediaTitle
     val timestamp = writtenAt
     // A delayed player save must not replace a newer row or move its write clock backward.
-    if (timestamp < writeTimeOf(title)) return@withLock
+    if (timestamp < writeTimeOf(title)) return@withLock false
     // A save captured before a delete or rename must not recreate the removed state.
-    if (timestamp < tombstoneOf(title)) return@withLock
+    if (timestamp <= tombstoneOf(title)) return@withLock false
     writeJournal(
       WriteJournal(
         expected = listOf(title to stateFingerprint(playbackState)),
@@ -188,6 +188,7 @@ class PlaybackStateRepositoryImpl(
       stateCache[title] = playbackState
       setWriteTime(title, timestamp)
       clearJournal()
+      true
     } catch (failure: Throwable) {
       clearJournal()
       throw failure

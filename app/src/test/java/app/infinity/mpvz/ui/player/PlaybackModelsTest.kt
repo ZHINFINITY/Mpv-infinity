@@ -48,11 +48,19 @@ class PlaybackModelsTest {
         title = "clip.dat",
         mimeType = "video/mp4",
       )
+    val wildcardDat =
+      PlaybackItem(
+        stableId = "wildcard-dat",
+        originalUri = "file:///storage/emulated/0/VideoCD/AVSEQ01.DAT",
+        mimeType = "*/*",
+      )
 
     assertTrue(vcdDat.requiresVcdDatEngine())
     assertEquals(PlaybackEngineMode.MPV, resolvePlaybackEngineMode(PlaybackEngineMode.NATIVE, vcdDat))
     assertFalse(mp4NamedDat.requiresVcdDatEngine())
     assertEquals(PlaybackEngineMode.NATIVE, resolvePlaybackEngineMode(PlaybackEngineMode.NATIVE, mp4NamedDat))
+    assertTrue(wildcardDat.requiresVcdDatEngine())
+    assertEquals(PlaybackEngineMode.MPV, resolvePlaybackEngineMode(PlaybackEngineMode.NATIVE, wildcardDat))
   }
 
   @Test

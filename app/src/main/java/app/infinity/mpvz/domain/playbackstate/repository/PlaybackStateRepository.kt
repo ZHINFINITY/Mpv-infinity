@@ -13,7 +13,7 @@ interface PlaybackStateRepository {
   suspend fun upsert(
     playbackState: PlaybackStateEntity,
     writtenAt: Long = System.currentTimeMillis(),
-  )
+  ): Boolean
 
   suspend fun insertIfAbsent(playbackState: PlaybackStateEntity): Boolean
 

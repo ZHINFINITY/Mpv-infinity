@@ -299,8 +299,9 @@ internal fun PlaybackItem.requiresVcdDatEngine(): Boolean {
   if (!hasDatExtension) return false
   val mime = mimeType?.trim()?.lowercase(Locale.ROOT).orEmpty()
   // A known non-MPEG stream type (for example an MP4 opened through an external intent with a
-  // `.dat` name) describes the real media, so it can still use Native.
-  if (mime.isEmpty()) return true
+  // `.dat` name) describes the real media, so it can still use Native. Treat a missing or generic
+  // wildcard MIME type as unknown so an externally launched VCD DAT keeps using MPV.
+  if (mime.isEmpty() || mime == "*/*") return true
   return mime in VCD_DAT_MIME_TYPES
 }
 
