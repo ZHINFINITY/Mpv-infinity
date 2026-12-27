@@ -98,7 +98,7 @@ class VideoBackgroundResumeWiringTest {
       "setNativeVideoSurfaceVisible(true)",
       "nativeEngineOrNull()?.let { engine ->",
       "engine.refreshAfterConfigurationChange()",
-      "(nativePlayIntent ?: player.playWhenReady) &&",
+      "player.currentMediaItem != null",
       "engine.setPlaying(true)",
       "enableVideoAfterBackground()",
       "restoreForegroundResumePositionIfNeeded()",
@@ -234,14 +234,10 @@ class VideoBackgroundResumeWiringTest {
       body("private fun captureForegroundResumePosition()")
         .contains("pendingNativeForegroundPlayIntent = nativeEngineOrNull()?.currentPlayer?.let"),
     )
-    assertTrue(
-      body("private fun restoreForegroundVideoAndAmbientIfUnlocked()")
-        .contains("(nativePlayIntent ?: player.playWhenReady)"),
-    )
     assertInOrder(
       body("private fun restoreForegroundVideoAndAmbientIfUnlocked()"),
       "playerPreferences.autoplayAfterScreenUnlock.get() &&",
-      "(nativePlayIntent ?: player.playWhenReady)",
+      "player.currentMediaItem != null",
       "engine.setPlaying(true)",
     )
     assertInOrder(

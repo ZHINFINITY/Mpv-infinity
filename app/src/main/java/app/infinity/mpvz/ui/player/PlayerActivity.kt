@@ -1605,6 +1605,7 @@ class PlayerActivity :
   private var savePlaybackStateJob: Job? = null // Track ongoing debounced save job
   private var immediatePlaybackStateSaveJob: Job? = null
   private var wasPlayingBeforePause = false // Track if video was playing before pause
+  private var wasStoppedInBackground = false // Track foreground return after an actual stop
   private var resumeAfterUnlockJob: Job? = null
   private var jellyfinSessionReporter: JellyfinSessionReporter? = null
   private var lastJellyfinPositionMs: Long = 0L
@@ -4341,6 +4342,7 @@ class PlayerActivity :
       super.onStop()
       return
     }
+    wasStoppedInBackground = !isUserFinishing && !isFinishing && !isInPictureInPictureMode && !isBackgroundPlaybackSessionActive
     MediaPlaybackService.activityForeground = false
     playerStoppedAtElapsedRealtime = android.os.SystemClock.elapsedRealtime()
     runCatching {
@@ -6534,6 +6536,8 @@ class PlayerActivity :
 
   private fun restoreForegroundVideoAndAmbientIfUnlocked(): Boolean {
     if ((!mpvInitialized && !isNativeEngineActive()) || !ownsPlaybackSession() || isDeviceScreenOffOrLocked()) return false
+    val shouldAutoResumePlayback = wasStoppedInBackground && playerPreferences.autoplayAfterScreenUnlock.get()
+    wasStoppedInBackground = false
     val stoppedForMs =
       if (playerStoppedAtElapsedRealtime > 0L) {
         android.os.SystemClock.elapsedRealtime() - playerStoppedAtElapsedRealtime
@@ -6566,11 +6570,9 @@ class PlayerActivity :
       }
       setNativeVideoSurfaceVisible(true)
       nativeEngineOrNull()?.let { engine ->
-        val nativePlayIntent = pendingNativeForegroundPlayIntent
         engine.refreshAfterConfigurationChange()
         val player = engine.currentPlayer
         if (playerPreferences.autoplayAfterScreenUnlock.get() &&
-          (nativePlayIntent ?: player.playWhenReady) &&
           player.currentMediaItem != null &&
           player.playbackState != androidx.media3.common.Player.STATE_ENDED &&
           !player.isPlaying
@@ -6582,6 +6584,9 @@ class PlayerActivity :
     } else {
       PlaybackSession.markForeground()
       enableVideoAfterBackground()
+      if (playerPreferences.autoplayAfterScreenUnlock.get() && wasStoppedInBackground && viewModel.paused == true && !isFinishing && !isUserFinishing && !(viewModel.isAudioOnly.value || isCurrentMediaKnownAudio() || isKnownAudioLaunch(intent))) {
+        viewModel.unpause()
+      }
     }
     restoreForegroundResumePositionIfNeeded()
     viewModel.setAmbientLifecycleActive(true)

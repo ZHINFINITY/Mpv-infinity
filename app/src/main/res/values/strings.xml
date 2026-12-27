@@ -210,8 +210,8 @@
   <string name="pref_player_keep_screen_on_when_paused_title">Keep screen on when paused</string>
   <string name="pref_player_keep_screen_on_when_paused_summary">Screen stays awake while video is paused</string>
   <string name="pref_player_keep_screen_on_when_paused_summary_disabled">Screen can turn off while video is paused</string>
-  <string name="pref_player_autoplay_after_screen_unlock_title">Autoplay after screen unlock</string>
-  <string name="pref_player_autoplay_after_screen_unlock_summary">Resume video automatically after unlocking if it was playing before the screen locked</string>
+  <string name="pref_player_autoplay_after_screen_unlock_title">Automatically resume playback</string>
+  <string name="pref_player_autoplay_after_screen_unlock_summary">Resume video automatically after unlocking or returning to the app</string>
   <string name="pref_player_autoplay_after_screen_unlock_summary_disabled">Keep video paused after the screen is unlocked</string>
   <string name="pref_player_show_buffered_range_title">Show buffered range on seek bar</string>
   <string name="pref_player_show_buffered_range_summary">Display the online buffer ahead of the playhead on the seek bar.</string>
