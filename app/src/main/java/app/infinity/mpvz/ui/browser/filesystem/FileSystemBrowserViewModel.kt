@@ -469,8 +469,10 @@ class FileSystemBrowserViewModel(
     }
 
     if (successCount > 0 || deletedAnyFile) {
-      _itemsWereDeletedOrMoved.value = true
-      MediaLibraryEvents.notifyChanged()
+      withContext(NonCancellable) {
+        _itemsWereDeletedOrMoved.value = true
+        MediaLibraryEvents.notifyChanged()
+      }
     }
 
     Log.d(TAG, "Folder deletion complete: $successCount success, $failureCount failed")

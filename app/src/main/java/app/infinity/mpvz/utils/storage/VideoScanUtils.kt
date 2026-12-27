@@ -593,8 +593,8 @@ object FileTypeUtils {
     if (width !in 1..4096 || height !in 1..4096) return false
     val aspectRatio = b7 ushr 4
     val frameRateCode = b7 and 0x0F
-    // Valid MPEG-1 aspect-ratio codes (1..4); frame-rate codes 1..8.
-    if (aspectRatio !in 1..4) return false
+    // Valid MPEG-1 aspect-ratio codes (1..14); frame-rate codes 1..8.
+    if (aspectRatio !in 1..14) return false
     if (frameRateCode !in 1..8) return false
     // Marker bit must be set.
     if ((b10 and 0x20) == 0) return false

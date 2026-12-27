@@ -244,8 +244,10 @@ internal fun CuboidOverlay(
                   pressed = event.changes.any { it.pressed },
                 )
               }
-              // Do not consume pointer events here; consuming blocks the parent's horizontal swipe
-              // track navigation from firing when the cuboid visualizer is active.
+              // Consume in the Main pass so the press does not reach the viewport's long-click and
+              // short-press handlers. The landscape swipe handler reads the Initial pass first, so
+              // consumption here does not block track navigation.
+              primary.consume()
             }
           }
         },
