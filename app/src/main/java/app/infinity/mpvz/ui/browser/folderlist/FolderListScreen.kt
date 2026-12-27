@@ -150,8 +150,10 @@ import app.infinity.mpvz.utils.storage.FileTypeUtils
 import com.google.accompanist.permissions.ExperimentalPermissionsApi
 import com.google.accompanist.permissions.PermissionStatus
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import org.koin.compose.koinInject
 import java.io.File
@@ -476,11 +478,13 @@ object FolderListScreen : Screen {
           failed++
         }
       }
-      deletedPaths.forEach { (path, deletedAt) ->
-        // Keep state saved after this delete started; a replacement file at the same path may
-        // already own a fresh resume row.
-        RecentlyPlayedOps.onVideoDeleted(path, deletedAt)
-        PlaybackStateOps.onVideoDeleted(path, deletedAt)
+      withContext(NonCancellable) {
+        deletedPaths.forEach { (path, deletedAt) ->
+          // Keep state saved after this delete started; a replacement file at the same path may
+          // already own a fresh resume row.
+          RecentlyPlayedOps.onVideoDeleted(path, deletedAt)
+          PlaybackStateOps.onVideoDeleted(path, deletedAt)
+        }
       }
       if (deletedAnyFile) {
         MediaLibraryEvents.notifyChanged()

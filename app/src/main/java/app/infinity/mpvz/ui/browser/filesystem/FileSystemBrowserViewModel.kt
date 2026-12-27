@@ -39,6 +39,7 @@ import app.infinity.mpvz.utils.storage.FileTypeUtils
 import app.infinity.mpvz.utils.storage.FolderViewScanner
 import app.infinity.mpvz.utils.storage.TreeViewScanner
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -456,11 +457,15 @@ class FileSystemBrowserViewModel(
 
     if (deletedPaths.isNotEmpty()) {
       viewModelScope.launch(Dispatchers.IO) {
-        deletedPaths.forEach { (path, deletedAt) ->
-          // Keep state saved after this delete started; a replacement file at the same path may
-          // already own a fresh resume row by the time this coroutine runs.
-          RecentlyPlayedOps.onVideoDeleted(path, deletedAt)
-          PlaybackStateOps.onVideoDeleted(path, deletedAt)
+        // Keep cleanup running even if the screen or ViewModel is torn down mid-operation;
+        // otherwise a cancelled cleanup can leave history/resume records for unlinked DATs.
+        withContext(NonCancellable) {
+          deletedPaths.forEach { (path, deletedAt) ->
+            // Keep state saved after this delete started; a replacement file at the same path may
+            // already own a fresh resume row by the time this coroutine runs.
+            RecentlyPlayedOps.onVideoDeleted(path, deletedAt)
+            PlaybackStateOps.onVideoDeleted(path, deletedAt)
+          }
         }
       }
     }
