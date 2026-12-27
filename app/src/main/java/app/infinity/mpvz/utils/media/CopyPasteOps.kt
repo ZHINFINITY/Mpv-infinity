@@ -640,9 +640,13 @@ object CopyPasteOps {
     val renameStartedAt = System.currentTimeMillis()
     val movedPaths = performScopedCopyOperation(context, videos, destinationPath)
 
+    // Match the filter used by performScopedCopyOperation so bookkeeping stays aligned with
+    // the files that were actually copied (same-directory sources are skipped there).
+    val validVideos = videos.filter { video -> File(video.path).parent != destinationPath }
+
     val contentUrisToDelete =
       if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-        videos
+        validVideos
           .filter { it.uri.scheme == "content" }
           .map { it.uri }
       } else {
@@ -656,7 +660,7 @@ object CopyPasteOps {
       }
     }
 
-    videos.forEachIndexed { index, video ->
+    validVideos.forEachIndexed { index, video ->
       val deleted =
         if (video.uri.scheme == "content") {
           if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
