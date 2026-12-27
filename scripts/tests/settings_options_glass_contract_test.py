@@ -53,7 +53,7 @@ class SettingsOptionsGlassContract(unittest.TestCase):
         for original in ('fun <T> ListPreference(', 'fun SliderPreference(',
                          'fun <T> TextFieldPreference('):
             self.assertIn(original, source)
-        self.assertRegex(source, r'onValueChangeFinished\s*=\s*\{(?![^}]*\blatest\s*=)[^}]*onValueChange\(latest\)')
+        self.assertRegex(source, r'onValueChangeFinished\s*=\s*\{\s*dragging\s*=\s*false\s+onValueChange\(latest\)\s*\}')
         self.assertIn('heightIn(min = 48.dp)', source)
         self.assertIn('Role.RadioButton', source)
         self.assertIn('TextFieldValue.Saver', source)
