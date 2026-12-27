@@ -6691,8 +6691,8 @@ class PlayerActivity :
     pendingAutoResumeAfterLongBackground = false
     pendingAutoResumeMediaIdentifier = null
     val pausedBase = if (isNativeEngineActive()) nativePaused ?: mpvPaused else mpvPaused
-    val paused = if (autoResumeAfterBackgroundRebuild && !isDeviceScreenOffOrLocked() && ownsPlaybackSession()) false else pausedBase
-    pendingAutoResumeForCurrentLoad = autoResumeAfterBackgroundRebuild && !isDeviceScreenOffOrLocked() && ownsPlaybackSession()
+    val paused = if (autoResumeAfterBackgroundRebuild) false else pausedBase
+    pendingAutoResumeForCurrentLoad = autoResumeAfterBackgroundRebuild
     val captured = pendingForegroundResumePositionSeconds
     pendingForegroundResumePositionSeconds = null
     val positionSeconds =
