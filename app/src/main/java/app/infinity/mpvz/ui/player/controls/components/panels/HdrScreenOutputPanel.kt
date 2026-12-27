@@ -83,8 +83,8 @@ fun HdrScreenOutputPanel(
       if (!pipelineReady) {
         HdrPipelineUnavailableStatus()
       }
-      // OFF is the default state controlled by the HDR toggle button, not shown here.
-      // Only the four selectable HDR modes are presented in the panel.
+      // OFF is controlled by the HDR toggle button, not shown here.
+      // The native libplacebo HDR mode is the only selectable option.
       HdrScreenMode.selectableModes.forEach { option ->
         HdrModeOption(
           mode = option,

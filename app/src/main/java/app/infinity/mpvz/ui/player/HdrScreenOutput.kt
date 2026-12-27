@@ -9,48 +9,27 @@ package app.infinity.mpvz.ui.player
 
 import androidx.annotation.StringRes
 import app.infinity.mpvz.R
-import app.infinity.mpvz.domain.hdr.HdrToysProfile
 
 /**
  * Available HDR screen output modes.
  *
- * Every mode below owns the mpv HDR/color-output state needed by its pipeline. Tone and gamut
- * mapping remain under mpv/user control rather than being overwritten by mode transitions.
+ * Every mode owns the mpv HDR/color-output state needed by its pipeline. gpu-next/libplacebo
+ * performs the HDR output transform; the legacy hdr-toys shader modes are intentionally gone.
  *
- * - [OFF]         — restore mpv's normal automatic SDR/HDR handling.
- * - [BT_2100_PQ]  — HDR10 hdr-toys pipeline.
- * - [BT_2100_HLG] — HLG hdr-toys pipeline.
- * - [BT_2020]     — BT.2020 hdr-toys gamut pipeline.
- * - [LINEAR]      — mpv-native gpu-next HDR path, without hdr-toys shaders.
+ * - [OFF]    — SDR output with sRGB transfer and infinite contrast.
+ * - [LINEAR] — mpv-native HDR output using target-colorspace-hint=yes. SDR sources keep the
+ *              proper sRGB/infinite-contrast target; HDR sources let libplacebo select the HDR
+ *              target (PQ/HLG) automatically.
  */
 enum class HdrScreenMode(
   @StringRes val titleRes: Int,
   @StringRes val shortTitleRes: Int,
   @StringRes val descriptionRes: Int,
-  val hdrToysProfile: HdrToysProfile? = null,
 ) {
   OFF(
     titleRes = R.string.hdr_mode_off,
     shortTitleRes = R.string.hdr_mode_off,
     descriptionRes = R.string.hdr_mode_off_description,
-  ),
-  BT_2100_PQ(
-    titleRes = R.string.hdr_mode_bt2100_pq,
-    shortTitleRes = R.string.hdr_mode_pq_short,
-    descriptionRes = R.string.hdr_mode_bt2100_pq_description,
-    hdrToysProfile = HdrToysProfile.BT_2100_PQ,
-  ),
-  BT_2100_HLG(
-    titleRes = R.string.hdr_mode_bt2100_hlg,
-    shortTitleRes = R.string.hdr_mode_hlg_short,
-    descriptionRes = R.string.hdr_mode_bt2100_hlg_description,
-    hdrToysProfile = HdrToysProfile.BT_2100_HLG,
-  ),
-  BT_2020(
-    titleRes = R.string.hdr_mode_bt2020,
-    shortTitleRes = R.string.hdr_mode_bt2020,
-    descriptionRes = R.string.hdr_mode_bt2020_description,
-    hdrToysProfile = HdrToysProfile.BT_2020,
   ),
   LINEAR(
     titleRes = R.string.hdr_mode_linear,
@@ -60,10 +39,12 @@ enum class HdrScreenMode(
   ;
 
   companion object {
-    val selectableModes = listOf(BT_2100_PQ, BT_2100_HLG, BT_2020, LINEAR)
+    // Only the native libplacebo path remains. Old stored BT_2020/PQ/HLG values fall back to the
+    // default (LINEAR) when the enum is deserialized.
+    val selectableModes = listOf(LINEAR)
 
-    // The lightest hdr-toys profile; also works on the legacy GPU renderer.
-    val defaultEnabledMode = BT_2020
+    // Native HDR output is the default so HDR displays switch automatically without mpv.conf edits.
+    val defaultEnabledMode = LINEAR
   }
 }
 
@@ -78,6 +59,7 @@ private val HDR_OWNED_PROPERTIES =
     "target-colorspace-hint-mode",
     "target-prim",
     "target-trc",
+    "target-contrast",
     "target-peak",
     "inverse-tone-mapping",
     "hdr-compute-peak",
@@ -87,17 +69,21 @@ private val HDR_OWNED_PROPERTIES =
     "glsl-shader-opts",
   )
 
+/** True when mpv reported an HDR transfer function for the current source. */
+internal fun isHdrTransferGamma(gamma: String?): Boolean =
+  gamma?.trim()?.lowercase() in setOf("pq", "hlg", "st2084", "smpte2084")
+
 internal fun hdrScreenOutputSettings(
   mode: HdrScreenMode,
   pipelineReady: Boolean,
   boostSdrToHdr: Boolean = false,
+  hdrSource: Boolean = false,
 ): List<Pair<String, String>> {
   val activeMode = if (pipelineReady) mode else HdrScreenMode.OFF
   val settings =
     when (activeMode) {
       HdrScreenMode.OFF -> offSettings()
-      HdrScreenMode.LINEAR -> linearHdrSettings(boostSdrToHdr)
-      else -> hdrToysSettings(activeMode.hdrToysProfile ?: HdrToysProfile.BT_2100_PQ)
+      HdrScreenMode.LINEAR -> linearHdrSettings(boostSdrToHdr, hdrSource)
     }
 
   // Defensive invariant for future modes: never allow a partial color-state profile to ship.
@@ -112,6 +98,7 @@ private fun commonSettings(
   targetColorspaceHintMode: String,
   targetPrim: String,
   targetTrc: String,
+  targetContrast: String,
   targetPeak: String,
   inverseToneMapping: String,
   hdrComputePeak: String,
@@ -122,6 +109,7 @@ private fun commonSettings(
     "target-colorspace-hint-mode" to targetColorspaceHintMode,
     "target-prim" to targetPrim,
     "target-trc" to targetTrc,
+    "target-contrast" to targetContrast,
     "target-peak" to targetPeak,
     "inverse-tone-mapping" to inverseToneMapping,
     "hdr-compute-peak" to hdrComputePeak,
@@ -135,52 +123,60 @@ private fun commonSettings(
 
 private fun offSettings(): List<Pair<String, String>> =
   commonSettings(
+    // SDR-only output: proper sRGB transfer with infinite contrast instead of the washed-out
+    // default target. HDR mode below keeps auto so PQ/HLG output is not forced to SDR.
     targetColorspaceHint = "auto",
     targetColorspaceHintMode = "target",
     targetPrim = "auto",
-    targetTrc = "auto",
+    targetTrc = "srgb",
+    targetContrast = "inf",
     targetPeak = "auto",
     inverseToneMapping = "no",
     hdrComputePeak = "auto",
     shaderOptions = "",
   )
 
-private fun hdrToysSettings(profile: HdrToysProfile): List<Pair<String, String>> =
-  commonSettings(
-    // hdr-toys owns transfer/gamut/tone processing in GLSL. Do not ask gpu-next to negotiate a
-    // second HDR output transform on top of the shader pipeline.
-    targetColorspaceHint = "no",
-    targetColorspaceHintMode = "target",
-    targetPrim = profile.targetPrim,
-    targetTrc = profile.targetTrc,
-    targetPeak = "auto",
-    inverseToneMapping = "no",
-    hdrComputePeak = "no",
-    shaderOptions = profile.shaderOptionsValue,
-  )
-
-private fun linearHdrSettings(boostSdrToHdr: Boolean): List<Pair<String, String>> =
-  commonSettings(
-    // Preserve the existing mpv-native HDR rendering policy, but reset every target value that a
-    // previous PQ/HLG/BT.2020 mode may have overridden. Without these resets Linear HDR depends on
-    // mode history and can keep rendering with stale primaries/TRC after the UI says Linear.
-    targetColorspaceHint = "yes",
-    targetColorspaceHintMode = "target",
-    targetPrim = "auto",
-    targetTrc = "auto",
-    targetPeak = "auto",
-    inverseToneMapping = if (boostSdrToHdr) "yes" else "no",
-    hdrComputePeak = "yes",
-    shaderOptions = "",
-  )
+private fun linearHdrSettings(
+  boostSdrToHdr: Boolean,
+  hdrSource: Boolean,
+): List<Pair<String, String>> =
+  if (hdrSource) {
+    commonSettings(
+      // libplacebo selects the HDR output colorspace (PQ/HLG) from the source and display.
+      targetColorspaceHint = "yes",
+      targetColorspaceHintMode = "target",
+      targetPrim = "auto",
+      targetTrc = "auto",
+      targetContrast = "auto",
+      targetPeak = "auto",
+      inverseToneMapping = "no",
+      hdrComputePeak = "yes",
+      shaderOptions = "",
+    )
+  } else {
+    commonSettings(
+      targetColorspaceHint = "yes",
+      targetColorspaceHintMode = "target",
+      targetPrim = "auto",
+      // Scoped SDR defaults: never force sRGB for HDR sources above. Optional SDR-to-HDR boost
+      // keeps auto and asks libplacebo to inverse-tone-map into the HDR target.
+      targetTrc = if (boostSdrToHdr) "auto" else "srgb",
+      targetContrast = if (boostSdrToHdr) "auto" else "inf",
+      targetPeak = "auto",
+      inverseToneMapping = if (boostSdrToHdr) "yes" else "no",
+      hdrComputePeak = if (boostSdrToHdr) "yes" else "auto",
+      shaderOptions = "",
+    )
+  }
 
 /** Apply HDR settings as mpv init-time options (before playback starts). */
 fun applyHdrScreenOutputOptions(
   mode: HdrScreenMode,
   pipelineReady: Boolean,
   boostSdrToHdr: Boolean = false,
+  hdrSource: Boolean = false,
 ) {
-  hdrScreenOutputSettings(mode, pipelineReady, boostSdrToHdr).forEach { (property, value) ->
+  hdrScreenOutputSettings(mode, pipelineReady, boostSdrToHdr, hdrSource).forEach { (property, value) ->
     PlaybackSession.setOptionString(property, value)
   }
 }
@@ -188,16 +184,17 @@ fun applyHdrScreenOutputOptions(
 /**
  * Apply HDR settings during active playback.
  *
- * The settings list is complete for every mode, so OFF/Linear/PQ/HLG/BT.2020 transitions are
- * idempotent and independent of their previous state. gpu-next marks these options UPDATE_VIDEO,
- * therefore property writes trigger the renderer to rebuild its video output state.
+ * The settings list is complete for every mode, so OFF/Linear transitions are idempotent and
+ * independent of their previous state. gpu-next marks these options UPDATE_VIDEO, therefore
+ * property writes trigger the renderer to rebuild its video output state.
  */
 fun applyHdrScreenOutputProperties(
   mode: HdrScreenMode,
   pipelineReady: Boolean,
   boostSdrToHdr: Boolean = false,
+  hdrSource: Boolean = false,
 ) {
-  hdrScreenOutputSettings(mode, pipelineReady, boostSdrToHdr).forEach { (property, value) ->
+  hdrScreenOutputSettings(mode, pipelineReady, boostSdrToHdr, hdrSource).forEach { (property, value) ->
     PlaybackSession.setPropertyString(property, value)
   }
 }

@@ -20,7 +20,6 @@ import android.view.KeyEvent
 import androidx.core.view.WindowInsetsCompat
 import app.infinity.mpvz.BuildConfig
 import app.infinity.mpvz.domain.anime4k.Anime4KManager
-import app.infinity.mpvz.domain.hdr.HdrToysManager
 import app.infinity.mpvz.network.AndroidCookieJar
 import app.infinity.mpvz.presentation.crash.DebugLogReader
 import app.infinity.mpvz.presentation.crash.MpvFlowRuntimeCadenceSample
@@ -94,7 +93,6 @@ class MPVView(
   private val subtitlesPreferences: SubtitlesPreferences by inject()
   private val ytdlPreferences: YtdlPreferences by inject()
   private val anime4kManager: Anime4KManager by inject()
-  private val hdrToysManager: HdrToysManager by inject()
 
   var isExiting = false
   var forceOpenGlFallback = false
@@ -636,6 +634,9 @@ class MPVView(
         mode = hdrScreenMode,
         pipelineReady = hdrPipelineReady,
         boostSdrToHdr = decoderPreferences.boostSdrToHdr.get(),
+        // Start with the HDR-capable target so a HDR file cannot miss its first output setup.
+        // The video-params/gamma observer narrows SDR sources to sRGB/infinite contrast.
+        hdrSource = true,
       )
     }
 
@@ -908,11 +909,6 @@ class MPVView(
     if (!MpvConfigOverridePolicy.ownsAny(MpvConfigControlledFeatures.ANIME4K)) {
       applyAnime4KShaders(backend.vo, backend.gpuApi)
     }
-    // HDR Toys shaders (loaded after Anime4K so they append in the correct order)
-    if (!MpvConfigOverridePolicy.ownsAny(MpvConfigControlledFeatures.HDR_OUTPUT)) {
-      applyHdrToysMode(hdrScreenMode, hdrPipelineReady)
-    }
-
     setupSubtitlesOptions()
     setupAudioOptions()
     YtdlpManager.setupMpvOptions(context, ytdlPreferences, subtitlesPreferences)
@@ -1080,6 +1076,7 @@ class MPVView(
       "video-params/w" to MPVLib.MpvFormat.MPV_FORMAT_INT64,
       "video-params/h" to MPVLib.MpvFormat.MPV_FORMAT_INT64,
       "container-fps" to MPVLib.MpvFormat.MPV_FORMAT_DOUBLE,
+      "video-params/gamma" to MPVLib.MpvFormat.MPV_FORMAT_STRING,
       "eof-reached" to MPVLib.MpvFormat.MPV_FORMAT_FLAG,
       "user-data/Mpv∞/show_text" to MPVLib.MpvFormat.MPV_FORMAT_STRING,
       "user-data/Mpv∞/toggle_ui" to MPVLib.MpvFormat.MPV_FORMAT_STRING,
@@ -1275,26 +1272,6 @@ class MPVView(
       activeVo = PlaybackSession.getPropertyString("vo") ?: "",
       activeGpuApi = PlaybackSession.getPropertyString("gpu-api") ?: "",
     )
-  }
-
-  /**
-   * Copies bundled hdr-toys GLSL shaders to filesDir on first use, then appends
-   * the chosen profile's shader chain to mpv's glsl-shaders list.
-   * Safe to call on every init — clears previous hdr-toys shaders before re-applying.
-   */
-  fun applyHdrToysMode(
-    mode: HdrScreenMode,
-    pipelineReady: Boolean,
-  ) {
-    if (MpvConfigOverridePolicy.ownsAny(MpvConfigControlledFeatures.HDR_OUTPUT)) return
-    val profile = mode.hdrToysProfile
-    if (!pipelineReady || profile == null) {
-      hdrToysManager.clear()
-      return
-    }
-    if (!hdrToysManager.apply(profile)) {
-      Log.w(TAG, "Skipping HDR Toys mode — bundled shaders unavailable: ${mode.name}")
-    }
   }
 
   private fun applyAnime4KShaders(

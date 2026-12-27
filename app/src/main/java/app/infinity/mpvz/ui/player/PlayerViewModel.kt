@@ -40,7 +40,6 @@ import app.infinity.mpvz.R
 import app.infinity.mpvz.domain.anime4k.Anime4KManager
 import app.infinity.mpvz.domain.autocrop.AutoCropAnalyzer
 import app.infinity.mpvz.domain.autocrop.AutoCropEdges
-import app.infinity.mpvz.domain.hdr.HdrToysManager
 import app.infinity.mpvz.domain.network.NetworkPlaybackUri
 import app.infinity.mpvz.domain.torrent.TorrentStreamingState
 import app.infinity.mpvz.domain.torrent.formatTorrentSpeed
@@ -267,7 +266,6 @@ class PlayerViewModel(
   private val advancedPreferences: AdvancedPreferences by inject()
   private val decoderPreferences: DecoderPreferences by inject()
   private val anime4kManager: Anime4KManager by inject()
-  private val hdrToysManager: HdrToysManager by inject()
   private val json: Json by inject()
   private val playbackStateDao: app.infinity.mpvz.database.dao.PlaybackStateDao by inject()
   private val aiService: app.infinity.mpvz.repository.ai.AiService by inject()
@@ -2374,6 +2372,8 @@ class PlayerViewModel(
   private val _isHdrScreenOutputEnabled =
     MutableStateFlow(_isHdrScreenOutputPipelineReady.value && _hdrScreenMode.value != HdrScreenMode.OFF)
   val isHdrScreenOutputEnabled: StateFlow<Boolean> = _isHdrScreenOutputEnabled.asStateFlow()
+
+  private var lastAppliedHdrSource: Boolean? = null
 
   // ==================== Ambience Mode ======================================
   private val _isAmbientEnabled = MutableStateFlow(playerPreferences.isAmbientEnabled.get())
@@ -8382,13 +8382,22 @@ class PlayerViewModel(
     if (savedMode == HdrScreenMode.OFF) {
       return HdrScreenMode.OFF
     }
-    return if (savedMode == HdrScreenMode.LINEAR &&
-      !(decoderPreferences.gpuNext.get() && decoderPreferences.useVulkan.get())
-    ) HdrScreenMode.defaultEnabledMode else savedMode
+    return if (decoderPreferences.gpuNext.get() && decoderPreferences.useVulkan.get()) {
+      HdrScreenMode.defaultEnabledMode
+    } else {
+      HdrScreenMode.OFF
+    }
   }
 
   private fun reconcileHdrModeWithRenderer() {
     if (_hdrScreenMode.value == HdrScreenMode.LINEAR && !isLinearHdrAvailable.value) {
+      _hdrScreenMode.value = HdrScreenMode.OFF
+      refreshHdrScreenOutputPipelineState()
+      applyHdrScreenOutput(HdrScreenMode.OFF)
+    } else if (_hdrScreenMode.value == HdrScreenMode.OFF &&
+      decoderPreferences.hdrScreenOutput.get() &&
+      isLinearHdrAvailable.value
+    ) {
       setHdrScreenMode(HdrScreenMode.defaultEnabledMode)
     } else {
       refreshHdrScreenOutputPipelineState()
@@ -8402,6 +8411,9 @@ class PlayerViewModel(
     return pipelineReady
   }
 
+  private fun currentVideoIsHdrSource(): Boolean =
+    isHdrTransferGamma(PlaybackSession.getPropertyString("video-params/gamma"))
+
   private fun applyHdrScreenOutput(mode: HdrScreenMode) {
     if (MpvConfigOverridePolicy.ownsAny(MpvConfigControlledFeatures.HDR_OUTPUT)) {
       _isHdrScreenOutputPipelineReady.value = false
@@ -8411,9 +8423,10 @@ class PlayerViewModel(
     val pipelineReady = refreshHdrScreenOutputPipelineState()
     runCatching {
       val boostSdr = decoderPreferences.boostSdrToHdr.get()
-      applyHdrScreenOutputOptions(mode, pipelineReady, boostSdr)
-      applyHdrScreenOutputProperties(mode, pipelineReady, boostSdr)
-      applyHdrToysMode(mode, pipelineReady)
+      val hdrSource = currentVideoIsHdrSource()
+      applyHdrScreenOutputOptions(mode, pipelineReady, boostSdr, hdrSource)
+      applyHdrScreenOutputProperties(mode, pipelineReady, boostSdr, hdrSource)
+      lastAppliedHdrSource = hdrSource
     }.onFailure { e ->
       Log.e(TAG, "Error applying HDR screen output: mode=$mode, pipelineReady=$pipelineReady", e)
     }
@@ -8421,6 +8434,13 @@ class PlayerViewModel(
 
   /** Re-applies the current HDR mode to a newly loaded video. */
   fun refreshHdrScreenOutputForCurrentVideo() {
+    applyHdrScreenOutput(_hdrScreenMode.value)
+  }
+
+  /** Re-evaluate SDR/HDR target settings when mpv publishes a new source transfer function. */
+  fun onHdrTransferGammaChanged() {
+    val hdrSource = currentVideoIsHdrSource()
+    if (hdrSource == lastAppliedHdrSource) return
     applyHdrScreenOutput(_hdrScreenMode.value)
   }
 
@@ -8485,20 +8505,6 @@ class PlayerViewModel(
   fun restartHdrScreenOutputAndAmbientIfActive() {
     refreshHdrScreenOutputForCurrentVideo()
     restartAmbientIfActive()
-  }
-
-  private fun applyHdrToysMode(
-    mode: HdrScreenMode,
-    pipelineReady: Boolean,
-  ) {
-    val profile = mode.hdrToysProfile
-    if (!pipelineReady || profile == null) {
-      hdrToysManager.clear()
-      return
-    }
-    if (!hdrToysManager.apply(profile)) {
-      playerUpdate.value = PlayerUpdates.ShowText(appContext.getString(R.string.player_hdr_shaders_unavailable))
-    }
   }
 
   // ==================== Ambient Mode Integration ====================

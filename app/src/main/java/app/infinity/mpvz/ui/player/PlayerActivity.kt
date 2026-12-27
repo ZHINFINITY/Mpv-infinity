@@ -7442,6 +7442,10 @@ class PlayerActivity :
         if (value.isBlank()) viewModel.clearEmbeddedSubtitleTranslationCue()
         else viewModel.translateEmbeddedSubtitleCue(value)
       }
+      "video-params/gamma" -> {
+        if (!mpvInitialized || player.isExiting || isFinishing) return
+        viewModel.onHdrTransferGammaChanged()
+      }
       else -> {
         when (property.substringBeforeLast("/")) {
           "user-data/Mpv∞" -> viewModel.handleLuaInvocation(property, value)
