@@ -342,9 +342,10 @@ object RecentlyPlayedOps {
     newPath: String,
     preferDestination: Boolean = false,
     startedAt: Long = System.currentTimeMillis(),
+    fp: FileFingerprint? = null,
   ): PendingRenameEntry {
-    val fp =
-      if (preferDestination) {
+    val resolvedFp =
+      fp ?: if (preferDestination) {
         fingerprint(newPath) ?: fingerprint(oldPath)
       } else {
         fingerprint(oldPath)
@@ -352,9 +353,9 @@ object RecentlyPlayedOps {
     return PendingRenameEntry(
       oldPath = oldPath,
       newPath = newPath,
-      size = fp?.size ?: -1L,
-      lastModified = fp?.lastModified ?: -1L,
-      fileKey = fp?.fileKey,
+      size = resolvedFp?.size ?: -1L,
+      lastModified = resolvedFp?.lastModified ?: -1L,
+      fileKey = resolvedFp?.fileKey,
       startedAt = startedAt,
     )
   }
@@ -366,6 +367,27 @@ object RecentlyPlayedOps {
     startedAt: Long = System.currentTimeMillis(),
   ): Boolean {
     if (oldPath.isBlank() || newPath.isBlank() || oldPath == newPath) return true
+
+    // SAF destinations are document URIs. They cannot be fingerprinted through
+    // java.io.File, so handle them synchronously with the URI as the key (base behavior)
+    // instead of deferring through the journal, which would drop the migration.
+    if (newPath.startsWith("content:", ignoreCase = true)) {
+      return withContext(Dispatchers.IO) {
+        try {
+          val newFileName =
+            runCatching { Uri.parse(newPath).lastPathSegment }.getOrNull()?.takeIf { it.isNotBlank() }
+              ?: java.io.File(oldPath).name
+          repository.updateFilePath(oldPath, newPath, newFileName, 0L)
+          if (shouldTrackWatchStatistics(preferences.enableRecentlyPlayed.get(), preferences.enableWatchStatistics.get())) {
+            WatchStatisticsStore.rename(context, oldPath, newPath)
+          }
+          true
+        } catch (e: Exception) {
+          android.util.Log.w("RecentlyPlayedOps", "SAF rename bookkeeping failed: ${e.message}")
+          false
+        }
+      }
+    }
 
     return pendingRenamesMutex.withLock {
       val enqueued =
@@ -694,9 +716,11 @@ object RecentlyPlayedOps {
         return writePendingRenames(context, current)
       }
       // Single-file callers invoke this after the move, so fingerprint the moved destination.
+      // Pass the already-validated fingerprint so a disappearing destination cannot
+      // turn a verified entry into a fingerprintless one.
       return writePendingRenames(
         context,
-        current + pendingEntry(oldPath, newPath, preferDestination = true, startedAt = startedAt),
+        current + pendingEntry(oldPath, newPath, preferDestination = true, startedAt = startedAt, fp = newFingerprint),
       )
     }
   }
