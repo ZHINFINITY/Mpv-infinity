@@ -246,15 +246,11 @@ object CopyPasteOps {
             // Check available disk space (only needed if move crosses filesystems)
             val totalBytes = validVideos.sumOf { it.size }
 
-            // Perform move operation
-            val (movedPaths, historyUpdates) = performMoveOperation(validVideos, destDir, totalBytes)
-
-            // Update history for moved files
-            historyUpdates.forEach { (oldPath, newPath) ->
-              RecentlyPlayedOps.onVideoRenamed(context, oldPath, newPath)
-              PlaybackStateOps.onVideoRenamed(oldPath, newPath)
+            // Perform move operation. Record each completed file immediately so a later failure
+            // cannot strand the files that already moved.
+            performMoveOperation(validVideos, destDir, totalBytes) { oldPath, newPath, startedAt ->
+              RecentlyPlayedOps.onVideoRenamed(context, oldPath, newPath, startedAt)
             }
-            movedPaths
           } else {
             performScopedMoveOperation(context, videos, destinationPath)
           }
@@ -317,24 +313,32 @@ object CopyPasteOps {
         }
 
         resetOperation()
+        val renameStartedAt = System.currentTimeMillis()
         val copiedUris = performTreeCopyOperation(context, videos, destinationTreeUri)
 
-        // Delete all source files in a single batch to show one permission dialog
-        checkCancellation()
-        val (deleted, failed) = PermissionUtils.StorageOps.deleteVideos(context, videos)
-        if (deleted != videos.size || failed > 0) {
-          throw IOException("Failed to delete source files after move: deleted=$deleted, failed=$failed")
-        }
-
-        val historyUpdates = mutableListOf<Pair<String, String>>()
+        val destinationBySourcePath = mutableMapOf<String, String>()
         videos.forEachIndexed { index, video ->
           val newPath = copiedUris.getOrNull(index)?.toString() ?: video.path
-          historyUpdates.add(video.path to newPath)
+          destinationBySourcePath[video.path] = newPath
         }
 
-        historyUpdates.forEach { (oldPath, newPath) ->
-          RecentlyPlayedOps.onVideoRenamed(context, oldPath, newPath)
-          PlaybackStateOps.onVideoRenamed(oldPath, newPath)
+        // Delete the source batch with one permission dialog. Move each file's bookkeeping
+        // immediately after its own source is deleted, before another deletion can fail.
+        checkCancellation()
+        val (deleted, failed) =
+          PermissionUtils.StorageOps.deleteVideos(context, videos) { video ->
+            val newPath = destinationBySourcePath[video.path]
+            // SAF destinations are document URIs, not filesystem paths. The rename
+            // bookkeeping cannot reliably fingerprint or reopen them, so do not
+            // retire the source progress for these moves (keep base behavior).
+            if (!newPath.isNullOrBlank() && newPath != video.path &&
+              !newPath.startsWith("content:", ignoreCase = true)
+            ) {
+              RecentlyPlayedOps.onVideoRenamed(context, video.path, newPath, renameStartedAt)
+            }
+          }
+        if (deleted != videos.size || failed > 0) {
+          throw IOException("Failed to delete source files after move: deleted=$deleted, failed=$failed")
         }
 
         MediaLibraryEvents.notifyChanged()
@@ -638,11 +642,16 @@ object CopyPasteOps {
     videos: List<Video>,
     destinationPath: String,
   ): List<String> {
+    val renameStartedAt = System.currentTimeMillis()
     val movedPaths = performScopedCopyOperation(context, videos, destinationPath)
+
+    // Match the filter used by performScopedCopyOperation so bookkeeping stays aligned with
+    // the files that were actually copied (same-directory sources are skipped there).
+    val validVideos = videos.filter { video -> File(video.path).parent != destinationPath }
 
     val contentUrisToDelete =
       if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-        videos
+        validVideos
           .filter { it.uri.scheme == "content" }
           .map { it.uri }
       } else {
@@ -656,7 +665,7 @@ object CopyPasteOps {
       }
     }
 
-    videos.forEachIndexed { index, video ->
+    validVideos.forEachIndexed { index, video ->
       val deleted =
         if (video.uri.scheme == "content") {
           if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
@@ -675,8 +684,7 @@ object CopyPasteOps {
 
       val newPath = movedPaths.getOrNull(index)
       if (newPath != null) {
-        RecentlyPlayedOps.onVideoRenamed(context, video.path, newPath)
-        PlaybackStateOps.onVideoRenamed(video.path, newPath)
+        RecentlyPlayedOps.onVideoRenamed(context, video.path, newPath, renameStartedAt)
       }
     }
 
@@ -798,13 +806,13 @@ object CopyPasteOps {
   // Private Helper - Move Operation
   // ============================================================================
 
-  private fun performMoveOperation(
+  private suspend fun performMoveOperation(
     videos: List<Video>,
     destDir: File,
     totalBytes: Long,
-  ): Pair<List<String>, List<Pair<String, String>>> {
+    onFileMoved: suspend (oldPath: String, newPath: String, startedAt: Long) -> Unit,
+  ): List<String> {
     val movedFilePaths = mutableListOf<String>()
-    val historyUpdates = mutableListOf<Pair<String, String>>()
     var processedBytes = 0L
 
     _operationProgress.value =
@@ -828,6 +836,9 @@ object CopyPasteOps {
         totalBytes = totalBytes,
       )
 
+      // Capture before the physical move so a playback save at the destination during the move
+      // is newer than this timestamp and wins over the source resume state.
+      val renameStartedAt = System.currentTimeMillis()
       // Try direct move first (faster if same filesystem)
       val moved = tryDirectMove(sourceFile, finalDestFile)
 
@@ -851,7 +862,7 @@ object CopyPasteOps {
       }
 
       movedFilePaths.add(finalDestFile.absolutePath)
-      historyUpdates.add(sourceFile.absolutePath to finalDestFile.absolutePath)
+      onFileMoved(sourceFile.absolutePath, finalDestFile.absolutePath, renameStartedAt)
       processedBytes += video.size
 
       updateProgress(
@@ -873,7 +884,7 @@ object CopyPasteOps {
         bytesProcessed = totalBytes,
       )
 
-    return Pair(movedFilePaths, historyUpdates)
+    return movedFilePaths
   }
 
   private fun tryDirectMove(
@@ -922,10 +933,10 @@ object CopyPasteOps {
       throw IOException("Copy verification failed for: $fileName")
     }
 
-    // Delete source
+    // Delete source. If it cannot be removed, roll back the copy so bookkeeping stays with source.
     if (!source.delete()) {
-      Log.w(TAG, "Failed to delete source file after copy: ${source.absolutePath}")
-      // Don't throw - the file was successfully copied
+      destination.delete()
+      throw IOException("Failed to delete source file after copy: ${source.absolutePath}")
     }
   }
 

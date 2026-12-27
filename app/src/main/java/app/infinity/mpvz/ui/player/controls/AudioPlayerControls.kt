@@ -182,6 +182,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
@@ -2062,6 +2063,21 @@ fun AudioPlayerControls(
               modifier = Modifier.size(28.dp),
             )
           }
+          if (!isPortrait) {
+            ReactiveIconButton(
+              onClick = {
+                showInPlaceLyrics = !showInPlaceLyrics
+                resetInactivityTimer()
+              },
+            ) {
+              Icon(
+                imageVector = Icons.RoundedFilled.Lyrics,
+                contentDescription = stringResource(R.string.player_lyrics_title),
+                tint = if (showInPlaceLyrics) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.size(28.dp),
+              )
+            }
+          }
         }
       }
     }
@@ -2176,7 +2192,9 @@ fun AudioPlayerControls(
               )
             },
             label = "visualizer_toggle",
-            modifier = Modifier.fillMaxHeight().fillMaxWidth(if (isTabletPortrait) 0.65f else 1.0f),
+            modifier = Modifier.fillMaxHeight().fillMaxWidth(
+              if (isTabletPortrait && !showVisualizer && !showInPlaceLyrics) 0.65f else 1.0f,
+            ),
           ) { isVisualizerActive ->
           if (isVisualizerActive) {
             AudioVisualizerViewport(
@@ -3180,15 +3198,67 @@ fun AudioPlayerControls(
           verticalAlignment = Alignment.CenterVertically,
         ) {
           Box(
-            modifier = Modifier.weight(0.9f).fillMaxHeight(),
+            modifier = Modifier
+              .weight(0.9f)
+              .fillMaxHeight()
+              .pointerInput(showVisualizer, showInPlaceLyrics) {
+                if (!showVisualizer || showInPlaceLyrics) return@pointerInput
+                val threshold = 72.dp.toPx()
+                val touchSlop = viewConfiguration.touchSlop
+                awaitEachGesture {
+                  val down = awaitFirstDown(
+                    requireUnconsumed = false,
+                    pass = PointerEventPass.Initial,
+                  )
+                  var dragX = 0f
+                  var dragY = 0f
+                  var axis = 0 // 0 = undecided, 1 = horizontal, -1 = vertical, 2 = cancelled
+                  while (true) {
+                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                    if (event.changes.none { it.pressed }) break
+                    if (axis == 2) continue
+                    if (event.changes.size > 1) {
+                      // A second finger joined: pinch or multi-touch, not a track swipe.
+                      axis = 2
+                      continue
+                    }
+                    val change = event.changes.firstOrNull { it.id == down.id } ?: continue
+                    val delta = change.positionChange()
+                    if (axis == 0) {
+                      dragX += delta.x
+                      dragY += delta.y
+                      if (abs(dragX) > touchSlop || abs(dragY) > touchSlop) {
+                        axis = if (abs(dragX) > abs(dragY)) 1 else -1
+                      }
+                    } else if (axis == 1) {
+                      dragX += delta.x
+                    }
+                  }
+                  if (axis != 1) return@awaitEachGesture
+                  if (dragX > threshold) {
+                    if (viewModel.hasPlaylistSupport()) {
+                      viewModel.playPrevious()
+                    } else {
+                      runCatching { PlaybackSession.command("playlist-prev") }
+                    }
+                  } else if (dragX < -threshold) {
+                    if (viewModel.hasPlaylistSupport()) {
+                      viewModel.playNext()
+                    } else {
+                      runCatching { PlaybackSession.command("playlist-next") }
+                    }
+                  }
+                }
+              },
             contentAlignment = Alignment.Center,
           ) {
             if (showInPlaceLyrics) {
               lyricsPanel(Modifier.fillMaxSize())
             } else {
               centerVisualizerView(
-                Modifier.size(landscapeMetrics.artworkDp.dp),
-                true,
+                if (showVisualizer) Modifier.fillMaxSize()
+                else Modifier.size(landscapeMetrics.artworkDp.dp),
+                false,
               )
             }
           }

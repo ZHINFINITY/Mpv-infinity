@@ -191,6 +191,7 @@ fun MediaLibraryContent(forceAudio: Boolean = false) {
   val selectionManager =
     rememberSelectionManager(
       items = filteredVideosWithInfo.map { it.video },
+      validIds = mediaTypeVideosWithInfo.map { it.video.path.hashCode().toLong() },
       getId = { it.path.hashCode().toLong() },
       onDeleteItems = { items, _ ->
         coroutineScope.launch { viewModel.deleteVideos(items) }

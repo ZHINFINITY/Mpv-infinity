@@ -902,8 +902,8 @@ val DatabaseModule =
           MIGRATION_17_18,
           MIGRATION_18_19,
           MIGRATION_19_20,
-	          MIGRATION_20_21,
-	          MIGRATION_21_22,
+          MIGRATION_20_21,
+          MIGRATION_21_22,
           MIGRATION_22_23,
           MIGRATION_23_24,
           MIGRATION_24_25,
@@ -921,7 +921,8 @@ val DatabaseModule =
 
     singleOf(::WatchStatsRepository)
 
-    singleOf(::PlaybackStateRepositoryImpl).bind(PlaybackStateRepository::class)
+    single { PlaybackStateRepositoryImpl(get(), androidContext()) }
+      .bind(PlaybackStateRepository::class)
 
     single<RecentlyPlayedRepository> {
       RecentlyPlayedRepositoryImpl(get<MpvInfinityDatabase>().recentlyPlayedDao())

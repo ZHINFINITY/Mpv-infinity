@@ -185,7 +185,9 @@ internal fun PlaybackItem.declaredMediaKind(videoHint: Boolean = false): Declare
       .map(String::fileExtension)
       .filter(String::isNotBlank)
       .toSet()
-  if (extensions.any(FileTypeUtils.VIDEO_EXTENSIONS::contains)) return DeclaredPlaybackMediaKind.VIDEO
+  if (extensions.any { ext -> ext in FileTypeUtils.VIDEO_EXTENSIONS || ext == VCD_DAT_EXTENSION }) {
+    return DeclaredPlaybackMediaKind.VIDEO
+  }
   if (extensions.any(FileTypeUtils.AUDIO_EXTENSIONS::contains)) return DeclaredPlaybackMediaKind.AUDIO
   if (sequenceOf(originalUri, playableUri).any { candidate ->
       candidate.contains("/Audio/", ignoreCase = true) ||
@@ -288,12 +290,28 @@ internal fun PlaybackItem.requiresWebPageResolutionBeforeNative(videoHint: Boole
 internal fun PlaybackItem.requiresArchiveEngine(): Boolean =
   playableUri.startsWith("archive://", ignoreCase = true)
 
+/** VCD MPEG-1 `.dat` files need MPV: Media3 opens them as audio-only and drops the video. */
+internal fun PlaybackItem.requiresVcdDatEngine(): Boolean {
+  val hasDatExtension =
+    sequenceOf(originalUri, playableUri, title)
+      .filterNotNull()
+      .any { it.fileExtension().equals(VCD_DAT_EXTENSION, ignoreCase = true) }
+  if (!hasDatExtension) return false
+  val mime = mimeType?.trim()?.lowercase(Locale.ROOT).orEmpty()
+  // A known non-MPEG stream type (for example an MP4 opened through an external intent with a
+  // `.dat` name) describes the real media, so it can still use Native. Treat a missing or generic
+  // wildcard MIME type as unknown so an externally launched VCD DAT keeps using MPV.
+  if (mime.isEmpty() || mime == "*/*") return true
+  return mime in VCD_DAT_MIME_TYPES
+}
+
 internal fun resolvePlaybackEngineMode(
   configuredEngine: PlaybackEngineMode,
   item: PlaybackItem,
   videoHint: Boolean = false,
 ): PlaybackEngineMode {
   if (item.requiresArchiveEngine()) return PlaybackEngineMode.MPV
+  if (item.requiresVcdDatEngine()) return PlaybackEngineMode.MPV
   if (item.requiresWebPageResolutionBeforeNative(videoHint)) return PlaybackEngineMode.MPV
   return when (configuredEngine) {
     PlaybackEngineMode.AUTO -> if (item.isHdrOrDolbyVision()) PlaybackEngineMode.NATIVE else PlaybackEngineMode.MPV
@@ -311,6 +329,10 @@ internal fun PlaybackItem.isAutoNativeCandidate(): Boolean {
       .joinToString(" ")
   return UHD_MARKERS.any { marker -> metadata.contains(marker, ignoreCase = true) }
 }
+
+private const val VCD_DAT_EXTENSION = "dat"
+private val VCD_DAT_MIME_TYPES =
+  setOf("video/mpeg", "video/mp2p", "application/octet-stream", "video/*")
 
 private val HDR_MARKERS =
   setOf("dolby vision", "dolby-vision", "dolbyvision", "dovi", "hdr10+", "hdr10", "hdr", "hlg")

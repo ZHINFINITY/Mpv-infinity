@@ -2938,6 +2938,11 @@ class PlayerActivity :
   }
 
   fun selectEngineForCurrentVideo(engine: PlaybackEngineMode) {
+    val engineItem = PlaybackSession.queue.value.currentItem
+    if (engine == PlaybackEngineMode.NATIVE && engineItem?.requiresVcdDatEngine() == true) {
+      Toast.makeText(this, R.string.toast_vcd_dat_requires_mpv, Toast.LENGTH_SHORT).show()
+      return
+    }
     if (engine == PlaybackEngineMode.MPV && activeEngineMode == PlaybackEngineMode.NATIVE) {
       val selectedTrack = nativeEngineOrNull()?.snapshot?.value?.audioTracks?.firstOrNull { it.selected }
       pendingMpvAudioSelection =
@@ -8121,8 +8126,8 @@ class PlayerActivity :
               savePositionOnQuit = savePositionOnQuit,
               watchedThreshold = watchedThreshold,
             )
-          saveRepository.upsert(playbackState)
-          if (shouldRemoveRecentlyPlayedEntry(snapshot, playbackState)) {
+          val accepted = saveRepository.upsert(playbackState, snapshot.capturedAt)
+          if (accepted && shouldRemoveRecentlyPlayedEntry(snapshot, playbackState)) {
             RecentlyPlayedOps.onVideoFinished(appContext, snapshot.recentlyPlayedUri.orEmpty())
           }
           if (playbackState.hasBeenWatched && oldState?.hasBeenWatched != true) {

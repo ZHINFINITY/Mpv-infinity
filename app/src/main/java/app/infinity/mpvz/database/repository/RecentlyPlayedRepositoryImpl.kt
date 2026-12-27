@@ -104,6 +104,10 @@ class RecentlyPlayedRepositoryImpl(
     recentlyPlayedDao.deleteByFilePath(filePath)
   }
 
+  override suspend fun deleteByFilePathBefore(filePath: String, cutoffTime: Long) {
+    recentlyPlayedDao.deleteByFilePathBefore(filePath, cutoffTime)
+  }
+
   override suspend fun deleteByPlaylistId(playlistId: Int) {
     recentlyPlayedDao.deleteByPlaylistId(playlistId)
   }
@@ -112,8 +116,13 @@ class RecentlyPlayedRepositoryImpl(
     oldPath: String,
     newPath: String,
     newFileName: String,
-  ) {
-    recentlyPlayedDao.updateFilePath(oldPath, newPath, newFileName)
+    sourceFreshAfter: Long,
+  ) = addMutex.withLock {
+    if (oldPath == newPath) return@withLock
+    // Delegate the collision resolution to a @Transaction DAO method so a crash between the
+    // destination delete and the source update cannot leave the destination row gone while the
+    // source row still points at the old path.
+    recentlyPlayedDao.updateFilePathResolvingCollision(oldPath, newPath, newFileName, sourceFreshAfter)
   }
 
   override suspend fun updateVideoTitle(

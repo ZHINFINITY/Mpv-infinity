@@ -28,15 +28,18 @@ import app.infinity.mpvz.ui.browser.videolist.explicitVideoWatchedOverride
 import app.infinity.mpvz.ui.browser.videolist.setExplicitVideoWatchedOverride
 import app.infinity.mpvz.ui.browser.videolist.videoPlaybackIdentifiers
 import app.infinity.mpvz.ui.player.PlaybackIdentity
+import app.infinity.mpvz.utils.history.RecentlyPlayedOps
 import app.infinity.mpvz.utils.media.MediaLibraryEvents
 import app.infinity.mpvz.utils.media.MetadataRetrieval
 import app.infinity.mpvz.utils.media.PlaybackStateEvents
+import app.infinity.mpvz.utils.media.PlaybackStateOps
 import app.infinity.mpvz.utils.permission.PermissionUtils.StorageOps
 import app.infinity.mpvz.utils.sort.SortUtils
 import app.infinity.mpvz.utils.storage.FileTypeUtils
 import app.infinity.mpvz.utils.storage.FolderViewScanner
 import app.infinity.mpvz.utils.storage.TreeViewScanner
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -368,9 +371,11 @@ class FileSystemBrowserViewModel(
    * Delete folders (and their contents)
    * Based on Fossify's deleteFiles() logic with folder support
    */
-  fun deleteFolders(folders: List<FileSystemItem.Folder>): Pair<Int, Int> {
+  suspend fun deleteFolders(folders: List<FileSystemItem.Folder>): Pair<Int, Int> {
     var successCount = 0
     var failureCount = 0
+    var deletedAnyFile = false
+    val deletedPaths = mutableListOf<Pair<String, Long>>()
     val deleteAll = browserPreferences.deleteFolderAllContents.get()
     val includeAudio = browserPreferences.includeAudioBrowser.get()
 
@@ -386,22 +391,47 @@ class FileSystemBrowserViewModel(
         }
 
         if (deleteAll) {
+          val mediaPaths =
+            dir.walkTopDown()
+              .filter { file ->
+                file.isFile &&
+                  (file.extension.lowercase() in FileTypeUtils.VIDEO_EXTENSIONS ||
+                    file.extension.lowercase() in FileTypeUtils.AUDIO_EXTENSIONS ||
+                    FileTypeUtils.isVcdDatFile(file))
+              }.map { it.absolutePath }
+              .toList()
+          val deletedAt = System.currentTimeMillis()
           if (dir.deleteRecursively()) {
             successCount++
+            deletedAnyFile = true
             Log.d(TAG, "Successfully deleted folder (all contents): ${folder.path}")
           } else {
             failureCount++
             Log.w(TAG, "Failed to delete folder: ${folder.path}")
           }
+          deletedPaths += mediaPaths
+            .filter { path -> !File(path).exists() }
+            .map { path -> path to deletedAt }
         } else {
           var deletedAny = false
+          var deleteFailed = false
           dir.listFiles()?.forEach { file ->
             if (file.isFile) {
               val ext = file.extension.lowercase()
+              // DAT files are sniffed only as a scan/playback hint. Do not unlink them in the
+              // media-only folder action: a header match does not prove the file is playable
+              // video, and the setting promises to remove only audio/video files.
               val isVideo = ext in FileTypeUtils.VIDEO_EXTENSIONS
               val isAudio = includeAudio && ext in FileTypeUtils.AUDIO_EXTENSIONS
               if (isVideo || isAudio) {
-                if (file.delete()) deletedAny = true
+                val deletedAt = System.currentTimeMillis()
+                if (file.delete()) {
+                  deletedAny = true
+                  deletedAnyFile = true
+                  deletedPaths += file.absolutePath to deletedAt
+                } else {
+                  deleteFailed = true
+                }
               }
             }
           }
@@ -409,7 +439,10 @@ class FileSystemBrowserViewModel(
           dir.listFiles()?.forEach { file ->
             if (file.isDirectory) file.delete()
           }
-          if (deletedAny) {
+          if (deleteFailed) {
+            failureCount++
+            Log.w(TAG, "Failed to delete all media files from folder: ${folder.path}")
+          } else if (deletedAny) {
             successCount++
             Log.d(TAG, "Deleted media files from folder: ${folder.path}")
           } else {
@@ -423,9 +456,24 @@ class FileSystemBrowserViewModel(
       }
     }
 
-    if (successCount > 0) {
-      _itemsWereDeletedOrMoved.value = true
-      MediaLibraryEvents.notifyChanged()
+    // Wrap cleanup and notification in one outer non-cancellable scope so cancellation while
+    // returning from the IO dispatcher cannot skip the deletion notification. Keep cleanup on IO.
+    withContext(NonCancellable) {
+      if (deletedPaths.isNotEmpty()) {
+        withContext(Dispatchers.IO) {
+          deletedPaths.forEach { (path, deletedAt) ->
+            // Keep state saved after this delete started; a replacement file at the same path may
+            // already own a fresh resume row by the time this coroutine runs.
+            RecentlyPlayedOps.onVideoDeleted(path, deletedAt)
+            PlaybackStateOps.onVideoDeleted(path, deletedAt)
+          }
+        }
+      }
+
+      if (successCount > 0 || deletedAnyFile) {
+        _itemsWereDeletedOrMoved.value = true
+        MediaLibraryEvents.notifyChanged()
+      }
     }
 
     Log.d(TAG, "Folder deletion complete: $successCount success, $failureCount failed")

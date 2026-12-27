@@ -139,8 +139,10 @@ import app.infinity.mpvz.ui.utils.LocalBackStack
 import app.infinity.mpvz.ui.utils.calculateResponsiveGridSpans
 import app.infinity.mpvz.utils.history.RecentlyPlayedOps
 import app.infinity.mpvz.utils.media.CopyPasteOps
+import app.infinity.mpvz.utils.media.MediaLibraryEvents
 import app.infinity.mpvz.utils.media.MediaSearchEngine
 import app.infinity.mpvz.utils.media.MediaUtils
+import app.infinity.mpvz.utils.media.PlaybackStateOps
 import app.infinity.mpvz.utils.media.OpenDocumentTreeContract
 import app.infinity.mpvz.utils.permission.PermissionUtils
 import app.infinity.mpvz.utils.sort.SortUtils
@@ -148,8 +150,11 @@ import app.infinity.mpvz.utils.storage.FileTypeUtils
 import com.google.accompanist.permissions.ExperimentalPermissionsApi
 import com.google.accompanist.permissions.PermissionStatus
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import org.koin.compose.koinInject
 import java.io.File
@@ -390,6 +395,8 @@ object FolderListScreen : Screen {
     suspend fun deleteFolders(folders: List<VideoFolder>): Pair<Int, Int> {
       var deleted = 0
       var failed = 0
+      var deletedAnyFile = false
+      val deletedPaths = mutableListOf<Pair<String, Long>>()
       val deleteAll = browserPreferences.deleteFolderAllContents.get()
       // The audio-only folder browser must always be able to delete the audio files it shows,
       // regardless of the general "include audio in browser" preference (which only governs the
@@ -409,14 +416,31 @@ object FolderListScreen : Screen {
             }
             val dir = java.io.File(folder.path)
             if (dir.exists()) {
+              val mediaPaths =
+                dir.walkTopDown()
+                  .filter { file ->
+                    file.isFile &&
+                      (file.extension.lowercase() in FileTypeUtils.VIDEO_EXTENSIONS ||
+                        file.extension.lowercase() in FileTypeUtils.AUDIO_EXTENSIONS ||
+                        FileTypeUtils.isVcdDatFile(file))
+                  }.map { it.absolutePath }
+                  .toList()
+              val deletedAt = System.currentTimeMillis()
               if (dir.deleteRecursively()) {
                 deleted++
+                deletedAnyFile = true
               } else {
                 failed++
+                // A failed recursive delete can remove files before it fails.
+                deletedAnyFile = true
               }
+              deletedPaths += mediaPaths
+                .filter { path -> !java.io.File(path).exists() }
+                .map { path -> path to deletedAt }
             }
           } else {
             var deletedAny = false
+            var deleteFailed = false
             val dir = java.io.File(folder.path)
             if (dir.exists()) {
               dir.listFiles()?.forEach { file ->
@@ -424,15 +448,28 @@ object FolderListScreen : Screen {
                   val ext = file.extension.lowercase()
                   // In the audio-only browser, only touch audio files - never delete video files
                   // that might live alongside them in the same on-disk folder.
-                  val isVideo = !audioOnly && ext in FileTypeUtils.VIDEO_EXTENSIONS
+                  // DAT files are sniffed only as a scan/playback hint. Do not unlink them in
+                  // the media-only folder action; only deleteAll (which removes everything) or
+                  // an explicit per-file selection may remove them.
+                  val isVideo =
+                    !audioOnly && ext in FileTypeUtils.VIDEO_EXTENSIONS
                   val isAudio = includeAudio && ext in FileTypeUtils.AUDIO_EXTENSIONS
                   if (isVideo || isAudio) {
-                    if (file.delete()) deletedAny = true
+                    val deletedAt = System.currentTimeMillis()
+                    if (file.delete()) {
+                      deletedAny = true
+                      deletedAnyFile = true
+                      deletedPaths += file.absolutePath to deletedAt
+                    } else {
+                      deleteFailed = true
+                    }
                   }
                 }
               }
             }
-            if (deletedAny) {
+            if (deleteFailed) {
+              failed++
+            } else if (deletedAny) {
               deleted++
             } else {
               failed++
@@ -442,6 +479,17 @@ object FolderListScreen : Screen {
           Log.e("FolderListScreen", "Error deleting folder ${folder.path}", e)
           failed++
         }
+      }
+      withContext(Dispatchers.IO + NonCancellable) {
+        deletedPaths.forEach { (path, deletedAt) ->
+          // Keep state saved after this delete started; a replacement file at the same path may
+          // already own a fresh resume row.
+          RecentlyPlayedOps.onVideoDeleted(path, deletedAt)
+          PlaybackStateOps.onVideoDeleted(path, deletedAt)
+        }
+      }
+      if (deletedAnyFile) {
+        MediaLibraryEvents.notifyChanged()
       }
       return Pair(deleted, failed)
     }
@@ -1385,7 +1433,14 @@ object FolderListScreen : Screen {
           coroutineScope.launch {
             runCatching {
               val (deleted, failed) = deleteFolders(foldersToDelete)
-              if (deleted > 0) {
+              if (failed > 0 && deleted > 0) {
+                android.widget.Toast
+                  .makeText(
+                    context,
+                    context.getString(app.infinity.mpvz.R.string.ui_deleted_partial, deleted, failed),
+                    android.widget.Toast.LENGTH_SHORT,
+                  ).show()
+              } else if (deleted > 0) {
                 android.widget.Toast
                   .makeText(
                     context,
@@ -1400,6 +1455,7 @@ object FolderListScreen : Screen {
                     android.widget.Toast.LENGTH_SHORT,
                   ).show()
               }
+              selectionManager.clear()
             }.onFailure {
               android.widget.Toast
                 .makeText(
@@ -1410,8 +1466,8 @@ object FolderListScreen : Screen {
                   ),
                   android.widget.Toast.LENGTH_SHORT,
                 ).show()
+              selectionManager.clear()
             }
-            selectionManager.clear()
             viewModel.refresh()
           }
         },

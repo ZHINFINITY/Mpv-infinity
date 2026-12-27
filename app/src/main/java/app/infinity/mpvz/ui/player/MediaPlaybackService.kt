@@ -3454,8 +3454,8 @@ class MediaPlaybackService :
             savePositionOnQuit = playerPreferences.savePositionOnQuit.get(),
             watchedThreshold = browserPreferences.watchedThreshold.get(),
           )
-        playbackStateRepository.upsert(playbackState)
-        if (shouldRemoveRecentlyPlayedEntry(capturedSnapshot, playbackState)) {
+        val accepted = playbackStateRepository.upsert(playbackState, capturedSnapshot.capturedAt)
+        if (accepted && shouldRemoveRecentlyPlayedEntry(capturedSnapshot, playbackState)) {
           RecentlyPlayedOps.onVideoFinished(applicationContext, capturedSnapshot.recentlyPlayedUri.orEmpty())
         }
         if (playbackState.hasBeenWatched && oldState?.hasBeenWatched != true) {

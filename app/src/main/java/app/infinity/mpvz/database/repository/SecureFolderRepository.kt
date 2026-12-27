@@ -145,6 +145,7 @@ class SecureFolderRepository(
             )
 
           // Only remove the original once it's safely recorded in the DB.
+          val deletedAt = System.currentTimeMillis()
           val sourceDeleted = sourceFile.delete()
           if (!sourceDeleted) {
             // Rollback: we now have a duplicate on disk + a dangling DB row. Undo both
@@ -157,8 +158,8 @@ class SecureFolderRepository(
           }
 
           removeFromMediaStore(context, video)
-          RecentlyPlayedOps.onVideoDeleted(video.path)
-          PlaybackStateOps.onVideoDeleted(video.path)
+          RecentlyPlayedOps.onVideoDeleted(video.path, deletedAt)
+          PlaybackStateOps.onVideoDeleted(video.path, deletedAt)
 
           succeeded += video.id
         } catch (e: Exception) {
