@@ -60,6 +60,8 @@ internal data class PlaybackStateSnapshot(
   /** Audio has its own resume store and must never create or update a video-state database row. */
   val isAudioPlayback: Boolean = false,
   val captureSequence: Long = PlaybackStateSaveCoordinator.nextSequence(),
+  /** When the snapshot captured the user's save intent. Owns the row before the write commits. */
+  val capturedAt: Long = System.currentTimeMillis(),
 )
 
 internal fun shouldPersistVideoPlaybackState(snapshot: PlaybackStateSnapshot?): Boolean =

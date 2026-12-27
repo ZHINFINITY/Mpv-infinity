@@ -571,9 +571,21 @@ object RecentlyPlayedOps {
   ): Boolean {
     synchronized(pendingRenamesLock) {
       val current = readPendingRenames(context)
+      val sourceFp = fingerprint(sourcePath)
       // A new playback at the old path owns that path now, even when a folder move is still
       // marked active. Drop the stale transfer so a later retry cannot move replacement state.
-      val filtered = current.filterNot { entry -> entry.oldPath == sourcePath }
+      // Keep an active transfer when the source still matches the original file: playback before
+      // the physical move must still follow the file to its new path.
+      val filtered =
+        current.filterNot { entry ->
+          if (entry.oldPath != sourcePath) return@filterNot false
+          val originalStillAtSource =
+            isActiveFolderMove(entry.oldPath to entry.newPath) &&
+              entry.hasFingerprint() &&
+              sourceFp != null &&
+              entry.matches(sourceFp)
+          !originalStillAtSource
+        }
       if (filtered.size == current.size) return false
       writePendingRenames(context, filtered)
       return true

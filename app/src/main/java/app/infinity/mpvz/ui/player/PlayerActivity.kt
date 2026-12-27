@@ -8126,7 +8126,7 @@ class PlayerActivity :
               savePositionOnQuit = savePositionOnQuit,
               watchedThreshold = watchedThreshold,
             )
-          saveRepository.upsert(playbackState)
+          saveRepository.upsert(playbackState, snapshot.capturedAt)
           if (shouldRemoveRecentlyPlayedEntry(snapshot, playbackState)) {
             RecentlyPlayedOps.onVideoFinished(appContext, snapshot.recentlyPlayedUri.orEmpty())
           }

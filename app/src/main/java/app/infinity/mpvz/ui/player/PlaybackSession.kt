@@ -1352,7 +1352,7 @@ object PlaybackSession : MPVLib.EventObserver {
           // Always reset the audio track for a replacement file. mpv otherwise keeps the
           // previous file's selected audio track id, which can pick the wrong track on the next
           // video (for example after a single-audio VCD .dat).
-          add("aid=auto")
+          if (!MpvConfigOverridePolicy.isOwnedByMpvConf("aid")) add("aid=auto")
           if (shouldSkipRemoteMkvDurationProbe(playableUri)) {
             // Avoid MPV's optional end-of-file duration compatibility scan on HTTP sources.
             add("demuxer-mkv-probe-video-duration=no")

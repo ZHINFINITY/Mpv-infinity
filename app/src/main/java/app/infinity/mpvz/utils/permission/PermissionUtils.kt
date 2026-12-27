@@ -404,9 +404,9 @@ object PermissionUtils {
         val fileVideos = videos.filter { it.uri.scheme != "content" }
 
         if (contentVideos.isNotEmpty() && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-          val deletedAt = System.currentTimeMillis()
           val granted = requestDeleteAccess(context, contentVideos.map { it.uri })
           if (granted) {
+            val deletedAt = System.currentTimeMillis()
             contentVideos.forEach { video ->
               deleted++
               handleDeletedVideo(video, onDeleted, deletedAt)

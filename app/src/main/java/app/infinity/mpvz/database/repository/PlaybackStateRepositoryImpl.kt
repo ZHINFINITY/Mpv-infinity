@@ -14,6 +14,8 @@ import app.infinity.mpvz.database.entities.PlaybackStateEntity
 import app.infinity.mpvz.domain.playbackstate.repository.PlaybackStateRepository
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import org.json.JSONArray
+import org.json.JSONObject
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -36,6 +38,15 @@ class PlaybackStateRepositoryImpl(
   private val writeTimes = ConcurrentHashMap<String, Long>()
   private val writeMutex = Mutex()
 
+  private data class WriteJournal(
+    // Title to expected row fingerprint. A null fingerprint means the row must be absent.
+    val expected: List<Pair<String, String?>>,
+    val commitTimes: List<Pair<String, Long>>,
+  )
+
+  private fun stateFingerprint(state: PlaybackStateEntity): String =
+    state.hashCode().toString()
+
   private fun writeTimeOf(mediaTitle: String): Long {
     writeTimes[mediaTitle]?.let { return it }
     val stored = runCatching { writeTimesPrefs.getLong(mediaTitle, 0L) }.getOrDefault(0L)
@@ -55,30 +66,121 @@ class PlaybackStateRepositoryImpl(
       writeTimes.remove(mediaTitle)
       editor.remove(mediaTitle)
     }
-    editor.apply()
+    // Commit before clearing the write-ahead journal so a stop cannot lose the new clock.
+    editor.commit()
   }
 
-  override suspend fun upsert(playbackState: PlaybackStateEntity) =
-    writeMutex.withLock {
-      database.videoDataDao().upsert(playbackState)
-      stateCache[playbackState.mediaTitle] = playbackState
-      setWriteTime(playbackState.mediaTitle, System.currentTimeMillis())
+  private fun writeJournal(journal: WriteJournal) {
+    val expected = JSONArray()
+    journal.expected.forEach { (title, fingerprint) ->
+      val entry = JSONObject().put("title", title).put("present", fingerprint != null)
+      if (fingerprint != null) entry.put("fingerprint", fingerprint)
+      expected.put(entry)
     }
+    val commits = JSONArray()
+    journal.commitTimes.forEach { (title, timestamp) ->
+      commits.put(JSONObject().put("title", title).put("timestamp", timestamp))
+    }
+    val journalJson = JSONObject().put("expected", expected).put("commits", commits)
+    writeTimesPrefs.edit().putString(JOURNAL_KEY, journalJson.toString()).commit()
+  }
+
+  private fun clearJournal() {
+    writeTimesPrefs.edit().remove(JOURNAL_KEY).commit()
+  }
+
+  // Reconcile a write that stopped between the Room commit and the preference commit. Apply the
+  // recorded clocks only when Room holds the expected rows; otherwise leave the old clocks alone.
+  private suspend fun recoverWriteJournalLocked() {
+    val raw = writeTimesPrefs.getString(JOURNAL_KEY, null) ?: return
+    runCatching {
+      val journal = JSONObject(raw)
+      val expectedArray = journal.optJSONArray("expected") ?: JSONArray()
+      val expected = buildList {
+        for (i in 0 until expectedArray.length()) {
+          val entry = expectedArray.optJSONObject(i) ?: continue
+          val title = entry.optString("title")
+          if (title.isBlank()) continue
+          add(title to if (entry.optBoolean("present", false)) entry.optString("fingerprint") else null)
+        }
+      }
+      val commitArray = journal.optJSONArray("commits") ?: JSONArray()
+      val commits = buildList {
+        for (i in 0 until commitArray.length()) {
+          val entry = commitArray.optJSONObject(i) ?: continue
+          val title = entry.optString("title")
+          if (title.isNotBlank()) add(title to entry.optLong("timestamp", 0L))
+        }
+      }
+      val matches =
+        expected.all { (title, fingerprint) ->
+          val row = database.videoDataDao().getVideoDataByTitle(title)
+          if (fingerprint == null) {
+            row == null
+          } else {
+            row != null && stateFingerprint(row) == fingerprint
+          }
+        }
+      if (matches) {
+        commits.forEach { (title, timestamp) -> setWriteTime(title, timestamp) }
+      }
+    }
+    clearJournal()
+  }
+
+  override suspend fun upsert(
+    playbackState: PlaybackStateEntity,
+    writtenAt: Long,
+  ) = writeMutex.withLock {
+    recoverWriteJournalLocked()
+    val title = playbackState.mediaTitle
+    val timestamp = writtenAt
+    writeJournal(
+      WriteJournal(
+        expected = listOf(title to stateFingerprint(playbackState)),
+        commitTimes = listOf(title to timestamp),
+      ),
+    )
+    try {
+      database.videoDataDao().upsert(playbackState)
+      stateCache[title] = playbackState
+      setWriteTime(title, timestamp)
+      clearJournal()
+    } catch (failure: Throwable) {
+      clearJournal()
+      throw failure
+    }
+  }
 
   override suspend fun insertIfAbsent(playbackState: PlaybackStateEntity): Boolean =
     writeMutex.withLock {
-      val inserted =
-        database.withTransaction {
-          val rowId = database.videoDataDao().insertIfAbsent(playbackState)
-          if (rowId != -1L) {
-            stateCache[playbackState.mediaTitle] = playbackState
-            true
-          } else {
-            false
+      recoverWriteJournalLocked()
+      val title = playbackState.mediaTitle
+      val timestamp = System.currentTimeMillis()
+      writeJournal(
+        WriteJournal(
+          expected = listOf(title to stateFingerprint(playbackState)),
+          commitTimes = listOf(title to timestamp),
+        ),
+      )
+      try {
+        val inserted =
+          database.withTransaction {
+            val rowId = database.videoDataDao().insertIfAbsent(playbackState)
+            if (rowId != -1L) {
+              stateCache[title] = playbackState
+              true
+            } else {
+              false
+            }
           }
-        }
-      if (inserted) setWriteTime(playbackState.mediaTitle, System.currentTimeMillis())
-      inserted
+        if (inserted) setWriteTime(title, timestamp)
+        clearJournal()
+        inserted
+      } catch (failure: Throwable) {
+        clearJournal()
+        throw failure
+      }
     }
 
   override suspend fun getVideoDataByTitle(mediaTitle: String): PlaybackStateEntity? {
@@ -113,21 +215,34 @@ class PlaybackStateRepositoryImpl(
       stateCache.clear()
       allStatesLoaded.set(true)
       writeTimes.clear()
-      writeTimesPrefs.edit().clear().apply()
+      writeTimesPrefs.edit().remove(JOURNAL_KEY).clear().commit()
     }
 
   override suspend fun deleteByTitle(
     mediaTitle: String,
     writtenBefore: Long,
   ) = writeMutex.withLock {
+    recoverWriteJournalLocked()
     // A replacement file can save fresh state after its deleted predecessor was removed. Keep
     // rows written after the delete started so cleanup cannot erase the replacement's state.
     if (writtenBefore != Long.MAX_VALUE && writeTimeOf(mediaTitle) > writtenBefore) {
       return@withLock
     }
-    database.videoDataDao().deleteByTitle(mediaTitle)
-    stateCache.remove(mediaTitle)
-    setWriteTime(mediaTitle, 0L)
+    writeJournal(
+      WriteJournal(
+        expected = listOf(mediaTitle to null),
+        commitTimes = listOf(mediaTitle to 0L),
+      ),
+    )
+    try {
+      database.videoDataDao().deleteByTitle(mediaTitle)
+      stateCache.remove(mediaTitle)
+      setWriteTime(mediaTitle, 0L)
+      clearJournal()
+    } catch (failure: Throwable) {
+      clearJournal()
+      throw failure
+    }
   }
 
   override suspend fun updateMediaTitle(
@@ -138,49 +253,81 @@ class PlaybackStateRepositoryImpl(
   ) {
     if (oldTitle == newTitle) return
     writeMutex.withLock {
-      val migrated =
-        database.withTransaction {
-          val dao = database.videoDataDao()
-          val source = dao.getVideoDataByTitle(oldTitle) ?: return@withTransaction null
-          val sourceWriteTime = writeTimeOf(oldTitle)
-          // A different file now owns the old path and saved fresh resume progress there. Leave
-          // that row alone; the pending rename no longer owns the source identity.
-          if (
-            sourceFreshAfter > 0L &&
-              (sourceFreshAfter == Long.MAX_VALUE || sourceWriteTime > sourceFreshAfter)
-          ) {
-            return@withTransaction null
-          }
-          val destination = dao.getVideoDataByTitle(newTitle)
-          if (destination != null) {
-            val destinationIsFresh =
-              if (destinationFreshAfter > 0L) {
-                writeTimeOf(newTitle) > destinationFreshAfter
-              } else {
-                writeTimeOf(newTitle) > sourceWriteTime
-              }
-            if (destinationIsFresh) {
-              // The moved file was saved at the destination after bookkeeping stopped. Keep it.
-              dao.deleteByTitle(oldTitle)
-              return@withTransaction destination to writeTimeOf(newTitle)
+      recoverWriteJournalLocked()
+      try {
+        val migrated =
+          database.withTransaction {
+            val dao = database.videoDataDao()
+            val source = dao.getVideoDataByTitle(oldTitle) ?: return@withTransaction null
+            val sourceWriteTime = writeTimeOf(oldTitle)
+            // A different file now owns the old path and saved fresh resume progress there. Leave
+            // that row alone; the pending rename no longer owns the source identity.
+            if (
+              sourceFreshAfter > 0L &&
+                (sourceFreshAfter == Long.MAX_VALUE || sourceWriteTime > sourceFreshAfter)
+            ) {
+              return@withTransaction null
             }
-            // Remove a stale destination row so the primary-key update cannot fail.
-            dao.deleteByTitle(newTitle)
+            val destination = dao.getVideoDataByTitle(newTitle)
+            if (destination != null) {
+              val destinationIsFresh =
+                if (destinationFreshAfter > 0L) {
+                  writeTimeOf(newTitle) > destinationFreshAfter
+                } else {
+                  writeTimeOf(newTitle) > sourceWriteTime
+                }
+              if (destinationIsFresh) {
+                // The moved file was saved at the destination after bookkeeping stopped. Keep it.
+                val destinationWriteTime = writeTimeOf(newTitle)
+                writeJournal(
+                  WriteJournal(
+                    expected =
+                      listOf(oldTitle to null, newTitle to stateFingerprint(destination)),
+                    commitTimes = listOf(oldTitle to 0L, newTitle to destinationWriteTime),
+                  ),
+                )
+                dao.deleteByTitle(oldTitle)
+                return@withTransaction destination to destinationWriteTime
+              }
+              // Remove a stale destination row so the primary-key update cannot fail.
+              val migratedState = source.copy(mediaTitle = newTitle)
+              writeJournal(
+                WriteJournal(
+                  expected = listOf(oldTitle to null, newTitle to stateFingerprint(migratedState)),
+                  commitTimes = listOf(oldTitle to 0L, newTitle to sourceWriteTime),
+                ),
+              )
+              dao.deleteByTitle(newTitle)
+              dao.updateMediaTitle(oldTitle, newTitle)
+              return@withTransaction migratedState to sourceWriteTime
+            }
+            val migratedState = source.copy(mediaTitle = newTitle)
+            writeJournal(
+              WriteJournal(
+                expected = listOf(oldTitle to null, newTitle to stateFingerprint(migratedState)),
+                commitTimes = listOf(oldTitle to 0L, newTitle to sourceWriteTime),
+              ),
+            )
+            dao.updateMediaTitle(oldTitle, newTitle)
+            migratedState to sourceWriteTime
           }
-          dao.updateMediaTitle(oldTitle, newTitle)
-          source.copy(mediaTitle = newTitle) to sourceWriteTime
+        if (migrated != null) {
+          val (state, writeTime) = migrated
+          stateCache.remove(oldTitle)
+          stateCache[state.mediaTitle] = state
+          setWriteTime(oldTitle, 0L)
+          setWriteTime(newTitle, writeTime)
         }
-      if (migrated != null) {
-        val (state, writeTime) = migrated
-        stateCache.remove(oldTitle)
-        stateCache[state.mediaTitle] = state
-        setWriteTime(oldTitle, 0L)
-        setWriteTime(newTitle, writeTime)
+        clearJournal()
+      } catch (failure: Throwable) {
+        clearJournal()
+        throw failure
       }
     }
   }
 
   private companion object {
     const val WRITE_TIMES_PREFS = "playback_state_write_times"
+    const val JOURNAL_KEY = "write_journal"
   }
 }

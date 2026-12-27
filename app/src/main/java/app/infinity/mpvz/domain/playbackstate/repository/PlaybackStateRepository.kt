@@ -10,7 +10,10 @@ package app.infinity.mpvz.domain.playbackstate.repository
 import app.infinity.mpvz.database.entities.PlaybackStateEntity
 
 interface PlaybackStateRepository {
-  suspend fun upsert(playbackState: PlaybackStateEntity)
+  suspend fun upsert(
+    playbackState: PlaybackStateEntity,
+    writtenAt: Long = System.currentTimeMillis(),
+  )
 
   suspend fun insertIfAbsent(playbackState: PlaybackStateEntity): Boolean
 
