@@ -683,7 +683,11 @@ object RecentlyPlayedOps {
           last.oldPath == oldPath &&
           last.newPath == newPath &&
           (newFingerprint == null || !last.hasFingerprint() || last.matches(newFingerprint))
-      if (isDuplicate) return true
+      if (isDuplicate) {
+        // Re-attempt durable persistence so a previously failed enqueue cannot stay
+        // "pending only in memory". The write is idempotent for an identical entry.
+        return writePendingRenames(context, current)
+      }
       // Single-file callers invoke this after the move, so fingerprint the moved destination.
       return writePendingRenames(
         context,
