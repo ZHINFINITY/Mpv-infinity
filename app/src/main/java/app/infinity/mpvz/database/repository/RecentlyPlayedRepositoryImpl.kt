@@ -119,27 +119,10 @@ class RecentlyPlayedRepositoryImpl(
     sourceFreshAfter: Long,
   ) = addMutex.withLock {
     if (oldPath == newPath) return@withLock
-    val oldRow = recentlyPlayedDao.getByFilePath(oldPath)
-    // The source path was reused and has fresh history for the replacement file. Do not move or
-    // delete it on behalf of the stale pending rename.
-    if (
-      sourceFreshAfter > 0L &&
-        oldRow != null &&
-        (sourceFreshAfter == Long.MAX_VALUE || oldRow.timestamp > sourceFreshAfter)
-    ) {
-      return@withLock
-    }
-    val newRow = recentlyPlayedDao.getByFilePath(newPath)
-    when {
-      newRow == null -> recentlyPlayedDao.updateFilePath(oldPath, newPath, newFileName)
-      oldRow == null -> Unit
-      // Keep the newer record when both paths have history.
-      oldRow.timestamp > newRow.timestamp -> {
-        recentlyPlayedDao.deleteByFilePath(newPath)
-        recentlyPlayedDao.updateFilePath(oldPath, newPath, newFileName)
-      }
-      else -> recentlyPlayedDao.deleteByFilePath(oldPath)
-    }
+    // Delegate the collision resolution to a @Transaction DAO method so a crash between the
+    // destination delete and the source update cannot leave the destination row gone while the
+    // source row still points at the old path.
+    recentlyPlayedDao.updateFilePathResolvingCollision(oldPath, newPath, newFileName, sourceFreshAfter)
   }
 
   override suspend fun updateVideoTitle(

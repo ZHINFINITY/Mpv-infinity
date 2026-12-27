@@ -112,6 +112,36 @@ interface RecentlyPlayedDao {
     newFileName: String,
   )
 
+  // Resolve a path collision atomically: a crash between the destination delete and the source
+  // update must not leave the destination row gone while the source row still points at the old
+  // path. Room wraps the whole method in a single transaction.
+  @androidx.room.Transaction
+  suspend fun updateFilePathResolvingCollision(
+    oldPath: String,
+    newPath: String,
+    newFileName: String,
+    sourceFreshAfter: Long,
+  ) {
+    val oldRow = getByFilePath(oldPath)
+    if (
+      sourceFreshAfter > 0L &&
+        oldRow != null &&
+        (sourceFreshAfter == Long.MAX_VALUE || oldRow.timestamp > sourceFreshAfter)
+    ) {
+      return
+    }
+    val newRow = getByFilePath(newPath)
+    when {
+      newRow == null -> updateFilePath(oldPath, newPath, newFileName)
+      oldRow == null -> Unit
+      oldRow.timestamp > newRow.timestamp -> {
+        deleteByFilePath(newPath)
+        updateFilePath(oldPath, newPath, newFileName)
+      }
+      else -> deleteByFilePath(oldPath)
+    }
+  }
+
   @Query("UPDATE RecentlyPlayedEntity SET videoTitle = :videoTitle WHERE filePath = :filePath")
   suspend fun updateVideoTitle(
     filePath: String,
