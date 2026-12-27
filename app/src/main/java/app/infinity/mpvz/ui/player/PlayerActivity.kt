@@ -1510,6 +1510,7 @@ class PlayerActivity :
     val ytdlFormat: String? = null,
     val streamVideoHint: Boolean = false,
     val positionRestoreOverride: PlaybackPositionRestoreOverride? = null,
+    val autoResumeRequested: Boolean = false,
   )
 
   private var pendingSavedPlaylistSelection: SavedPlaylistSelection? = null
@@ -4354,8 +4355,11 @@ class PlayerActivity :
       return
     }
     wasStoppedInBackground = !isUserFinishing && !isFinishing && !isInPictureInPictureMode && !isBackgroundPlaybackSessionActive
-    if (pendingAutoResumeForCurrentLoad) {
-      autoResumeRevokedForCurrentLoad = true
+    // Leaving the foreground revokes auto-resume for every in-flight or queued load. A later
+    // foreground return renews it through restoreForegroundVideoAndAmbientIfUnlocked(). Keep the
+    // pending flags while a rebuild still waits for its surface so that callback can decide.
+    autoResumeRevokedForCurrentLoad = true
+    if (!pendingRendererRebuildAfterBackground) {
       pendingAutoResumeForCurrentLoad = false
       pendingAutoResumeAfterBackgroundRebuild = false
       pendingAutoResumePlaybackAfterRebuild = false
@@ -6560,7 +6564,7 @@ class PlayerActivity :
     if ((!mpvInitialized && !isNativeEngineActive()) || !ownsPlaybackSession() || isDeviceScreenOffOrLocked()) return false
     val shouldAutoResumePlayback = wasStoppedInBackground && playerPreferences.autoplayAfterScreenUnlock.get()
     wasStoppedInBackground = false
-    autoResumeRevokedForCurrentLoad = false
+    if (playerPreferences.autoplayAfterScreenUnlock.get()) autoResumeRevokedForCurrentLoad = false
     val stoppedForMs =
       if (playerStoppedAtElapsedRealtime > 0L) {
         android.os.SystemClock.elapsedRealtime() - playerStoppedAtElapsedRealtime
@@ -6683,6 +6687,7 @@ class PlayerActivity :
         pendingAutoResumePlayback ||
         pendingAutoResumeAfterLongBackground) &&
         autoResumeMediaMatches &&
+        playerPreferences.autoplayAfterScreenUnlock.get() &&
         !isDeviceScreenOffOrLocked() && ownsPlaybackSession()
     pendingAutoResumeAfterBackgroundRebuild = false
     pendingAutoResumePlaybackAfterRebuild = false
@@ -6715,6 +6720,23 @@ class PlayerActivity :
       positionRestoreOverride = restore,
       preserveTorrentSession = activeTorrentSourceUri != null,
     )
+  }
+
+  private fun isAutoResumeCommitEligible(): Boolean =
+    playerPreferences.autoplayAfterScreenUnlock.get() &&
+      !autoResumeRevokedForCurrentLoad &&
+      !isFinishing &&
+      !isDestroyed &&
+      lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) &&
+      !isDeviceScreenOffOrLocked() &&
+      ownsPlaybackSession()
+
+  private fun resolvePositionRestoreOverrideForLoad(
+    override: PlaybackPositionRestoreOverride?,
+    autoResumeRequested: Boolean,
+  ): PlaybackPositionRestoreOverride? {
+    if (!autoResumeRequested || override?.paused != false) return override
+    return if (isAutoResumeCommitEligible()) override else override.copy(paused = true)
   }
 
   private fun rememberResumeAfterUnlockBeforeForcedPause() {
@@ -9617,14 +9639,10 @@ class PlayerActivity :
         startMediaLoad(playableUri, originalUri, expandM3u, preserveTorrentSession, positionRestoreOverride)
       }
     ) return
-    var loadPositionRestoreOverride = positionRestoreOverride ?: pendingInterpolationRestore
+    val autoResumeRequested = pendingAutoResumeForCurrentLoad
+    pendingAutoResumeForCurrentLoad = false
+    val loadPositionRestoreOverride = positionRestoreOverride ?: pendingInterpolationRestore
       ?.takeIf { pendingInterpolationEngine?.first == mediaIdentifier }
-    if (pendingAutoResumeForCurrentLoad && (isFinishing || isDestroyed || !ownsPlaybackSession() || isDeviceScreenOffOrLocked())) {
-      loadPositionRestoreOverride = loadPositionRestoreOverride?.copy(paused = true) ?: loadPositionRestoreOverride
-    }
-    if (!pendingAutoResumeForCurrentLoad || isFinishing || isDestroyed || !ownsPlaybackSession() || isDeviceScreenOffOrLocked()) {
-      pendingAutoResumeForCurrentLoad = false
-    }
     pendingInterpolationRestore = null
     pendingInterpolationEngine = null
     mediaLoadJob?.cancel()
@@ -9926,6 +9944,7 @@ class PlayerActivity :
             legacyMediaIdentifier = requestedLegacyMediaIdentifier.takeUnless { isTorrentRequest },
             streamVideoHint = streamVideoHint,
             positionRestoreOverride = restoreOverride,
+            autoResumeRequested = autoResumeRequested,
           )
         } catch (error: CancellationException) {
           throw error
@@ -9957,14 +9976,8 @@ class PlayerActivity :
     ytdlFormat: String? = null,
     streamVideoHint: Boolean = false,
     positionRestoreOverride: PlaybackPositionRestoreOverride? = null,
+    autoResumeRequested: Boolean = false,
   ) {
-    val positionRestoreOverride =
-      if (autoResumeRevokedForCurrentLoad) {
-        autoResumeRevokedForCurrentLoad = false
-        positionRestoreOverride?.copy(paused = true) ?: positionRestoreOverride
-      } else {
-        positionRestoreOverride
-      }
     ensureCurrentMediaRequest(requestGeneration)
     // A new item owns the renderer handoff. Do not let a previous video's delayed first-frame
     // callback change visibility or playback state after this load has started.
@@ -10076,6 +10089,12 @@ class PlayerActivity :
     val initialPositionSeconds = candidateInitialPositionSeconds.takeIf { radioMimeType == null }
     val requiresYtdlp = looksLikeWebSource && radioMimeType == null
     ensureCurrentMediaRequest(requestGeneration)
+    // Re-check auto-resume right before the engine commits the load. A stop or lock during the
+    // asynchronous preflight must keep playback paused; a later foreground return renews it.
+    val effectivePositionRestoreOverride =
+      withContext(Dispatchers.Main) {
+        resolvePositionRestoreOverrideForLoad(positionRestoreOverride, autoResumeRequested)
+      }
     val playbackItem = preparePlaybackItemForLoad(item, resolvedPageMediaUrl, radioMimeType)
     val playbackRequiresYtdlp = radioMimeType == null && YtdlpManager.requiresYtdlp(playbackItem.playableUri)
     // A playable Stream result is already a direct media URL; yt-dlp's successful video-format
@@ -10148,13 +10167,13 @@ class PlayerActivity :
             Log.d(
               TAG,
               "Native restore savedPositionSeconds=${savedPlaybackState?.lastPosition} " +
-                "restoreEnabled=$restoreSavedPosition override=${positionRestoreOverride != null} " +
+                "restoreEnabled=$restoreSavedPosition override=${effectivePositionRestoreOverride != null} " +
                 "appliedPositionMs=${initialPositionSeconds?.times(1000.0)?.toLong() ?: 0L}",
             )
             nativeEngine.play(
               nativePlayableUri.toUri(),
               startPositionMs = (initialPositionSeconds?.times(1000.0)?.toLong() ?: 0L),
-              autoplay = positionRestoreOverride?.paused != true,
+              autoplay = effectivePositionRestoreOverride?.paused != true,
               headers = nativeItem.headers,
               mimeType = nativeItem.mimeType,
               sourceUri = nativeItem.originalUri.toUri(),
@@ -10214,7 +10233,7 @@ class PlayerActivity :
       PlaybackSession.loadWithBoundedProviderResolution(
         item = playbackItem,
         restoreSavedPosition = restoreSavedPosition,
-        positionRestoreOverride = positionRestoreOverride,
+        positionRestoreOverride = effectivePositionRestoreOverride,
         initialPositionSeconds = initialPositionSeconds,
         flattenEditions = playbackRequiresYtdlp && !MpvConfigOverridePolicy.isOwnedByMpvConf("flatten-editions"),
         disableWebExtraction = radioMimeType != null,
@@ -10246,7 +10265,8 @@ class PlayerActivity :
         legacyMediaIdentifier = legacyMediaIdentifier,
         ytdlFormat = ytdlFormat,
         streamVideoHint = streamVideoHint,
-        positionRestoreOverride = positionRestoreOverride,
+        positionRestoreOverride = effectivePositionRestoreOverride,
+        autoResumeRequested = autoResumeRequested,
       )
     withContext(Dispatchers.Main) { armPlaybackLoadRecovery(request) }
   }
@@ -10338,6 +10358,7 @@ class PlayerActivity :
             ytdlFormat = request.ytdlFormat,
             streamVideoHint = request.streamVideoHint,
             positionRestoreOverride = request.positionRestoreOverride,
+            autoResumeRequested = request.autoResumeRequested,
           )
         } catch (cancellation: CancellationException) {
           throw cancellation

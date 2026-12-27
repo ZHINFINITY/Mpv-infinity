@@ -19,9 +19,11 @@ internal class ScreenUnlockPlaybackController {
     isFinishing: Boolean,
     isAudioMedia: Boolean = false,
   ) {
+    val wasPlayingWhenScreenTurnedOff = wasPlayingBeforePause || isCurrentlyPaused == false
+
     pendingResumeAfterUnlock =
       autoplayAfterScreenUnlockEnabled &&
-      wasPlayingBeforePause &&
+      wasPlayingWhenScreenTurnedOff &&
       !isAudioMedia &&
       !backgroundPlaybackActive &&
       !isUserFinishing &&
