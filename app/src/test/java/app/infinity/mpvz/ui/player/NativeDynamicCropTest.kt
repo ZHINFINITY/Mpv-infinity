@@ -60,9 +60,9 @@ class NativeDynamicCropTest {
     val sheets = File(src, "controls/PlayerSheets.kt").readText()
     val guard = sheets.substringBefore("MpvConfigOwnedSheet(onDismissRequest)")
     assertTrue(guard.contains("Sheets.AspectRatios -> if (nativeActive) null"))
-    assertTrue(sheets.contains(
-      "dynamicAllowed = nativeActive || !isAnyMpvOptionOwnedByConfig(MpvConfigControlledFeatures.DYNAMIC_CROP)",
-    ))
+    assertTrue(guard.substringAfter("sheetShown == Sheets.AspectRatios && !nativeActive", "")
+      .substringBefore("} else").contains("currentMpvConfigOverrideOptions()"))
+    assertTrue(sheets.contains("dynamicAllowed = nativeActive || MpvConfigControlledFeatures.DYNAMIC_CROP.none(configOwnedOptions::contains)"))
   }
 
   @Test fun staleCopySchedulesAnotherReadBeforeProcessingAnyEvidence() {
@@ -96,14 +96,16 @@ class NativeDynamicCropTest {
   @Test fun pausedReadsStopAfterConfirmationOrABoundedNumberOfMisses() {
     val confirmation = CropConfirmation()
     confirmation.reset()
-    repeat(2) { assertTrue(confirmation.needsAnother(true)) }
-    assertTrue(confirmation.needsAnother(false))
-    repeat(2) { assertTrue(confirmation.needsAnother(true)) }
-    assertFalse(confirmation.needsAnother(true))
-    assertFalse(confirmation.needsAnother(false))
+    // The first copy belongs to the previous frame. Two new copies cannot lock 32 yet.
+    for (inset in listOf(0, 32, 32)) assertTrue(confirmation.needsAnother(inset))
+    assertFalse(confirmation.needsAnother(32))
+    assertFalse(confirmation.needsAnother(null))
     confirmation.reset()
-    repeat(8) { assertTrue(confirmation.needsAnother(false)) }
-    assertFalse(confirmation.needsAnother(false))
+    for (inset in listOf(32, 32, null, 32, 32)) assertTrue(confirmation.needsAnother(inset))
+    assertFalse(confirmation.needsAnother(32))
+    confirmation.reset()
+    repeat(8) { assertTrue(confirmation.needsAnother(it % 2 * 32)) }
+    assertFalse(confirmation.needsAnother(null))
   }
 
   @Test fun cropDoesNotRunBeforeTheActiveLoadIsReady() {
@@ -203,6 +205,18 @@ class NativeDynamicCropTest {
     assertTrue(activity.contains("binding.player.scaleX = scale"))
     assertTrue(activity.contains("binding.player.scaleY = scale"))
     assertTrue(activity.contains("mpvFraming || AmbientRendererPolicy.usesFrameCapturedAmbient"))
+  }
+
+  @Test fun mpvCropPanUsesScreenPixelsForTheClampAndTheMpvOffset() {
+    val (w, h) = VideoZoomPanMath.renderedVideoDimensions(
+      2400f, 1080f, VideoAspect.Stretch, 2.0, sourceAspect = 4.0 / 3, cropScale = 1.25f,
+    )
+    assertEquals(1800f, w, 0.01f)
+    assertEquals(1350f, h, 0.01f)
+    val (x, y) = VideoZoomPanMath.clampPan(100f, 999f, 1f, 2400f, 1080f, w, h)
+    assertEquals(810f, y, 0.01f)
+    val offset = VideoZoomPanMath.screenPanToMpvNormalized(x, 1f, w)
+    assertEquals(100.0, offset * 1440 * 2 * 1.25, 0.001)
   }
 
   @Test fun firstLockNeedsEvidenceThenKeepsTheWholeWidth() {
@@ -441,6 +455,15 @@ class NativeDynamicCropTest {
       assertTrue(Media3FlowFormatPolicy.isDolbyVision("video/hevc", codec))
     }
     assertFalse(Media3FlowFormatPolicy.isDolbyVision("video/hevc", "hvc1.2.4"))
+  }
+
+  @Test fun pausedFlowRedrawWaitsForTheReplacementSurface() {
+    val sink = File(src, "Media3FlowVideoSink.kt").readText()
+    val onReady = sink.substringAfter("private fun createWindowSurfaceOnPresentationThread()")
+      .substringBefore("private fun destroyWindowSurface(").substringAfter("presentationSurfaceReady = true", "")
+    assertTrue(onReady.contains("requestRedraw(outputSurfaceGeneration.get())"))
+    val redraw = sink.substringAfter("private fun requestRedraw(").substringBefore("override fun flush(")
+    assertTrue(redraw.substringBefore("drawSourceFrame(").contains("pausedSurface != outputSurfaceGeneration.get()"))
   }
 
   @Test fun togglingCropLeavesTheDecoderAndVideoFiltersAlone() {

@@ -3409,8 +3409,6 @@ class PlayerActivity :
     videoView.layoutParams = params
   }
 
-  private val mpvCropScale = MutableStateFlow(1f)
-
   private fun observeMpvFraming() {
     lifecycleScope.launch {
       var waitingForRedraw = false
@@ -3420,7 +3418,7 @@ class PlayerActivity :
           !waitingForRedraw && viewModel.videoZoom.value == 0f &&
             viewModel.mpvDynamicCrop.value && !isNativeEngineActive()
         },
-      ) { mpvCropScale.value = it }
+      ) { viewModel.mpvCropScale.value = it }
       try {
         repeatOnLifecycle(Lifecycle.State.STARTED) {
           combine(
@@ -3488,7 +3486,7 @@ class PlayerActivity :
           viewModel.videoPanX,
           viewModel.videoPanY,
           viewModel.transformState,
-          combine(viewModel.mpvDynamicCrop, mpvCropScale) { active, factor ->
+          combine(viewModel.mpvDynamicCrop, viewModel.mpvCropScale) { active, factor ->
             factor.takeIf { active }
           },
         ) { zoom, panX, panY, flips, crop ->

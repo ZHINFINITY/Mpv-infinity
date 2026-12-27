@@ -41,6 +41,12 @@ class MpvConfigOverrideConfigTest {
       assertEquals(setOf("keepaspect", "video-zoom"), MpvConfigOverridePolicy.effectiveOptionNames(emptySet()))
       assertEquals(true, MpvConfigOverridePolicy.ownsAny(MpvConfigControlledFeatures.DYNAMIC_CROP))
       assertEquals(false, MpvConfigOverridePolicy.ownsAny(MpvConfigControlledFeatures.VIDEO_ASPECT))
+      for (option in listOf("panscan", "video-aspect-override")) {
+        MpvConfigOverridePolicy.configure(emptySet(), "$option=1")
+        val effective = MpvConfigOverridePolicy.effectiveOptionNames(emptySet())
+        assertEquals(setOf(option), effective)
+        assertEquals(true, MpvConfigControlledFeatures.VIDEO_ASPECT.any(effective::contains))
+      }
     } finally {
       MpvConfigOverridePolicy.configure(emptySet())
     }
