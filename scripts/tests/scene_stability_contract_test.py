@@ -38,8 +38,8 @@ class SceneStabilityContracts(unittest.TestCase):
         # map but never writes a preference itself.
         self.assertNotRegex(glass, r'onSliderValueChange\s*=\s*\{[^}]*preferences\.[^}]*\.set')
         self.assertNotRegex(appearance + glass, r'onSliderValueChange\s*=\s*\{[^}]*glassSurface(?:Opacity|Highlight)\.set')
-        self.assertRegex(wrappers, r'value\s*=\s*latest,\s*onValueChange\s*=\s*\{[^}]*latest\s*=')
-        self.assertRegex(wrappers, r'onValueChangeFinished\s*=\s*\{[^}]*onValueChange\(latest\)')
+        self.assertRegex(wrappers, r'value\s*=\s*latest,\s*onValueChange\s*=\s*\{(?![^}]*\bonValueChange\s*\()[^}]*latest\s*=')
+        self.assertRegex(wrappers, r'onValueChangeFinished\s*=\s*\{(?![^}]*\blatest\s*=)[^}]*onValueChange\(latest\)')
 
     def test_transient_failures_recover_without_cross_media_or_lifecycle_retention(self):
         renderer = source('ui/theme/LiquidGlassBackdrop.kt')

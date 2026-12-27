@@ -28,7 +28,12 @@ class ActualMiniPlayerGlassContracts(unittest.TestCase):
         self.assertEqual(1, code.count("scene.layer.record("))
         record_idx = code.index("scene.layer.record(")
         record_block = code[record_idx:code.index("if (staticBackground)", record_idx)]
-        self.assertIn("this@drawWithContent.drawContent()", record_block)
+        downscaled_idx = record_block.index("else if (downscale != 1f)")
+        unscaled_idx = record_block.index("} else {", downscaled_idx)
+        downscaled_branch = record_block[downscaled_idx:unscaled_idx]
+        unscaled_branch = record_block[unscaled_idx:]
+        self.assertIn("this@drawWithContent.drawContent()", downscaled_branch)
+        self.assertIn("this@drawWithContent.drawContent()", unscaled_branch)
         self.assertNotIn("content()", record_block)
         producer = code.split("if (ownsScene && enabled)", 1)[1].split("content()", 1)[0]
         self.assertIn("LocalBrowserScene provides null", producer)
