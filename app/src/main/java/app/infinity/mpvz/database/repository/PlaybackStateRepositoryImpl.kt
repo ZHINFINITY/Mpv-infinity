@@ -145,7 +145,10 @@ class PlaybackStateRepositoryImpl(
           val sourceWriteTime = writeTimeOf(oldTitle)
           // A different file now owns the old path and saved fresh resume progress there. Leave
           // that row alone; the pending rename no longer owns the source identity.
-          if (sourceFreshAfter > 0L && sourceWriteTime > sourceFreshAfter) {
+          if (
+            sourceFreshAfter > 0L &&
+              (sourceFreshAfter == Long.MAX_VALUE || sourceWriteTime > sourceFreshAfter)
+          ) {
             return@withTransaction null
           }
           val destination = dao.getVideoDataByTitle(newTitle)

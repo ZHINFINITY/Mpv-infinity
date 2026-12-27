@@ -248,10 +248,9 @@ object CopyPasteOps {
 
             // Perform move operation. Record each completed file immediately so a later failure
             // cannot strand the files that already moved.
-            val movedFilePaths =
-              performMoveOperation(validVideos, destDir, totalBytes) { oldPath, newPath, startedAt ->
-                RecentlyPlayedOps.onVideoRenamed(context, oldPath, newPath, startedAt)
-              }
+            performMoveOperation(validVideos, destDir, totalBytes) { oldPath, newPath, startedAt ->
+              RecentlyPlayedOps.onVideoRenamed(context, oldPath, newPath, startedAt)
+            }
           } else {
             performScopedMoveOperation(context, videos, destinationPath)
           }

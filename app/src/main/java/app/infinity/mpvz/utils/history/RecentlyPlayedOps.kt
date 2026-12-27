@@ -518,7 +518,13 @@ object RecentlyPlayedOps {
         try {
           // Migrate resume state before history. If it fails, history stays at the source so a
           // retry can still finish both steps without touching a reused source path.
-          val sourceFreshAfter = if (sourceReused) entry.startedAt else 0L
+          val sourceFreshAfter =
+            when {
+              !sourceReused -> 0L
+              entry.startedAt > 0L -> entry.startedAt
+              // Old journal entries have no start time. A reused source cannot prove ownership.
+              else -> Long.MAX_VALUE
+            }
           if (!entry.playbackMigrated) {
             if (!PlaybackStateOps.onVideoRenamed(oldPath, newPath, entry.startedAt, sourceFreshAfter)) {
               throw IllegalStateException("Playback state migration failed")

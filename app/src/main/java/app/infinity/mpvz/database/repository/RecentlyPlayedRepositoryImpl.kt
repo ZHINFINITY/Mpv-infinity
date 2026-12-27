@@ -122,7 +122,11 @@ class RecentlyPlayedRepositoryImpl(
     val oldRow = recentlyPlayedDao.getByFilePath(oldPath)
     // The source path was reused and has fresh history for the replacement file. Do not move or
     // delete it on behalf of the stale pending rename.
-    if (sourceFreshAfter > 0L && oldRow != null && oldRow.timestamp > sourceFreshAfter) {
+    if (
+      sourceFreshAfter > 0L &&
+        oldRow != null &&
+        (sourceFreshAfter == Long.MAX_VALUE || oldRow.timestamp > sourceFreshAfter)
+    ) {
       return@withLock
     }
     val newRow = recentlyPlayedDao.getByFilePath(newPath)
