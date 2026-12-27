@@ -216,6 +216,7 @@ class PlaybackStateRepositoryImpl(
       allStatesLoaded.set(true)
       writeTimes.clear()
       writeTimesPrefs.edit().remove(JOURNAL_KEY).clear().commit()
+      Unit
     }
 
   override suspend fun deleteByTitle(
