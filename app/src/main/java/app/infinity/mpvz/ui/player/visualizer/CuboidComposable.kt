@@ -247,7 +247,7 @@ internal fun CuboidOverlay(
               // Consume in the Main pass so the press does not reach the viewport's long-click and
               // short-press handlers. The landscape swipe handler reads the Initial pass first, so
               // consumption here does not block track navigation.
-              primary.consume()
+              primary?.consume()
             }
           }
         },
