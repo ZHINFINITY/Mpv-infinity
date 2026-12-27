@@ -244,7 +244,8 @@ internal fun CuboidOverlay(
                   pressed = event.changes.any { it.pressed },
                 )
               }
-              event.changes.forEach { it.consume() }
+              // Do not consume pointer events here; consuming blocks the parent's horizontal swipe
+              // track navigation from firing when the cuboid visualizer is active.
             }
           }
         },

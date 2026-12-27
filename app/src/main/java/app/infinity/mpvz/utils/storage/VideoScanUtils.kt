@@ -581,13 +581,24 @@ object FileTypeUtils {
   }
 
   private fun isValidSequenceHeader(head: ByteArray, offset: Int, read: Int): Boolean {
-    if (offset + 8 > read) return false
+    // MPEG-1 sequence header needs at least the first 11 bytes for the marker bit.
+    if (offset + 11 > read) return false
     val b4 = head[offset + 4].toInt() and 0xFF
     val b5 = head[offset + 5].toInt() and 0xFF
     val b6 = head[offset + 6].toInt() and 0xFF
+    val b7 = head[offset + 7].toInt() and 0xFF
+    val b10 = head[offset + 10].toInt() and 0xFF
     val width = (b4 shl 4) or (b5 ushr 4)
     val height = ((b5 and 0x0F) shl 8) or b6
-    return width in 1..4096 && height in 1..4096
+    if (width !in 1..4096 || height !in 1..4096) return false
+    val aspectRatio = b7 ushr 4
+    val frameRateCode = b7 and 0x0F
+    // Valid MPEG-1 aspect-ratio codes (1..4); frame-rate codes 1..8.
+    if (aspectRatio !in 1..4) return false
+    if (frameRateCode !in 1..8) return false
+    // Marker bit must be set.
+    if ((b10 and 0x20) == 0) return false
+    return true
   }
 
   fun isAudioFile(file: File): Boolean = file.extension.lowercase(Locale.getDefault()) in AUDIO_EXTENSIONS

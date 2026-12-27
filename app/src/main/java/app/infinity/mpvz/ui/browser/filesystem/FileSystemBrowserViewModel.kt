@@ -371,7 +371,7 @@ class FileSystemBrowserViewModel(
    * Delete folders (and their contents)
    * Based on Fossify's deleteFiles() logic with folder support
    */
-  fun deleteFolders(folders: List<FileSystemItem.Folder>): Pair<Int, Int> {
+  suspend fun deleteFolders(folders: List<FileSystemItem.Folder>): Pair<Int, Int> {
     var successCount = 0
     var failureCount = 0
     var deletedAnyFile = false
@@ -456,16 +456,14 @@ class FileSystemBrowserViewModel(
     }
 
     if (deletedPaths.isNotEmpty()) {
-      viewModelScope.launch(Dispatchers.IO) {
-        // Keep cleanup running even if the screen or ViewModel is torn down mid-operation;
-        // otherwise a cancelled cleanup can leave history/resume records for unlinked DATs.
-        withContext(NonCancellable) {
-          deletedPaths.forEach { (path, deletedAt) ->
-            // Keep state saved after this delete started; a replacement file at the same path may
-            // already own a fresh resume row by the time this coroutine runs.
-            RecentlyPlayedOps.onVideoDeleted(path, deletedAt)
-            PlaybackStateOps.onVideoDeleted(path, deletedAt)
-          }
+      // Run cleanup inline (not launched) so it cannot be skipped if the ViewModel is cleared
+      // before a queued coroutine starts. NonCancellable + IO keeps disk commits off the UI.
+      withContext(Dispatchers.IO + NonCancellable) {
+        deletedPaths.forEach { (path, deletedAt) ->
+          // Keep state saved after this delete started; a replacement file at the same path may
+          // already own a fresh resume row by the time this coroutine runs.
+          RecentlyPlayedOps.onVideoDeleted(path, deletedAt)
+          PlaybackStateOps.onVideoDeleted(path, deletedAt)
         }
       }
     }

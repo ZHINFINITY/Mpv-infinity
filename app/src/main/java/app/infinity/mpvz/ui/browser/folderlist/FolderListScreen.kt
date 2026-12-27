@@ -150,6 +150,7 @@ import app.infinity.mpvz.utils.storage.FileTypeUtils
 import com.google.accompanist.permissions.ExperimentalPermissionsApi
 import com.google.accompanist.permissions.PermissionStatus
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -478,7 +479,7 @@ object FolderListScreen : Screen {
           failed++
         }
       }
-      withContext(NonCancellable) {
+      withContext(Dispatchers.IO + NonCancellable) {
         deletedPaths.forEach { (path, deletedAt) ->
           // Keep state saved after this delete started; a replacement file at the same path may
           // already own a fresh resume row.

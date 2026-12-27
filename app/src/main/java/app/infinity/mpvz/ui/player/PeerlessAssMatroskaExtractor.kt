@@ -54,7 +54,10 @@ internal class PeerlessAssMatroskaExtractor(
         }
         super.startMasterElement(id, contentPosition, contentSize)
       }
-      ID_ATTACHED_FILE -> clearAttachment()
+      ID_ATTACHED_FILE -> {
+        deliverPendingFontIfResolved()
+        clearAttachment()
+      }
       else -> super.startMasterElement(id, contentPosition, contentSize)
     }
   }
@@ -67,6 +70,7 @@ internal class PeerlessAssMatroskaExtractor(
         super.endMasterElement(id)
       }
       ID_ATTACHED_FILE -> {
+        deliverPendingFontIfResolved()
         clearAttachment()
         super.endMasterElement(id)
       }
