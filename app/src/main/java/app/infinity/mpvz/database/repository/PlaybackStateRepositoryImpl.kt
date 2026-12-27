@@ -37,11 +37,15 @@ class PlaybackStateRepositoryImpl(
     context.applicationContext.getSharedPreferences(WRITE_TIMES_PREFS, Context.MODE_PRIVATE)
   private val writeTimes = ConcurrentHashMap<String, Long>()
   private val writeMutex = Mutex()
+  private val tombstonesPrefs =
+    context.applicationContext.getSharedPreferences(TOMBSTONES_PREFS, Context.MODE_PRIVATE)
+  private val tombstones = ConcurrentHashMap<String, Long>()
 
   private data class WriteJournal(
     // Title to expected row fingerprint. A null fingerprint means the row must be absent.
     val expected: List<Pair<String, String?>>,
     val commitTimes: List<Pair<String, Long>>,
+    val tombstones: List<Pair<String, Long>> = emptyList(),
   )
 
   private fun stateFingerprint(state: PlaybackStateEntity): String =
@@ -70,6 +74,19 @@ class PlaybackStateRepositoryImpl(
     editor.commit()
   }
 
+  private fun tombstoneOf(mediaTitle: String): Long {
+    tombstones[mediaTitle]?.let { return it }
+    val stored = runCatching { tombstonesPrefs.getLong(mediaTitle, 0L) }.getOrDefault(0L)
+    if (stored > 0L) tombstones[mediaTitle] = stored
+    return stored
+  }
+
+  private fun setTombstone(mediaTitle: String, timestamp: Long) {
+    if (timestamp <= tombstoneOf(mediaTitle)) return
+    tombstones[mediaTitle] = timestamp
+    tombstonesPrefs.edit().putLong(mediaTitle, timestamp).commit()
+  }
+
   private fun writeJournal(journal: WriteJournal) {
     val expected = JSONArray()
     journal.expected.forEach { (title, fingerprint) ->
@@ -81,7 +98,15 @@ class PlaybackStateRepositoryImpl(
     journal.commitTimes.forEach { (title, timestamp) ->
       commits.put(JSONObject().put("title", title).put("timestamp", timestamp))
     }
-    val journalJson = JSONObject().put("expected", expected).put("commits", commits)
+    val tombstoneArray = JSONArray()
+    journal.tombstones.forEach { (title, timestamp) ->
+      tombstoneArray.put(JSONObject().put("title", title).put("timestamp", timestamp))
+    }
+    val journalJson =
+      JSONObject()
+        .put("expected", expected)
+        .put("commits", commits)
+        .put("tombstones", tombstoneArray)
     writeTimesPrefs.edit().putString(JOURNAL_KEY, journalJson.toString()).commit()
   }
 
@@ -93,37 +118,50 @@ class PlaybackStateRepositoryImpl(
   // recorded clocks only when Room holds the expected rows; otherwise leave the old clocks alone.
   private suspend fun recoverWriteJournalLocked() {
     val raw = writeTimesPrefs.getString(JOURNAL_KEY, null) ?: return
-    runCatching {
-      val journal = JSONObject(raw)
-      val expectedArray = journal.optJSONArray("expected") ?: JSONArray()
-      val expected = buildList {
-        for (i in 0 until expectedArray.length()) {
-          val entry = expectedArray.optJSONObject(i) ?: continue
-          val title = entry.optString("title")
-          if (title.isBlank()) continue
-          add(title to if (entry.optBoolean("present", false)) entry.optString("fingerprint") else null)
+    val journal =
+      runCatching { JSONObject(raw) }.getOrNull() ?: run {
+        clearJournal()
+        return
+      }
+    val expectedArray = journal.optJSONArray("expected") ?: JSONArray()
+    val expected = buildList {
+      for (i in 0 until expectedArray.length()) {
+        val entry = expectedArray.optJSONObject(i) ?: continue
+        val title = entry.optString("title")
+        if (title.isBlank()) continue
+        add(title to if (entry.optBoolean("present", false)) entry.optString("fingerprint") else null)
+      }
+    }
+    val commitArray = journal.optJSONArray("commits") ?: JSONArray()
+    val commits = buildList {
+      for (i in 0 until commitArray.length()) {
+        val entry = commitArray.optJSONObject(i) ?: continue
+        val title = entry.optString("title")
+        if (title.isNotBlank()) add(title to entry.optLong("timestamp", 0L))
+      }
+    }
+    val tombstoneArray = journal.optJSONArray("tombstones") ?: JSONArray()
+    val tombstoneEntries = buildList {
+      for (i in 0 until tombstoneArray.length()) {
+        val entry = tombstoneArray.optJSONObject(i) ?: continue
+        val title = entry.optString("title")
+        if (title.isNotBlank()) add(title to entry.optLong("timestamp", 0L))
+      }
+    }
+    // A Room failure or cancellation must keep the journal so a later retry can still reconcile
+    // after an interrupted write. Clear it only after the row check completes.
+    val matches =
+      expected.all { (title, fingerprint) ->
+        val row = database.videoDataDao().getVideoDataByTitle(title)
+        if (fingerprint == null) {
+          row == null
+        } else {
+          row != null && stateFingerprint(row) == fingerprint
         }
       }
-      val commitArray = journal.optJSONArray("commits") ?: JSONArray()
-      val commits = buildList {
-        for (i in 0 until commitArray.length()) {
-          val entry = commitArray.optJSONObject(i) ?: continue
-          val title = entry.optString("title")
-          if (title.isNotBlank()) add(title to entry.optLong("timestamp", 0L))
-        }
-      }
-      val matches =
-        expected.all { (title, fingerprint) ->
-          val row = database.videoDataDao().getVideoDataByTitle(title)
-          if (fingerprint == null) {
-            row == null
-          } else {
-            row != null && stateFingerprint(row) == fingerprint
-          }
-        }
-      if (matches) {
-        commits.forEach { (title, timestamp) -> setWriteTime(title, timestamp) }
-      }
+    if (matches) {
+      commits.forEach { (title, timestamp) -> setWriteTime(title, timestamp) }
+      tombstoneEntries.forEach { (title, timestamp) -> setTombstone(title, timestamp) }
     }
     clearJournal()
   }
@@ -135,6 +173,10 @@ class PlaybackStateRepositoryImpl(
     recoverWriteJournalLocked()
     val title = playbackState.mediaTitle
     val timestamp = writtenAt
+    // A delayed player save must not replace a newer row or move its write clock backward.
+    if (timestamp < writeTimeOf(title)) return@withLock
+    // A save captured before a delete or rename must not recreate the removed state.
+    if (timestamp < tombstoneOf(title)) return@withLock
     writeJournal(
       WriteJournal(
         expected = listOf(title to stateFingerprint(playbackState)),
@@ -215,7 +257,9 @@ class PlaybackStateRepositoryImpl(
       stateCache.clear()
       allStatesLoaded.set(true)
       writeTimes.clear()
+      tombstones.clear()
       writeTimesPrefs.edit().remove(JOURNAL_KEY).clear().commit()
+      tombstonesPrefs.edit().clear().commit()
       Unit
     }
 
@@ -229,16 +273,21 @@ class PlaybackStateRepositoryImpl(
     if (writtenBefore != Long.MAX_VALUE && writeTimeOf(mediaTitle) > writtenBefore) {
       return@withLock
     }
+    val removedAt =
+      if (writtenBefore != Long.MAX_VALUE && writtenBefore > 0L) writtenBefore
+      else System.currentTimeMillis()
     writeJournal(
       WriteJournal(
         expected = listOf(mediaTitle to null),
         commitTimes = listOf(mediaTitle to 0L),
+        tombstones = listOf(mediaTitle to removedAt),
       ),
     )
     try {
       database.videoDataDao().deleteByTitle(mediaTitle)
       stateCache.remove(mediaTitle)
       setWriteTime(mediaTitle, 0L)
+      setTombstone(mediaTitle, removedAt)
       clearJournal()
     } catch (failure: Throwable) {
       clearJournal()
@@ -255,6 +304,8 @@ class PlaybackStateRepositoryImpl(
     if (oldTitle == newTitle) return
     writeMutex.withLock {
       recoverWriteJournalLocked()
+      val removedAt =
+        if (destinationFreshAfter > 0L) destinationFreshAfter else System.currentTimeMillis()
       try {
         val migrated =
           database.withTransaction {
@@ -285,6 +336,7 @@ class PlaybackStateRepositoryImpl(
                     expected =
                       listOf(oldTitle to null, newTitle to stateFingerprint(destination)),
                     commitTimes = listOf(oldTitle to 0L, newTitle to destinationWriteTime),
+                    tombstones = listOf(oldTitle to removedAt),
                   ),
                 )
                 dao.deleteByTitle(oldTitle)
@@ -307,6 +359,7 @@ class PlaybackStateRepositoryImpl(
               WriteJournal(
                 expected = listOf(oldTitle to null, newTitle to stateFingerprint(migratedState)),
                 commitTimes = listOf(oldTitle to 0L, newTitle to sourceWriteTime),
+                tombstones = listOf(oldTitle to removedAt),
               ),
             )
             dao.updateMediaTitle(oldTitle, newTitle)
@@ -318,6 +371,7 @@ class PlaybackStateRepositoryImpl(
           stateCache[state.mediaTitle] = state
           setWriteTime(oldTitle, 0L)
           setWriteTime(newTitle, writeTime)
+          setTombstone(oldTitle, removedAt)
         }
         clearJournal()
       } catch (failure: Throwable) {
@@ -329,6 +383,7 @@ class PlaybackStateRepositoryImpl(
 
   private companion object {
     const val WRITE_TIMES_PREFS = "playback_state_write_times"
+    const val TOMBSTONES_PREFS = "playback_state_tombstones"
     const val JOURNAL_KEY = "write_journal"
   }
 }

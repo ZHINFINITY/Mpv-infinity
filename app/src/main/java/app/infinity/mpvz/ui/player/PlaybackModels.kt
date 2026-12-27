@@ -291,10 +291,18 @@ internal fun PlaybackItem.requiresArchiveEngine(): Boolean =
   playableUri.startsWith("archive://", ignoreCase = true)
 
 /** VCD MPEG-1 `.dat` files need MPV: Media3 opens them as audio-only and drops the video. */
-internal fun PlaybackItem.requiresVcdDatEngine(): Boolean =
-  sequenceOf(originalUri, playableUri, title)
-    .filterNotNull()
-    .any { it.fileExtension().equals(VCD_DAT_EXTENSION, ignoreCase = true) }
+internal fun PlaybackItem.requiresVcdDatEngine(): Boolean {
+  val hasDatExtension =
+    sequenceOf(originalUri, playableUri, title)
+      .filterNotNull()
+      .any { it.fileExtension().equals(VCD_DAT_EXTENSION, ignoreCase = true) }
+  if (!hasDatExtension) return false
+  val mime = mimeType?.trim()?.lowercase(Locale.ROOT).orEmpty()
+  // A known non-MPEG stream type (for example an MP4 opened through an external intent with a
+  // `.dat` name) describes the real media, so it can still use Native.
+  if (mime.isEmpty()) return true
+  return mime in VCD_DAT_MIME_TYPES
+}
 
 internal fun resolvePlaybackEngineMode(
   configuredEngine: PlaybackEngineMode,
@@ -322,6 +330,8 @@ internal fun PlaybackItem.isAutoNativeCandidate(): Boolean {
 }
 
 private const val VCD_DAT_EXTENSION = "dat"
+private val VCD_DAT_MIME_TYPES =
+  setOf("video/mpeg", "video/mp2p", "application/octet-stream", "video/*")
 
 private val HDR_MARKERS =
   setOf("dolby vision", "dolby-vision", "dolbyvision", "dovi", "hdr10+", "hdr10", "hdr", "hlg")

@@ -34,6 +34,28 @@ class PlaybackModelsTest {
   }
 
   @Test
+  fun vcdDatUsesMpvButOtherDatStreamsCanUseNative() {
+    val vcdDat =
+      PlaybackItem(
+        stableId = "vcd-dat",
+        originalUri = "file:///storage/emulated/0/VideoCD/AVSEQ01.DAT",
+        mimeType = "video/mpeg",
+      )
+    val mp4NamedDat =
+      PlaybackItem(
+        stableId = "mp4-dat",
+        originalUri = "content://media/external/video/7",
+        title = "clip.dat",
+        mimeType = "video/mp4",
+      )
+
+    assertTrue(vcdDat.requiresVcdDatEngine())
+    assertEquals(PlaybackEngineMode.MPV, resolvePlaybackEngineMode(PlaybackEngineMode.NATIVE, vcdDat))
+    assertFalse(mp4NamedDat.requiresVcdDatEngine())
+    assertEquals(PlaybackEngineMode.NATIVE, resolvePlaybackEngineMode(PlaybackEngineMode.NATIVE, mp4NamedDat))
+  }
+
+  @Test
   fun nativePreferencePassesThroughForExtensionlessStreamVideo() {
     val item =
       PlaybackItem(
