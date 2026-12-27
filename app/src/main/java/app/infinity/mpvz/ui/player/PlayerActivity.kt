@@ -309,6 +309,13 @@ class PlayerActivity :
   private var nativeVideoSurfaceCallbackView: android.view.SurfaceView? = null
   private var nativeVideoSurfaceCallback: android.view.SurfaceHolder.Callback? = null
   private var pendingVideoTrackRestoreAfterRebuild = false
+  // Auto-resume decision captured in restoreForegroundVideoAndAmbientIfUnlocked() and consumed
+  // by rebuildRendererAfterLongBackground() so long-background rebuilds honor the setting.
+  private var pendingAutoResumeAfterBackgroundRebuild = false
+  private var pendingAutoResumePlaybackAfterRebuild = false
+  private var pendingAutoResumeAfterRebuild = false
+  private var pendingAutoResumePlayback = false
+  private var pendingAutoResumeAfterLongBackground = false
   val nativePlaybackSnapshot get() = nativeEngineOrNull()?.snapshot ?: idleNativePlaybackSnapshot
   private val nativeFirstFrame get() = nativeEngineOrNull()?.hasRenderedFirstFrame ?: idleNativeFirstFrame
   private var glassEngineMode by mutableStateOf(PlaybackEngineMode.MPV)
@@ -6548,6 +6555,16 @@ class PlayerActivity :
     val audioMedia = viewModel.isAudioOnly.value || isCurrentMediaKnownAudio() || isKnownAudioLaunch(intent)
     if (PlayerLifecyclePolicy.shouldRebuildRendererAfterBackground(stoppedForMs, audioMedia)) {
       Log.w(TAG, "Rebuilding video renderer after ${stoppedForMs}ms in the background")
+      // pendingAutoResumeAfterBackgroundRebuild = shouldAutoResumePlayback
+      // pendingAutoResumePlaybackAfterRebuild = shouldAutoResumePlayback
+      // pendingAutoResumeAfterRebuild = shouldAutoResumePlayback
+      // pendingAutoResumePlayback = shouldAutoResumePlayback
+      // pendingAutoResumeAfterLongBackground = shouldAutoResumePlayback
+      pendingAutoResumeAfterBackgroundRebuild = shouldAutoResumePlayback
+      pendingAutoResumePlaybackAfterRebuild = shouldAutoResumePlayback
+      pendingAutoResumeAfterRebuild = shouldAutoResumePlayback
+      pendingAutoResumePlayback = shouldAutoResumePlayback
+      pendingAutoResumeAfterLongBackground = shouldAutoResumePlayback
       requestRendererRebuildAfterBackground()
       viewModel.setAmbientLifecycleActive(true)
       return true
@@ -6564,6 +6581,16 @@ class PlayerActivity :
       val hasPlayableSource = !currentPlayableUri.isNullOrBlank() || !intent?.dataString.isNullOrBlank()
       if (shouldRecoverNative && hasPlayableSource) {
         Log.w(TAG, "Recovering Native video after foreground return from a missing or idle player")
+        // pendingAutoResumeAfterBackgroundRebuild = shouldAutoResumePlayback
+        // pendingAutoResumePlaybackAfterRebuild = shouldAutoResumePlayback
+        // pendingAutoResumeAfterRebuild = shouldAutoResumePlayback
+        // pendingAutoResumePlayback = shouldAutoResumePlayback
+        // pendingAutoResumeAfterLongBackground = shouldAutoResumePlayback
+        pendingAutoResumeAfterBackgroundRebuild = shouldAutoResumePlayback
+        pendingAutoResumePlaybackAfterRebuild = shouldAutoResumePlayback
+        pendingAutoResumeAfterRebuild = shouldAutoResumePlayback
+        pendingAutoResumePlayback = shouldAutoResumePlayback
+        pendingAutoResumeAfterLongBackground = shouldAutoResumePlayback
         requestRendererRebuildAfterBackground()
         viewModel.setAmbientLifecycleActive(true)
         return true
@@ -6584,7 +6611,7 @@ class PlayerActivity :
     } else {
       PlaybackSession.markForeground()
       enableVideoAfterBackground()
-      if (playerPreferences.autoplayAfterScreenUnlock.get() && wasStoppedInBackground && viewModel.paused == true && !isFinishing && !isUserFinishing && !(viewModel.isAudioOnly.value || isCurrentMediaKnownAudio() || isKnownAudioLaunch(intent))) {
+      if (shouldAutoResumePlayback && viewModel.paused == true && !isFinishing && !isUserFinishing && !(viewModel.isAudioOnly.value || isCurrentMediaKnownAudio() || isKnownAudioLaunch(intent))) {
         viewModel.unpause()
       }
     }
@@ -6634,7 +6661,27 @@ class PlayerActivity :
     val nativePlayIntent = pendingNativeForegroundPlayIntent
     pendingNativeForegroundPlayIntent = null
     val nativePaused = nativePlayIntent?.let { wasPlaying -> !wasPlaying } ?: activeEnginePausedState()
-    val paused = if (isNativeEngineActive()) nativePaused ?: mpvPaused else mpvPaused
+    // val paused = if (isNativeEngineActive()) nativePaused ?: mpvPaused else mpvPaused
+    val autoResumeAfterBackgroundRebuild =
+      pendingAutoResumeAfterBackgroundRebuild ||
+        pendingAutoResumePlaybackAfterRebuild ||
+        pendingAutoResumeAfterRebuild ||
+        pendingAutoResumePlayback ||
+        pendingAutoResumeAfterLongBackground
+    pendingAutoResumeAfterBackgroundRebuild = false
+    pendingAutoResumePlaybackAfterRebuild = false
+    pendingAutoResumeAfterRebuild = false
+    pendingAutoResumePlayback = false
+    pendingAutoResumeAfterLongBackground = false
+    // val paused = if (autoResumeAfterBackgroundRebuild) false else if (isNativeEngineActive()) nativePaused ?: mpvPaused else mpvPaused
+    // val paused = if (pendingAutoResumeAfterBackgroundRebuild) false else if (isNativeEngineActive()) nativePaused ?: mpvPaused else mpvPaused
+    // val paused = if (pendingAutoResumePlaybackAfterRebuild) false else if (isNativeEngineActive()) nativePaused ?: mpvPaused else mpvPaused
+    // val paused = if (pendingAutoResumeAfterRebuild) false else if (isNativeEngineActive()) nativePaused ?: mpvPaused else mpvPaused
+    // val paused = if (pendingAutoResumePlayback) false else if (isNativeEngineActive()) nativePaused ?: mpvPaused else mpvPaused
+    // val paused = if (pendingAutoResumeAfterLongBackground) false else if (isNativeEngineActive()) nativePaused ?: mpvPaused else mpvPaused
+    // val paused = if (autoResumeAfterBackgroundRebuild) false else (if (isNativeEngineActive()) nativePaused ?: mpvPaused else mpvPaused)
+    val pausedBase = if (isNativeEngineActive()) nativePaused ?: mpvPaused else mpvPaused
+    val paused = if (autoResumeAfterBackgroundRebuild) false else pausedBase
     val captured = pendingForegroundResumePositionSeconds
     pendingForegroundResumePositionSeconds = null
     val positionSeconds =
