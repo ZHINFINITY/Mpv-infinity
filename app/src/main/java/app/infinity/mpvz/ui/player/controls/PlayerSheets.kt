@@ -33,6 +33,8 @@ import app.infinity.mpvz.ui.player.Decoder
 import app.infinity.mpvz.ui.player.NativePlaybackSnapshot
 import app.infinity.mpvz.ui.player.Panels
 import app.infinity.mpvz.ui.player.PlaybackEngineMode
+import app.infinity.mpvz.ui.player.PlaybackSession
+import app.infinity.mpvz.ui.player.readyForCrop
 import app.infinity.mpvz.ui.player.Sheets
 import app.infinity.mpvz.ui.player.TrackNode
 import app.infinity.mpvz.ui.player.controls.components.MpvConfigOwnedSheet
@@ -51,6 +53,7 @@ import app.infinity.mpvz.ui.player.controls.components.sheets.SubtitlesSheet
 import app.infinity.mpvz.ui.player.controls.components.sheets.VideoZoomSheet
 import app.infinity.mpvz.ui.player.controls.components.sheets.VideoQualitySheet
 import app.infinity.mpvz.ui.player.controls.components.sheets.VisualizerStyleSheet
+import app.infinity.mpvz.ui.utils.isAnyMpvOptionOwnedByConfig
 import dev.vivvvek.seeker.Segment
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.toImmutableList
@@ -104,12 +107,13 @@ fun PlayerSheets(
   val storedConfigOverrides by advancedPreferences.mpvConfOverrides.collectAsState()
   val configOwnedOptions =
     remember(storedConfigOverrides) { MpvConfigOverride.resolveOptionNames(storedConfigOverrides) }
+  val nativeActive = activeEngine == PlaybackEngineMode.NATIVE
   val fullyOwnedOptions =
     when (sheetShown) {
       Sheets.Decoders -> MpvConfigControlledFeatures.HARDWARE_DECODER
       Sheets.AmbientConfig -> MpvConfigControlledFeatures.AMBIENT
       Sheets.Equalizer -> setOf("af")
-      Sheets.AspectRatios -> MpvConfigControlledFeatures.VIDEO_ASPECT
+      Sheets.AspectRatios -> if (nativeActive) null else MpvConfigControlledFeatures.VIDEO_ASPECT
       else -> null
     }
   if (fullyOwnedOptions?.any(configOwnedOptions::contains) == true) {
@@ -458,6 +462,8 @@ fun PlayerSheets(
     Sheets.AspectRatios -> {
       val playerPreferences = koinInject<app.infinity.mpvz.preferences.PlayerPreferences>()
       val customRatiosSet by playerPreferences.customAspectRatios.collectAsState()
+      val dynamicCrop by playerPreferences.dynamicCrop.collectAsState()
+      val session by PlaybackSession.state.composeCollectAsState()
       val autoCropEnabled by playerPreferences.autoCropBlackBars.collectAsState()
       val currentRatio by viewModel.currentAspectRatio.composeCollectAsState()
       val autoCropState by viewModel.autoCropState.composeCollectAsState()
@@ -478,6 +484,11 @@ fun PlayerSheets(
       AspectRatioSheet(
         currentRatio = currentRatio,
         customRatios = customRatios,
+        dynamicCrop = dynamicCrop,
+        dynamicAllowed = nativeActive || !isAnyMpvOptionOwnedByConfig(MpvConfigControlledFeatures.DYNAMIC_CROP),
+        dynamicReady = nativeActive || session.readyForCrop,
+        onDynamicCropChanged = { viewModel.setDynamicCrop(it) },
+        nativeActive = nativeActive,
         autoCropEnabled = autoCropEnabled,
         autoCropState = autoCropState,
         autoCropControlEnabled = MpvConfigControlledFeatures.AUTO_CROP.none(configOwnedOptions::contains),
