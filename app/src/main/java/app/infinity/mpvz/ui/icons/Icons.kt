@@ -16,6 +16,7 @@ object Icons {
   private object Shared {
     val Replay by lazy(LazyThreadSafetyMode.NONE) { AppIcon(MaterialSymbols.RoundedFilled.Replay) }
     val AccessTime by lazy(LazyThreadSafetyMode.NONE) { AppIcon(MaterialSymbols.RoundedFilled.Schedule) }
+    val JumpToTime by lazy(LazyThreadSafetyMode.NONE) { AppIcon(JumpToTimeVector) }
     val AccountBalance by lazy(LazyThreadSafetyMode.NONE) { AppIcon(MaterialSymbols.RoundedFilled.Account_balance) }
     val AccountTree by lazy(LazyThreadSafetyMode.NONE) { AppIcon(MaterialSymbols.RoundedFilled.Account_tree) }
     val Add by lazy(LazyThreadSafetyMode.NONE) { AppIcon(MaterialSymbols.RoundedFilled.Add) }
@@ -274,6 +275,7 @@ object Icons {
   object RoundedFilled {
     val Replay get() = Shared.Replay
     val AccessTime get() = Shared.AccessTime
+    val JumpToTime get() = Shared.JumpToTime
     val AccountBalance get() = Shared.AccountBalance
     val AccountTree get() = Shared.AccountTree
     val Add get() = Shared.Add
@@ -728,6 +730,42 @@ private val TargetFpsVector: ImageVector by lazy(LazyThreadSafetyMode.NONE) {
       horizontalLineTo(17.0f)
       verticalLineTo(16.0f)
       horizontalLineTo(14.5f)
+      close()
+    }
+  }.build()
+}
+
+private val JumpToTimeVector: ImageVector by lazy(LazyThreadSafetyMode.NONE) {
+  ImageVector.Builder(
+    name = "JumpToTime",
+    defaultWidth = 24.dp,
+    defaultHeight = 24.dp,
+    viewportWidth = 24f,
+    viewportHeight = 24f,
+  ).apply {
+    path(
+      fill = SolidColor(Color.Black),
+      pathFillType = PathFillType.EvenOdd,
+    ) {
+      // Clock ring: target time on the video timeline.
+      moveTo(12.0f, 2.5f)
+      curveTo(17.25f, 2.5f, 21.5f, 6.75f, 21.5f, 12.0f)
+      curveTo(21.5f, 17.25f, 17.25f, 21.5f, 12.0f, 21.5f)
+      curveTo(6.75f, 21.5f, 2.5f, 17.25f, 2.5f, 12.0f)
+      curveTo(2.5f, 6.75f, 6.75f, 2.5f, 12.0f, 2.5f)
+      close()
+      moveTo(12.0f, 4.7f)
+      curveTo(7.97f, 4.7f, 4.7f, 7.97f, 4.7f, 12.0f)
+      curveTo(4.7f, 16.03f, 7.97f, 19.3f, 12.0f, 19.3f)
+      curveTo(16.03f, 19.3f, 19.3f, 16.03f, 19.3f, 12.0f)
+      curveTo(19.3f, 7.97f, 16.03f, 4.7f, 12.0f, 4.7f)
+      close()
+    }
+    path(fill = SolidColor(Color.Black)) {
+      // Play triangle marks jumping into video playback at the typed time.
+      moveTo(10.0f, 8.3f)
+      lineTo(16.0f, 12.0f)
+      lineTo(10.0f, 15.7f)
       close()
     }
   }.build()

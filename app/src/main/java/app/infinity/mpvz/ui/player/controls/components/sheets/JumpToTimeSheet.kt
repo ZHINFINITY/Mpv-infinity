@@ -19,7 +19,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
-import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -37,10 +36,10 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import app.infinity.mpvz.R
 import app.infinity.mpvz.presentation.components.PlayerSheet
+import app.infinity.mpvz.ui.icons.Icon
 import app.infinity.mpvz.ui.icons.Icons
 import app.infinity.mpvz.ui.theme.spacing
 import java.util.Locale
-import kotlin.math.ceil
 
 internal const val MAX_JUMP_TO_TIME_DIGITS: Int = 6
 
@@ -78,8 +77,16 @@ internal fun setJumpToTimeSeconds(
       .takeLast(MAX_JUMP_TO_TIME_DIGITS)
   val updated =
     padded.take(4) + seconds.coerceIn(0, 59).toString().padStart(2, '0')
-  return updated.trimStart('0')
+  return updated.trimStart('0').ifEmpty { "0" }
 }
+
+internal fun isJumpToTimeOutOfRange(
+  targetSeconds: Int,
+  durationSeconds: Double,
+): Boolean =
+  durationSeconds.isFinite() &&
+    durationSeconds > 0.0 &&
+    targetSeconds > durationSeconds
 
 internal fun formatJumpToTime(seconds: Int): String {
   val safe = seconds.coerceAtLeast(0)
@@ -110,14 +117,15 @@ fun JumpToTimeSheet(
 ) {
   var rawDigits by remember { mutableStateOf("") }
   val targetSeconds = parseJumpToTimeDigits(rawDigits)
-  val maxJumpSeconds =
-    durationSeconds
-      .takeIf { it.isFinite() && it > 0.0 }
-      ?.let { ceil(it).toInt() }
-  val outOfRange = maxJumpSeconds != null && targetSeconds > maxJumpSeconds
+  val outOfRange = isJumpToTimeOutOfRange(targetSeconds, durationSeconds)
   val canJump = rawDigits.isNotEmpty() && !outOfRange
   val positionLabel = formatJumpToTime(currentPositionSeconds.toInt())
-  val durationLabel = maxJumpSeconds?.let(::formatJumpToTime)
+  val durationLabel =
+    if (durationSeconds.isFinite() && durationSeconds > 0.0) {
+      formatJumpToTime(durationSeconds.toInt())
+    } else {
+      null
+    }
   val positionSummary =
     if (durationLabel != null) "$positionLabel / $durationLabel" else positionLabel
 

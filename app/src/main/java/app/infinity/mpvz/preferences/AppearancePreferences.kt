@@ -136,8 +136,6 @@ class AppearancePreferences(
     preferenceStore.getBoolean("cast_button_migration_complete", false)
   private val clipButtonMigrationComplete =
     preferenceStore.getBoolean("clip_button_migration_complete", false)
-  private val jumpToTimeButtonMigrationComplete =
-    preferenceStore.getBoolean("jump_to_time_button_migration_complete", false)
 
   init {
     if (!castButtonMigrationComplete.get()) {
@@ -176,25 +174,6 @@ class AppearancePreferences(
         portraitBottomControls.set("${portraitBottomControls.get()},CLIP")
       }
       clipButtonMigrationComplete.set(true)
-    }
-
-    if (!jumpToTimeButtonMigrationComplete.get()) {
-      val landscapeButtons =
-        listOf(
-          topLeftControls.get(),
-          topRightControls.get(),
-          bottomRightControls.get(),
-          bottomLeftControls.get(),
-        ).flatMap { it.split(',') }
-          .map { it.trim().uppercase() }
-      if ("JUMP_TO_TIME" !in landscapeButtons) {
-        bottomRightControls.set("${bottomRightControls.get()},JUMP_TO_TIME")
-      }
-      val portraitButtons = portraitBottomControls.get().split(',').map { it.trim().uppercase() }
-      if ("JUMP_TO_TIME" !in portraitButtons) {
-        portraitBottomControls.set("${portraitBottomControls.get()},JUMP_TO_TIME")
-      }
-      jumpToTimeButtonMigrationComplete.set(true)
     }
   }
 

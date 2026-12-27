@@ -21,9 +21,15 @@ class JumpToTimeWiringTest(unittest.TestCase):
         renderer = (JAVA / 'ui/player/controls/PlayerControlsShared.kt').read_text()
         sheets = (JAVA / 'ui/player/controls/PlayerSheets.kt').read_text()
         sheet = (JAVA / 'ui/player/controls/components/sheets/JumpToTimeSheet.kt').read_text()
+        icons = (JAVA / 'ui/icons/Icons.kt').read_text()
+        preferences = (JAVA / 'preferences/AppearancePreferences.kt').read_text()
 
         self.assertIn('JumpToTime,', enums)
-        self.assertIn('JUMP_TO_TIME(Icons.RoundedFilled.MoreTime)', button)
+        self.assertIn('JUMP_TO_TIME(Icons.RoundedFilled.JumpToTime)', button)
+        self.assertIn('private val JumpToTimeVector: ImageVector', icons)
+        self.assertNotIn('JUMP_TO_TIME(Icons.RoundedFilled.MoreTime)', button)
+        self.assertIn('JUMP_TO_TIME', preferences.split('val bottomRightControls =', 1)[1].split('val bottomLeftControls =', 1)[0])
+        self.assertNotIn('jump_to_time_button_migration_complete', preferences)
         self.assertIn('PlayerButton.JUMP_TO_TIME -> stringResource(', button)
         branch = renderer.split('PlayerButton.JUMP_TO_TIME ->', 1)[1].split('PlayerButton.NONE ->', 1)[0]
         self.assertIn('onOpenSheet(Sheets.JumpToTime)', branch)

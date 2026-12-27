@@ -48,7 +48,7 @@ enum class PlayerButton(
   BACKGROUND_PLAYBACK(Icons.RoundedFilled.Headset),
   AMBIENT_MODE(Icons.RoundedFilled.BlurOff),
   TIME_NETWORK(Icons.RoundedFilled.AccessTime),
-  JUMP_TO_TIME(Icons.RoundedFilled.MoreTime),
+  JUMP_TO_TIME(Icons.RoundedFilled.JumpToTime),
   EQUALIZER(Icons.RoundedFilled.Equalizer),
   NONE(Icons.RoundedFilled.Bookmarks),
   FRAME_INTERPOLATION(Icons.RoundedFilled.AutoAwesome),
