@@ -2522,4 +2522,8 @@
 <string name="home_empty_audiobook_message">یک پوشه کتاب صوتی انتخاب کنید تا پوشه‌ها و فایل‌هایش اینجا نمایش داده شود</string>
 <string name="home_empty_audio_message">چند فایل صوتی به دستگاه خود اضافه کنید تا اینجا نمایش داده شوند</string>
 <string name="home_empty_video_message">چند فایل ویدیویی به دستگاه خود اضافه کنید تا اینجا نمایش داده شوند</string>
+  <string name="dynamic_crop">برش پویا</string>
+  <string name="dynamic_crop_info">از حالت افقی استفاده کنید. در صحنه‌های تاریک بزرگ‌نمایی حفظ می‌شود و هنگام تغییر صحنه ممکن است کمی تأخیر داشته باشد. اگر فریم‌های آغازین در دسترس نباشند، پخش با نمایش کامل تصویر شروع می‌شود.</string>
+  <string name="dynamic_crop_config">اندازه، نسبت ابعاد یا موقعیت تصویر در mpv.conf تنظیم شده است.</string>
+  <string name="static_crop_mpv_only">برش ثابت فقط در MPV در دسترس است. در Native از برش پویا استفاده کنید.</string>
 </resources>

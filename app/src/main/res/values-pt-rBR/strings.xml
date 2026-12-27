@@ -2537,4 +2537,8 @@ Reinicie o aplicativo para que todas as alterações entrem em vigor.</string>
 <string name="home_empty_audiobook_message">Escolha uma pasta de audiolivro para ver as pastas e os arquivos dela aqui</string>
 <string name="home_empty_audio_message">Adicione arquivos de áudio ao seu dispositivo para vê-los aqui</string>
 <string name="home_empty_video_message">Adicione arquivos de vídeo ao seu dispositivo para vê-los aqui</string>
+  <string name="dynamic_crop">Corte dinâmico</string>
+  <string name="dynamic_crop_info">Use o modo paisagem. O zoom é mantido em cenas escuras e pode demorar um pouco para mudar após um corte. Se os primeiros quadros estiverem inacessíveis, a reprodução começará com o vídeo ajustado à tela.</string>
+  <string name="dynamic_crop_config">A geometria da imagem é definida em mpv.conf.</string>
+  <string name="static_crop_mpv_only">O corte fixo só está disponível no MPV. No Native, use o corte dinâmico.</string>
 </resources>
