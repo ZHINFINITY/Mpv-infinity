@@ -2522,4 +2522,8 @@
 <string name="home_empty_audiobook_message">Pilih folder buku audio untuk melihat folder dan file di sini</string>
 <string name="home_empty_audio_message">Tambahkan beberapa file audio ke perangkat Anda agar tampil di sini</string>
 <string name="home_empty_video_message">Tambahkan beberapa file video ke perangkat Anda agar tampil di sini</string>
+  <string name="btn_label_jump_to_time">Lompat ke waktu</string>
+  <string name="player_jump_to_time_hint">Ketik jam, menit, dan detik. Angka terisi dari kanan.</string>
+  <string name="player_jump_to_time_out_of_range">Waktu ini melewati akhir video.</string>
+  <string name="player_jump_to_time_backspace">Hapus angka</string>
 </resources>

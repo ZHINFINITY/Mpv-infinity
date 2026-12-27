@@ -2537,4 +2537,8 @@
 <string name="home_empty_audiobook_message">选择一个有声读物文件夹，其文件夹和文件将显示在这里</string>
 <string name="home_empty_audio_message">向设备添加一些音频文件即可在这里查看</string>
 <string name="home_empty_video_message">向设备添加一些视频文件即可在这里查看</string>
+  <string name="btn_label_jump_to_time">跳转到时间</string>
+  <string name="player_jump_to_time_hint">输入时、分、秒。数字从右侧开始填入。</string>
+  <string name="player_jump_to_time_out_of_range">此时间超过了视频结尾。</string>
+  <string name="player_jump_to_time_backspace">删除数字</string>
 </resources>

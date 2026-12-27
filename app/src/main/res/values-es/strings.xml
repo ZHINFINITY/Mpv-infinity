@@ -2537,4 +2537,8 @@ Reinicia la aplicación para que se apliquen todos los cambios.</string>
 <string name="home_empty_audiobook_message">Elige una carpeta de audiolibros para ver sus carpetas y archivos aquí</string>
 <string name="home_empty_audio_message">Añade archivos de audio a tu dispositivo para verlos aquí</string>
 <string name="home_empty_video_message">Añade archivos de vídeo a tu dispositivo para verlos aquí</string>
+  <string name="btn_label_jump_to_time">Saltar a tiempo</string>
+  <string name="player_jump_to_time_hint">Escribe horas, minutos y segundos. Los dígitos se llenan desde la derecha.</string>
+  <string name="player_jump_to_time_out_of_range">Este tiempo está después del final del video.</string>
+  <string name="player_jump_to_time_backspace">Borrar dígito</string>
 </resources>

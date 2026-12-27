@@ -2522,4 +2522,8 @@
 <string name="home_empty_audiobook_message">یک پوشه کتاب صوتی انتخاب کنید تا پوشه‌ها و فایل‌هایش اینجا نمایش داده شود</string>
 <string name="home_empty_audio_message">چند فایل صوتی به دستگاه خود اضافه کنید تا اینجا نمایش داده شوند</string>
 <string name="home_empty_video_message">چند فایل ویدیویی به دستگاه خود اضافه کنید تا اینجا نمایش داده شوند</string>
+  <string name="btn_label_jump_to_time">پرش به زمان</string>
+  <string name="player_jump_to_time_hint">ساعت، دقیقه و ثانیه را وارد کنید. رقم‌ها از راست پر می‌شوند.</string>
+  <string name="player_jump_to_time_out_of_range">این زمان بعد از پایان ویدیو است.</string>
+  <string name="player_jump_to_time_backspace">حذف رقم</string>
 </resources>

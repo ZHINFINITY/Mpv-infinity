@@ -2522,4 +2522,8 @@
 <string name="home_empty_audiobook_message">அதன் கோப்புறைகளையும் கோப்புகளையும் இங்கே காண ஒரு ஒலிப்புத்தக கோப்புறையைத் தேர்ந்தெடுக்கவும்</string>
 <string name="home_empty_audio_message">இங்கே காண உங்கள் சாதனத்தில் சில ஒலி கோப்புகளைச் சேர்க்கவும்</string>
 <string name="home_empty_video_message">இங்கே காண உங்கள் சாதனத்தில் சில வீடியோ கோப்புகளைச் சேர்க்கவும்</string>
+  <string name="btn_label_jump_to_time">நேரத்திற்குச் செல்</string>
+  <string name="player_jump_to_time_hint">மணி, நிமிடம், வினாடிகளை உள்ளிடவும். இலக்கங்கள் வலப்புறமாக நிரம்பும்.</string>
+  <string name="player_jump_to_time_out_of_range">இந்த நேரம் வீடியோவின் முடிவைத் தாண்டியது.</string>
+  <string name="player_jump_to_time_backspace">இலக்கத்தை நீக்கு</string>
 </resources>

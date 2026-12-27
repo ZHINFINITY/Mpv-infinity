@@ -2522,4 +2522,8 @@
 <string name="home_empty_audiobook_message">यहाँ उसके फ़ोल्डर और फ़ाइलें देखने के लिए एक ऑडियोबुक फ़ोल्डर चुनें</string>
 <string name="home_empty_audio_message">यहाँ देखने के लिए अपने डिवाइस में कुछ ऑडियो फ़ाइलें जोड़ें</string>
 <string name="home_empty_video_message">यहाँ देखने के लिए अपने डिवाइस में कुछ वीडियो फ़ाइलें जोड़ें</string>
+  <string name="btn_label_jump_to_time">समय पर जाएँ</string>
+  <string name="player_jump_to_time_hint">घंटे, मिनट और सेकंड लिखें। अंक दाईं ओर से भरते हैं।</string>
+  <string name="player_jump_to_time_out_of_range">यह समय वीडियो के अंत के बाद है।</string>
+  <string name="player_jump_to_time_backspace">अंक हटाएँ</string>
 </resources>

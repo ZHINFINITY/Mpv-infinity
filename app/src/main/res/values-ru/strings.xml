@@ -2539,4 +2539,8 @@
 <string name="home_empty_audiobook_message">Выберите папку аудиокниги, чтобы увидеть её папки и файлы здесь</string>
 <string name="home_empty_audio_message">Добавьте аудиофайлы на устройство, чтобы увидеть их здесь</string>
 <string name="home_empty_video_message">Добавьте видеофайлы на устройство, чтобы увидеть их здесь</string>
+  <string name="btn_label_jump_to_time">Перейти ко времени</string>
+  <string name="player_jump_to_time_hint">Введите часы, минуты и секунды. Цифры заполняются справа.</string>
+  <string name="player_jump_to_time_out_of_range">Это время за концом видео.</string>
+  <string name="player_jump_to_time_backspace">Удалить цифру</string>
 </resources>

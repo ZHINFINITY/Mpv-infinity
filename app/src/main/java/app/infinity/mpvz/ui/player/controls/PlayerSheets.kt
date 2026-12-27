@@ -33,6 +33,7 @@ import app.infinity.mpvz.ui.player.Decoder
 import app.infinity.mpvz.ui.player.NativePlaybackSnapshot
 import app.infinity.mpvz.ui.player.Panels
 import app.infinity.mpvz.ui.player.PlaybackEngineMode
+import app.infinity.mpvz.ui.player.PlaybackSession
 import app.infinity.mpvz.ui.player.Sheets
 import app.infinity.mpvz.ui.player.TrackNode
 import app.infinity.mpvz.ui.player.controls.components.MpvConfigOwnedSheet
@@ -43,6 +44,7 @@ import app.infinity.mpvz.ui.player.controls.components.sheets.ChaptersSheet
 import app.infinity.mpvz.ui.player.controls.components.sheets.DecodersSheet
 import app.infinity.mpvz.ui.player.controls.components.sheets.FrameNavigationSheet
 import app.infinity.mpvz.ui.player.controls.components.sheets.FrameInterpolationFpsSheet
+import app.infinity.mpvz.ui.player.controls.components.sheets.JumpToTimeSheet
 import app.infinity.mpvz.ui.player.controls.components.sheets.MoreSheet
 import app.infinity.mpvz.ui.player.controls.components.sheets.OnlineSubtitleSearchSheet
 import app.infinity.mpvz.ui.player.controls.components.sheets.PlaybackSpeedSheet
@@ -383,6 +385,20 @@ fun PlayerSheets(
       VideoQualitySheet(
         tracks = videoQualityTracks,
         onSelect = viewModel::selectVideoQuality,
+        onDismissRequest = onDismissRequest,
+      )
+    }
+
+    Sheets.JumpToTime -> {
+      val mpvPosition by PlaybackSession.propDouble["time-pos"].collectAsState()
+      val mpvDuration by PlaybackSession.propDouble["duration"].collectAsState()
+      val nativeEngine = activeEngine == PlaybackEngineMode.NATIVE
+      JumpToTimeSheet(
+        currentPositionSeconds =
+          if (nativeEngine) nativeSnapshot.positionMs / 1000.0 else mpvPosition ?: 0.0,
+        durationSeconds =
+          if (nativeEngine) nativeSnapshot.durationMs / 1000.0 else mpvDuration ?: 0.0,
+        onJump = { targetSeconds -> viewModel.seekTo(targetSeconds, fast = false) },
         onDismissRequest = onDismissRequest,
       )
     }

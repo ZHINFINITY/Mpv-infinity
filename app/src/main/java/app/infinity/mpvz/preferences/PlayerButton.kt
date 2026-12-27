@@ -48,6 +48,7 @@ enum class PlayerButton(
   BACKGROUND_PLAYBACK(Icons.RoundedFilled.Headset),
   AMBIENT_MODE(Icons.RoundedFilled.BlurOff),
   TIME_NETWORK(Icons.RoundedFilled.AccessTime),
+  JUMP_TO_TIME(Icons.RoundedFilled.MoreTime),
   EQUALIZER(Icons.RoundedFilled.Equalizer),
   NONE(Icons.RoundedFilled.Bookmarks),
   FRAME_INTERPOLATION(Icons.RoundedFilled.AutoAwesome),
@@ -100,6 +101,7 @@ fun getPlayerButtonLabel(button: PlayerButton): String =
     PlayerButton.BACKGROUND_PLAYBACK -> stringResource(R.string.btn_label_background_playback)
     PlayerButton.AMBIENT_MODE -> stringResource(R.string.btn_label_ambient)
     PlayerButton.TIME_NETWORK -> stringResource(R.string.btn_label_time_network)
+    PlayerButton.JUMP_TO_TIME -> stringResource(R.string.btn_label_jump_to_time)
     PlayerButton.EQUALIZER -> stringResource(R.string.btn_label_equalizer)
     PlayerButton.NONE -> stringResource(R.string.btn_label_none)
     PlayerButton.FRAME_INTERPOLATION -> stringResource(R.string.pref_decoder_mpvflow_title)

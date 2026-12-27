@@ -2541,4 +2541,8 @@
 <string name="home_empty_audiobook_message">اختر مجلد كتاب صوتي لعرض مجلداته وملفاته هنا</string>
 <string name="home_empty_audio_message">أضِف بعض ملفات الصوت إلى جهازك لتظهر هنا</string>
 <string name="home_empty_video_message">أضِف بعض ملفات الفيديو إلى جهازك لتظهر هنا</string>
+  <string name="btn_label_jump_to_time">الانتقال إلى الوقت</string>
+  <string name="player_jump_to_time_hint">اكتب الساعات والدقائق والثواني. تُملأ الأرقام من اليمين.</string>
+  <string name="player_jump_to_time_out_of_range">هذا الوقت بعد نهاية الفيديو.</string>
+  <string name="player_jump_to_time_backspace">حذف رقم</string>
 </resources>

@@ -2522,4 +2522,8 @@
 <string name="home_empty_audiobook_message">Chọn một thư mục sách nói để xem các thư mục và tệp của nó tại đây</string>
 <string name="home_empty_audio_message">Thêm tệp âm thanh vào thiết bị để xem tại đây</string>
 <string name="home_empty_video_message">Thêm tệp video vào thiết bị để xem tại đây</string>
+  <string name="btn_label_jump_to_time">Chuyển đến thời gian</string>
+  <string name="player_jump_to_time_hint">Nhập giờ, phút và giây. Chữ số được điền từ bên phải.</string>
+  <string name="player_jump_to_time_out_of_range">Thời gian này vượt quá cuối video.</string>
+  <string name="player_jump_to_time_backspace">Xóa chữ số</string>
 </resources>
