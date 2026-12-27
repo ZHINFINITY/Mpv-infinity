@@ -364,14 +364,18 @@ object RecentlyPlayedOps {
     oldPath: String,
     newPath: String,
     startedAt: Long = System.currentTimeMillis(),
-  ) {
-    if (oldPath.isBlank() || newPath.isBlank() || oldPath == newPath) return
+  ): Boolean {
+    if (oldPath.isBlank() || newPath.isBlank() || oldPath == newPath) return true
 
-    pendingRenamesMutex.withLock {
+    return pendingRenamesMutex.withLock {
+      val enqueued =
+        withContext(Dispatchers.IO) {
+          enqueuePendingRename(context, oldPath, newPath, startedAt)
+        }
       withContext(Dispatchers.IO) {
-        enqueuePendingRename(context, oldPath, newPath, startedAt)
+        flushPendingRenamesUnlocked(context)
       }
-      flushPendingRenamesUnlocked(context)
+      enqueued
     }
   }
 
@@ -501,6 +505,12 @@ object RecentlyPlayedOps {
           if (active) {
             blockedPaths.add(oldPath)
             blockedPaths.add(newPath)
+            continue
+          }
+          // An entry without a fingerprint is unverified. It must not authorize a transfer onto
+          // a later occupant of the destination, so drop it instead of replaying it.
+          if (!entry.hasFingerprint()) {
+            completed.add(entry)
             continue
           }
           // Only treat an entry as abandoned after its owner has stopped (no active move):
@@ -658,21 +668,24 @@ object RecentlyPlayedOps {
     oldPath: String,
     newPath: String,
     startedAt: Long,
-  ) {
+  ): Boolean {
     synchronized(pendingRenamesLock) {
       val current = readPendingRenames(context)
       // Fingerprint the moved destination so a second rename between the same two paths (a
       // different file) is not mistaken for a duplicate of an earlier pending rename.
       val newFingerprint = fingerprint(newPath) ?: fingerprint(oldPath)
+      // An entry without a fingerprint cannot be verified later. Do not persist unidentified
+      // work: it must not authorize a transfer onto a later occupant of the destination.
+      if (newFingerprint == null) return false
       val last = current.lastOrNull()
       val isDuplicate =
         last != null &&
           last.oldPath == oldPath &&
           last.newPath == newPath &&
           (newFingerprint == null || !last.hasFingerprint() || last.matches(newFingerprint))
-      if (isDuplicate) return
+      if (isDuplicate) return true
       // Single-file callers invoke this after the move, so fingerprint the moved destination.
-      writePendingRenames(
+      return writePendingRenames(
         context,
         current + pendingEntry(oldPath, newPath, preferDestination = true, startedAt = startedAt),
       )
