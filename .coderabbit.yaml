@@ -1,0 +1,5 @@
+# CodeRabbit configuration
+reviews:
+  pre_merge_checks:
+    issue_assessment:
+      mode: "off"

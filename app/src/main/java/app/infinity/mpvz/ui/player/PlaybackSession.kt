@@ -1349,10 +1349,11 @@ object PlaybackSession : MPVLib.EventObserver {
         buildList {
           add("pause=yes")
           add(if (selectVideoForNewFile) "vid=auto" else "vid=no")
-          // Always reset the audio track for a replacement file. mpv otherwise keeps the
+          // Reset the audio track for a replacement VCD .dat file. mpv otherwise keeps the
           // previous file's selected audio track id, which can pick the wrong track on the next
-          // video (for example after a single-audio VCD .dat).
-          if (!MpvConfigOverridePolicy.isOwnedByMpvConf("aid")) add("aid=auto")
+          // video (for example after a single-audio VCD .dat). Restricted to VCD .dat files so
+          // the aid setting is not changed globally for unrelated media.
+          if (resolvedItem.requiresVcdDatEngine() && !MpvConfigOverridePolicy.isOwnedByMpvConf("aid")) add("aid=auto")
           if (shouldSkipRemoteMkvDurationProbe(playableUri)) {
             // Avoid MPV's optional end-of-file duration compatibility scan on HTTP sources.
             add("demuxer-mkv-probe-video-duration=no")
