@@ -154,9 +154,9 @@ private fun offSettings(): List<Pair<String, String>> =
 
 private fun hdrToysSettings(profile: HdrToysProfile): List<Pair<String, String>> =
   commonSettings(
-    // hdr-toys owns transfer/gamut/tone processing in GLSL. Do not ask gpu-next to negotiate a
-    // second HDR output transform on top of the shader pipeline.
-    targetColorspaceHint = "no",
+    // Negotiate an HDR output colorspace with the compositor so the display actually switches to
+    // HDR (BT.2020/PQ). hdr-toys still owns transfer/gamut/tone processing in GLSL on top.
+    targetColorspaceHint = "yes",
     targetColorspaceHintMode = "target",
     targetPrim = profile.targetPrim,
     targetTrc = profile.targetTrc,
