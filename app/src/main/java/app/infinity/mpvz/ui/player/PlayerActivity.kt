@@ -3115,7 +3115,11 @@ class PlayerActivity :
           (nativeActive && native.videoDynamicRange in setOf("HDR10", "HLG", "Dolby Vision")) ||
             (!nativeActive && transfer?.lowercase() in setOf("pq", "hlg", "st2084", "smpte2084"))
         if (hdrDetected) hdrLatched[0] = true
-        val hdr = (!nativeActive && hdrMode != HdrScreenMode.OFF) || hdrDetected || hdrLatched[0]
+        val appOwnsHdrOutput =
+          !MpvConfigOverridePolicy.ownsAny(MpvConfigControlledFeatures.HDR_OUTPUT)
+        val hdr =
+          (!nativeActive && appOwnsHdrOutput && hdrMode != HdrScreenMode.OFF) ||
+            hdrDetected || hdrLatched[0]
         app.infinity.mpvz.ui.theme.LiquidGlassBackdropHost(
           surfaceView = surface,
           enabled = glass,
