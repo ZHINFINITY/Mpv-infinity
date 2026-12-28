@@ -15,9 +15,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -119,15 +117,6 @@ fun JumpToTimeSheet(
   val targetSeconds = parseJumpToTimeDigits(rawDigits)
   val outOfRange = isJumpToTimeOutOfRange(targetSeconds, durationSeconds)
   val canJump = rawDigits.isNotEmpty() && !outOfRange
-  val positionLabel = formatJumpToTime(currentPositionSeconds.toInt())
-  val durationLabel =
-    if (durationSeconds.isFinite() && durationSeconds > 0.0) {
-      formatJumpToTime(durationSeconds.toInt())
-    } else {
-      null
-    }
-  val positionSummary =
-    if (durationLabel != null) "$positionLabel / $durationLabel" else positionLabel
 
   PlayerSheet(
     onDismissRequest = onDismissRequest,
@@ -137,9 +126,8 @@ fun JumpToTimeSheet(
       modifier =
         Modifier
           .fillMaxWidth()
-          .verticalScroll(rememberScrollState())
           .padding(MaterialTheme.spacing.medium),
-      verticalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.small),
+      verticalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.extraSmall),
     ) {
       Row(
         modifier = Modifier.fillMaxWidth(),
@@ -175,13 +163,6 @@ fun JumpToTimeSheet(
           } else {
             MaterialTheme.colorScheme.primary
           },
-        textAlign = TextAlign.Center,
-        modifier = Modifier.fillMaxWidth(),
-      )
-      Text(
-        text = positionSummary,
-        style = MaterialTheme.typography.bodyMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
         textAlign = TextAlign.Center,
         modifier = Modifier.fillMaxWidth(),
       )
