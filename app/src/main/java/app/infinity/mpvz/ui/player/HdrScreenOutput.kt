@@ -135,10 +135,13 @@ private fun commonSettings(
 
 private fun offSettings(): List<Pair<String, String>> =
   commonSettings(
-    targetColorspaceHint = "auto",
+    // SDR output on Android: the compositor treats the surface as sRGB, so mpv must convert
+    // the transfer curve to sRGB instead of passing the source curve through (which lifts
+    // blacks and washes out SDR content). HDR modes keep their own target transfer curve.
+    targetColorspaceHint = "yes",
     targetColorspaceHintMode = "target",
     targetPrim = "auto",
-    targetTrc = "auto",
+    targetTrc = "srgb",
     targetPeak = "auto",
     inverseToneMapping = "no",
     hdrComputePeak = "auto",
