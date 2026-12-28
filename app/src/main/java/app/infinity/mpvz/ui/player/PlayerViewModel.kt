@@ -8417,6 +8417,17 @@ class PlayerViewModel(
     }.onFailure { e ->
       Log.e(TAG, "Error applying HDR screen output: mode=$mode, pipelineReady=$pipelineReady", e)
     }
+    // HDR uses an absolute luminance curve (PQ/HLG/BT.2020), so the panel must run at full
+    // brightness to preserve the mastered nits. SDR restores the user/system brightness.
+    runCatching {
+      if (mode != HdrScreenMode.OFF) {
+        hostOrNull?.hostWindow?.let { window ->
+          window.attributes = window.attributes.apply { screenBrightness = 1f }
+        }
+      } else {
+        resetBrightnessToSystem()
+      }
+    }
   }
 
   /** Re-applies the current HDR mode to a newly loaded video. */
