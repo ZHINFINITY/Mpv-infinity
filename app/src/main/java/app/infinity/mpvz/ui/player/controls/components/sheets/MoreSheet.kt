@@ -426,30 +426,16 @@ fun TimePickerDialog(
           .padding(MaterialTheme.spacing.medium),
     ) {
       Column(
-        modifier =
-          Modifier
-            .verticalScroll(rememberScrollState())
-            .padding(24.dp),
+        modifier = Modifier.padding(20.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
       ) {
         // Header
-        Column(
-          horizontalAlignment = Alignment.CenterHorizontally,
-          modifier = Modifier.fillMaxWidth(),
-        ) {
-          Text(
-            text = stringResource(R.string.timer_title), // "Sleep Timer"
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-          )
-          Spacer(Modifier.height(8.dp))
-          Text(
-            text = stringResource(R.string.timer_picker_enter_timer),
-            style = MaterialTheme.typography.headlineSmall,
-            color = MaterialTheme.colorScheme.onSurface,
-          )
-        }
+        Text(
+          text = stringResource(R.string.timer_picker_enter_timer),
+          style = MaterialTheme.typography.headlineSmall,
+          color = MaterialTheme.colorScheme.onSurface,
+        )
 
         val state =
           rememberTimePickerState(
@@ -470,7 +456,7 @@ fun TimePickerDialog(
               .stringResource(app.infinity.mpvz.R.string.ui_quick_presets),
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.padding(bottom = 8.dp),
+            modifier = Modifier.padding(bottom = 4.dp),
           )
           FlowRow(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
