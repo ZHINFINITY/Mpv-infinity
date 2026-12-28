@@ -8,7 +8,6 @@ on:
       - .github/workflows/mpv-lgpl-aar.yml
       - scripts/build-mpv-lgpl-aar.sh
       - scripts/mpv-patches/mpv-speed-audio-history.patch
-      - scripts/mpv-patches/mpv_android_display_sync.patch
       - scripts/package-mpv-aar-udfread.py
       - scripts/verify-mpv-aar-lgpl.py
       - scripts/merge-mpv-lgpl-aars.py
