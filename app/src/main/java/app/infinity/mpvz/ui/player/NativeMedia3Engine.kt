@@ -1743,18 +1743,10 @@ class NativeMedia3Engine internal constructor(
         }
       }
       LibassSubtitleRenderer(width, height, fontsDirectory.takeIf { d -> d.isDirectory }?.path).also {
-        // Directory-based fontconfig config may not parse, so also register each font file
-        // explicitly with libass under its REAL family name (read from the TTF name table):
-        // libass matches `Fontname` against the family, not the file name, so registering
-        // "Anton-Regular" while the settings say "Anton" never resolves.
-        fontsDirectory.takeIf { d -> d.isDirectory }?.listFiles()
-          ?.filter { file -> file.name.lowercase().endsWith(".ttf") || file.name.lowercase().endsWith(".otf") }
-          ?.forEach { file ->
-            runCatching {
-              val familyName = FontFamilyName.read(file) ?: file.nameWithoutExtension
-              it.addFont(familyName, file.readBytes())
-            }.onFailure { Log.w(logTag, "custom font registration failed: ${file.name}") }
-          }
+        // libass scans fontsDirectory itself (via ass_set_fonts) and resolves families from
+        // each file's internal name table; the Arial/sans-serif aliases are handled by the
+        // fontconfig config written in nativeCreate before font selection. Registering fonts
+        // here after ass_set_fonts ran was too late to affect family selection.
         libassRenderer = it
         libassRendererSize = width to height
         view.setRenderer(it)
