@@ -131,63 +131,6 @@ fun JumpToTimeSheet(
           .padding(MaterialTheme.spacing.medium),
       verticalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.extraSmall),
     ) {
-      Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
-      ) {
-        Text(
-          text = stringResource(R.string.btn_label_jump_to_time),
-          style = MaterialTheme.typography.headlineMedium,
-        )
-        IconButton(
-          onClick = {
-            if (rawDigits.isNotEmpty()) {
-              rawDigits = rawDigits.dropLast(1)
-            }
-          },
-          enabled = rawDigits.isNotEmpty(),
-        ) {
-          Icon(
-            imageVector = Icons.RoundedFilled.Backspace,
-            contentDescription = stringResource(R.string.player_jump_to_time_backspace),
-            modifier = Modifier.size(24.dp),
-          )
-        }
-      }
-
-      Text(
-        text = formatJumpToTimeEntry(targetSeconds),
-        style = MaterialTheme.typography.headlineLarge,
-        color =
-          if (outOfRange) {
-            MaterialTheme.colorScheme.error
-          } else {
-            MaterialTheme.colorScheme.primary
-          },
-        textAlign = TextAlign.Center,
-        modifier = Modifier.fillMaxWidth(),
-      )
-      Text(
-        text =
-          stringResource(
-            if (outOfRange) {
-              R.string.player_jump_to_time_out_of_range
-            } else {
-              R.string.player_jump_to_time_hint
-            },
-          ),
-        style = MaterialTheme.typography.bodySmall,
-        color =
-          if (outOfRange) {
-            MaterialTheme.colorScheme.error
-          } else {
-            MaterialTheme.colorScheme.onSurfaceVariant
-          },
-        textAlign = TextAlign.Center,
-        modifier = Modifier.fillMaxWidth(),
-      )
-
       Column(
         modifier =
           Modifier
@@ -196,6 +139,63 @@ fun JumpToTimeSheet(
             .fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.extraSmall),
       ) {
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.SpaceBetween,
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          Text(
+            text = stringResource(R.string.btn_label_jump_to_time),
+            style = MaterialTheme.typography.headlineMedium,
+          )
+          IconButton(
+            onClick = {
+              if (rawDigits.isNotEmpty()) {
+                rawDigits = rawDigits.dropLast(1)
+              }
+            },
+            enabled = rawDigits.isNotEmpty(),
+          ) {
+            Icon(
+              imageVector = Icons.RoundedFilled.Backspace,
+              contentDescription = stringResource(R.string.player_jump_to_time_backspace),
+              modifier = Modifier.size(24.dp),
+            )
+          }
+        }
+
+        Text(
+          text = formatJumpToTimeEntry(targetSeconds),
+          style = MaterialTheme.typography.headlineLarge,
+          color =
+            if (outOfRange) {
+              MaterialTheme.colorScheme.error
+            } else {
+              MaterialTheme.colorScheme.primary
+            },
+          textAlign = TextAlign.Center,
+          modifier = Modifier.fillMaxWidth(),
+        )
+        Text(
+          text =
+            stringResource(
+              if (outOfRange) {
+                R.string.player_jump_to_time_out_of_range
+              } else {
+                R.string.player_jump_to_time_hint
+              },
+            ),
+          style = MaterialTheme.typography.bodySmall,
+          color =
+            if (outOfRange) {
+              MaterialTheme.colorScheme.error
+            } else {
+              MaterialTheme.colorScheme.onSurfaceVariant
+            },
+          textAlign = TextAlign.Center,
+          modifier = Modifier.fillMaxWidth(),
+        )
+
         listOf(
           listOf("1", "2", "3"),
           listOf("4", "5", "6"),
