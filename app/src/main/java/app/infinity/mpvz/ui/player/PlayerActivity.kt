@@ -3115,7 +3115,7 @@ class PlayerActivity :
           (nativeActive && native.videoDynamicRange in setOf("HDR10", "HLG")) ||
             (!nativeActive && transfer?.lowercase() in setOf("pq", "hlg", "st2084", "smpte2084"))
         if (hdrDetected) hdrLatched[0] = true
-        val hdr = hdrMode != HdrScreenMode.OFF || hdrDetected || hdrLatched[0]
+        val hdr = (!nativeActive && hdrMode != HdrScreenMode.OFF) || hdrDetected || hdrLatched[0]
         app.infinity.mpvz.ui.theme.LiquidGlassBackdropHost(
           surfaceView = surface,
           enabled = glass,
