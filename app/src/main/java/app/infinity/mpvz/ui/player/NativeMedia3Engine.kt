@@ -1719,6 +1719,19 @@ class NativeMedia3Engine internal constructor(
       // at) so libass can resolve custom families named in style overrides; without it a font
       // picked in the subtitle settings silently falls back to the default.
       val fontsDirectory = File(appContext.filesDir, "fonts")
+      // Seed the bundled Roboto Flex, mirroring the mpv engine: an empty fonts dir leaves
+      // libass with only its broken-metrics builtin, and Android's fontconfig fallback resolves
+      // "Arial" (the ASS default) to an unrelated system font (e.g. MiClockTibetan), which
+      // renders English ASS subtitles with collapsed spaces and wrong glyphs.
+      runCatching {
+        if (!fontsDirectory.isDirectory) fontsDirectory.mkdirs()
+        val bundled = File(fontsDirectory, "RobotoFlex-bundled.ttf")
+        if (!bundled.isFile || bundled.length() == 0L) {
+          appContext.resources.openRawResource(
+            appContext.resources.getIdentifier("roboto_flex", "font", appContext.packageName),
+          ).use { input -> bundled.outputStream().use { output -> input.copyTo(output) } }
+        }
+      }
       LibassSubtitleRenderer(width, height, fontsDirectory.takeIf { d -> d.isDirectory }?.path).also {
         // Directory-based fontconfig config may not parse, so also register each font file
         // explicitly with libass under its REAL family name (read from the TTF name table):
@@ -1732,6 +1745,18 @@ class NativeMedia3Engine internal constructor(
               it.addFont(familyName, file.readBytes())
             }.onFailure { Log.w(logTag, "custom font registration failed: ${file.name}") }
           }
+        // Android has no "Arial", so ASS scripts that name it fall through to fontconfig's
+        // broken fallback. Alias the bundled Roboto Flex to "Arial" (and the common generic
+        // aliases) so English ASS subtitles render with sane metrics, matching the mpv engine.
+        runCatching {
+          val bundled = File(fontsDirectory, "RobotoFlex-bundled.ttf")
+          if (bundled.isFile && bundled.length() > 0L) {
+            val bytes = bundled.readBytes()
+            listOf("Arial", "Arial Narrow", "sans-serif", "Helvetica").forEach { alias ->
+              runCatching { it.addFont(alias, bytes) }
+            }
+          }
+        }
         libassRenderer = it
         libassRendererSize = width to height
         view.setRenderer(it)
