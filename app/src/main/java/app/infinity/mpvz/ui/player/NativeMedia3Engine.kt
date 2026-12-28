@@ -1726,11 +1726,10 @@ class NativeMedia3Engine internal constructor(
       runCatching {
         if (!fontsDirectory.isDirectory) fontsDirectory.mkdirs()
         val resourceId = appContext.resources.getIdentifier("roboto_flex", "font", appContext.packageName)
-        val expectedSize =
-          runCatching { appContext.resources.openRawResourceFd(resourceId).use { it.length } }.getOrNull() ?: 0L
         val bundled = File(fontsDirectory, "RobotoFlex-bundled.ttf")
-        if (!bundled.isFile || bundled.length() == 0L || (expectedSize > 0L && bundled.length() != expectedSize)) {
-          bundled.delete()
+        // Only stage the bundled font when it is missing or empty. Do not delete or replace
+        // a non-empty file: it may be a valid user-imported font sharing this basename.
+        if (!bundled.isFile || bundled.length() == 0L) {
           val temp = File(fontsDirectory, "RobotoFlex-bundled.ttf.tmp")
           temp.delete()
           runCatching {

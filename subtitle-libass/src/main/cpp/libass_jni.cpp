@@ -368,18 +368,22 @@ Java_androidx_media3_subtitle_libass_LibassNative_nativeCreate(JNIEnv* env, jcla
   // Roboto Flex, then point fontconfig at it before the library is initialised.
   if (!state->fontsDirectory.empty()) {
     const std::string configPath = state->fontsDirectory + "/fonts.conf";
+    bool ok = true;
     FILE* config = std::fopen(configPath.c_str(), "w");
-    if (config) {
-      std::fputs("<?xml version=\"1.0\"?>\n", config);
-      std::fputs("<!DOCTYPE fontconfig SYSTEM \"fonts.dtd\">\n", config);
-      std::fputs("<fontconfig>\n", config);
-      std::fputs("  <dir>/system/fonts</dir>\n", config);
-      std::fputs(("  <dir>" + state->fontsDirectory + "</dir>\n").c_str(), config);
-      std::fputs("  <alias><family>Arial</family><prefer><family>Roboto Flex</family></prefer></alias>\n", config);
-      std::fputs("  <alias><family>sans-serif</family><prefer><family>Roboto Flex</family></prefer></alias>\n", config);
-      std::fputs("</fontconfig>\n", config);
-      std::fclose(config);
+    if (!config) ok = false;
+    if (ok && std::fputs("<?xml version=\"1.0\"?>\n", config) == EOF) ok = false;
+    if (ok && std::fputs("<!DOCTYPE fontconfig SYSTEM \"fonts.dtd\">\n", config) == EOF) ok = false;
+    if (ok && std::fputs("<fontconfig>\n", config) == EOF) ok = false;
+    if (ok && std::fputs("  <dir>/system/fonts</dir>\n", config) == EOF) ok = false;
+    if (ok && std::fputs(("  <dir>" + state->fontsDirectory + "</dir>\n").c_str(), config) == EOF) ok = false;
+    if (ok && std::fputs("  <alias><family>Arial</family><prefer><family>Roboto Flex</family></prefer></alias>\n", config) == EOF) ok = false;
+    if (ok && std::fputs("  <alias><family>sans-serif</family><prefer><family>Roboto Flex</family></prefer></alias>\n", config) == EOF) ok = false;
+    if (ok && std::fputs("</fontconfig>\n", config) == EOF) ok = false;
+    if (config && std::fclose(config) != 0) ok = false;
+    if (ok) {
       setenv("FONTCONFIG_FILE", configPath.c_str(), 1);
+    } else {
+      std::remove(configPath.c_str());
     }
   }
 #if MEDIA3_LIBASS_HAS_NATIVE
