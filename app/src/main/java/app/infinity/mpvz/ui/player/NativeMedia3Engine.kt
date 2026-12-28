@@ -1725,11 +1725,22 @@ class NativeMedia3Engine internal constructor(
       // renders English ASS subtitles with collapsed spaces and wrong glyphs.
       runCatching {
         if (!fontsDirectory.isDirectory) fontsDirectory.mkdirs()
+        val resourceId = appContext.resources.getIdentifier("roboto_flex", "font", appContext.packageName)
+        val expectedSize =
+          runCatching { appContext.resources.openRawResourceFd(resourceId).use { it.length } }.getOrNull() ?: 0L
         val bundled = File(fontsDirectory, "RobotoFlex-bundled.ttf")
-        if (!bundled.isFile || bundled.length() == 0L) {
-          appContext.resources.openRawResource(
-            appContext.resources.getIdentifier("roboto_flex", "font", appContext.packageName),
-          ).use { input -> bundled.outputStream().use { output -> input.copyTo(output) } }
+        if (!bundled.isFile || bundled.length() == 0L || (expectedSize > 0L && bundled.length() != expectedSize)) {
+          bundled.delete()
+          val temp = File(fontsDirectory, "RobotoFlex-bundled.ttf.tmp")
+          temp.delete()
+          runCatching {
+            appContext.resources.openRawResource(resourceId).use { input ->
+              temp.outputStream().use { output -> input.copyTo(output) }
+            }
+            if (!temp.renameTo(bundled)) {
+              temp.delete()
+            }
+          }.onFailure { temp.delete() }
         }
       }
       LibassSubtitleRenderer(width, height, fontsDirectory.takeIf { d -> d.isDirectory }?.path).also {
