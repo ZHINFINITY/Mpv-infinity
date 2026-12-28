@@ -8350,12 +8350,7 @@ class PlayerViewModel(
     val nextMode =
       if (_hdrScreenMode.value == HdrScreenMode.OFF) {
         val lastMode = decoderPreferences.lastHdrMode.get()
-        val targetMode = if (lastMode == HdrScreenMode.OFF) HdrScreenMode.defaultEnabledMode else lastMode
-        if (targetMode == HdrScreenMode.LINEAR && !isLinearHdrAvailableNow()) {
-          HdrScreenMode.legacyFallbackMode
-        } else {
-          targetMode
-        }
+        if (lastMode == HdrScreenMode.OFF) HdrScreenMode.defaultEnabledMode else lastMode
       } else {
         HdrScreenMode.OFF
       }
@@ -8367,7 +8362,8 @@ class PlayerViewModel(
     val resolvedMode = resolveHdrModeForEffectiveRenderer(mode)
     val pipelineReady = isHdrScreenOutputAvailable(resolvedMode)
 
-    commitHdrScreenMode(resolvedMode)
+    commitRequestedHdrScreenMode(mode)
+    _hdrScreenMode.value = resolvedMode
     _isHdrScreenOutputEnabled.value = pipelineReady && resolvedMode != HdrScreenMode.OFF
     applyHdrScreenOutput(resolvedMode)
     restartAmbientIfActive()
@@ -8377,12 +8373,12 @@ class PlayerViewModel(
       )
   }
 
-  private fun commitHdrScreenMode(resolvedMode: HdrScreenMode) {
-    _hdrScreenMode.value = resolvedMode
-    decoderPreferences.hdrScreenMode.set(resolvedMode)
-    decoderPreferences.hdrScreenOutput.set(resolvedMode != HdrScreenMode.OFF)
-    if (resolvedMode != HdrScreenMode.OFF) {
-      decoderPreferences.lastHdrMode.set(resolvedMode)
+  /** Persists the user's requested mode, independent of any automatic renderer fallback. */
+  private fun commitRequestedHdrScreenMode(mode: HdrScreenMode) {
+    decoderPreferences.hdrScreenMode.set(mode)
+    decoderPreferences.hdrScreenOutput.set(mode != HdrScreenMode.OFF)
+    if (mode != HdrScreenMode.OFF) {
+      decoderPreferences.lastHdrMode.set(mode)
     }
   }
 
@@ -8402,27 +8398,20 @@ class PlayerViewModel(
   private fun isHdrScreenOutputAvailable(mode: HdrScreenMode = _hdrScreenMode.value): Boolean =
     mode != HdrScreenMode.LINEAR || isLinearHdrAvailableNow()
 
-  private fun initialHdrScreenMode(): HdrScreenMode {
-    if (!decoderPreferences.hdrScreenOutput.get()) {
-      return HdrScreenMode.OFF
-    }
+  /** The HDR mode the user requested, saved in preferences and kept across renderer fallbacks. */
+  private fun requestedHdrScreenMode(): HdrScreenMode {
+    if (!decoderPreferences.hdrScreenOutput.get()) return HdrScreenMode.OFF
     val savedMode = decoderPreferences.hdrScreenMode.get()
-    if (savedMode == HdrScreenMode.OFF) {
-      return HdrScreenMode.OFF
-    }
-    return if (savedMode == HdrScreenMode.LINEAR && !isLinearHdrAvailableNow()) {
-      HdrScreenMode.legacyFallbackMode
-    } else {
-      savedMode
-    }
+    return if (savedMode == HdrScreenMode.OFF) HdrScreenMode.OFF else savedMode
   }
+
+  private fun initialHdrScreenMode(): HdrScreenMode =
+    resolveHdrModeForEffectiveRenderer(requestedHdrScreenMode())
 
   private fun reconcileHdrModeWithRenderer() {
     val previousMode = _hdrScreenMode.value
-    val resolvedMode = resolveHdrModeForEffectiveRenderer(previousMode)
-    if (resolvedMode != previousMode) {
-      commitHdrScreenMode(resolvedMode)
-    }
+    val resolvedMode = resolveHdrModeForEffectiveRenderer(requestedHdrScreenMode())
+    _hdrScreenMode.value = resolvedMode
     applyHdrScreenOutput(resolvedMode)
     if (resolvedMode != previousMode) {
       restartAmbientIfActive()
@@ -8455,10 +8444,8 @@ class PlayerViewModel(
 
   /** Re-applies the current HDR mode to a newly loaded video. */
   fun refreshHdrScreenOutputForCurrentVideo() {
-    val resolvedMode = resolveHdrModeForEffectiveRenderer(_hdrScreenMode.value)
-    if (resolvedMode != _hdrScreenMode.value) {
-      commitHdrScreenMode(resolvedMode)
-    }
+    val resolvedMode = resolveHdrModeForEffectiveRenderer(requestedHdrScreenMode())
+    _hdrScreenMode.value = resolvedMode
     applyHdrScreenOutput(resolvedMode)
   }
 
