@@ -1057,13 +1057,13 @@ class MPVView(
           if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
             holder.surface.setFrameRate(
               fps.toFloat(),
-              android.view.Surface.FRAME_RATE_COMPATIBILITY_EXACT_OR_MULTIPLE,
+              android.view.Surface.FRAME_RATE_COMPATIBILITY_FIXED_SOURCE,
               android.view.Surface.CHANGE_FRAME_RATE_ONLY_IF_SEAMLESS,
             )
           } else {
             holder.surface.setFrameRate(
               fps.toFloat(),
-              android.view.Surface.FRAME_RATE_COMPATIBILITY_EXACT_OR_MULTIPLE,
+              android.view.Surface.FRAME_RATE_COMPATIBILITY_FIXED_SOURCE,
             )
           }
           Log.i(

@@ -93,11 +93,12 @@ internal fun hdrScreenOutputSettings(
   mode: HdrScreenMode,
   pipelineReady: Boolean,
   boostSdrToHdr: Boolean = false,
+  sourceIsHdr: Boolean = false,
 ): List<Pair<String, String>> {
   val activeMode = if (pipelineReady) mode else HdrScreenMode.OFF
   val settings =
     when (activeMode) {
-      HdrScreenMode.OFF -> offSettings()
+      HdrScreenMode.OFF -> offSettings(sourceIsHdr)
       HdrScreenMode.LINEAR -> linearHdrSettings(boostSdrToHdr)
       else -> hdrToysSettings(activeMode.hdrToysProfile ?: HdrToysProfile.BT_2100_PQ)
     }
@@ -137,15 +138,16 @@ private fun commonSettings(
     "glsl-shader-opts" to shaderOptions,
   )
 
-private fun offSettings(): List<Pair<String, String>> =
+private fun offSettings(sourceIsHdr: Boolean = false): List<Pair<String, String>> =
   commonSettings(
     // SDR output on Android: the compositor treats the surface as sRGB, so mpv must convert
     // the transfer curve to sRGB instead of passing the source curve through (which lifts
-    // blacks and washes out SDR content). HDR modes keep their own target transfer curve.
-    targetColorspaceHint = "yes",
+    // blacks and washes out SDR content). HDR sources keep mpv's automatic HDR negotiation
+    // so they are not tone-mapped to SDR in OFF mode.
+    targetColorspaceHint = if (sourceIsHdr) "auto" else "yes",
     targetColorspaceHintMode = "target",
     targetPrim = "auto",
-    targetTrc = "srgb",
+    targetTrc = if (sourceIsHdr) "auto" else "srgb",
     targetPeak = "auto",
     inverseToneMapping = "no",
     hdrComputePeak = "auto",
@@ -186,8 +188,9 @@ fun applyHdrScreenOutputOptions(
   mode: HdrScreenMode,
   pipelineReady: Boolean,
   boostSdrToHdr: Boolean = false,
+  sourceIsHdr: Boolean = false,
 ) {
-  hdrScreenOutputSettings(mode, pipelineReady, boostSdrToHdr).forEach { (property, value) ->
+  hdrScreenOutputSettings(mode, pipelineReady, boostSdrToHdr, sourceIsHdr).forEach { (property, value) ->
     PlaybackSession.setOptionString(property, value)
   }
 }
@@ -203,8 +206,9 @@ fun applyHdrScreenOutputProperties(
   mode: HdrScreenMode,
   pipelineReady: Boolean,
   boostSdrToHdr: Boolean = false,
+  sourceIsHdr: Boolean = false,
 ) {
-  hdrScreenOutputSettings(mode, pipelineReady, boostSdrToHdr).forEach { (property, value) ->
+  hdrScreenOutputSettings(mode, pipelineReady, boostSdrToHdr, sourceIsHdr).forEach { (property, value) ->
     PlaybackSession.setPropertyString(property, value)
   }
 }

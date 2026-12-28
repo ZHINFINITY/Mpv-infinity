@@ -8409,10 +8409,15 @@ class PlayerViewModel(
       return
     }
     val pipelineReady = refreshHdrScreenOutputPipelineState()
+    val sourceIsHdr =
+      runCatching {
+        PlaybackSession.getPropertyString("video-params/gamma")?.lowercase() in
+          setOf("pq", "hlg", "st2084", "smpte2084")
+      }.getOrDefault(false)
     runCatching {
       val boostSdr = decoderPreferences.boostSdrToHdr.get()
-      applyHdrScreenOutputOptions(mode, pipelineReady, boostSdr)
-      applyHdrScreenOutputProperties(mode, pipelineReady, boostSdr)
+      applyHdrScreenOutputOptions(mode, pipelineReady, boostSdr, sourceIsHdr)
+      applyHdrScreenOutputProperties(mode, pipelineReady, boostSdr, sourceIsHdr)
       applyHdrToysMode(mode, pipelineReady)
     }.onFailure { e ->
       Log.e(TAG, "Error applying HDR screen output: mode=$mode, pipelineReady=$pipelineReady", e)
