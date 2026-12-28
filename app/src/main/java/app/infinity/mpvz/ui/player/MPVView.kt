@@ -1150,7 +1150,7 @@ class MPVView(
     val fontsDir = java.io.File(context.filesDir, "fonts")
     runCatching {
       if (!fontsDir.isDirectory) fontsDir.mkdirs()
-      val bundled = java.io.File(fontsDir, "RobotoFlex-bundled.ttf")
+      val bundled = java.io.File(fontsDir, "RobotoFlex-mpvz-bundled.ttf")
       if (!bundled.isFile || bundled.length() == 0L) {
         context.resources.openRawResource(
           context.resources.getIdentifier("roboto_flex", "font", context.packageName),

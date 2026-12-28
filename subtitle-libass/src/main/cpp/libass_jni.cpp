@@ -3,6 +3,7 @@
 #include <android/native_window.h>
 #include <android/native_window_jni.h>
 #include <algorithm>
+#include <cstdlib>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
@@ -95,6 +96,8 @@ struct Renderer {
   int width;
   int height;
   std::string fontsDirectory;
+  std::string previousFontconfigFile;
+  bool hadPreviousFontconfigFile = false;
   int nextId = 1;
   std::vector<Track> tracks;
   ANativeWindow* window = nullptr;
@@ -381,6 +384,13 @@ Java_androidx_media3_subtitle_libass_LibassNative_nativeCreate(JNIEnv* env, jcla
     if (ok && std::fputs("</fontconfig>\n", config) == EOF) ok = false;
     if (config && std::fclose(config) != 0) ok = false;
     if (ok) {
+      // Remember the previous process value so nativeRelease can restore it instead of
+      // leaving an app-wide fontconfig selector behind after the renderer closes.
+      const char* previous = std::getenv("FONTCONFIG_FILE");
+      if (previous) {
+        state->previousFontconfigFile = previous;
+        state->hadPreviousFontconfigFile = true;
+      }
       setenv("FONTCONFIG_FILE", configPath.c_str(), 1);
     } else {
       std::remove(configPath.c_str());
@@ -780,6 +790,13 @@ Java_androidx_media3_subtitle_libass_LibassNative_nativeRelease(JNIEnv*, jclass,
       ANativeWindow_release(state->window);
       state->window = nullptr;
     }
+  }
+  // Restore the process-wide fontconfig selector captured at creation time so closing a
+  // renderer does not leave a stale FONTCONFIG_FILE pointing at a deleted config.
+  if (state->hadPreviousFontconfigFile) {
+    setenv("FONTCONFIG_FILE", state->previousFontconfigFile.c_str(), 1);
+  } else {
+    unsetenv("FONTCONFIG_FILE");
   }
   delete state;
 }
