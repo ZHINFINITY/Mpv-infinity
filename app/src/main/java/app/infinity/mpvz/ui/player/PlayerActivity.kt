@@ -3118,7 +3118,7 @@ class PlayerActivity :
         val appOwnsHdrOutput =
           !MpvConfigOverridePolicy.ownsAny(MpvConfigControlledFeatures.HDR_OUTPUT)
         val hdr =
-          (!nativeActive && appOwnsHdrOutput && hdrMode != HdrScreenMode.OFF) ||
+          (!nativeActive && (!appOwnsHdrOutput || hdrMode != HdrScreenMode.OFF)) ||
             hdrDetected || hdrLatched[0]
         app.infinity.mpvz.ui.theme.LiquidGlassBackdropHost(
           surfaceView = surface,
