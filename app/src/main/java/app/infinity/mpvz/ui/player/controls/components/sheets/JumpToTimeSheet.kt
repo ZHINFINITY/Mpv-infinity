@@ -128,7 +128,6 @@ fun JumpToTimeSheet(
       modifier =
         Modifier
           .fillMaxWidth()
-          .verticalScroll(rememberScrollState())
           .padding(MaterialTheme.spacing.medium),
       verticalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.extraSmall),
     ) {
@@ -189,43 +188,52 @@ fun JumpToTimeSheet(
         modifier = Modifier.fillMaxWidth(),
       )
 
-      listOf(
-        listOf("1", "2", "3"),
-        listOf("4", "5", "6"),
-        listOf("7", "8", "9"),
-      ).forEach { row ->
+      Column(
+        modifier =
+          Modifier
+            .weight(1f, fill = false)
+            .verticalScroll(rememberScrollState())
+            .fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.extraSmall),
+      ) {
+        listOf(
+          listOf("1", "2", "3"),
+          listOf("4", "5", "6"),
+          listOf("7", "8", "9"),
+        ).forEach { row ->
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.small),
+          ) {
+            row.forEach { digit ->
+              JumpToTimeKeypadKey(
+                label = digit,
+                modifier = Modifier.weight(1f),
+                onClick = { rawDigits = appendJumpToTimeDigit(rawDigits, digit.first()) },
+              )
+            }
+          }
+        }
         Row(
           modifier = Modifier.fillMaxWidth(),
           horizontalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.small),
         ) {
-          row.forEach { digit ->
-            JumpToTimeKeypadKey(
-              label = digit,
-              modifier = Modifier.weight(1f),
-              onClick = { rawDigits = appendJumpToTimeDigit(rawDigits, digit.first()) },
-            )
-          }
+          JumpToTimeKeypadKey(
+            label = ":00",
+            modifier = Modifier.weight(1f),
+            onClick = { rawDigits = setJumpToTimeSeconds(rawDigits, 0) },
+          )
+          JumpToTimeKeypadKey(
+            label = "0",
+            modifier = Modifier.weight(1f),
+            onClick = { rawDigits = appendJumpToTimeDigit(rawDigits, '0') },
+          )
+          JumpToTimeKeypadKey(
+            label = ":30",
+            modifier = Modifier.weight(1f),
+            onClick = { rawDigits = setJumpToTimeSeconds(rawDigits, 30) },
+          )
         }
-      }
-      Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.small),
-      ) {
-        JumpToTimeKeypadKey(
-          label = ":00",
-          modifier = Modifier.weight(1f),
-          onClick = { rawDigits = setJumpToTimeSeconds(rawDigits, 0) },
-        )
-        JumpToTimeKeypadKey(
-          label = "0",
-          modifier = Modifier.weight(1f),
-          onClick = { rawDigits = appendJumpToTimeDigit(rawDigits, '0') },
-        )
-        JumpToTimeKeypadKey(
-          label = ":30",
-          modifier = Modifier.weight(1f),
-          onClick = { rawDigits = setJumpToTimeSeconds(rawDigits, 30) },
-        )
       }
 
       Row(
