@@ -3101,6 +3101,8 @@ class PlayerActivity :
         val nativeFrame by nativeFirstFrame.collectAsState()
         val hdrMode by viewModel.hdrScreenMode.collectAsState()
         val transfer by PlaybackSession.propString["video-params/gamma"].collectAsState()
+        val outputTransfer by PlaybackSession.propString["video-out-params/gamma"].collectAsState()
+        val targetTrc by PlaybackSession.propString["target-trc"].collectAsState()
         val nativeActive = glassEngineMode == PlaybackEngineMode.NATIVE
         var glassDrawerVisible by androidx.compose.runtime.remember { mutableStateOf(false) }
         val surface = if (nativeActive) binding.media3Player.videoSurfaceView as? android.view.SurfaceView
@@ -3117,8 +3119,20 @@ class PlayerActivity :
         if (hdrDetected) hdrLatched[0] = true
         val appOwnsHdrOutput =
           !MpvConfigOverridePolicy.ownsAny(MpvConfigControlledFeatures.HDR_OUTPUT)
+        // Effective output transfer for MPV playback. Prefer an explicit target-trc from mpv.conf;
+        // otherwise use the measured video-out-params/gamma. Only a verified SDR transfer keeps
+        // glass sampling enabled when the app does not own HDR output; HDR or unverifiable output
+        // disables it.
+        val effectiveOutputTransfer =
+          targetTrc?.takeIf { it.isNotBlank() && !it.equals("auto", ignoreCase = true) }
+            ?: outputTransfer
+        val verifiedSdrOutput =
+          effectiveOutputTransfer?.lowercase() in setOf(
+            "bt.1886", "srgb", "linear", "prophoto", "scrgb",
+          ) ||
+            (effectiveOutputTransfer?.lowercase()?.startsWith("gamma") == true)
         val hdr =
-          (!nativeActive && (!appOwnsHdrOutput || hdrMode != HdrScreenMode.OFF)) ||
+          (!nativeActive && (if (appOwnsHdrOutput) (hdrMode != HdrScreenMode.OFF) else !verifiedSdrOutput)) ||
             hdrDetected || hdrLatched[0]
         app.infinity.mpvz.ui.theme.LiquidGlassBackdropHost(
           surfaceView = surface,
