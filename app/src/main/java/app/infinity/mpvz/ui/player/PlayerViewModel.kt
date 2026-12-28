@@ -2360,6 +2360,7 @@ class PlayerViewModel(
   val transformState: StateFlow<TransformState> = _transformState.asStateFlow()
 
   private val _hdrScreenMode = MutableStateFlow(initialHdrScreenMode())
+  private var _lastAppliedHdrMode: HdrScreenMode? = null
   val hdrScreenMode: StateFlow<HdrScreenMode> = _hdrScreenMode.asStateFlow()
 
   private val _isGpuNextEnabled = MutableStateFlow(decoderPreferences.gpuNext.get())
@@ -8424,14 +8425,20 @@ class PlayerViewModel(
     }
     // HDR uses an absolute luminance curve (PQ/HLG/BT.2020), so the panel must run at full
     // brightness to preserve the mastered nits. SDR restores the user/system brightness.
-    runCatching {
-      if (mode != HdrScreenMode.OFF) {
-        currentBrightness.value = 1f
-        hostOrNull?.hostWindow?.let { window ->
-          window.attributes = window.attributes.apply { screenBrightness = 1f }
+    // Only touch brightness on an actual mode transition; ordinary refreshes (file load,
+    // Anime4K) must not overwrite the brightness the user/activity already applied.
+    val modeChanged = _lastAppliedHdrMode != mode
+    _lastAppliedHdrMode = mode
+    if (modeChanged) {
+      runCatching {
+        if (mode != HdrScreenMode.OFF) {
+          currentBrightness.value = 1f
+          hostOrNull?.hostWindow?.let { window ->
+            window.attributes = window.attributes.apply { screenBrightness = 1f }
+          }
+        } else {
+          resetBrightnessToSystem()
         }
-      } else {
-        resetBrightnessToSystem()
       }
     }
   }
