@@ -157,6 +157,8 @@ patch_profile() {
   local dir="$1"
   cp "$ROOT/scripts/mpv-patches/mpv-speed-audio-history.patch" \
     "$dir/buildscripts/patches/mpv-speed-audio-history.patch"
+  cp "$ROOT/scripts/mpv-patches/mpv_android_display_sync.patch" \
+    "$dir/buildscripts/patches/mpv_android_display_sync.patch"
   if [[ -f "$dir/.mpv-lgpl-profile-patched" ]]; then
     echo "Reusing verified LGPL profile patches in $dir."
     return 0
@@ -214,6 +216,7 @@ new_mpv = (
     '\tgit -C deps/mpv checkout --detach FETCH_HEAD\n'
     '\tgit -C deps/mpv apply ../../patches/mpv_video_shaders.patch\n'
     '\tgit -C deps/mpv apply ../../patches/mpv-speed-audio-history.patch\n'
+    '\tgit -C deps/mpv apply ../../patches/mpv_android_display_sync.patch\n'
 )
 ci = replace_once(ci_path, ci, old_mpv, new_mpv)
 old_ci_arches = (
