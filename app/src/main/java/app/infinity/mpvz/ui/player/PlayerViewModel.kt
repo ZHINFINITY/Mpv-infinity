@@ -8426,6 +8426,7 @@ class PlayerViewModel(
     // brightness to preserve the mastered nits. SDR restores the user/system brightness.
     runCatching {
       if (mode != HdrScreenMode.OFF) {
+        currentBrightness.value = 1f
         hostOrNull?.hostWindow?.let { window ->
           window.attributes = window.attributes.apply { screenBrightness = 1f }
         }
