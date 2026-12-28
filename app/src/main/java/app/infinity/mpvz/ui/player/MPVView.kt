@@ -450,6 +450,8 @@ class MPVView(
     acceptedInterpolationConfiguration = null
     val profile = decoderPreferences.profile.get()
     PlaybackSession.setOptionString("profile", profile)
+    PlaybackSession.setOptionString("replaygain", decoderPreferences.replaygain.get())
+    PlaybackSession.setOptionString("image-display-duration", decoderPreferences.imageDisplayDuration.get())
     val backend = selectRenderBackend()
     val useVulkan = backend.gpuApi == "vulkan"
     val hwdecMode =
