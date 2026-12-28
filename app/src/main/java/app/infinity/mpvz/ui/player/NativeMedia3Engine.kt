@@ -1745,18 +1745,6 @@ class NativeMedia3Engine internal constructor(
               it.addFont(familyName, file.readBytes())
             }.onFailure { Log.w(logTag, "custom font registration failed: ${file.name}") }
           }
-        // Android has no "Arial", so ASS scripts that name it fall through to fontconfig's
-        // broken fallback. Alias the bundled Roboto Flex to "Arial" (and the common generic
-        // aliases) so English ASS subtitles render with sane metrics, matching the mpv engine.
-        runCatching {
-          val bundled = File(fontsDirectory, "RobotoFlex-bundled.ttf")
-          if (bundled.isFile && bundled.length() > 0L) {
-            val bytes = bundled.readBytes()
-            listOf("Arial", "Arial Narrow", "sans-serif", "Helvetica").forEach { alias ->
-              runCatching { it.addFont(alias, bytes) }
-            }
-          }
-        }
         libassRenderer = it
         libassRendererSize = width to height
         view.setRenderer(it)

@@ -362,6 +362,26 @@ Java_androidx_media3_subtitle_libass_LibassNative_nativeCreate(JNIEnv* env, jcla
     if (chars) state->fontsDirectory = chars;
     env->ReleaseStringUTFChars(fonts, chars);
   }
+  // Android ships no usable fontconfig configuration, so libass falls back to an arbitrary
+  // system font (e.g. MiClockTibetan) for "Arial", breaking English ASS subtitles. Write a
+  // minimal config that keeps the system fonts available and aliases Arial to the bundled
+  // Roboto Flex, then point fontconfig at it before the library is initialised.
+  if (!state->fontsDirectory.empty()) {
+    const std::string configPath = state->fontsDirectory + "/fonts.conf";
+    FILE* config = std::fopen(configPath.c_str(), "w");
+    if (config) {
+      std::fputs("<?xml version=\"1.0\"?>\n", config);
+      std::fputs("<!DOCTYPE fontconfig SYSTEM \"fonts.dtd\">\n", config);
+      std::fputs("<fontconfig>\n", config);
+      std::fputs("  <dir>/system/fonts</dir>\n", config);
+      std::fputs(("  <dir>" + state->fontsDirectory + "</dir>\n").c_str(), config);
+      std::fputs("  <alias><family>Arial</family><prefer><family>Roboto Flex</family></prefer></alias>\n", config);
+      std::fputs("  <alias><family>sans-serif</family><prefer><family>Roboto Flex</family></prefer></alias>\n", config);
+      std::fputs("</fontconfig>\n", config);
+      std::fclose(config);
+      setenv("FONTCONFIG_FILE", configPath.c_str(), 1);
+    }
+  }
 #if MEDIA3_LIBASS_HAS_NATIVE
   state->library = ass_library_init();
   state->renderer = state->library ? ass_renderer_init(state->library) : nullptr;
