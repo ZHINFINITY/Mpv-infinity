@@ -2361,6 +2361,7 @@ class PlayerViewModel(
 
   private val _hdrScreenMode = MutableStateFlow(initialHdrScreenMode())
   private var _lastAppliedHdrMode: HdrScreenMode? = null
+  private var _lastSourceIsHdr: Boolean? = null
   val hdrScreenMode: StateFlow<HdrScreenMode> = _hdrScreenMode.asStateFlow()
 
   private val _isGpuNextEnabled = MutableStateFlow(decoderPreferences.gpuNext.get())
@@ -2572,6 +2573,22 @@ class PlayerViewModel(
         }
       }
     }
+    }
+
+    // Re-run HDR screen output when the source transfer curve arrives late. OFF mode depends on
+    // whether the source is HDR (to keep mpv's automatic HDR negotiation), but the load refresh
+    // may run before video-params/gamma is populated. Re-apply when the HDR-ness actually changes.
+    viewModelScope.launch {
+      runCatching {
+        PlaybackSession.propString["video-params/gamma"].collect { gamma ->
+          if (_hdrScreenMode.value != HdrScreenMode.OFF) return@collect
+          if (gamma.isNullOrBlank()) return@collect
+          val sourceIsHdr = gamma.lowercase() in setOf("pq", "hlg", "st2084", "smpte2084")
+          if (sourceIsHdr == _lastSourceIsHdr) return@collect
+          _lastSourceIsHdr = sourceIsHdr
+          applyHdrScreenOutput(HdrScreenMode.OFF)
+        }
+      }
     }
 
     // Single adaptive polling loop for playback position.
@@ -8415,6 +8432,7 @@ class PlayerViewModel(
         PlaybackSession.getPropertyString("video-params/gamma")?.lowercase() in
           setOf("pq", "hlg", "st2084", "smpte2084")
       }.getOrDefault(false)
+    if (mode == HdrScreenMode.OFF) _lastSourceIsHdr = sourceIsHdr
     runCatching {
       val boostSdr = decoderPreferences.boostSdrToHdr.get()
       applyHdrScreenOutputOptions(mode, pipelineReady, boostSdr, sourceIsHdr)
