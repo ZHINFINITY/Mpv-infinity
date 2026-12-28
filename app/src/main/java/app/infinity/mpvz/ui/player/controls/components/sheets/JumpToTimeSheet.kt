@@ -34,6 +34,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import kotlin.math.ceil
 import app.infinity.mpvz.R
 import app.infinity.mpvz.presentation.components.PlayerSheet
 import app.infinity.mpvz.ui.icons.Icon
@@ -119,6 +120,16 @@ fun JumpToTimeSheet(
   val targetSeconds = parseJumpToTimeDigits(rawDigits)
   val outOfRange = isJumpToTimeOutOfRange(targetSeconds, durationSeconds)
   val canJump = rawDigits.isNotEmpty() && !outOfRange
+  val maxDurationSeconds =
+    durationSeconds
+      .takeIf { it.isFinite() && it > 0.0 }
+      ?.let { ceil(it).toInt() }
+  val positionSummary =
+    if (maxDurationSeconds != null) {
+      "${formatJumpToTimeEntry(currentPositionSeconds.toInt().coerceAtLeast(0))} / ${formatJumpToTimeEntry(maxDurationSeconds)}"
+    } else {
+      formatJumpToTimeEntry(currentPositionSeconds.toInt().coerceAtLeast(0))
+    }
 
   PlayerSheet(
     onDismissRequest = onDismissRequest,
@@ -173,6 +184,13 @@ fun JumpToTimeSheet(
             } else {
               MaterialTheme.colorScheme.primary
             },
+          textAlign = TextAlign.Center,
+          modifier = Modifier.fillMaxWidth(),
+        )
+        Text(
+          text = positionSummary,
+          style = MaterialTheme.typography.bodyMedium,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
           textAlign = TextAlign.Center,
           modifier = Modifier.fillMaxWidth(),
         )
