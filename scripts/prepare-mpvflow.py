@@ -505,7 +505,7 @@ def main() -> None:
     try:
         audio_speed_history_applied = apply_audio_speed_history_patch(mpv_dir)
     except (OSError, ValueError) as exc:
-        print(f"WARNING: audio speed history patch skipped: {exc}")
+        print(f"WARNING: audio speed patch incomplete; the tree may hold a partial patch stack: {exc}")
         audio_speed_history_applied = False
     else:
         print(

@@ -341,7 +341,13 @@ def _apply_new_patch(mpv_dir: Path) -> bool:
     sd_done = MARKER in sd_source
     dec_done = MARKER in dec_source
     if sd_done and dec_done:
-        return False
+        if NEW_PRELOAD_PATCH in dec_source:
+            return False
+        dec_path.write_text(
+            _replace_once(dec_source, NEW_PRELOAD_ANCHOR, NEW_PRELOAD_PATCH, "subtitle preload state"),
+            encoding="utf-8",
+        )
+        return True
     if sd_done or dec_done:
         raise ValueError(
             "incomplete ASS style-override soft re-init patch; refusing to continue "

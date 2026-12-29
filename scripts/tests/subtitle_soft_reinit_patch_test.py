@@ -400,6 +400,35 @@ def main() -> None:
             check((partial_root / "sub/dec_sub.c").read_text(encoding="utf-8") == NEW_DEC_SUB,
                   "partial new-mpv patch must not rewrite the unpatched file", failures)
 
+        # A tree patched by fe599574 has the marker in both files but still uses the
+        # old preload reset anchor; rerunning must install the missing preload guard.
+        with tempfile.TemporaryDirectory() as legacy_tmp:
+            legacy_root = Path(legacy_tmp)
+            legacy_dec = dec_sub.replace(
+                PATCHER.NEW_PRELOAD_PATCH, PATCHER.NEW_PRELOAD_ANCHOR
+            )
+            check(legacy_dec != dec_sub, "legacy fixture must remove the preload guard", failures)
+            write_tree(legacy_root, {
+                "options/options.c": OPTIONS.replace(
+                    ".flags = UPDATE_SUB_HARD", ".flags = UPDATE_SUB_ASS_STYLE",
+                ),
+                "sub/sd_ass.c": sd_ass,
+            })
+            (legacy_root / "sub/dec_sub.c").write_text(legacy_dec, encoding="utf-8")
+            legacy_changed = PATCHER.apply_patch(legacy_root)
+            check(legacy_changed, "legacy new-mpv tree must add the preload guard", failures)
+            check(
+                (legacy_root / "sub/dec_sub.c").read_text(encoding="utf-8") == dec_sub,
+                "legacy new-mpv tree must end with the current dec_sub.c",
+                failures,
+            )
+            check(
+                PATCHER.NEW_PRELOAD_PATCH
+                in (legacy_root / "sub/dec_sub.c").read_text(encoding="utf-8"),
+                "legacy new-mpv tree must keep the softened preload guard",
+                failures,
+            )
+
     prepare = (ROOT / "scripts/prepare-mpvflow.py").read_text(encoding="utf-8")
     check(
         "from patch_subtitle_soft_reinit import apply_patch as apply_subtitle_soft_reinit_patch"
