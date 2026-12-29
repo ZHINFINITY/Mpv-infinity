@@ -80,9 +80,9 @@ class JellyfinHomeHeroPolicyTest {
         item("resume-a"),
         item("resume-b"),
         item("resume-c"),
-        item("resume-d"),
+        item("resume-d", type = "Episode", seriesId = "series-d"),
       ),
-      nextUp = listOf(item("next-d", type = "Episode", seriesId = "resume-d")),
+      nextUp = listOf(item("next-d", type = "Episode", seriesId = "series-d")),
       recentlyAdded = emptyList(),
     )
 

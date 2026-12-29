@@ -1879,7 +1879,7 @@ class JellyfinViewModel(
       jellyfinRepository
         .toggleFavorite(server, item, newFavoriteState)
         .onSuccess {
-          if (_uiState.value.favoriteOnly) refresh()
+          if (_uiState.value.favoriteOnly || _uiState.value.openLibrary == null) refresh()
         }
         .onFailure {
           refresh()
