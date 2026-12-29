@@ -107,6 +107,20 @@ def base_sources_close(meson: str) -> int:
     raise SystemExit("Could not find end of mpv base source list")
 
 
+VK_PROC_ADDR_GUARD = (
+    "        if cc.has_header_symbol('libplacebo/config.h', 'PL_HAVE_VK_PROC_ADDR',\n"
+    "                                dependencies: libplacebo)\n"
+    "            error('Android Vulkan requires libplacebo built with -Dvk-proc-addr=disabled')\n"
+    "        endif\n"
+)
+
+
+def disable_android_vk_proc_addr_guard(meson: str) -> str:
+    if VK_PROC_ADDR_GUARD not in meson:
+        return meson
+    return meson.replace(VK_PROC_ADDR_GUARD, "", 1)
+
+
 def enable_android_vulkan_dependency(meson: str) -> str:
     if "vulkan/vulkan_core.h" not in meson or "VK_VERSION_1_3" not in meson:
         raise SystemExit("Pinned MPV Vulkan header-version guard is missing; refusing an unverified Android Vulkan build")
@@ -594,7 +608,7 @@ def main() -> None:
     )
     vulkan_context = enable_mailbox_suboptimal_tolerance(vulkan_context)
     meson = prefer_fork_for_android_mpv_subprocesses(
-        enable_android_vulkan_dependency(meson)
+        disable_android_vk_proc_addr_guard(enable_android_vulkan_dependency(meson))
     )
     glslang_meson = enable_android_glslang_library_search(
         glslang_meson_path.read_text(encoding="utf-8")

@@ -243,7 +243,7 @@ export CPPFLAGS="${CPPFLAGS:-} -I$prefix_dir/include"
 export LDFLAGS="${LDFLAGS:-} -L$prefix_dir/lib -lc++"
 meson setup $build --cross-file "$prefix_dir"/crossfile.txt \\
 \t-Dvulkan=enabled -Dglslang=enabled -Dvulkan-sdk="$prefix_dir" \\
-\t-Dopengl=enabled -Ddefault_library=shared -Ddemos=false
+\t-Dvk-proc-addr=disabled -Dopengl=enabled -Ddefault_library=shared -Ddemos=false
 '''
 if libplacebo_script.count(libplacebo_setup) != 1:
     raise SystemExit(f"Expected one Vulkan-enabled libplacebo setup in {libplacebo_path}")
