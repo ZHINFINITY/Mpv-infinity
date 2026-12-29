@@ -289,6 +289,15 @@ NEW_UPDATE_OPTS_PATCH = """        if (flags & (UPDATE_SUB_FILT | UPDATE_SUB_HAR
         }
 """
 
+NEW_PRELOAD_ANCHOR = """        if (flags & (UPDATE_SUB_HARD | UPDATE_SUB_ASS_STYLE))
+            sub->preload_attempted = false;
+"""
+
+NEW_PRELOAD_PATCH = """        // """ + MARKER + """: a soft style update keeps the preloaded packets; do not preload again.
+        if (flags & UPDATE_SUB_HARD)
+            sub->preload_attempted = false;
+"""
+
 NEW_REDECODE_ANCHOR = """        // Replay the active cue before the renderer can see an empty track.
         if (r == CONTROL_OK &&
             (flags & (UPDATE_SUB_FILT | UPDATE_SUB_HARD | UPDATE_SUB_ASS_STYLE)))
@@ -303,11 +312,7 @@ NEW_REDECODE_PATCH = """        // """ + MARKER + """: the soft ASS style path k
 """
 
 
-def _patch_new_sd_ass(mpv_dir: Path) -> None:
-    path = mpv_dir / "sub/sd_ass.c"
-    source = path.read_text(encoding="utf-8")
-    if MARKER in source:
-        return
+def _new_sd_ass_source(source: str) -> str:
     patched = _replace_once(source, STRUCT_ANCHOR, NEW_STRUCT_PATCH, "ASS track style state")
     patched = _replace_once(
         patched, NEW_TRACK_INIT_ANCHOR, NEW_TRACK_INIT_PATCH, "ASS track init style state"
@@ -316,19 +321,42 @@ def _patch_new_sd_ass(mpv_dir: Path) -> None:
         patched, NEW_CONTROL_ANCHOR, NEW_REFRESH_FUNCTION + NEW_CONTROL_ANCHOR,
         "ASS control function",
     )
-    patched = _replace_once(
+    return _replace_once(
         patched, NEW_UPDATE_OPTS_ANCHOR, NEW_UPDATE_OPTS_PATCH, "subtitle option update"
     )
-    path.write_text(patched, encoding="utf-8")
 
 
-def _patch_new_dec_sub(mpv_dir: Path) -> None:
-    path = mpv_dir / "sub/dec_sub.c"
-    source = path.read_text(encoding="utf-8")
-    if MARKER in source:
-        return
-    patched = _replace_once(source, NEW_REDECODE_ANCHOR, NEW_REDECODE_PATCH, "subtitle redecode")
-    path.write_text(patched, encoding="utf-8")
+def _new_dec_sub_source(source: str) -> str:
+    patched = _replace_once(
+        source, NEW_PRELOAD_ANCHOR, NEW_PRELOAD_PATCH, "subtitle preload state"
+    )
+    return _replace_once(patched, NEW_REDECODE_ANCHOR, NEW_REDECODE_PATCH, "subtitle redecode")
+
+
+def _apply_new_patch(mpv_dir: Path) -> bool:
+    sd_path = mpv_dir / "sub/sd_ass.c"
+    dec_path = mpv_dir / "sub/dec_sub.c"
+    sd_source = sd_path.read_text(encoding="utf-8")
+    dec_source = dec_path.read_text(encoding="utf-8")
+    sd_done = MARKER in sd_source
+    dec_done = MARKER in dec_source
+    if sd_done and dec_done:
+        return False
+    if sd_done or dec_done:
+        raise ValueError(
+            "incomplete ASS style-override soft re-init patch; refusing to continue "
+            f"with sd_ass.c={sd_done} dec_sub.c={dec_done}"
+        )
+    # Validate both files before writing any of them, so a bad anchor leaves no mixed tree.
+    new_sd = _new_sd_ass_source(sd_source)
+    new_dec = _new_dec_sub_source(dec_source)
+    sd_path.write_text(new_sd, encoding="utf-8")
+    try:
+        dec_path.write_text(new_dec, encoding="utf-8")
+    except OSError:
+        sd_path.write_text(sd_source, encoding="utf-8")
+        raise
+    return True
 
 
 def _replace_once(source: str, anchor: str, patch: str, label: str) -> str:
@@ -400,7 +428,7 @@ def _upstream_has_ass_style_update(mpv_dir: Path) -> bool:
     return (
         options_source.count(".flags = UPDATE_SUB_ASS_STYLE") == 2
         and "UPDATE_SUB_ASS_STYLE" in sd_source
-        and "ass_tracks_init(sd);" in sd_source
+        and "static void ass_tracks_init(struct sd *sd)" in sd_source
         and "UPDATE_SUB_ASS_STYLE" in dec_source
         and "redecode_cached_packets(sub);" in dec_source
     )
@@ -408,13 +436,11 @@ def _upstream_has_ass_style_update(mpv_dir: Path) -> bool:
 
 def apply_patch(mpv_dir: Path) -> bool:
     """Patch the pinned mpv tree in place; returns True when this call changed it."""
+    if _upstream_has_ass_style_update(mpv_dir):
+        return _apply_new_patch(mpv_dir)
     sd_ass = mpv_dir / "sub/sd_ass.c"
     if MARKER in sd_ass.read_text(encoding="utf-8"):
         return False
-    if _upstream_has_ass_style_update(mpv_dir):
-        _patch_new_sd_ass(mpv_dir)
-        _patch_new_dec_sub(mpv_dir)
-        return True
     _patch_flags(mpv_dir)
     _patch_options(mpv_dir)
     _patch_sd_ass(mpv_dir)

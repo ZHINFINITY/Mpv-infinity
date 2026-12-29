@@ -493,14 +493,14 @@ def main() -> None:
     try:
         subtitle_soft_reinit_applied = apply_subtitle_soft_reinit_patch(mpv_dir)
     except (OSError, ValueError) as exc:
-        print(f"WARNING: ASS style-override soft re-init skipped: {exc}")
-        subtitle_soft_reinit_applied = False
-    else:
-        print(
-            "Applied ASS style-override soft re-init"
-            if subtitle_soft_reinit_applied
-            else "ASS style-override soft re-init already present"
-        )
+        raise SystemExit(
+            f"Mpv-infinity ASS style-override soft re-init failed: {exc}"
+        ) from exc
+    print(
+        "Applied ASS style-override soft re-init"
+        if subtitle_soft_reinit_applied
+        else "ASS style-override soft re-init already present"
+    )
 
     try:
         audio_speed_history_applied = apply_audio_speed_history_patch(mpv_dir)

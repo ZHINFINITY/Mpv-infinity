@@ -158,6 +158,8 @@ NEW_DEC_SUB = """int sub_control(struct dec_sub *sub, enum sd_ctrl cmd, void *ar
         uint64_t flags = *(uint64_t *)arg;
         if (sub->sd->driver != &sd_ass)
             flags &= ~UPDATE_SUB_ASS_STYLE;
+        if (flags & (UPDATE_SUB_HARD | UPDATE_SUB_ASS_STYLE))
+            sub->preload_attempted = false;
         if (flags && sub->sd->driver->control)
             r = sub->sd->driver->control(sub->sd, cmd, &flags);
         // Replay the active cue before the renderer can see an empty track.
@@ -346,12 +348,57 @@ def main() -> None:
               "new mpv soft path must not replay cached subtitle packets", failures)
         check("UPDATE_SUB_FILT | UPDATE_SUB_HARD | UPDATE_SUB_ASS_STYLE" not in dec_sub,
               "new mpv redecode still includes UPDATE_SUB_ASS_STYLE", failures)
+        check("if (flags & UPDATE_SUB_HARD)\n            sub->preload_attempted = false;" in dec_sub,
+              "new mpv soft path must keep preload completion", failures)
+        check("UPDATE_SUB_HARD | UPDATE_SUB_ASS_STYLE" not in dec_sub,
+              "new mpv preload reset still includes UPDATE_SUB_ASS_STYLE", failures)
         before = (sd_ass, dec_sub)
         second = PATCHER.apply_patch(root)
         check(not second, "a second new-mpv apply must report no change", failures)
         check(((root / "sub/sd_ass.c").read_text(encoding="utf-8"),
                (root / "sub/dec_sub.c").read_text(encoding="utf-8")) == before,
               "a second new-mpv apply must not rewrite the files", failures)
+
+        # A bad dec_sub anchor must not leave a half-patched tree.
+        with tempfile.TemporaryDirectory() as bad_tmp:
+            bad_root = Path(bad_tmp)
+            write_tree(bad_root, {
+                "options/options.c": OPTIONS.replace(
+                    ".flags = UPDATE_SUB_HARD", ".flags = UPDATE_SUB_ASS_STYLE",
+                ),
+                "sub/sd_ass.c": NEW_SD_ASS,
+            })
+            bad_dec = NEW_DEC_SUB.replace("Replay the active cue before", "Changed comment")
+            (bad_root / "sub/dec_sub.c").write_text(bad_dec, encoding="utf-8")
+            bad_before = ((bad_root / "sub/sd_ass.c").read_text(encoding="utf-8"), bad_dec)
+            try:
+                PATCHER.apply_patch(bad_root)
+            except ValueError:
+                pass
+            else:
+                failures.append("bad dec_sub anchor must raise ValueError")
+            check(((bad_root / "sub/sd_ass.c").read_text(encoding="utf-8"),
+                   (bad_root / "sub/dec_sub.c").read_text(encoding="utf-8")) == bad_before,
+                  "bad dec_sub anchor must leave both files unchanged", failures)
+
+        # A partial tree (only one file patched) must fail, not report already present.
+        with tempfile.TemporaryDirectory() as partial_tmp:
+            partial_root = Path(partial_tmp)
+            write_tree(partial_root, {
+                "options/options.c": OPTIONS.replace(
+                    ".flags = UPDATE_SUB_HARD", ".flags = UPDATE_SUB_ASS_STYLE",
+                ),
+                "sub/sd_ass.c": sd_ass,
+            })
+            (partial_root / "sub/dec_sub.c").write_text(NEW_DEC_SUB, encoding="utf-8")
+            try:
+                PATCHER.apply_patch(partial_root)
+            except ValueError:
+                pass
+            else:
+                failures.append("partial new-mpv patch must raise ValueError")
+            check((partial_root / "sub/dec_sub.c").read_text(encoding="utf-8") == NEW_DEC_SUB,
+                  "partial new-mpv patch must not rewrite the unpatched file", failures)
 
     prepare = (ROOT / "scripts/prepare-mpvflow.py").read_text(encoding="utf-8")
     check(
@@ -363,6 +410,11 @@ def main() -> None:
     check(
         "apply_subtitle_soft_reinit_patch(mpv_dir)" in prepare,
         "prepare-mpvflow.py never applies the soft re-init patch",
+        failures,
+    )
+    check(
+        "Mpv-infinity ASS style-override soft re-init failed" in prepare,
+        "prepare-mpvflow.py must fail instead of continuing after an incomplete patch",
         failures,
     )
 
