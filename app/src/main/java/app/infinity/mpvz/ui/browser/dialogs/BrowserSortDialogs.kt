@@ -1166,6 +1166,8 @@ fun JellyfinSortDialog(
   onSortOrderChange: (app.infinity.mpvz.domain.jellyfin.JellyfinSortOrder) -> Unit,
   isUnplayedOnly: Boolean,
   onUnplayedOnlyChange: (Boolean) -> Unit,
+  favoriteOnly: Boolean = false,
+  onFavoriteOnlyChange: (Boolean) -> Unit = {},
   layoutMode: MediaLayoutMode = MediaLayoutMode.GRID,
   onLayoutModeChange: (MediaLayoutMode) -> Unit = {},
 ) {
@@ -1221,6 +1223,11 @@ fun JellyfinSortDialog(
           label = "Unplayed Only",
           checked = isUnplayedOnly,
           onCheckedChange = onUnplayedOnlyChange,
+        ),
+        VisibilityToggle(
+          label = "Favorites Only",
+          checked = favoriteOnly,
+          onCheckedChange = onFavoriteOnlyChange,
         ),
       ),
     layoutModeSelector =
