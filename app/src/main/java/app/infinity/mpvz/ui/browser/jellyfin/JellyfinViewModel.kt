@@ -1879,7 +1879,19 @@ class JellyfinViewModel(
       jellyfinRepository
         .toggleFavorite(server, item, newFavoriteState)
         .onSuccess {
-          if (_uiState.value.favoriteOnly || _uiState.value.openLibrary == null) refresh()
+          val state = _uiState.value
+          val active = state.activeServer
+          if (state.favoriteOnly) {
+            refresh()
+          } else if (state.openLibrary == null && active != null) {
+            if (state.searchQuery.isNotBlank()) {
+              // Refresh the dashboard without stranding an active home search page.
+              loadHomeDashboard(active)
+              performSearch(state.searchQuery, debounceMs = 0L, startIndex = 0)
+            } else {
+              refresh()
+            }
+          }
         }
         .onFailure {
           refresh()

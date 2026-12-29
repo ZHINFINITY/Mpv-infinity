@@ -54,6 +54,9 @@ class StreamyfinJellyfinUiContractTest(unittest.TestCase):
         toggle = vm.split("fun toggleItemFavorite(", 1)[1].split("// ============================================================================", 1)[0]
         self.assertIn("favoriteMovies = updateFavoriteRow(state.favoriteMovies, item.type == \"Movie\"),", toggle)
         self.assertIn("favoriteSeries = updateFavoriteRow(state.favoriteSeries, item.isSeries || item.type == \"Series\"),", toggle)
+        self.assertIn("if (state.searchQuery.isNotBlank()) {", toggle)
+        self.assertIn("loadHomeDashboard(active)", toggle)
+        self.assertIn("performSearch(state.searchQuery, debounceMs = 0L, startIndex = 0)", toggle)
 
     def test_library_favorite_filter_reaches_items_and_search(self):
         vm = VIEWMODEL.read_text()
