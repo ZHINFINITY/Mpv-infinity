@@ -9,7 +9,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 DOCS = (ROOT / "THIRD_PARTY_SOURCE.md", ROOT / "app/src/main/assets/licenses/third-party-source.md")
-VULKAN_HEADERS_SHA = "a4f8ada9f4f97c45b8c89c57997be9cebaae65d2"
+VULKAN_HEADERS_SHA = "ca4ece43971296ea761ab4d80425b2bdc142db71"
 MPV_SHA = "645f8ecdd3c94379048e9ee3e7014e174de0bd02"
 PLACEBO_SHA = "63659d96d1bff7d7a5a1368e9538056a193fc6fb"
 PLACEBO_API_387_SHA = "b89c10e1bdd5d7742ca576ebad94a906ddca91e8"
@@ -66,7 +66,7 @@ def test_manifests_match_and_cover_pins() -> None:
         "git-2026-11-10-f2c5162-mpvflow-fongmi-f2c5162b7c4b3e8835de270ff78cecc524decad1",
         "Vulkan-Headers",
         VULKAN_HEADERS_SHA,
-        "vulkan-sdk-1.4.328.0",
+        "vulkan-sdk-1.4.370.0",
         "include/vulkan",
         "include/vk_video",
         "prepare-mpvflow-vulkan-headers.py",
@@ -78,9 +78,9 @@ def test_manifests_match_and_cover_pins() -> None:
         "relink",
         "not a claim that every distributed binary is byte-for-byte reproducible",
         "it does not impose LGPL-style corresponding-source or relinking obligations",
-        "libarchive 3.7.7",
-        "879acd83c3399c7caaee73fe5f7418e06087ab2aaf40af3e99b9e29beb29faee",
-        "https://github.com/libarchive/libarchive/tree/v3.7.7",
+        "libarchive 3.8.9",
+        "888c934f9d95648ecb9163dc8e23ab80a476ecb81a8f1154704a227b5b676dde",
+        "https://github.com/libarchive/libarchive/tree/v3.8.9",
         "BSD-2-Clause",
         "--require-archive",
     ):

@@ -145,7 +145,7 @@ download = download.replace(
 )
 print(f"Pinned Mpv-infinity FongMi/libplacebo {libplacebo_revision}")
 
-glslang_revision = "1062752a891c95b2bfeed9e356562d88f9df84ac"
+glslang_revision = "d1af4663be4afac702c852479b233a93272165b9"
 glslang_insert_after = "git -C libplacebo submodule update --init --recursive\n"
 if download.count(glslang_insert_after) != 1:
     raise SystemExit(f"Expected one pinned libplacebo submodule update in {download_path}")
@@ -417,8 +417,8 @@ tar -xJf "$LIBBLURAY_ARCHIVE" -C "$LIBBLURAY_SOURCE" --strip-components=1
 "$ROOT/scripts/patches/mpvlibandroid-pinned/patch-libbluray.sh" "$LIBBLURAY_SOURCE"
 rm -f "$LIBBLURAY_ARCHIVE"
 
-LIBARCHIVE_VERSION=3.7.7
-LIBARCHIVE_SHA256=879acd83c3399c7caaee73fe5f7418e06087ab2aaf40af3e99b9e29beb29faee
+LIBARCHIVE_VERSION=3.8.9
+LIBARCHIVE_SHA256=888c934f9d95648ecb9163dc8e23ab80a476ecb81a8f1154704a227b5b676dde
 LIBARCHIVE_SOURCE="$BUILDSCRIPTS/deps/libarchive"
 LIBARCHIVE_ARCHIVE="$BUILDSCRIPTS/deps/libarchive-$LIBARCHIVE_VERSION.tar.xz"
 [[ ! -e "$LIBARCHIVE_SOURCE" ]] || { echo "Refusing to reuse an existing libarchive source tree: $LIBARCHIVE_SOURCE" >&2; exit 1; }

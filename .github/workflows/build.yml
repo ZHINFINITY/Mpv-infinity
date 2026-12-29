@@ -101,7 +101,7 @@ jobs:
         uses: actions/checkout@v6
         with:
           repository: KhronosGroup/Vulkan-Headers
-          ref: a4f8ada9f4f97c45b8c89c57997be9cebaae65d2
+          ref: ca4ece43971296ea761ab4d80425b2bdc142db71
           path: vulkan-headers
           fetch-depth: 1
 
@@ -109,7 +109,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          test "$(git -C vulkan-headers rev-parse HEAD)" = "a4f8ada9f4f97c45b8c89c57997be9cebaae65d2"
+          test "$(git -C vulkan-headers rev-parse HEAD)" = "ca4ece43971296ea761ab4d80425b2bdc142db71"
           test "$(awk '/^#define VK_HEADER_VERSION / { print $3 }' vulkan-headers/include/vulkan/vulkan_core.h)" = "328"
           test -e /usr/lib/x86_64-linux-gnu/libvulkan.so
           mkdir -p "$RUNNER_TEMP/vulkan-sdk/lib/pkgconfig"

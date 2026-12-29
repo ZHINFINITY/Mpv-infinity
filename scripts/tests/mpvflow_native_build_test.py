@@ -50,7 +50,7 @@ DECODER_SCREEN = ROOT / "app/src/main/java/app/infinity/mpvz/ui/preferences/Deco
 STRING_RESOURCES = ROOT / "app/src/main/res/values/strings.xml"
 FFMPEG_SHA = "f2c5162b7c4b3e8835de270ff78cecc524decad1"
 FFMPEG_REPOSITORY = "https://github.com/FongMi/FFmpeg.git"
-VULKAN_HEADERS_SHA = "a4f8ada9f4f97c45b8c89c57997be9cebaae65d2"
+VULKAN_HEADERS_SHA = "ca4ece43971296ea761ab4d80425b2bdc142db71"
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(ROOT / "scripts"))
@@ -114,7 +114,7 @@ for marker in (
     "v_libbluray=1.4.1",
     "LIBBLURAY_SHA256=76b5dc40097f28dca4ebb009c98ed51321b2927453f75cc72cf74acd09b9f449",
     "v_libarchive=3.7.7",
-    "LIBARCHIVE_SHA256=879acd83c3399c7caaee73fe5f7418e06087ab2aaf40af3e99b9e29beb29faee",
+    "LIBARCHIVE_SHA256=888c934f9d95648ecb9163dc8e23ab80a476ecb81a8f1154704a227b5b676dde",
     "https://github.com/libarchive/libarchive/releases/download/v$LIBARCHIVE_VERSION/libarchive-$LIBARCHIVE_VERSION.tar.xz",
     "-Dlibbluray=enabled",
     "-Dlibarchive=enabled",
@@ -745,7 +745,7 @@ assert build.index("./include/ci.sh install") < build.index(prepare_call) < buil
     "the libplacebo search-path correction must run after dependency checkout and before native builds"
 )
 required_fragments = (
-    "1062752a891c95b2bfeed9e356562d88f9df84ac",
+    "d1af4663be4afac702c852479b233a93272165b9",
     "-DCMAKE_TOOLCHAIN_FILE=",
     "-DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-28",
     "-DGLSLANG_ENABLE_INSTALL=ON -DGLSLANG_TESTS=OFF",
@@ -1526,7 +1526,7 @@ with tempfile.TemporaryDirectory(prefix="mpvflow-builder-patch-test-") as tempor
     assert FFMPEG_REPOSITORY in patched_downloads, "Pinned FFmpeg source repository was lost"
     assert f"git -C ffmpeg fetch --depth=1 origin {FFMPEG_SHA}" in patched_downloads, "Pinned FFmpeg commit pin was lost"
     assert f'ffmpeg_actual" != "{FFMPEG_SHA}"' in patched_downloads, "FFmpeg checkout must be verified against the exact commit"
-    assert "git -C glslang fetch --depth 1 origin 1062752a891c95b2bfeed9e356562d88f9df84ac" in patched_downloads
+    assert "git -C glslang fetch --depth 1 origin d1af4663be4afac702c852479b233a93272165b9" in patched_downloads
     assert "lua_sha256=b9e2e4aad6789b3b63a056d442f7b39f0ecfca3ae0f1fc0ae4e9614401b69f4b" in patched_downloads
     assert "https://ftp2.osuosl.org/pub/blfs/conglomeration/lua/lua-$v_lua.tar.gz" in patched_downloads
     subprocess.run(["bash", "-n", str(downloads)], check=True)

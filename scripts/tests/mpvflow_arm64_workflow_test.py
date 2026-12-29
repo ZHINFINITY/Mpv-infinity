@@ -28,7 +28,7 @@ CACHE_MISS = "if: ${{ steps.mpvflow-runtime-cache.outputs.cache-hit != 'true' }}
 MPV_SHA = "645f8ecdd3c94379048e9ee3e7014e174de0bd02"
 PLACEBO_SHA = "63659d96d1bff7d7a5a1368e9538056a193fc6fb"
 FFMPEG_SHA = "f2c5162b7c4b3e8835de270ff78cecc524decad1"
-VULKAN_HEADERS_SHA = "a4f8ada9f4f97c45b8c89c57997be9cebaae65d2"
+VULKAN_HEADERS_SHA = "ca4ece43971296ea761ab4d80425b2bdc142db71"
 
 
 class Arm64WorkflowTest(unittest.TestCase):
