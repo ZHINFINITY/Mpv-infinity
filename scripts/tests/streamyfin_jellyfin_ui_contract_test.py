@@ -51,6 +51,9 @@ class StreamyfinJellyfinUiContractTest(unittest.TestCase):
         self.assertIn("favoriteSeries = favoriteSeries,", vm)
         self.assertIn('title = "Favorite Movies",', content)
         self.assertIn('title = "Favorite Series",', content)
+        toggle = vm.split("fun toggleItemFavorite(", 1)[1].split("// ============================================================================", 1)[0]
+        self.assertIn("favoriteMovies = updateFavoriteRow(state.favoriteMovies, item.type == \"Movie\"),", toggle)
+        self.assertIn("favoriteSeries = updateFavoriteRow(state.favoriteSeries, item.isSeries || item.type == \"Series\"),", toggle)
 
     def test_library_favorite_filter_reaches_items_and_search(self):
         vm = VIEWMODEL.read_text()

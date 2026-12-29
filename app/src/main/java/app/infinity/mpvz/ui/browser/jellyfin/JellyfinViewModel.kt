@@ -1840,10 +1840,20 @@ class JellyfinViewModel(
     fun updateItemInList(list: List<JellyfinItem>): List<JellyfinItem> =
       list.map { if (it.id == item.id) it.copy(isFavorite = newFavoriteState) else it }
 
+    fun updateFavoriteRow(list: List<JellyfinItem>, eligible: Boolean): List<JellyfinItem> {
+      val withoutItem = list.filter { it.id != item.id }
+      if (!newFavoriteState || !eligible) return withoutItem
+      return (withoutItem + item.copy(isFavorite = true))
+        .sortedBy { it.name.lowercase() }
+        .take(16)
+    }
+
     _uiState.update { state ->
       state.copy(
         heroItems = updateItemInList(state.heroItems),
         resumeItems = updateItemInList(state.resumeItems),
+        favoriteMovies = updateFavoriteRow(state.favoriteMovies, item.type == "Movie"),
+        favoriteSeries = updateFavoriteRow(state.favoriteSeries, item.isSeries || item.type == "Series"),
         latestMovies = updateItemInList(state.latestMovies),
         latestShows = updateItemInList(state.latestShows),
         librarySections = state.librarySections.map { it.copy(items = updateItemInList(it.items)) },
