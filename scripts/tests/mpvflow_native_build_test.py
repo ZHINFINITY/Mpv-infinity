@@ -618,7 +618,7 @@ assert '"motion-interpolation", OPT_INT(motion_fps)' in prepare_source
 assert '"video/out/hwdec/hwdec_aimagereader_vk_direct.c"' in prepare_source
 assert '"motion-interpolation-info", mp_property_motion_info' in prepare_source
 assert 'mp.get_property_native("motion-interpolation-info")' in prepare_source
-assert "validate_pinned_frame_priv_members(vo)" in prepare_source
+assert "validate_pinned_frame_priv_members(video)" in prepare_source
 assert '"bool retry = result == RA_HWDEC_MAP_RETRY;"' in prepare_source
 assert '"fp->source->failed = ret != RA_HWDEC_MAP_RETRY;"' in prepare_source
 assert "Pinned Pinned VO is missing the transient hwdec-map retry/ownership contract" in prepare_source
