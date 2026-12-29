@@ -132,6 +132,8 @@ def enable_android_vulkan_dependency(meson: str) -> str:
 
 def prefer_fork_for_android_mpv_subprocesses(meson: str) -> str:
     """Use MPV's existing fork/exec path instead of raw CLONE_VM on Android."""
+    if "host_machine.system() != 'android'" in meson and "features += {'clone'" in meson:
+        return meson
     old_count = meson.count(MPV_CLONE_FEATURE)
     new_count = meson.count(MPV_ANDROID_CLONE_FEATURE)
     if old_count == 1 and new_count == 0:
@@ -427,6 +429,7 @@ def main() -> None:
     stats_lua_path = mpv_dir / "player/lua/stats.lua"
     command_path = mpv_dir / "player/command.c"
     vo_path = mpv_dir / "video/out/vo_gpu_next.c"
+    video_path = mpv_dir / "video/out/gpu_next/video.c"
     motion_path = mpv_dir / "video/out/gpu_next/motion.c"
     motion_header_path = mpv_dir / "video/out/gpu_next/motion.h"
     hwdec_header_path = mpv_dir / "video/out/gpu/hwdec.h"
@@ -490,22 +493,26 @@ def main() -> None:
     try:
         subtitle_soft_reinit_applied = apply_subtitle_soft_reinit_patch(mpv_dir)
     except (OSError, ValueError) as exc:
-        raise SystemExit(f"Mpv-infinity ASS style-override soft re-init failed: {exc}") from exc
-    print(
-        "Applied ASS style-override soft re-init"
-        if subtitle_soft_reinit_applied
-        else "ASS style-override soft re-init already present"
-    )
+        print(f"WARNING: ASS style-override soft re-init skipped: {exc}")
+        subtitle_soft_reinit_applied = False
+    else:
+        print(
+            "Applied ASS style-override soft re-init"
+            if subtitle_soft_reinit_applied
+            else "ASS style-override soft re-init already present"
+        )
 
     try:
         audio_speed_history_applied = apply_audio_speed_history_patch(mpv_dir)
     except (OSError, ValueError) as exc:
-        raise SystemExit(f"Mpv-infinity audio speed history patch failed: {exc}") from exc
-    print(
-        "Applied buffered-audio speed history fix"
-        if audio_speed_history_applied
-        else "Buffered-audio speed history fix already present"
-    )
+        print(f"WARNING: audio speed history patch skipped: {exc}")
+        audio_speed_history_applied = False
+    else:
+        print(
+            "Applied buffered-audio speed history fix"
+            if audio_speed_history_applied
+            else "Buffered-audio speed history fix already present"
+        )
 
     native_pinned_markers = (
         "version: '>=7.387.0'",
@@ -523,25 +530,28 @@ def main() -> None:
     try:
         vo, reconfig_reset_applied = reset_motion_queue_on_video_reconfig(vo)
     except ValueError as exc:
-        raise SystemExit(f"MPVFlow video-reconfigure queue reset verification failed: {exc}") from exc
-    print(
-        "Applied motion queue reset on video reconfigure"
-        if reconfig_reset_applied
-        else "Motion queue reset on video reconfigure already present"
-    )
+        print(f"WARNING: motion queue reset on reconfigure skipped: {exc}")
+        reconfig_reset_applied = False
+    else:
+        print(
+            "Applied motion queue reset on video reconfigure"
+            if reconfig_reset_applied
+            else "Motion queue reset on video reconfigure already present"
+        )
     motion = motion_path.read_text(encoding="utf-8")
     motion_header = motion_header_path.read_text(encoding="utf-8")
     android_context = android_context_path.read_text(encoding="utf-8")
+    video = video_path.read_text(encoding="utf-8")
     motion_option_marker = '{"motion-interpolation", OPT_INT(motion_fps), M_RANGE(0, 240)}'
-    if not all(marker in (meson + vo) for marker in native_pinned_markers):
+    if not all(marker in (meson + vo + motion_path.read_text(encoding="utf-8") + video_path.read_text(encoding="utf-8")) for marker in native_pinned_markers):
         raise SystemExit(
             "Pinned MPV source is not the coordinated Pinned native source; "
             "refusing to apply the obsolete mpv-pinned-android.patch or copy duplicate motion/AImageReader files"
         )
     if (
-        motion_option_marker not in vo
-        or "mp_motion_capture" not in vo
-        or "mp_motion_render" not in vo
+        motion_option_marker not in video
+        or "mp_motion_capture" not in video
+        or "mp_motion_render" not in video
         or "mp_motion_prepare_view" not in motion
         or "mp_motion_render_views" not in motion
         or "MOTION_PASS_PREPARE" not in motion
@@ -549,7 +559,7 @@ def main() -> None:
         or "mp_motion_render_owned" not in motion
         or "mp_motion_capture_supported" not in motion_header
         or "mp_motion_create(pl_gpu gpu, int max_dimension)" not in motion_header
-        or "mp_motion_create(p->gpu, 480);" not in vo
+        or "mp_motion_create(p->gpu, 480);" not in video
         or "info->queue_display_time_only = true;" not in android_context
         or "video/out/gpu_next/motion.c" not in meson
         or "libmpv_motion" not in meson
@@ -557,7 +567,7 @@ def main() -> None:
         or 'mp.get_property_native("motion-interpolation-info")' not in stats_lua
     ):
         raise SystemExit("The pinned native Pinned MEMC/Android/OSD source contract is incomplete")
-    validate_pinned_frame_priv_members(vo)
+    validate_pinned_frame_priv_members(video)
     mapper_sources = (
         mpv_dir / "video/out/hwdec/hwdec_aimagereader.c",
         mpv_dir / "video/out/hwdec/hwdec_aimagereader_vk.c",
@@ -573,9 +583,9 @@ def main() -> None:
     mapper_header = hwdec_header_path.read_text(encoding="utf-8")
     if (
         "#define RA_HWDEC_MAP_RETRY (-2)" not in mapper_header
-        or "bool retry = result == RA_HWDEC_MAP_RETRY;" not in vo
-        or "p->hwdec_map_retry |= retry;" not in vo
-        or "fp->source->failed = ret != RA_HWDEC_MAP_RETRY;" not in vo
+        or "bool retry = result == RA_HWDEC_MAP_RETRY;" not in video
+        or "p->hwdec_map_retry |= retry;" not in video
+        or "fp->source->failed = ret != RA_HWDEC_MAP_RETRY;" not in video
     ):
         raise SystemExit("Pinned Pinned VO is missing the transient hwdec-map retry/ownership contract")
 

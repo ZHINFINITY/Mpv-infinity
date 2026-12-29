@@ -19,7 +19,7 @@ def test_standard_workflow_is_flow_only() -> None:
     cache_step_name = "- name: Restore verified Flow-only MPVFlow arm64 runtime"
     experiment_cache_step_name = "- name: Restore verified Mpv-infinity Pinned 645 arm64 runtime"
     builder_sha = "1efc82739f6f7034cd63e7ee8b3ec5431df27467"
-    mpv_sha = "645f8ecdd3c94379048e9ee3e7014e174de0bd02"
+    mpv_sha = "d5668d1c98d71ba5a9e5315da433b5d4be42a661"
     placebo_sha = "63659d96d1bff7d7a5a1368e9538056a193fc6fb"
     ffmpeg_sha = "f2c5162b7c4b3e8835de270ff78cecc524decad1"
     vulkan_headers_sha = "ca4ece43971296ea761ab4d80425b2bdc142db71"

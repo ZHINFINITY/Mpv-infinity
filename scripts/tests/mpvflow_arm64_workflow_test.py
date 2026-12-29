@@ -25,7 +25,7 @@ DEBUG_APK_TEXT = (ROOT / ".github/workflows/debug-apk.yml").read_text(encoding="
 DEBUG_APK_STEPS = parse_steps(DEBUG_APK_TEXT)
 RELEASE_STEPS = parse_steps((ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8"))
 CACHE_MISS = "if: ${{ steps.mpvflow-runtime-cache.outputs.cache-hit != 'true' }}"
-MPV_SHA = "645f8ecdd3c94379048e9ee3e7014e174de0bd02"
+MPV_SHA = "d5668d1c98d71ba5a9e5315da433b5d4be42a661"
 PLACEBO_SHA = "63659d96d1bff7d7a5a1368e9538056a193fc6fb"
 FFMPEG_SHA = "f2c5162b7c4b3e8835de270ff78cecc524decad1"
 VULKAN_HEADERS_SHA = "ca4ece43971296ea761ab4d80425b2bdc142db71"

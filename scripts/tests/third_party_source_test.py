@@ -10,7 +10,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 DOCS = (ROOT / "THIRD_PARTY_SOURCE.md", ROOT / "app/src/main/assets/licenses/third-party-source.md")
 VULKAN_HEADERS_SHA = "ca4ece43971296ea761ab4d80425b2bdc142db71"
-MPV_SHA = "645f8ecdd3c94379048e9ee3e7014e174de0bd02"
+MPV_SHA = "d5668d1c98d71ba5a9e5315da433b5d4be42a661"
 PLACEBO_SHA = "63659d96d1bff7d7a5a1368e9538056a193fc6fb"
 PLACEBO_API_387_SHA = "b89c10e1bdd5d7742ca576ebad94a906ddca91e8"
 MOTION_RAW_SHA256 = "756c1da75d274d81c2e84f988bae1785aa6b6a9a813d16d3b47d9656b31016d0"

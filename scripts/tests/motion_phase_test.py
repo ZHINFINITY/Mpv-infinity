@@ -10,7 +10,7 @@ import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-EXPECTED_REVISION = "645f8ecdd3c94379048e9ee3e7014e174de0bd02"
+EXPECTED_REVISION = "d5668d1c98d71ba5a9e5315da433b5d4be42a661"
 EXPECTED_TARGET_FPS = (48, 60, 72, 90, 96, 120, 144)
 
 

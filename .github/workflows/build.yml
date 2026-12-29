@@ -85,7 +85,7 @@ jobs:
         uses: actions/checkout@v6
         with:
           repository: FongMi/mpv
-          ref: 645f8ecdd3c94379048e9ee3e7014e174de0bd02
+          ref: d5668d1c98d71ba5a9e5315da433b5d4be42a661
           path: mpv-source
           fetch-depth: 1
 
