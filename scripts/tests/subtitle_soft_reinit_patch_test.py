@@ -93,6 +93,83 @@ COMMAND = """void mp_option_run_callback(struct MPContext *mpctx, struct mp_opti
 }
 """
 
+NEW_SD_ASS = """struct sd_ass_priv {
+    struct ass_track *ass_track;
+    struct ass_track *shadow_track;
+    bool active_event_cache_valid;
+    bool is_converted;
+};
+
+static void ass_tracks_init(struct sd *sd)
+{
+    struct sd_ass_priv *ctx = sd->priv;
+    struct mp_subtitle_opts *opts = sd->opts;
+    struct mp_subtitle_shared_opts *shared_opts = sd->shared_opts;
+    mp_ass_add_default_styles(sd, ctx->ass_track, opts, shared_opts);
+}
+
+static int control(struct sd *sd, enum sd_ctrl cmd, void *arg)
+{
+    struct sd_ass_priv *ctx = sd->priv;
+    switch (cmd) {
+    case SD_CTRL_UPDATE_OPTS: {
+        uint64_t flags = *(uint64_t *)arg;
+        if (flags & UPDATE_SUB_FILT) {
+            filters_destroy(sd);
+            filters_init(sd);
+        }
+        if (flags & (UPDATE_SUB_FILT | UPDATE_SUB_HARD | UPDATE_SUB_ASS_STYLE)) {
+            ctx->clear_once = true;
+            reset(sd);
+        }
+        bool recreate_objects = flags & UPDATE_SUB_HARD;
+        if (!recreate_objects && (flags & UPDATE_SUB_ASS_STYLE)) {
+            // A styles file can supply fonts when overrides are enabled.
+            recreate_objects = !!sd->opts->ass_styles_file;
+#ifdef LIBASS_HAS_FONT_FILE
+            recreate_objects = recreate_objects || font_file_family_changed(sd);
+#endif
+        }
+        if (recreate_objects) {
+            assobjects_destroy(sd);
+            assobjects_init(sd);
+        } else if (flags & UPDATE_SUB_ASS_STYLE) {
+            // Plaintext and ASS use different libass shaping features.
+            bool recreate_renderer = ctx->ass_renderer &&
+                ctx->renderer_uses_plaintext != uses_plaintext(sd);
+            if (recreate_renderer)
+                enable_output(sd, false);
+            ass_tracks_destroy(ctx);
+            ass_tracks_init(sd);
+            if (recreate_renderer)
+                enable_output(sd, true);
+        }
+        ctx->ass_configured = false; // ass always needs to be reconfigured
+        return CONTROL_OK;
+    }
+    }
+}
+"""
+
+NEW_DEC_SUB = """int sub_control(struct dec_sub *sub, enum sd_ctrl cmd, void *arg)
+{
+    switch (cmd) {
+    case SD_CTRL_UPDATE_OPTS: {
+        uint64_t flags = *(uint64_t *)arg;
+        if (sub->sd->driver != &sd_ass)
+            flags &= ~UPDATE_SUB_ASS_STYLE;
+        if (flags && sub->sd->driver->control)
+            r = sub->sd->driver->control(sub->sd, cmd, &flags);
+        // Replay the active cue before the renderer can see an empty track.
+        if (r == CONTROL_OK &&
+            (flags & (UPDATE_SUB_FILT | UPDATE_SUB_HARD | UPDATE_SUB_ASS_STYLE)))
+            redecode_cached_packets(sub);
+        break;
+    }
+    }
+}
+"""
+
 FILES = {
     "options/m_option.h": M_OPTION,
     "options/options.c": OPTIONS,
@@ -246,18 +323,35 @@ def main() -> None:
             "options/options.c": OPTIONS.replace(
                 ".flags = UPDATE_SUB_HARD", ".flags = UPDATE_SUB_ASS_STYLE",
             ),
-            "sub/sd_ass.c": SD_ASS + "\n// UPDATE_SUB_ASS_STYLE\n// ass_tracks_init(sd);\n",
+            "sub/sd_ass.c": NEW_SD_ASS,
         })
-        (root / "sub/dec_sub.c").write_text(
-            "case SD_CTRL_UPDATE_OPTS:\n"
-            "    if (flags & UPDATE_SUB_ASS_STYLE)\n"
-            "        redecode_cached_packets(sub);\n",
-            encoding="utf-8",
-        )
-        before = read_tree(root)
+        (root / "sub/dec_sub.c").write_text(NEW_DEC_SUB, encoding="utf-8")
         changed = PATCHER.apply_patch(root)
-        check(not changed, "upstream UPDATE_SUB_ASS_STYLE must be accepted without patching", failures)
-        check(read_tree(root) == before, "upstream tree must not be rewritten", failures)
+        check(changed, "new mpv UPDATE_SUB_ASS_STYLE tree must be patched", failures)
+        sd_ass = (root / "sub/sd_ass.c").read_text(encoding="utf-8")
+        dec_sub = (root / "sub/dec_sub.c").read_text(encoding="utf-8")
+        check(PATCHER.MARKER in sd_ass and PATCHER.MARKER in dec_sub,
+              "new mpv patch marker missing", failures)
+        new_soft = sd_ass.split("else if (flags & UPDATE_SUB_ASS_STYLE) {")[1].split(
+            "ctx->ass_configured = false;")[0]
+        check("assobjects_refresh_style(sd);" in new_soft,
+              "new mpv soft path must refresh style on the retained track", failures)
+        check("ctx->active_event_cache_valid = false;" in new_soft,
+              "new mpv soft path must invalidate the active cue cache", failures)
+        check("ass_tracks_destroy" not in new_soft and "ass_tracks_init" not in new_soft,
+              "new mpv soft path must not rebuild ASS tracks", failures)
+        check("if (flags & (UPDATE_SUB_FILT | UPDATE_SUB_HARD)) {" in sd_ass,
+              "new mpv soft path must not reset/flush the subtitle state", failures)
+        check("(flags & (UPDATE_SUB_FILT | UPDATE_SUB_HARD)))\n            redecode_cached_packets(sub);" in dec_sub,
+              "new mpv soft path must not replay cached subtitle packets", failures)
+        check("UPDATE_SUB_FILT | UPDATE_SUB_HARD | UPDATE_SUB_ASS_STYLE" not in dec_sub,
+              "new mpv redecode still includes UPDATE_SUB_ASS_STYLE", failures)
+        before = (sd_ass, dec_sub)
+        second = PATCHER.apply_patch(root)
+        check(not second, "a second new-mpv apply must report no change", failures)
+        check(((root / "sub/sd_ass.c").read_text(encoding="utf-8"),
+               (root / "sub/dec_sub.c").read_text(encoding="utf-8")) == before,
+              "a second new-mpv apply must not rewrite the files", failures)
 
     prepare = (ROOT / "scripts/prepare-mpvflow.py").read_text(encoding="utf-8")
     check(
