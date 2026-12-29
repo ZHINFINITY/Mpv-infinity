@@ -18,6 +18,12 @@ data class JellyfinHeroSlide(
  * Streamyfin-style home hero mix: Continue Watching, Next Up, and Recently Added
  * share the carousel (weights 3/2/5), are deduplicated by series, and backfill
  * from the remaining groups when one source is thin.
+ *
+ * Quotas are applied in source order (Continue Watching, Next Up, Recently Added).
+ * The first bucket that reaches a series key claims it, so after Continue Watching
+ * fills its quota, an overflow resume entry can be deduplicated by a Next Up entry
+ * from the same series. This quota-first precedence is intentional; see
+ * JellyfinHomeHeroPolicyTest for the documented case.
  */
 object JellyfinHomeHeroPolicy {
   const val MAX_SLIDES = 10
@@ -29,6 +35,21 @@ object JellyfinHomeHeroPolicy {
   private const val CONTINUE_QUOTA = 3
   private const val NEXT_UP_QUOTA = 2
   private const val RECENT_QUOTA = 5
+
+  /** Series are folder-backed in Jellyfin responses, so accept them before the folder guard. */
+  fun isVideoMedia(item: JellyfinItem): Boolean {
+    if (item.type == "Series" || item.isSeries || item.type == "Movie" ||
+      item.type == "Episode" || item.type == "Video" || item.type == "Season"
+    ) {
+      return true
+    }
+    if (item.isAudio || item.type == "MusicAlbum" || item.type == "Audio" ||
+      item.type == "MusicArtist" || item.type == "CollectionFolder"
+    ) {
+      return false
+    }
+    return !item.isFolder && item.type != "Folder"
+  }
 
   fun build(
     continueWatching: List<JellyfinItem>,

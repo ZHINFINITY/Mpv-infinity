@@ -2482,7 +2482,8 @@ Veuillez redémarrer l’application pour appliquer toutes les modifications.</s
 <string name="sort_sheet_codec_support">Prise en charge des codecs</string>
 <string name="sort_sheet_progress_bar">Barre de progression</string>
 <string name="sort_sheet_cover_art_size">Taille de la pochette</string>
-<string name="sort_sheet_unplayed_only">Non lus uniquement</string>
+<string name="sort_sheet_unplayed_only">Non lus uniquement</string><string name="sort_sheet_favorites_only">Favoris uniquement</string>
+
 <string name="sort_sheet_grid_columns">Colonnes de la grille</string>
 <string name="sort_sheet_columns_label">%1$s (%2$s)</string>
 <string name="sort_sheet_value_with_unit">%1$d %2$s</string>

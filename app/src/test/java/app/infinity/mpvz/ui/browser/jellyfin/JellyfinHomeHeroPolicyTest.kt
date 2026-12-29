@@ -53,6 +53,53 @@ class JellyfinHomeHeroPolicyTest {
     assertEquals(9, slides.count { it.label == JellyfinHomeHeroPolicy.RECENTLY_ADDED })
   }
 
+  @Test fun fullSourcesUseThreeTwoFiveQuota() {
+    val slides = JellyfinHomeHeroPolicy.build(
+      continueWatching = (1..5).map { item("continue-$it") },
+      nextUp = (1..5).map { item("next-$it", type = "Episode", seriesId = "series-$it") },
+      recentlyAdded = (1..8).map { item("recent-$it") },
+    )
+
+    assertEquals(JellyfinHomeHeroPolicy.MAX_SLIDES, slides.size)
+    assertEquals(3, slides.count { it.label == JellyfinHomeHeroPolicy.CONTINUE_WATCHING })
+    assertEquals(2, slides.count { it.label == JellyfinHomeHeroPolicy.NEXT_UP })
+    assertEquals(5, slides.count { it.label == JellyfinHomeHeroPolicy.RECENTLY_ADDED })
+    assertEquals(
+      listOf(
+        JellyfinHomeHeroPolicy.CONTINUE_WATCHING,
+        JellyfinHomeHeroPolicy.NEXT_UP,
+        JellyfinHomeHeroPolicy.RECENTLY_ADDED,
+      ),
+      slides.map { it.label }.distinct(),
+    )
+  }
+
+  @Test fun nextUpClaimsOverflowSeriesAfterContinueWatchingQuota() {
+    val slides = JellyfinHomeHeroPolicy.build(
+      continueWatching = listOf(
+        item("resume-a"),
+        item("resume-b"),
+        item("resume-c"),
+        item("resume-d"),
+      ),
+      nextUp = listOf(item("next-d", type = "Episode", seriesId = "resume-d")),
+      recentlyAdded = emptyList(),
+    )
+
+    assertEquals(listOf("resume-a", "resume-b", "resume-c"), slides.filter { it.label == JellyfinHomeHeroPolicy.CONTINUE_WATCHING }.map { it.item.id })
+    assertEquals(listOf("next-d"), slides.filter { it.label == JellyfinHomeHeroPolicy.NEXT_UP }.map { it.item.id })
+    assertTrue(slides.none { it.item.id == "resume-d" })
+  }
+
+  @Test fun videoFilterAcceptsFolderBackedSeriesAndRejectsStructuralFolders() {
+    assertTrue(JellyfinHomeHeroPolicy.isVideoMedia(item("show", type = "Series").copy(isFolder = true)))
+    assertTrue(JellyfinHomeHeroPolicy.isVideoMedia(item("movie")))
+    assertTrue(JellyfinHomeHeroPolicy.isVideoMedia(item("ep", type = "Episode")))
+    assertTrue(!JellyfinHomeHeroPolicy.isVideoMedia(item("folder", type = "Folder").copy(isFolder = true)))
+    assertTrue(!JellyfinHomeHeroPolicy.isVideoMedia(item("library", type = "CollectionFolder")))
+    assertTrue(!JellyfinHomeHeroPolicy.isVideoMedia(item("track", type = "Audio")))
+  }
+
   @Test fun emptySourcesReturnNoSlidesForFeaturedFallback() {
     assertTrue(JellyfinHomeHeroPolicy.build(emptyList(), emptyList(), emptyList()).isEmpty())
   }

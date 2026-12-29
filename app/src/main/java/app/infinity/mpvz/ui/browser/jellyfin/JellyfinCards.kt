@@ -1289,7 +1289,10 @@ fun JellyfinGenreChipRow(
   ) {
     FilterChip(
       selected = selectedGenre == null && !favoriteOnly,
-      onClick = { onSelectGenre(null) },
+      onClick = {
+        if (favoriteOnly && onToggleFavoriteOnly != null) onToggleFavoriteOnly()
+        onSelectGenre(null)
+      },
       label = { Text("All", fontWeight = if (selectedGenre == null && !favoriteOnly) FontWeight.Bold else FontWeight.Normal) },
       shape = RoundedCornerShape(12.dp),
       colors =
@@ -1326,7 +1329,7 @@ fun JellyfinGenreChipRow(
     }
 
     genres.forEach { genre ->
-      val isSelected = selectedGenre == genre && !favoriteOnly
+      val isSelected = selectedGenre == genre
       val genreSelected = selectedGenre == genre
       FilterChip(
         selected = isSelected,

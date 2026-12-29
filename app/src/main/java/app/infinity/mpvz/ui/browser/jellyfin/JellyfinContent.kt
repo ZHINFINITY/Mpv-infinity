@@ -1338,6 +1338,7 @@ fun JellyfinContent(
     onFavoriteOnlyChange = { checked ->
       if (checked != uiState.favoriteOnly) viewModel.toggleFavoriteOnly()
     },
+    showFavoriteFilter = uiState.openLibrary?.isMusic != true,
     layoutMode = layoutMode,
     onLayoutModeChange = { newMode ->
       browserPreferences.jellyfinLayoutMode.set(newMode)

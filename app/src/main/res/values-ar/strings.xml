@@ -2482,7 +2482,8 @@
 <string name="sort_sheet_codec_support">دعم الترميز</string>
 <string name="sort_sheet_progress_bar">شريط التقدم</string>
 <string name="sort_sheet_cover_art_size">حجم صورة الغلاف</string>
-<string name="sort_sheet_unplayed_only">غير المشغّل فقط</string>
+<string name="sort_sheet_unplayed_only">غير المشغّل فقط</string><string name="sort_sheet_favorites_only">المفضلة فقط</string>
+
 <string name="sort_sheet_grid_columns">أعمدة الشبكة</string>
 <string name="sort_sheet_columns_label">%1$s (%2$s)</string>
 <string name="sort_sheet_value_with_unit">%1$d %2$s</string>

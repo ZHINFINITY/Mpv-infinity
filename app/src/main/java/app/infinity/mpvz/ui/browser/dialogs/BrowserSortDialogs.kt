@@ -1168,6 +1168,7 @@ fun JellyfinSortDialog(
   onUnplayedOnlyChange: (Boolean) -> Unit,
   favoriteOnly: Boolean = false,
   onFavoriteOnlyChange: (Boolean) -> Unit = {},
+  showFavoriteFilter: Boolean = true,
   layoutMode: MediaLayoutMode = MediaLayoutMode.GRID,
   onLayoutModeChange: (MediaLayoutMode) -> Unit = {},
 ) {
@@ -1218,18 +1219,24 @@ fun JellyfinSortDialog(
       }
     },
     visibilityToggles =
-      listOf(
-        VisibilityToggle(
-          label = "Unplayed Only",
-          checked = isUnplayedOnly,
-          onCheckedChange = onUnplayedOnlyChange,
-        ),
-        VisibilityToggle(
-          label = "Favorites Only",
-          checked = favoriteOnly,
-          onCheckedChange = onFavoriteOnlyChange,
-        ),
-      ),
+      buildList {
+        add(
+          VisibilityToggle(
+            label = "Unplayed Only",
+            checked = isUnplayedOnly,
+            onCheckedChange = onUnplayedOnlyChange,
+          ),
+        )
+        if (showFavoriteFilter) {
+          add(
+            VisibilityToggle(
+              label = "Favorites Only",
+              checked = favoriteOnly,
+              onCheckedChange = onFavoriteOnlyChange,
+            ),
+          )
+        }
+      },
     layoutModeSelector =
       ViewModeSelector(
         label = "Layout",
