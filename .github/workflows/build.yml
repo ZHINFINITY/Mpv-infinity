@@ -136,7 +136,7 @@ jobs:
           meson setup "$RUNNER_TEMP/libplacebo-build" libplacebo-source \
             --prefix="$RUNNER_TEMP/mpv-host-sdk" --libdir=lib \
             -Ddefault_library=shared -Dauto_features=disabled \
-            -Dvulkan=enabled -Dvk-proc-addr=enabled \
+            -Dvulkan=enabled -Dvk-proc-addr=disabled \
             -Dvulkan-registry="$GITHUB_WORKSPACE/vulkan-headers/registry/vk.xml" \
             -Dshaderc=enabled -Dglslang=disabled -Dopengl=disabled \
             -Dlcms=disabled -Ddovi=disabled -Dlibdovi=disabled \
