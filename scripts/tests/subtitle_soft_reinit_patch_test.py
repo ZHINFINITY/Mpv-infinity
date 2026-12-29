@@ -240,6 +240,25 @@ def main() -> None:
         else:
             failures.append("missing anchor must raise ValueError")
 
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        write_tree(root, {
+            "options/options.c": OPTIONS.replace(
+                ".flags = UPDATE_SUB_HARD", ".flags = UPDATE_SUB_ASS_STYLE",
+            ),
+            "sub/sd_ass.c": SD_ASS + "\n// UPDATE_SUB_ASS_STYLE\n// ass_tracks_init(sd);\n",
+        })
+        (root / "sub/dec_sub.c").write_text(
+            "case SD_CTRL_UPDATE_OPTS:\n"
+            "    if (flags & UPDATE_SUB_ASS_STYLE)\n"
+            "        redecode_cached_packets(sub);\n",
+            encoding="utf-8",
+        )
+        before = read_tree(root)
+        changed = PATCHER.apply_patch(root)
+        check(not changed, "upstream UPDATE_SUB_ASS_STYLE must be accepted without patching", failures)
+        check(read_tree(root) == before, "upstream tree must not be rewritten", failures)
+
     prepare = (ROOT / "scripts/prepare-mpvflow.py").read_text(encoding="utf-8")
     check(
         "from patch_subtitle_soft_reinit import apply_patch as apply_subtitle_soft_reinit_patch"

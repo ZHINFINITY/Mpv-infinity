@@ -60,25 +60,22 @@ prepare_module = importlib.util.module_from_spec(prepare_spec)
 sys.modules[prepare_spec.name] = prepare_module
 prepare_spec.loader.exec_module(prepare_module)
 sys.path.pop(0)
-reconfig_fixture = """static void reset_frame_queue(struct priv *p)
+reconfig_fixture = """static void reset_queue(struct mppl_video *p)
 {
     pl_queue_reset(p->queue);
     mp_motion_reset(p->motion);
 }
 
-static int reconfig(struct vo *vo, struct mp_image_params *params)
+void mppl_video_config(struct mppl_video *p, struct mp_image_params *params)
 {
-    struct priv *p = vo->priv;
-    if (p->ra_ctx->fns->reconfig(p->ra_ctx, params) < 0)
-        return -1;
-    return 0;
+    p->image_params = *params;
 }
 """
 patched_reconfig, reset_added = prepare_module.reset_motion_queue_on_video_reconfig(reconfig_fixture)
 assert reset_added
-assert "if (p->motion_fps)\n        reset_frame_queue(p);" in patched_reconfig
-assert patched_reconfig.index("MPVFLOW_RECONFIG_MOTION_QUEUE_RESET") < patched_reconfig.index(
-    "p->ra_ctx->fns->reconfig"
+assert "if (p->motion_fps)\n        reset_queue(p);" in patched_reconfig
+assert patched_reconfig.index("p->image_params = *params;") < patched_reconfig.index(
+    "MPVFLOW_RECONFIG_MOTION_QUEUE_RESET"
 )
 patched_reconfig_again, reset_added_again = prepare_module.reset_motion_queue_on_video_reconfig(patched_reconfig)
 assert not reset_added_again and patched_reconfig_again == patched_reconfig

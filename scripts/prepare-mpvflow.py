@@ -107,20 +107,6 @@ def base_sources_close(meson: str) -> int:
     raise SystemExit("Could not find end of mpv base source list")
 
 
-VK_PROC_ADDR_GUARD = (
-    "        if cc.has_header_symbol('libplacebo/config.h', 'PL_HAVE_VK_PROC_ADDR',\n"
-    "                                dependencies: libplacebo)\n"
-    "            error('Android Vulkan requires libplacebo built with -Dvk-proc-addr=disabled')\n"
-    "        endif\n"
-)
-
-
-def disable_android_vk_proc_addr_guard(meson: str) -> str:
-    if VK_PROC_ADDR_GUARD not in meson:
-        return meson
-    return meson.replace(VK_PROC_ADDR_GUARD, "", 1)
-
-
 def enable_android_vulkan_dependency(meson: str) -> str:
     if "vulkan/vulkan_core.h" not in meson or "VK_VERSION_1_3" not in meson:
         raise SystemExit("Pinned MPV Vulkan header-version guard is missing; refusing an unverified Android Vulkan build")
@@ -410,26 +396,26 @@ def enable_mailbox_suboptimal_tolerance(vulkan_context: str) -> str:
     return vulkan_context.replace(anchor, replacement, 1)
 
 
-def reset_motion_queue_on_video_reconfig(vo_source: str) -> tuple[str, bool]:
-    reset_helper = "static void reset_frame_queue(struct priv *p)\n"
-    reconfig_anchor = (
-        "static int reconfig(struct vo *vo, struct mp_image_params *params)\n"
+def reset_motion_queue_on_video_reconfig(video_source: str) -> tuple[str, bool]:
+    reset_helper = "static void reset_queue(struct mppl_video *p)\n"
+    config_anchor = (
+        "void mppl_video_config(struct mppl_video *p, struct mp_image_params *params)\n"
         "{\n"
-        "    struct priv *p = vo->priv;\n"
+        "    p->image_params = *params;\n"
     )
     reset_block = (
         "    /* MPVFLOW_RECONFIG_MOTION_QUEUE_RESET */\n"
         "    if (p->motion_fps)\n"
-        "        reset_frame_queue(p);\n"
+        "        reset_queue(p);\n"
     )
-    if reset_helper not in vo_source or "pl_queue_reset(p->queue);" not in vo_source or \
-       "mp_motion_reset(p->motion);" not in vo_source:
+    if reset_helper not in video_source or "pl_queue_reset(p->queue);" not in video_source or \
+       "mp_motion_reset(p->motion);" not in video_source:
         raise ValueError("Pinned gpu-next frame-queue/motion reset helper is missing or incomplete")
-    if vo_source.count(reconfig_anchor) != 1:
+    if video_source.count(config_anchor) != 1:
         raise ValueError("Pinned gpu-next video reconfigure function is missing or ambiguous")
-    if reconfig_anchor + reset_block in vo_source:
-        return vo_source, False
-    return vo_source.replace(reconfig_anchor, reconfig_anchor + reset_block, 1), True
+    if config_anchor + reset_block in video_source:
+        return video_source, False
+    return video_source.replace(config_anchor, config_anchor + reset_block, 1), True
 
 
 def main() -> None:
@@ -456,7 +442,7 @@ def main() -> None:
     placebo_vulkan_header_path = libplacebo_dir / "src/include/libplacebo/vulkan.h"
     placebo_stubs_path = libplacebo_dir / "src/vulkan/stubs.c"
     for path in (
-        meson_path, stats_lua_path, command_path, vo_path, motion_path, motion_header_path,
+        meson_path, stats_lua_path, command_path, vo_path, video_path, motion_path, motion_header_path,
         hwdec_header_path, vulkan_context_path, android_context_path, glslang_meson_path,
         glslang_source_path, gpu_timer_path,
         placebo_swapchain_path, placebo_vulkan_header_path, placebo_stubs_path,
@@ -541,8 +527,12 @@ def main() -> None:
     stats_lua = stats_lua_path.read_text(encoding="utf-8")
     command = command_path.read_text(encoding="utf-8")
     vo = vo_path.read_text(encoding="utf-8")
+    motion = motion_path.read_text(encoding="utf-8")
+    motion_header = motion_header_path.read_text(encoding="utf-8")
+    android_context = android_context_path.read_text(encoding="utf-8")
+    video = video_path.read_text(encoding="utf-8")
     try:
-        vo, reconfig_reset_applied = reset_motion_queue_on_video_reconfig(vo)
+        video, reconfig_reset_applied = reset_motion_queue_on_video_reconfig(video)
     except ValueError as exc:
         print(f"WARNING: motion queue reset on reconfigure skipped: {exc}")
         reconfig_reset_applied = False
@@ -552,10 +542,6 @@ def main() -> None:
             if reconfig_reset_applied
             else "Motion queue reset on video reconfigure already present"
         )
-    motion = motion_path.read_text(encoding="utf-8")
-    motion_header = motion_header_path.read_text(encoding="utf-8")
-    android_context = android_context_path.read_text(encoding="utf-8")
-    video = video_path.read_text(encoding="utf-8")
     motion_option_marker = '{"motion-interpolation", OPT_INT(motion_fps), M_RANGE(0, 240)}'
     if not all(marker in (meson + vo + motion_path.read_text(encoding="utf-8") + video_path.read_text(encoding="utf-8")) for marker in native_pinned_markers):
         raise SystemExit(
@@ -608,7 +594,7 @@ def main() -> None:
     )
     vulkan_context = enable_mailbox_suboptimal_tolerance(vulkan_context)
     meson = prefer_fork_for_android_mpv_subprocesses(
-        disable_android_vk_proc_addr_guard(enable_android_vulkan_dependency(meson))
+        enable_android_vulkan_dependency(meson)
     )
     glslang_meson = enable_android_glslang_library_search(
         glslang_meson_path.read_text(encoding="utf-8")
@@ -633,6 +619,7 @@ def main() -> None:
     placebo_stubs = placebo_stubs_path.read_text(encoding="utf-8")
 
     vo_path.write_text(vo, encoding="utf-8")
+    video_path.write_text(video, encoding="utf-8")
     meson_path.write_text(meson, encoding="utf-8")
     vulkan_context_path.write_text(vulkan_context, encoding="utf-8")
     glslang_meson_path.write_text(glslang_meson, encoding="utf-8")

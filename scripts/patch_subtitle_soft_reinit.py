@@ -235,8 +235,29 @@ def _patch_command(mpv_dir: Path) -> None:
     path.write_text(patched, encoding="utf-8")
 
 
+def _upstream_supports_soft_reinit(mpv_dir: Path) -> bool:
+    """Newer mpv rebuilds only the ASS tracks via UPDATE_SUB_ASS_STYLE."""
+    dec_sub = mpv_dir / "sub/dec_sub.c"
+    options = mpv_dir / "options/options.c"
+    sd_ass = mpv_dir / "sub/sd_ass.c"
+    if not (dec_sub.is_file() and options.is_file() and sd_ass.is_file()):
+        return False
+    options_source = options.read_text(encoding="utf-8")
+    sd_source = sd_ass.read_text(encoding="utf-8")
+    dec_source = dec_sub.read_text(encoding="utf-8")
+    return (
+        options_source.count(".flags = UPDATE_SUB_ASS_STYLE") == 2
+        and "UPDATE_SUB_ASS_STYLE" in sd_source
+        and "ass_tracks_init(sd);" in sd_source
+        and "UPDATE_SUB_ASS_STYLE" in dec_source
+        and "redecode_cached_packets(sub);" in dec_source
+    )
+
+
 def apply_patch(mpv_dir: Path) -> bool:
     """Patch the pinned mpv tree in place; returns True when this call changed it."""
+    if _upstream_supports_soft_reinit(mpv_dir):
+        return False
     sd_ass = mpv_dir / "sub/sd_ass.c"
     if MARKER in sd_ass.read_text(encoding="utf-8"):
         return False
@@ -260,7 +281,11 @@ def main() -> int:
     print(
         "Applied ASS style-override soft re-init"
         if changed
-        else "ASS style-override soft re-init already present"
+        else (
+            "ASS style-override soft re-init provided by upstream UPDATE_SUB_ASS_STYLE"
+            if _upstream_supports_soft_reinit(mpv_dir)
+            else "ASS style-override soft re-init already present"
+        )
     )
     return 0
 
