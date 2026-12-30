@@ -372,6 +372,40 @@ object DecoderPreferencesScreen : Screen {
 
               PreferenceDivider()
 
+              val replaygain by preferences.replaygain.collectAsState()
+              ListPreference(
+                modifier = Modifier.settingsSearchTarget(R.string.pref_decoder_replaygain_title),
+                value = replaygain,
+                onValueChange = { preferences.replaygain.set(it) },
+                values = listOf("no", "track", "album"),
+                title = { Text(stringResource(R.string.pref_decoder_replaygain_title)) },
+                summary = {
+                  Text(
+                    replaygain,
+                    color = MaterialTheme.colorScheme.outline,
+                  )
+                },
+              )
+
+              PreferenceDivider()
+
+              val imageDisplayDuration by preferences.imageDisplayDuration.collectAsState()
+              ListPreference(
+                modifier = Modifier.settingsSearchTarget(R.string.pref_decoder_image_display_duration_title),
+                value = imageDisplayDuration,
+                onValueChange = { preferences.imageDisplayDuration.set(it) },
+                values = listOf("inf", "1", "5", "10", "30"),
+                title = { Text(stringResource(R.string.pref_decoder_image_display_duration_title)) },
+                summary = {
+                  Text(
+                    imageDisplayDuration,
+                    color = MaterialTheme.colorScheme.outline,
+                  )
+                },
+              )
+
+              PreferenceDivider()
+
               SwitchPreference(
                 modifier = Modifier.settingsSearchTarget(R.string.pref_decoder_mpvflow_title),
                 value = mpvFlowFrameInterpolationEnabled,

@@ -10,7 +10,7 @@ import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-EXPECTED_REVISION = "645f8ecdd3c94379048e9ee3e7014e174de0bd02"
+EXPECTED_REVISION = "d5668d1c98d71ba5a9e5315da433b5d4be42a661"
 EXPECTED_TARGET_FPS = (48, 60, 72, 90, 96, 120, 144)
 
 
@@ -20,7 +20,7 @@ def main() -> None:
                         help="pinned Pinned MPV source used by the runtime build")
     args = parser.parse_args()
     mpv_dir = args.mpv_dir.resolve()
-    vo_path = mpv_dir / "video/out/vo_gpu_next.c"
+    vo_path = mpv_dir / "video/out/gpu_next/video.c"
     motion_path = mpv_dir / "video/out/gpu_next/motion.c"
     clock_header = mpv_dir / "video/out/gpu_next/motion_clock.h"
     required = (vo_path, motion_path, clock_header)
@@ -59,9 +59,9 @@ def main() -> None:
     motion = " ".join(motion_path.read_text(encoding="utf-8").split())
     header = clock_header.read_text(encoding="utf-8")
     contracts = (
-        ("vsync threshold", "return !(p->motion_fps * frame->vsync_interval >= 1.0 - 1e-6);" in vo),
+        ("vsync threshold", "return !(p->motion_fps * frame->display_vsync_interval >= 1.0 - 1e-6);" in vo),
         ("target clock", "return mp_motion_clock_sample(&p->motion_clock, pts, speed, p->motion_fps);" in vo),
-        ("draw-frame PTS use", "output_pts = motion_output_pts(p, frame, output_pts);" in vo),
+        ("draw-frame PTS use", "output_pts = motion_output_pts(p, frame, output_pts, pts);" in vo),
         ("motion clock implementation", "mp_motion_clock_sample" in header and "floor(clock->elapsed * fps + 1e-7)" in header),
         ("Pinned phase weighting", "vec2 phase = vec2(1.0 - blend, blend);" in motion),
         ("paired inverse-warp phase", "float weight = direction ? 1.0f - alpha : alpha;" in motion),

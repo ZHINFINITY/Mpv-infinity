@@ -2467,7 +2467,8 @@
 <string name="sort_sheet_codec_support">கோடெக் ஆதரவு</string>
 <string name="sort_sheet_progress_bar">முன்னேற்றப் பட்டை</string>
 <string name="sort_sheet_cover_art_size">அட்டை அளவு</string>
-<string name="sort_sheet_unplayed_only">இயக்காதவை மட்டும்</string>
+<string name="sort_sheet_unplayed_only">இயக்காதவை மட்டும்</string><string name="sort_sheet_favorites_only">பிடித்தவை மட்டும்</string>
+
 <string name="sort_sheet_grid_columns">கட்ட நெடுவரிசைகள்</string>
 <string name="sort_sheet_columns_label">%1$s (%2$s)</string>
 <string name="sort_sheet_value_with_unit">%1$d %2$s</string>
@@ -2526,4 +2527,7 @@
   <string name="dynamic_crop_info">கிடைமட்டமாகப் பார்க்கவும். இருண்ட காட்சிகளில் பெரிதாக்கம் மாறாது. காட்சி மாறும்போது சிறிது தாமதம் ஏற்படலாம். தொடக்கத்தில் படச்சட்டங்கள் கிடைக்காவிட்டால், முழுக் காணொளியும் திரைக்குள் பொருந்தும் வகையில் இயக்கம் தொடங்கும்.</string>
   <string name="dynamic_crop_config">காணொளியின் அளவு, விகிதம் அல்லது நிலை mpv.conf இல் அமைக்கப்பட்டுள்ளது.</string>
   <string name="static_crop_mpv_only">நிலையான செதுக்கல் MPV இல் மட்டுமே கிடைக்கும். Native இல் தானியங்கு செதுக்கலைப் பயன்படுத்தவும்.</string>
+    <string name="pref_glass_status_frosted_fast">இயக்கத்தில் — பனித்த (வேகமான) பயன்முறை செயலில் உள்ளது</string>
+    <string name="pref_glass_frosted_fast">பனித்த (வேகமான)</string>
+    <string name="pref_glass_frosted_fast_summary">மெல்லிய விளிம்பு மற்றும் குறைந்த GPU பயன்பாட்டுடன் சுத்தமான Telegram பாணி மங்கல்</string>
 </resources>

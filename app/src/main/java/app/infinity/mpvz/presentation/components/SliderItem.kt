@@ -31,6 +31,8 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import app.infinity.mpvz.ui.theme.spacing
+import app.infinity.mpvz.ui.components.PrecisionSliderPolicy
+import app.infinity.mpvz.ui.components.PrecisionSliderValueControl
 import app.infinity.mpvz.ui.components.SliderValueBadge
 import app.infinity.mpvz.ui.player.controls.components.GlassSlider
 import kotlin.math.roundToInt
@@ -71,8 +73,23 @@ fun SliderItem(
         Text(
           text = label,
           style = MaterialTheme.typography.bodyMedium,
+          modifier = Modifier.weight(1f),
         )
-        SliderValueBadge(valueText = valueText, minimumText = min.toString(), maximumText = max.toString())
+        PrecisionSliderValueControl(
+          value = value.toFloat(),
+          valueText = valueText,
+          valueRange = min.toFloat()..max.toFloat(),
+          steps = (max - min - 1).coerceAtLeast(0),
+          integerMode = true,
+          stepSize = 1f,
+          enabled = enabled,
+          dialogTitle = label,
+          editableValueText = value.toString(),
+          onValueCommit = { committed ->
+            val next = committed.roundToInt().coerceIn(min, max)
+            if (next != value) onChange(next)
+          },
+        )
       }
 
       GlassSlider(
@@ -87,6 +104,7 @@ fun SliderItem(
         valueRange = min.toFloat()..max.toFloat(),
         steps = (max - min - 1).coerceAtLeast(0),
         enabled = enabled,
+        valueTooltip = { it.roundToInt().toString() },
       )
     }
   }
@@ -129,8 +147,21 @@ fun SliderItem(
         Text(
           text = label,
           style = MaterialTheme.typography.bodyMedium,
+          modifier = Modifier.weight(1f),
         )
-        SliderValueBadge(valueText = valueText, minimumText = min.toString(), maximumText = max.toString())
+        PrecisionSliderValueControl(
+          value = value,
+          valueText = valueText,
+          valueRange = min..max,
+          steps = steps,
+          integerMode = false,
+          enabled = enabled,
+          dialogTitle = label,
+          onValueCommit = { committed ->
+            val next = committed.coerceIn(min, max)
+            if (next != value) onChange(next)
+          },
+        )
       }
 
       GlassSlider(
@@ -145,6 +176,7 @@ fun SliderItem(
         valueRange = min..max,
         steps = steps,
         enabled = enabled,
+        valueTooltip = { PrecisionSliderPolicy.format(it, min..max, steps, integerMode = false) },
       )
     }
   }

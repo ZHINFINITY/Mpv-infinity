@@ -2482,7 +2482,8 @@
 <string name="sort_sheet_codec_support">编解码支持</string>
 <string name="sort_sheet_progress_bar">进度条</string>
 <string name="sort_sheet_cover_art_size">封面大小</string>
-<string name="sort_sheet_unplayed_only">仅未播放</string>
+<string name="sort_sheet_unplayed_only">仅未播放</string><string name="sort_sheet_favorites_only">仅收藏</string>
+
 <string name="sort_sheet_grid_columns">网格列数</string>
 <string name="sort_sheet_columns_label">%1$s (%2$s)</string>
 <string name="sort_sheet_value_with_unit">%1$d %2$s</string>
@@ -2541,4 +2542,7 @@
   <string name="dynamic_crop_info">请横屏观看。暗场景中会保持当前缩放比例，镜头切换时可能稍有延迟。如果开始时无法读取视频帧，播放器会先按屏幕大小完整显示画面。</string>
   <string name="dynamic_crop_config">画面尺寸、比例或位置由 mpv.conf 控制。</string>
   <string name="static_crop_mpv_only">固定裁剪仅适用于 MPV。使用 Native 时请启用动态裁剪。</string>
+    <string name="pref_glass_status_frosted_fast">开启 — 磨砂（快速）模式已启用</string>
+    <string name="pref_glass_frosted_fast">磨砂（快速）</string>
+    <string name="pref_glass_frosted_fast_summary">Telegram 风格的简洁磨砂模糊，单细描边且 GPU 占用更低</string>
 </resources>

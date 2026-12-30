@@ -6,7 +6,7 @@ MPV_BUILDER_DIR="${MPV_BUILDER_DIR:-$ROOT/native-builder}"
 MPV_SOURCE_DIR="${MPV_SOURCE_DIR:-$ROOT/mpv-source}"
 BUILDSCRIPTS="$MPV_BUILDER_DIR/buildscripts"
 EXPECTED_BUILDER_REVISION="1efc82739f6f7034cd63e7ee8b3ec5431df27467"
-EXPECTED_MPV_REVISION="645f8ecdd3c94379048e9ee3e7014e174de0bd02"
+EXPECTED_MPV_REVISION="d5668d1c98d71ba5a9e5315da433b5d4be42a661"
 EXPECTED_FFMPEG_REVISION="f2c5162b7c4b3e8835de270ff78cecc524decad1"
 EXPECTED_FFMPEG_REPOSITORY="https://github.com/FongMi/FFmpeg.git"
 
@@ -145,7 +145,7 @@ download = download.replace(
 )
 print(f"Pinned Mpv-infinity FongMi/libplacebo {libplacebo_revision}")
 
-glslang_revision = "1062752a891c95b2bfeed9e356562d88f9df84ac"
+glslang_revision = "d1af4663be4afac702c852479b233a93272165b9"
 glslang_insert_after = "git -C libplacebo submodule update --init --recursive\n"
 if download.count(glslang_insert_after) != 1:
     raise SystemExit(f"Expected one pinned libplacebo submodule update in {download_path}")
@@ -243,7 +243,7 @@ export CPPFLAGS="${CPPFLAGS:-} -I$prefix_dir/include"
 export LDFLAGS="${LDFLAGS:-} -L$prefix_dir/lib -lc++"
 meson setup $build --cross-file "$prefix_dir"/crossfile.txt \\
 \t-Dvulkan=enabled -Dglslang=enabled -Dvulkan-sdk="$prefix_dir" \\
-\t-Dopengl=enabled -Ddefault_library=shared -Ddemos=false
+\t-Dvk-proc-addr=disabled -Dopengl=enabled -Ddefault_library=shared -Ddemos=false
 '''
 if libplacebo_script.count(libplacebo_setup) != 1:
     raise SystemExit(f"Expected one Vulkan-enabled libplacebo setup in {libplacebo_path}")
@@ -417,8 +417,8 @@ tar -xJf "$LIBBLURAY_ARCHIVE" -C "$LIBBLURAY_SOURCE" --strip-components=1
 "$ROOT/scripts/patches/mpvlibandroid-pinned/patch-libbluray.sh" "$LIBBLURAY_SOURCE"
 rm -f "$LIBBLURAY_ARCHIVE"
 
-LIBARCHIVE_VERSION=3.7.7
-LIBARCHIVE_SHA256=879acd83c3399c7caaee73fe5f7418e06087ab2aaf40af3e99b9e29beb29faee
+LIBARCHIVE_VERSION=3.8.9
+LIBARCHIVE_SHA256=888c934f9d95648ecb9163dc8e23ab80a476ecb81a8f1154704a227b5b676dde
 LIBARCHIVE_SOURCE="$BUILDSCRIPTS/deps/libarchive"
 LIBARCHIVE_ARCHIVE="$BUILDSCRIPTS/deps/libarchive-$LIBARCHIVE_VERSION.tar.xz"
 [[ ! -e "$LIBARCHIVE_SOURCE" ]] || { echo "Refusing to reuse an existing libarchive source tree: $LIBARCHIVE_SOURCE" >&2; exit 1; }

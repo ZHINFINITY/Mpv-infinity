@@ -2479,7 +2479,8 @@
 <string name="sort_sheet_codec_support">Obsługa kodeków</string>
 <string name="sort_sheet_progress_bar">Pasek postępu</string>
 <string name="sort_sheet_cover_art_size">Rozmiar okładki</string>
-<string name="sort_sheet_unplayed_only">Tylko nieodtworzone</string>
+<string name="sort_sheet_unplayed_only">Tylko nieodtworzone</string><string name="sort_sheet_favorites_only">Tylko ulubione</string>
+
 <string name="sort_sheet_grid_columns">Kolumny siatki</string>
 <string name="sort_sheet_columns_label">%1$s (%2$s)</string>
 <string name="sort_sheet_value_with_unit">%1$d %2$s</string>
@@ -2540,4 +2541,7 @@
   <string name="dynamic_crop_info">Używaj w poziomie. W ciemnych scenach powiększenie pozostaje bez zmian. Po cięciu może zmienić się z opóźnieniem. Jeśli pierwsze klatki są niedostępne, odtwarzanie rozpocznie się z obrazem dopasowanym do ekranu.</string>
   <string name="dynamic_crop_config">Geometrię obrazu określa plik mpv.conf.</string>
   <string name="static_crop_mpv_only">Stałe kadrowanie jest dostępne tylko w MPV. W trybie Native użyj kadrowania dynamicznego.</string>
+    <string name="pref_glass_status_frosted_fast">Włączone — Tryb matowy (szybki) aktywny</string>
+    <string name="pref_glass_frosted_fast">Matowy (szybki)</string>
+    <string name="pref_glass_frosted_fast_summary">Czyste matowe rozmycie w stylu Telegrama z cienką krawędzią i mniejszym obciążeniem GPU</string>
 </resources>

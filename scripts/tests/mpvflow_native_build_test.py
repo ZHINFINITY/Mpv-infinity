@@ -50,7 +50,7 @@ DECODER_SCREEN = ROOT / "app/src/main/java/app/infinity/mpvz/ui/preferences/Deco
 STRING_RESOURCES = ROOT / "app/src/main/res/values/strings.xml"
 FFMPEG_SHA = "f2c5162b7c4b3e8835de270ff78cecc524decad1"
 FFMPEG_REPOSITORY = "https://github.com/FongMi/FFmpeg.git"
-VULKAN_HEADERS_SHA = "a4f8ada9f4f97c45b8c89c57997be9cebaae65d2"
+VULKAN_HEADERS_SHA = "ca4ece43971296ea761ab4d80425b2bdc142db71"
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(ROOT / "scripts"))
@@ -60,25 +60,22 @@ prepare_module = importlib.util.module_from_spec(prepare_spec)
 sys.modules[prepare_spec.name] = prepare_module
 prepare_spec.loader.exec_module(prepare_module)
 sys.path.pop(0)
-reconfig_fixture = """static void reset_frame_queue(struct priv *p)
+reconfig_fixture = """static void reset_queue(struct mppl_video *p)
 {
     pl_queue_reset(p->queue);
     mp_motion_reset(p->motion);
 }
 
-static int reconfig(struct vo *vo, struct mp_image_params *params)
+void mppl_video_config(struct mppl_video *p, struct mp_image_params *params)
 {
-    struct priv *p = vo->priv;
-    if (p->ra_ctx->fns->reconfig(p->ra_ctx, params) < 0)
-        return -1;
-    return 0;
+    p->image_params = *params;
 }
 """
 patched_reconfig, reset_added = prepare_module.reset_motion_queue_on_video_reconfig(reconfig_fixture)
 assert reset_added
-assert "if (p->motion_fps)\n        reset_frame_queue(p);" in patched_reconfig
-assert patched_reconfig.index("MPVFLOW_RECONFIG_MOTION_QUEUE_RESET") < patched_reconfig.index(
-    "p->ra_ctx->fns->reconfig"
+assert "if (p->motion_fps)\n        reset_queue(p);" in patched_reconfig
+assert patched_reconfig.index("p->image_params = *params;") < patched_reconfig.index(
+    "MPVFLOW_RECONFIG_MOTION_QUEUE_RESET"
 )
 patched_reconfig_again, reset_added_again = prepare_module.reset_motion_queue_on_video_reconfig(patched_reconfig)
 assert not reset_added_again and patched_reconfig_again == patched_reconfig
@@ -100,7 +97,7 @@ assert 'PlaybackSession.setOptionString("motion-interpolation", targetFps.toStri
 runtime_builder = BUILD.read_text(encoding="utf-8")
 for marker in (
     'EXPECTED_BUILDER_REVISION="1efc82739f6f7034cd63e7ee8b3ec5431df27467"',
-    'EXPECTED_MPV_REVISION="645f8ecdd3c94379048e9ee3e7014e174de0bd02"',
+    'EXPECTED_MPV_REVISION="d5668d1c98d71ba5a9e5315da433b5d4be42a661"',
     f'EXPECTED_FFMPEG_REVISION="{FFMPEG_SHA}"',
     f'EXPECTED_FFMPEG_REPOSITORY="{FFMPEG_REPOSITORY}"',
     'git -C "$MPV_BUILDER_DIR" rev-parse HEAD',
@@ -114,7 +111,7 @@ for marker in (
     "v_libbluray=1.4.1",
     "LIBBLURAY_SHA256=76b5dc40097f28dca4ebb009c98ed51321b2927453f75cc72cf74acd09b9f449",
     "v_libarchive=3.7.7",
-    "LIBARCHIVE_SHA256=879acd83c3399c7caaee73fe5f7418e06087ab2aaf40af3e99b9e29beb29faee",
+    "LIBARCHIVE_SHA256=888c934f9d95648ecb9163dc8e23ab80a476ecb81a8f1154704a227b5b676dde",
     "https://github.com/libarchive/libarchive/releases/download/v$LIBARCHIVE_VERSION/libarchive-$LIBARCHIVE_VERSION.tar.xz",
     "-Dlibbluray=enabled",
     "-Dlibarchive=enabled",
@@ -618,7 +615,7 @@ assert '"motion-interpolation", OPT_INT(motion_fps)' in prepare_source
 assert '"video/out/hwdec/hwdec_aimagereader_vk_direct.c"' in prepare_source
 assert '"motion-interpolation-info", mp_property_motion_info' in prepare_source
 assert 'mp.get_property_native("motion-interpolation-info")' in prepare_source
-assert "validate_pinned_frame_priv_members(vo)" in prepare_source
+assert "validate_pinned_frame_priv_members(video)" in prepare_source
 assert '"bool retry = result == RA_HWDEC_MAP_RETRY;"' in prepare_source
 assert '"fp->source->failed = ret != RA_HWDEC_MAP_RETRY;"' in prepare_source
 assert "Pinned Pinned VO is missing the transient hwdec-map retry/ownership contract" in prepare_source
@@ -745,7 +742,7 @@ assert build.index("./include/ci.sh install") < build.index(prepare_call) < buil
     "the libplacebo search-path correction must run after dependency checkout and before native builds"
 )
 required_fragments = (
-    "1062752a891c95b2bfeed9e356562d88f9df84ac",
+    "d1af4663be4afac702c852479b233a93272165b9",
     "-DCMAKE_TOOLCHAIN_FILE=",
     "-DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-28",
     "-DGLSLANG_ENABLE_INSTALL=ON -DGLSLANG_TESTS=OFF",
@@ -1526,7 +1523,7 @@ with tempfile.TemporaryDirectory(prefix="mpvflow-builder-patch-test-") as tempor
     assert FFMPEG_REPOSITORY in patched_downloads, "Pinned FFmpeg source repository was lost"
     assert f"git -C ffmpeg fetch --depth=1 origin {FFMPEG_SHA}" in patched_downloads, "Pinned FFmpeg commit pin was lost"
     assert f'ffmpeg_actual" != "{FFMPEG_SHA}"' in patched_downloads, "FFmpeg checkout must be verified against the exact commit"
-    assert "git -C glslang fetch --depth 1 origin 1062752a891c95b2bfeed9e356562d88f9df84ac" in patched_downloads
+    assert "git -C glslang fetch --depth 1 origin d1af4663be4afac702c852479b233a93272165b9" in patched_downloads
     assert "lua_sha256=b9e2e4aad6789b3b63a056d442f7b39f0ecfca3ae0f1fc0ae4e9614401b69f4b" in patched_downloads
     assert "https://ftp2.osuosl.org/pub/blfs/conglomeration/lua/lua-$v_lua.tar.gz" in patched_downloads
     subprocess.run(["bash", "-n", str(downloads)], check=True)

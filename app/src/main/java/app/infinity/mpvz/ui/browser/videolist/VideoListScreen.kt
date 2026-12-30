@@ -495,7 +495,7 @@ data class VideoListScreen(
                   )
                   .settingsGlassSurface(cornerRadius = 20.dp),
               containerColor = settingsGlassContainerColor(MaterialTheme.colorScheme.primaryContainer),
-              contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+              contentColor = if (liquidGlass) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onPrimaryContainer,
               elevation = androidx.compose.material3.FloatingActionButtonDefaults.elevation(
                 defaultElevation = if (liquidGlass) 0.dp else 6.dp,
                 pressedElevation = if (liquidGlass) 0.dp else 12.dp,

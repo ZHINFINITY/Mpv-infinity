@@ -2482,7 +2482,8 @@ Veuillez redémarrer l’application pour appliquer toutes les modifications.</s
 <string name="sort_sheet_codec_support">Prise en charge des codecs</string>
 <string name="sort_sheet_progress_bar">Barre de progression</string>
 <string name="sort_sheet_cover_art_size">Taille de la pochette</string>
-<string name="sort_sheet_unplayed_only">Non lus uniquement</string>
+<string name="sort_sheet_unplayed_only">Non lus uniquement</string><string name="sort_sheet_favorites_only">Favoris uniquement</string>
+
 <string name="sort_sheet_grid_columns">Colonnes de la grille</string>
 <string name="sort_sheet_columns_label">%1$s (%2$s)</string>
 <string name="sort_sheet_value_with_unit">%1$d %2$s</string>
@@ -2541,4 +2542,7 @@ Veuillez redémarrer l’application pour appliquer toutes les modifications.</s
   <string name="dynamic_crop_info">Utilisez le mode paysage. Le zoom reste stable dans les scènes sombres et peut changer avec un léger retard après une coupe. Si les premières images sont inaccessibles, la lecture démarre avec la vidéo ajustée à l’écran.</string>
   <string name="dynamic_crop_config">La géométrie de l’image est définie dans mpv.conf.</string>
   <string name="static_crop_mpv_only">Le recadrage fixe est réservé à MPV. Utilisez le recadrage dynamique avec Native.</string>
+    <string name="pref_glass_status_frosted_fast">Activé — Mode dépoli (rapide) actif</string>
+    <string name="pref_glass_frosted_fast">Dépoli (rapide)</string>
+    <string name="pref_glass_frosted_fast_summary">Flou dépoli épuré de style Telegram avec une bordure fine et une charge GPU réduite</string>
 </resources>

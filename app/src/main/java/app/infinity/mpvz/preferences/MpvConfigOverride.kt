@@ -55,6 +55,8 @@ enum class MpvConfigOverride(
         "target-peak",
         "target-colorspace-hint",
         "target-colorspace-hint-mode",
+        "treat-srgb-as-power22",
+        "target-contrast",
         "inverse-tone-mapping",
         "tone-mapping",
         "tone-mapping-visualize",

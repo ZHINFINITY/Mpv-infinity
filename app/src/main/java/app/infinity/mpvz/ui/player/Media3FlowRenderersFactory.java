@@ -80,14 +80,20 @@ public final class Media3FlowRenderersFactory extends DefaultRenderersFactory {
     @Override
     protected void onEnabled(boolean joining, boolean mayRenderStartOfStream)
         throws ExoPlaybackException {
+      flowSink.onRendererEnabled();
       super.onEnabled(joining, mayRenderStartOfStream);
-      flowSink.setFlowRendererActive(true);
     }
 
     @Override
     protected void onDisabled() {
-      flowSink.setFlowRendererActive(false);
       super.onDisabled();
+      flowSink.onRendererDisabled();
+    }
+
+    @Override
+    protected void onReset() {
+      super.onReset();
+      flowSink.onRendererDisabled();
     }
 
     @Override

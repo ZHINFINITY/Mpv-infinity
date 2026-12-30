@@ -2467,7 +2467,8 @@
 <string name="sort_sheet_codec_support">Dukungan codec</string>
 <string name="sort_sheet_progress_bar">Bilah Progres</string>
 <string name="sort_sheet_cover_art_size">Ukuran Sampul</string>
-<string name="sort_sheet_unplayed_only">Hanya yang Belum Diputar</string>
+<string name="sort_sheet_unplayed_only">Hanya yang Belum Diputar</string><string name="sort_sheet_favorites_only">Hanya Favorit</string>
+
 <string name="sort_sheet_grid_columns">Kolom Kisi</string>
 <string name="sort_sheet_columns_label">%1$s (%2$s)</string>
 <string name="sort_sheet_value_with_unit">%1$d %2$s</string>
@@ -2526,4 +2527,7 @@
   <string name="dynamic_crop_info">Gunakan mode lanskap. Zoom tetap stabil pada adegan gelap dan mungkin sedikit terlambat saat adegan berganti. Jika bingkai awal tidak dapat dibaca, pemutaran dimulai dengan video disesuaikan ke layar.</string>
   <string name="dynamic_crop_config">Ukuran, rasio, atau posisi video diatur di mpv.conf.</string>
   <string name="static_crop_mpv_only">Pemangkasan tetap hanya tersedia di MPV. Gunakan pemangkasan dinamis di Native.</string>
+    <string name="pref_glass_status_frosted_fast">Aktif — Mode buram (cepat) aktif</string>
+    <string name="pref_glass_frosted_fast">Buram (Cepat)</string>
+    <string name="pref_glass_frosted_fast_summary">Blur buram bersih bergaya Telegram dengan garis tepi tipis dan penggunaan GPU lebih rendah</string>
 </resources>

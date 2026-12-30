@@ -2467,7 +2467,8 @@
 <string name="sort_sheet_codec_support">Hỗ trợ codec</string>
 <string name="sort_sheet_progress_bar">Thanh tiến trình</string>
 <string name="sort_sheet_cover_art_size">Kích thước ảnh bìa</string>
-<string name="sort_sheet_unplayed_only">Chỉ chưa phát</string>
+<string name="sort_sheet_unplayed_only">Chỉ chưa phát</string><string name="sort_sheet_favorites_only">Chỉ yêu thích</string>
+
 <string name="sort_sheet_grid_columns">Số cột lưới</string>
 <string name="sort_sheet_columns_label">%1$s (%2$s)</string>
 <string name="sort_sheet_value_with_unit">%1$d %2$s</string>
@@ -2526,4 +2527,7 @@
   <string name="dynamic_crop_info">Dùng chế độ ngang. Mức thu phóng được giữ nguyên trong cảnh tối và có thể thay đổi hơi chậm khi chuyển cảnh. Nếu không đọc được các khung hình đầu tiên, video sẽ bắt đầu phát với hình ảnh vừa màn hình.</string>
   <string name="dynamic_crop_config">Kích thước, tỷ lệ hoặc vị trí hình ảnh được đặt trong mpv.conf.</string>
   <string name="static_crop_mpv_only">Chỉ MPV hỗ trợ cắt cố định. Hãy dùng tính năng cắt động trong Native.</string>
+    <string name="pref_glass_status_frosted_fast">Bật — Chế độ kính mờ (nhanh) đang hoạt động</string>
+    <string name="pref_glass_frosted_fast">Kính mờ (Nhanh)</string>
+    <string name="pref_glass_frosted_fast_summary">Hiệu ứng mờ kiểu Telegram gọn gàng với viền mảnh và mức dùng GPU thấp hơn</string>
 </resources>

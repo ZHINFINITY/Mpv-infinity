@@ -9,13 +9,13 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 DOCS = (ROOT / "THIRD_PARTY_SOURCE.md", ROOT / "app/src/main/assets/licenses/third-party-source.md")
-VULKAN_HEADERS_SHA = "a4f8ada9f4f97c45b8c89c57997be9cebaae65d2"
-MPV_SHA = "645f8ecdd3c94379048e9ee3e7014e174de0bd02"
+VULKAN_HEADERS_SHA = "ca4ece43971296ea761ab4d80425b2bdc142db71"
+MPV_SHA = "d5668d1c98d71ba5a9e5315da433b5d4be42a661"
 PLACEBO_SHA = "63659d96d1bff7d7a5a1368e9538056a193fc6fb"
 PLACEBO_API_387_SHA = "b89c10e1bdd5d7742ca576ebad94a906ddca91e8"
-MOTION_RAW_SHA256 = "756c1da75d274d81c2e84f988bae1785aa6b6a9a813d16d3b47d9656b31016d0"
-MOTION_DOWNSAMPLE_SHA256 = "793ac79e8243727bb58286ca6bb6a6b6e539ba3e8abae34c4dae7b6503c5cb2e"
-MOTION_PREPARED_SHA256 = "1c0931fd519176ef6280079fb95ded0a6b58d9384f2067166d9bc5e86f4a6c8a"
+MOTION_RAW_SHA256 = "1ffc9c45bef90a03d1e3ac8ddf0df9243e17e4c8ae85194064b7a5ac077cda09"
+MOTION_DOWNSAMPLE_SHA256 = "f17a6177b69df927622eb564abb53585246e1f188c3a3b5aa621ade192ae9288"
+MOTION_PREPARED_SHA256 = "48d9af8cb12c6b6ecc3380d0d80e9b23385423387d00e16d45ae048569a6619a"
 
 
 def test_manifests_match_and_cover_pins() -> None:
@@ -36,7 +36,7 @@ def test_manifests_match_and_cover_pins() -> None:
         MOTION_RAW_SHA256,
         MOTION_DOWNSAMPLE_SHA256,
         MOTION_PREPARED_SHA256,
-        "12fedd08063a540b69667a51e146d539ebae509b63c07964f573410a7d0ae427",
+        "93e1f4e9cc19c6faf01f3e90e58b12678ef0e73b1644444707447b7de3bf2cfc",
         "FongMi/libplacebo",
         "FongMi libplacebo API-387 header snapshot",
         "FongMi libplacebo API-391 verifier-only marker",
@@ -66,7 +66,7 @@ def test_manifests_match_and_cover_pins() -> None:
         "git-2026-11-10-f2c5162-mpvflow-fongmi-f2c5162b7c4b3e8835de270ff78cecc524decad1",
         "Vulkan-Headers",
         VULKAN_HEADERS_SHA,
-        "vulkan-sdk-1.4.328.0",
+        "vulkan-sdk-1.4.370.0",
         "include/vulkan",
         "include/vk_video",
         "prepare-mpvflow-vulkan-headers.py",
@@ -78,9 +78,9 @@ def test_manifests_match_and_cover_pins() -> None:
         "relink",
         "not a claim that every distributed binary is byte-for-byte reproducible",
         "it does not impose LGPL-style corresponding-source or relinking obligations",
-        "libarchive 3.7.7",
-        "879acd83c3399c7caaee73fe5f7418e06087ab2aaf40af3e99b9e29beb29faee",
-        "https://github.com/libarchive/libarchive/tree/v3.7.7",
+        "libarchive 3.8.9",
+        "888c934f9d95648ecb9163dc8e23ab80a476ecb81a8f1154704a227b5b676dde",
+        "https://github.com/libarchive/libarchive/tree/v3.8.9",
         "BSD-2-Clause",
         "--require-archive",
     ):

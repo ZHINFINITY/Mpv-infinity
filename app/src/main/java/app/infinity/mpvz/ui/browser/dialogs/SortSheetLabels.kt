@@ -53,6 +53,7 @@ fun sortSheetText(source: String): String =
     "Progress Bar" -> stringResource(R.string.sort_sheet_progress_bar)
     "Cover Art Size" -> stringResource(R.string.sort_sheet_cover_art_size)
     "Unplayed Only" -> stringResource(R.string.sort_sheet_unplayed_only)
+    "Favorites Only" -> stringResource(R.string.sort_sheet_favorites_only)
     "Grid Columns" -> stringResource(R.string.sort_sheet_grid_columns)
     "Collapse" -> stringResource(R.string.sort_sheet_collapse)
     "Expand" -> stringResource(R.string.sort_sheet_expand)
