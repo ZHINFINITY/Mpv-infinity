@@ -2534,4 +2534,10 @@
     <string name="pref_glass_status_frosted_fast">இயக்கத்தில் — பனித்த (வேகமான) பயன்முறை செயலில் உள்ளது</string>
     <string name="pref_glass_frosted_fast">பனித்த (வேகமான)</string>
     <string name="pref_glass_frosted_fast_summary">மெல்லிய விளிம்பு மற்றும் குறைந்த GPU பயன்பாட்டுடன் சுத்தமான Telegram பாணி மங்கல்</string>
+  <string name="toast_vcd_dat_requires_mpv">VCD .dat uses the MPV engine because Native does not decode MPEG-1 video</string>
+  <string name="pref_decoder_replaygain_title">ReplayGain</string>
+  <string name="pref_decoder_replaygain_summary">Apply ReplayGain adjustment to audio</string>
+  <string name="pref_decoder_image_display_duration_title">Image display duration</string>
+  <string name="pref_decoder_image_display_duration_summary">How long to keep an image open (inf = never auto-close)</string>
+  <string name="ui_deleted_partial">Deleted %1$d, failed %2$d</string>
 </resources>

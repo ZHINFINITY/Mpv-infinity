@@ -2549,4 +2549,10 @@
     <string name="pref_glass_status_frosted_fast">オン — フロスト（高速）モード有効</string>
     <string name="pref_glass_frosted_fast">フロスト（高速）</string>
     <string name="pref_glass_frosted_fast_summary">細い縁取りと低いGPU負荷のTelegram風フロストブラー</string>
+  <string name="toast_vcd_dat_requires_mpv">VCD .dat uses the MPV engine because Native does not decode MPEG-1 video</string>
+  <string name="pref_decoder_replaygain_title">ReplayGain</string>
+  <string name="pref_decoder_replaygain_summary">Apply ReplayGain adjustment to audio</string>
+  <string name="pref_decoder_image_display_duration_title">Image display duration</string>
+  <string name="pref_decoder_image_display_duration_summary">How long to keep an image open (inf = never auto-close)</string>
+  <string name="ui_deleted_partial">Deleted %1$d, failed %2$d</string>
 </resources>
