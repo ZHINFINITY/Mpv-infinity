@@ -9796,7 +9796,7 @@ class PlayerActivity :
     val networkVideoEvidence =
       sourceIntent.type?.startsWith("video/", ignoreCase = true) == true ||
         sourceIntent.getStringExtra("mime_type")?.startsWith("video/", ignoreCase = true) == true ||
-        extractUriFromIntent(sourceIntent)?.toString()?.fileExtension()?.lowercase() in FileTypeUtils.VIDEO_EXTENSIONS
+        extractUriFromIntent(sourceIntent)?.lastPathSegment?.fileExtension()?.lowercase() in FileTypeUtils.VIDEO_EXTENSIONS
     val networkStreamVideoHint =
       sourceIntent.getStringExtra("launch_source") == "network_stream" &&
         !isKnownAudioLaunch(sourceIntent) &&
