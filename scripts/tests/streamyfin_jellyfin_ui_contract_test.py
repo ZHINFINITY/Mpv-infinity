@@ -59,6 +59,8 @@ class StreamyfinJellyfinUiContractTest(unittest.TestCase):
         self.assertIn("performSearch(state.searchQuery, debounceMs = 0L, startIndex = 0)", toggle)
         self.assertIn("val failureState = _uiState.value", toggle)
         self.assertIn("if (failureState.searchQuery.isNotBlank()) {", toggle)
+        self.assertIn("loadHomeDashboard(failureActive)", toggle)
+        self.assertIn("performSearch(failureState.searchQuery, debounceMs = 0L, startIndex = 0)", toggle)
 
     def test_library_favorite_filter_reaches_items_and_search(self):
         vm = VIEWMODEL.read_text()

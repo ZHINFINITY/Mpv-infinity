@@ -376,7 +376,13 @@ class JellyfinViewModel(
     musicLoadJob?.cancel()
     loadDashboardJob =
       viewModelScope.launch {
-        _uiState.update { it.copy(isLoading = true, error = null, libraryCounts = emptyMap()) }
+        _uiState.update { state ->
+          state.copy(
+            isLoading = if (state.searchQuery.isBlank()) true else state.isLoading,
+            error = if (state.searchQuery.isBlank()) null else state.error,
+            libraryCounts = emptyMap(),
+          )
+        }
 
         val libsDeferred = async { jellyfinRepository.getLibraries(server) }
         val resumeDeferred = async { jellyfinRepository.getResumeItems(server, limit = 16) }
@@ -612,7 +618,7 @@ class JellyfinViewModel(
             recommendations = recommendations,
             heroItems = finalHero,
             heroLabels = heroLabels,
-            isLoading = if (state.searchQuery.isBlank()) false else state.isLoading,
+            isLoading = false,
             error =
               if (state.searchQuery.isBlank()) {
                 if (libs.isEmpty() && latestRaw.isEmpty() && resumeRaw.isEmpty() && librarySections.isEmpty()) {
