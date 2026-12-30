@@ -1142,7 +1142,7 @@
   <string name="hdr_mode_bt2020_description">BT.2020 / BT.1886 تبدیل با استفاده از نقشه برداری hdr-toys</string>
   <string name="hdr_mode_linear">خطی خطی خطی خطیHDR</string>
   <string name="hdr_mode_linear_short">خطی خطی خطی خطی</string>
-  <string name="hdr_mode_linear_description">نور خطیHDRخط لوله با Hdr-toys Astra و Bottosson Shadowrs</string>
+  <string name="hdr_mode_linear_description">mpv-native HDR output without shaders</string>
   <string name="hdr_mode_output_diagnostic">HDR-%1$sخروجی Mode</string>
   <string name="pref_section_support">پشتیبانی</string>
   <string name="pref_section_updates">Updates</string>
