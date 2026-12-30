@@ -86,9 +86,9 @@ class DecoderPreferences(
   // OpenGL on first launch (App.kt's first-run migration).
   val gpuNext = preferenceStore.getBoolean("gpu_next", true)
   val useVulkan = preferenceStore.getBoolean("use_vulkan", true)
-  val hdrScreenOutput = preferenceStore.getBoolean("hdr_screen_output", false)
-  val hdrScreenMode = preferenceStore.getEnum("hdr_screen_mode", HdrScreenMode.OFF)
-  val lastHdrMode = preferenceStore.getEnum("hdr_last_selected_mode", HdrScreenMode.BT_2020)
+  val hdrScreenOutput = preferenceStore.getBoolean("hdr_screen_output", true)
+  val hdrScreenMode = preferenceStore.getEnum("hdr_screen_mode", HdrScreenMode.LINEAR)
+  val lastHdrMode = preferenceStore.getEnum("hdr_last_selected_mode", HdrScreenMode.LINEAR)
 
   /** Boost SDR content into the HDR range when using the Linear HDR pipeline. */
   val boostSdrToHdr = preferenceStore.getBoolean("boost_sdr_to_hdr", true)

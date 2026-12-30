@@ -266,6 +266,13 @@ object PlaybackSession : MPVLib.EventObserver {
 
   val state: StateFlow<PlaybackSessionState> = _state.asStateFlow()
   val queue: StateFlow<PlaybackQueueState> = _queue.asStateFlow()
+  private val _effectiveLinearHdrAvailable = MutableStateFlow<Boolean?>(null)
+  val effectiveLinearHdrAvailable: StateFlow<Boolean?> = _effectiveLinearHdrAvailable.asStateFlow()
+
+  /** Reports whether the active mpv core can use native gpu-next/Vulkan HDR output. */
+  fun reportEffectiveLinearHdrAvailable(available: Boolean?) {
+    _effectiveLinearHdrAvailable.value = available
+  }
 
   @Volatile
   private var initialized = false
@@ -337,6 +344,7 @@ object PlaybackSession : MPVLib.EventObserver {
       // service and Activity registrations alive across replacement; each Activity
       // explicitly rebinds its Main-thread callback epoch before issuing loadfile.
       observedProperties.clear()
+      _effectiveLinearHdrAvailable.value = null
       activeCoreConfigurationKey = null
       activeSurfaceFrameRateHintHz = null
       attachedSurfaceOwner = null
@@ -548,6 +556,7 @@ object PlaybackSession : MPVLib.EventObserver {
           nativeCoreReady = false
           retiringCore = false
           activeCoreConfigurationKey = null
+          _effectiveLinearHdrAvailable.value = null
           activeSurfaceFrameRateHintHz = null
           attachedSurfaceOwner = null
           loadedPlaybackItem = null

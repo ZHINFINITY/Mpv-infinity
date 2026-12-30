@@ -620,15 +620,17 @@ class MPVView(
         "effective_renderer=${PlaybackSession.getPropertyString("vo") ?: "unavailable"}",
     )
 
+    val legacyDriverSafeOutput = Build.VERSION.SDK_INT < Build.VERSION_CODES.Q
     val hdrScreenOutputEnabled = decoderPreferences.hdrScreenOutput.get()
-    val isLinearAvailable = useVulkan && backend.vo == "gpu-next"
+    val isLinearAvailable = useVulkan && backend.vo == "gpu-next" && !legacyDriverSafeOutput
+    PlaybackSession.reportEffectiveLinearHdrAvailable(isLinearAvailable)
     val hdrScreenMode =
       if (!hdrScreenOutputEnabled) {
         HdrScreenMode.OFF
       } else {
         val mode = decoderPreferences.hdrScreenMode.get()
         if (mode == HdrScreenMode.LINEAR && !isLinearAvailable) {
-          HdrScreenMode.defaultEnabledMode
+          HdrScreenMode.legacyFallbackMode
         } else {
           mode
         }
@@ -645,7 +647,6 @@ class MPVView(
     // Older Adreno/Mali drivers can initialize a Vulkan/GL context fine yet composite every
     // frame black or blue. Reporting the color channel damage via mpv's own stats is unreliable
     // there, so force the software-safe video output that renders on any driver.
-    val legacyDriverSafeOutput = Build.VERSION.SDK_INT < Build.VERSION_CODES.Q
     if (legacyDriverSafeOutput) {
       PlaybackSession.setOptionString("vo", "gpu")
       PlaybackSession.setOptionString("gpu-context", "android")

@@ -62,8 +62,11 @@ enum class HdrScreenMode(
   companion object {
     val selectableModes = listOf(BT_2100_PQ, BT_2100_HLG, BT_2020, LINEAR)
 
-    // The lightest hdr-toys profile; also works on the legacy GPU renderer.
-    val defaultEnabledMode = BT_2020
+    // Native libplacebo HDR output is the default for HDR/Dolby Vision content.
+    val defaultEnabledMode = LINEAR
+
+    // Legacy GPU fallback when the native gpu-next/Vulkan path is unavailable.
+    val legacyFallbackMode = BT_2020
   }
 }
 
