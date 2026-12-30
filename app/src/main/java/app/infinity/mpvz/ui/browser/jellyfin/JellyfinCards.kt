@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -68,6 +69,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -252,8 +254,12 @@ fun JellyfinHeroBanner(
               .padding(horizontal = 20.dp, vertical = 16.dp),
           verticalArrangement = Arrangement.Bottom,
         ) {
-          // Badges Row
-          FlowRow(
+          Column(
+            modifier = Modifier.weight(1f).clipToBounds(),
+            verticalArrangement = Arrangement.Bottom,
+          ) {
+            // Badges Row
+            FlowRow(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp),
             modifier = Modifier.padding(bottom = 6.dp),
@@ -389,9 +395,11 @@ fun JellyfinHeroBanner(
               modifier = Modifier.padding(top = 2.dp, bottom = 12.dp),
             )
           }
+          }
 
           // Action Buttons Row
           Row(
+            modifier = Modifier.heightIn(min = 48.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.CenterVertically,
           ) {
