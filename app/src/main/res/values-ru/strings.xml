@@ -2482,7 +2482,8 @@
 <string name="sort_sheet_codec_support">Поддержка кодеков</string>
 <string name="sort_sheet_progress_bar">Полоса прогресса</string>
 <string name="sort_sheet_cover_art_size">Размер обложки</string>
-<string name="sort_sheet_unplayed_only">Только непросмотренные</string>
+<string name="sort_sheet_unplayed_only">Только непросмотренные</string><string name="sort_sheet_favorites_only">Только избранное</string>
+
 <string name="sort_sheet_grid_columns">Столбцы сетки</string>
 <string name="sort_sheet_columns_label">%1$s (%2$s)</string>
 <string name="sort_sheet_value_with_unit">%1$d %2$s</string>
@@ -2539,4 +2540,7 @@
 <string name="home_empty_audiobook_message">Выберите папку аудиокниги, чтобы увидеть её папки и файлы здесь</string>
 <string name="home_empty_audio_message">Добавьте аудиофайлы на устройство, чтобы увидеть их здесь</string>
 <string name="home_empty_video_message">Добавьте видеофайлы на устройство, чтобы увидеть их здесь</string>
+    <string name="pref_glass_status_frosted_fast">Вкл. — активен матовый (быстрый) режим</string>
+    <string name="pref_glass_frosted_fast">Матовый (быстрый)</string>
+    <string name="pref_glass_frosted_fast_summary">Чистое матовое размытие в стиле Telegram с тонкой кромкой и меньшей нагрузкой на GPU</string>
 </resources>

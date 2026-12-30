@@ -2482,7 +2482,8 @@ Reinicia la aplicación para que se apliquen todos los cambios.</string>
 <string name="sort_sheet_codec_support">Compatibilidad de códec</string>
 <string name="sort_sheet_progress_bar">Barra de progreso</string>
 <string name="sort_sheet_cover_art_size">Tamaño de portada</string>
-<string name="sort_sheet_unplayed_only">Solo no reproducidos</string>
+<string name="sort_sheet_unplayed_only">Solo no reproducidos</string><string name="sort_sheet_favorites_only">Solo favoritos</string>
+
 <string name="sort_sheet_grid_columns">Columnas de cuadrícula</string>
 <string name="sort_sheet_columns_label">%1$s (%2$s)</string>
 <string name="sort_sheet_value_with_unit">%1$d %2$s</string>
@@ -2537,4 +2538,7 @@ Reinicia la aplicación para que se apliquen todos los cambios.</string>
 <string name="home_empty_audiobook_message">Elige una carpeta de audiolibros para ver sus carpetas y archivos aquí</string>
 <string name="home_empty_audio_message">Añade archivos de audio a tu dispositivo para verlos aquí</string>
 <string name="home_empty_video_message">Añade archivos de vídeo a tu dispositivo para verlos aquí</string>
+    <string name="pref_glass_status_frosted_fast">Activado — Modo esmerilado (rápido) activo</string>
+    <string name="pref_glass_frosted_fast">Esmerilado (rápido)</string>
+    <string name="pref_glass_frosted_fast_summary">Desenfoque esmerilado limpio al estilo Telegram con borde fino y menor uso de GPU</string>
 </resources>

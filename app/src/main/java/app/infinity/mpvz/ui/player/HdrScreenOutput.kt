@@ -82,6 +82,8 @@ private val HDR_OWNED_PROPERTIES =
     "target-prim",
     "target-trc",
     "target-peak",
+    "treat-srgb-as-power22",
+    "target-contrast",
     "inverse-tone-mapping",
     "hdr-compute-peak",
     "hdr-reference-white",
@@ -94,11 +96,12 @@ internal fun hdrScreenOutputSettings(
   mode: HdrScreenMode,
   pipelineReady: Boolean,
   boostSdrToHdr: Boolean = false,
+  sourceIsHdr: Boolean = false,
 ): List<Pair<String, String>> {
   val activeMode = if (pipelineReady) mode else HdrScreenMode.OFF
   val settings =
     when (activeMode) {
-      HdrScreenMode.OFF -> offSettings()
+      HdrScreenMode.OFF -> offSettings(sourceIsHdr)
       HdrScreenMode.LINEAR -> linearHdrSettings(boostSdrToHdr)
       else -> hdrToysSettings(activeMode.hdrToysProfile ?: HdrToysProfile.BT_2100_PQ)
     }
@@ -126,6 +129,8 @@ private fun commonSettings(
     "target-prim" to targetPrim,
     "target-trc" to targetTrc,
     "target-peak" to targetPeak,
+    "treat-srgb-as-power22" to "no",
+    "target-contrast" to "inf",
     "inverse-tone-mapping" to inverseToneMapping,
     "hdr-compute-peak" to hdrComputePeak,
     "hdr-reference-white" to "203",
@@ -136,12 +141,16 @@ private fun commonSettings(
     "glsl-shader-opts" to shaderOptions,
   )
 
-private fun offSettings(): List<Pair<String, String>> =
+private fun offSettings(sourceIsHdr: Boolean = false): List<Pair<String, String>> =
   commonSettings(
-    targetColorspaceHint = "auto",
+    // SDR output on Android: the compositor treats the surface as sRGB, so mpv must convert
+    // the transfer curve to sRGB instead of passing the source curve through (which lifts
+    // blacks and washes out SDR content). HDR sources keep mpv's automatic HDR negotiation
+    // so they are not tone-mapped to SDR in OFF mode.
+    targetColorspaceHint = if (sourceIsHdr) "auto" else "yes",
     targetColorspaceHintMode = "target",
     targetPrim = "auto",
-    targetTrc = "auto",
+    targetTrc = if (sourceIsHdr) "auto" else "srgb",
     targetPeak = "auto",
     inverseToneMapping = "no",
     hdrComputePeak = "auto",
@@ -150,9 +159,9 @@ private fun offSettings(): List<Pair<String, String>> =
 
 private fun hdrToysSettings(profile: HdrToysProfile): List<Pair<String, String>> =
   commonSettings(
-    // hdr-toys owns transfer/gamut/tone processing in GLSL. Do not ask gpu-next to negotiate a
-    // second HDR output transform on top of the shader pipeline.
-    targetColorspaceHint = "no",
+    // Negotiate an HDR output colorspace with the compositor so the display actually switches to
+    // HDR (BT.2020/PQ). hdr-toys still owns transfer/gamut/tone processing in GLSL on top.
+    targetColorspaceHint = "yes",
     targetColorspaceHintMode = "target",
     targetPrim = profile.targetPrim,
     targetTrc = profile.targetTrc,
@@ -182,8 +191,9 @@ fun applyHdrScreenOutputOptions(
   mode: HdrScreenMode,
   pipelineReady: Boolean,
   boostSdrToHdr: Boolean = false,
+  sourceIsHdr: Boolean = false,
 ) {
-  hdrScreenOutputSettings(mode, pipelineReady, boostSdrToHdr).forEach { (property, value) ->
+  hdrScreenOutputSettings(mode, pipelineReady, boostSdrToHdr, sourceIsHdr).forEach { (property, value) ->
     PlaybackSession.setOptionString(property, value)
   }
 }
@@ -199,8 +209,9 @@ fun applyHdrScreenOutputProperties(
   mode: HdrScreenMode,
   pipelineReady: Boolean,
   boostSdrToHdr: Boolean = false,
+  sourceIsHdr: Boolean = false,
 ) {
-  hdrScreenOutputSettings(mode, pipelineReady, boostSdrToHdr).forEach { (property, value) ->
+  hdrScreenOutputSettings(mode, pipelineReady, boostSdrToHdr, sourceIsHdr).forEach { (property, value) ->
     PlaybackSession.setPropertyString(property, value)
   }
 }

@@ -155,6 +155,7 @@ fun JellyfinHeroBanner(
   server: JellyfinServer,
   onPlay: (JellyfinItem) -> Unit,
   onDetails: (JellyfinItem) -> Unit,
+  sourceLabels: Map<String, String> = emptyMap(),
   modifier: Modifier = Modifier,
 ) {
   if (items.isEmpty()) return
@@ -189,6 +190,14 @@ fun JellyfinHeroBanner(
       modifier = Modifier.fillMaxSize(),
     ) { page ->
       val item = items[page % items.size]
+      val sourceLabel = sourceLabels[item.id]
+      val heroTitle = item.seriesName?.takeIf { it.isNotBlank() } ?: item.name
+      val episodeLine =
+        if (!item.seriesName.isNullOrBlank() && item.indexNumber != null) {
+          "S${item.parentIndexNumber ?: 1}:E${item.indexNumber} • ${item.name}"
+        } else {
+          null
+        }
       val backdropUrl =
         remember(server.serverUrl, item.id, item.backdropImageTag, item.primaryImageTag, server.accessToken) {
           if (!item.backdropImageTag.isNullOrBlank()) {
@@ -254,7 +263,7 @@ fun JellyfinHeroBanner(
               color = MaterialTheme.colorScheme.primary.copy(alpha = 0.9f),
             ) {
               Text(
-                text = if (item.isSeries) "SERIES" else "MOVIE",
+                text = sourceLabel ?: if (item.isSeries) "SERIES" else "MOVIE",
                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold, letterSpacing = 1.sp),
                 color = MaterialTheme.colorScheme.onPrimary,
                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
@@ -339,13 +348,25 @@ fun JellyfinHeroBanner(
 
           // Title
           Text(
-            text = item.name,
+            text = heroTitle,
             style = MaterialTheme.typography.headlineMedium,
             fontWeight = FontWeight.ExtraBold,
             color = MaterialTheme.colorScheme.onSurface,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
           )
+
+          if (episodeLine != null) {
+            Text(
+              text = episodeLine,
+              style = MaterialTheme.typography.labelMedium,
+              fontWeight = FontWeight.SemiBold,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+              modifier = Modifier.padding(top = 2.dp),
+            )
+          }
 
           // Genres / Tagline
           val metaText =
@@ -436,6 +457,15 @@ fun JellyfinHeroBanner(
               )
             }
           }
+        }
+        if (item.progressPercent > 0.01f) {
+          WatchProgressOverlayBar(
+            progress = item.progressPercent,
+            modifier =
+              Modifier
+                .fillMaxWidth()
+                .align(Alignment.BottomCenter),
+          )
         }
       }
     }
@@ -1243,8 +1273,10 @@ fun JellyfinGenreChipRow(
   selectedGenre: String?,
   onSelectGenre: (String?) -> Unit,
   modifier: Modifier = Modifier,
+  favoriteOnly: Boolean = false,
+  onToggleFavoriteOnly: (() -> Unit)? = null,
 ) {
-  if (genres.isEmpty()) return
+  if (genres.isEmpty() && onToggleFavoriteOnly == null) return
 
   Row(
     modifier =
@@ -1256,9 +1288,12 @@ fun JellyfinGenreChipRow(
     verticalAlignment = Alignment.CenterVertically,
   ) {
     FilterChip(
-      selected = selectedGenre == null,
-      onClick = { onSelectGenre(null) },
-      label = { Text("All", fontWeight = if (selectedGenre == null) FontWeight.Bold else FontWeight.Normal) },
+      selected = selectedGenre == null && !favoriteOnly,
+      onClick = {
+        if (favoriteOnly && onToggleFavoriteOnly != null) onToggleFavoriteOnly()
+        onSelectGenre(null)
+      },
+      label = { Text("All", fontWeight = if (selectedGenre == null && !favoriteOnly) FontWeight.Bold else FontWeight.Normal) },
       shape = RoundedCornerShape(12.dp),
       colors =
         FilterChipDefaults.filterChipColors(
@@ -1267,11 +1302,41 @@ fun JellyfinGenreChipRow(
         ),
     )
 
+    if (onToggleFavoriteOnly != null) {
+      FilterChip(
+        selected = favoriteOnly,
+        onClick = onToggleFavoriteOnly,
+        label = {
+          Row(
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            Icon(
+              imageVector = if (favoriteOnly) Icons.RoundedFilled.Favorite else Icons.RoundedFilled.FavoriteBorder,
+              contentDescription = null,
+              modifier = Modifier.size(16.dp),
+            )
+            Text("Favorites", fontWeight = if (favoriteOnly) FontWeight.Bold else FontWeight.Normal)
+          }
+        },
+        shape = RoundedCornerShape(12.dp),
+        colors =
+          FilterChipDefaults.filterChipColors(
+            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+            selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
+          ),
+      )
+    }
+
     genres.forEach { genre ->
       val isSelected = selectedGenre == genre
+      val genreSelected = selectedGenre == genre
       FilterChip(
         selected = isSelected,
-        onClick = { onSelectGenre(if (isSelected) null else genre) },
+        onClick = {
+          if (favoriteOnly && onToggleFavoriteOnly != null) onToggleFavoriteOnly()
+          onSelectGenre(if (genreSelected) null else genre)
+        },
         label = { Text(genre, fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal) },
         shape = RoundedCornerShape(12.dp),
         colors =

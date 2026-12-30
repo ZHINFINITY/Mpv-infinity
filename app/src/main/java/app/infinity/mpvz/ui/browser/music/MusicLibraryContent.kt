@@ -695,6 +695,7 @@ fun MusicLibraryContent(
               Icon(
                 imageVector = Icons.RoundedFilled.Add,
                 contentDescription = "New Playlist",
+                tint = app.infinity.mpvz.ui.browser.fab.quickPlayFabIconColor()(0f),
               )
             }
           },
@@ -737,7 +738,7 @@ fun MusicLibraryContent(
                 Icon(
                   imageVector = imageVector,
                   contentDescription = null,
-                  modifier = Modifier.animateIcon({ if (quickPlayFabDirect) 0f else checkedProgress }),
+                  modifier = Modifier.animateIcon({ if (quickPlayFabDirect) 0f else checkedProgress }, color = app.infinity.mpvz.ui.browser.fab.quickPlayFabIconColor()),
                 )
               }
             }

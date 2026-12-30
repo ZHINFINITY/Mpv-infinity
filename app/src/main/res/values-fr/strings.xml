@@ -2482,7 +2482,8 @@ Veuillez redémarrer l’application pour appliquer toutes les modifications.</s
 <string name="sort_sheet_codec_support">Prise en charge des codecs</string>
 <string name="sort_sheet_progress_bar">Barre de progression</string>
 <string name="sort_sheet_cover_art_size">Taille de la pochette</string>
-<string name="sort_sheet_unplayed_only">Non lus uniquement</string>
+<string name="sort_sheet_unplayed_only">Non lus uniquement</string><string name="sort_sheet_favorites_only">Favoris uniquement</string>
+
 <string name="sort_sheet_grid_columns">Colonnes de la grille</string>
 <string name="sort_sheet_columns_label">%1$s (%2$s)</string>
 <string name="sort_sheet_value_with_unit">%1$d %2$s</string>
@@ -2537,4 +2538,7 @@ Veuillez redémarrer l’application pour appliquer toutes les modifications.</s
 <string name="home_empty_audiobook_message">Choisissez un dossier de livre audio pour voir ses dossiers et fichiers ici</string>
 <string name="home_empty_audio_message">Ajoutez des fichiers audio à votre appareil pour les voir ici</string>
 <string name="home_empty_video_message">Ajoutez des fichiers vidéo à votre appareil pour les voir ici</string>
+    <string name="pref_glass_status_frosted_fast">Activé — Mode dépoli (rapide) actif</string>
+    <string name="pref_glass_frosted_fast">Dépoli (rapide)</string>
+    <string name="pref_glass_frosted_fast_summary">Flou dépoli épuré de style Telegram avec une bordure fine et une charge GPU réduite</string>
 </resources>

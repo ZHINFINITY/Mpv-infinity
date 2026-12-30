@@ -2467,7 +2467,8 @@
 <string name="sort_sheet_codec_support">கோடெக் ஆதரவு</string>
 <string name="sort_sheet_progress_bar">முன்னேற்றப் பட்டை</string>
 <string name="sort_sheet_cover_art_size">அட்டை அளவு</string>
-<string name="sort_sheet_unplayed_only">இயக்காதவை மட்டும்</string>
+<string name="sort_sheet_unplayed_only">இயக்காதவை மட்டும்</string><string name="sort_sheet_favorites_only">பிடித்தவை மட்டும்</string>
+
 <string name="sort_sheet_grid_columns">கட்ட நெடுவரிசைகள்</string>
 <string name="sort_sheet_columns_label">%1$s (%2$s)</string>
 <string name="sort_sheet_value_with_unit">%1$d %2$s</string>
@@ -2522,4 +2523,7 @@
 <string name="home_empty_audiobook_message">அதன் கோப்புறைகளையும் கோப்புகளையும் இங்கே காண ஒரு ஒலிப்புத்தக கோப்புறையைத் தேர்ந்தெடுக்கவும்</string>
 <string name="home_empty_audio_message">இங்கே காண உங்கள் சாதனத்தில் சில ஒலி கோப்புகளைச் சேர்க்கவும்</string>
 <string name="home_empty_video_message">இங்கே காண உங்கள் சாதனத்தில் சில வீடியோ கோப்புகளைச் சேர்க்கவும்</string>
+    <string name="pref_glass_status_frosted_fast">இயக்கத்தில் — பனித்த (வேகமான) பயன்முறை செயலில் உள்ளது</string>
+    <string name="pref_glass_frosted_fast">பனித்த (வேகமான)</string>
+    <string name="pref_glass_frosted_fast_summary">மெல்லிய விளிம்பு மற்றும் குறைந்த GPU பயன்பாட்டுடன் சுத்தமான Telegram பாணி மங்கல்</string>
 </resources>

@@ -2479,7 +2479,8 @@
 <string name="sort_sheet_codec_support">Obsługa kodeków</string>
 <string name="sort_sheet_progress_bar">Pasek postępu</string>
 <string name="sort_sheet_cover_art_size">Rozmiar okładki</string>
-<string name="sort_sheet_unplayed_only">Tylko nieodtworzone</string>
+<string name="sort_sheet_unplayed_only">Tylko nieodtworzone</string><string name="sort_sheet_favorites_only">Tylko ulubione</string>
+
 <string name="sort_sheet_grid_columns">Kolumny siatki</string>
 <string name="sort_sheet_columns_label">%1$s (%2$s)</string>
 <string name="sort_sheet_value_with_unit">%1$d %2$s</string>
@@ -2536,4 +2537,7 @@
 <string name="home_empty_audiobook_message">Wybierz folder audiobooka, aby zobaczyć jego foldery i pliki tutaj</string>
 <string name="home_empty_audio_message">Dodaj pliki audio na urządzenie, aby zobaczyć je tutaj</string>
 <string name="home_empty_video_message">Dodaj pliki wideo na urządzenie, aby zobaczyć je tutaj</string>
+    <string name="pref_glass_status_frosted_fast">Włączone — Tryb matowy (szybki) aktywny</string>
+    <string name="pref_glass_frosted_fast">Matowy (szybki)</string>
+    <string name="pref_glass_frosted_fast_summary">Czyste matowe rozmycie w stylu Telegrama z cienką krawędzią i mniejszym obciążeniem GPU</string>
 </resources>

@@ -2467,7 +2467,8 @@
 <string name="sort_sheet_codec_support">Hỗ trợ codec</string>
 <string name="sort_sheet_progress_bar">Thanh tiến trình</string>
 <string name="sort_sheet_cover_art_size">Kích thước ảnh bìa</string>
-<string name="sort_sheet_unplayed_only">Chỉ chưa phát</string>
+<string name="sort_sheet_unplayed_only">Chỉ chưa phát</string><string name="sort_sheet_favorites_only">Chỉ yêu thích</string>
+
 <string name="sort_sheet_grid_columns">Số cột lưới</string>
 <string name="sort_sheet_columns_label">%1$s (%2$s)</string>
 <string name="sort_sheet_value_with_unit">%1$d %2$s</string>
@@ -2522,4 +2523,7 @@
 <string name="home_empty_audiobook_message">Chọn một thư mục sách nói để xem các thư mục và tệp của nó tại đây</string>
 <string name="home_empty_audio_message">Thêm tệp âm thanh vào thiết bị để xem tại đây</string>
 <string name="home_empty_video_message">Thêm tệp video vào thiết bị để xem tại đây</string>
+    <string name="pref_glass_status_frosted_fast">Bật — Chế độ kính mờ (nhanh) đang hoạt động</string>
+    <string name="pref_glass_frosted_fast">Kính mờ (Nhanh)</string>
+    <string name="pref_glass_frosted_fast_summary">Hiệu ứng mờ kiểu Telegram gọn gàng với viền mảnh và mức dùng GPU thấp hơn</string>
 </resources>

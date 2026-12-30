@@ -773,6 +773,24 @@ object SearchablePreferences {
       )
       add(
         SearchablePreference(
+          titleRes = R.string.pref_decoder_replaygain_title,
+          summaryRes = R.string.pref_decoder_replaygain_summary,
+          keywords = listOf("replaygain", "audio", "volume", "gain", "track", "album"),
+          category = "Decoder",
+          screen = DecoderPreferencesScreen,
+        ),
+      )
+      add(
+        SearchablePreference(
+          titleRes = R.string.pref_decoder_image_display_duration_title,
+          summaryRes = R.string.pref_decoder_image_display_duration_summary,
+          keywords = listOf("image", "display", "duration", "inf", "slideshow"),
+          category = "Decoder",
+          screen = DecoderPreferencesScreen,
+        ),
+      )
+      add(
+        SearchablePreference(
           titleRes = R.string.pref_anime4k_title,
           summaryRes = R.string.pref_anime4k_summary,
           keywords = listOf("anime4k", "upscale", "shader", "anime", "upscale"),

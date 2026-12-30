@@ -142,7 +142,7 @@ fun rememberVideoAmbientFrame(
     orientation,
   ) {
     state = VideoAmbientFrame()
-    if (!active) {
+    if (!active || hdrScreenMode != HdrScreenMode.OFF) {
       return@LaunchedEffect
     }
 

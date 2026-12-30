@@ -1128,6 +1128,9 @@ Java_app_infinity_mpvz_ui_player_Media3FlowVulkanNative_nativeCreateContext(
     optionalFeatures.pNext = optionalFeatureChain;
 #endif
     struct pl_vulkan_params params = pl_vulkan_default_params;
+    // libplacebo is built without linking against vkGetInstanceProcAddr on Android,
+    // so provide the loader entry point explicitly.
+    params.get_proc_addr = vkGetInstanceProcAddr;
     params.async_compute = false;
     params.async_transfer = false;
     params.queue_count = 1;

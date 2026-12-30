@@ -2482,7 +2482,8 @@ Bitte starten Sie die App neu, damit alle Änderungen wirksam werden.</string>
 <string name="sort_sheet_codec_support">Codec-Unterstützung</string>
 <string name="sort_sheet_progress_bar">Fortschrittsbalken</string>
 <string name="sort_sheet_cover_art_size">Covergröße</string>
-<string name="sort_sheet_unplayed_only">Nur ungesehene</string>
+<string name="sort_sheet_unplayed_only">Nur ungesehene</string><string name="sort_sheet_favorites_only">Nur Favoriten</string>
+
 <string name="sort_sheet_grid_columns">Rasterspalten</string>
 <string name="sort_sheet_columns_label">%1$s (%2$s)</string>
 <string name="sort_sheet_value_with_unit">%1$d %2$s</string>
@@ -2537,4 +2538,7 @@ Bitte starten Sie die App neu, damit alle Änderungen wirksam werden.</string>
 <string name="home_empty_audiobook_message">Wähle einen Hörbuchordner, um seine Ordner und Dateien hier zu sehen</string>
 <string name="home_empty_audio_message">Füge deinem Gerät Audiodateien hinzu, um sie hier zu sehen</string>
 <string name="home_empty_video_message">Füge deinem Gerät Videodateien hinzu, um sie hier zu sehen</string>
+    <string name="pref_glass_status_frosted_fast">Ein — Mattiert (Schnell) aktiv</string>
+    <string name="pref_glass_frosted_fast">Mattiert (Schnell)</string>
+    <string name="pref_glass_frosted_fast_summary">Klares mattiertes Glas im Telegram-Stil mit feinem Rand und geringerer GPU-Last</string>
 </resources>

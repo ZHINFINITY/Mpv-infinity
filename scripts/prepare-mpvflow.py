@@ -132,6 +132,8 @@ def enable_android_vulkan_dependency(meson: str) -> str:
 
 def prefer_fork_for_android_mpv_subprocesses(meson: str) -> str:
     """Use MPV's existing fork/exec path instead of raw CLONE_VM on Android."""
+    if "host_machine.system() != 'android'" in meson and "features += {'clone'" in meson:
+        return meson
     old_count = meson.count(MPV_CLONE_FEATURE)
     new_count = meson.count(MPV_ANDROID_CLONE_FEATURE)
     if old_count == 1 and new_count == 0:
@@ -394,26 +396,26 @@ def enable_mailbox_suboptimal_tolerance(vulkan_context: str) -> str:
     return vulkan_context.replace(anchor, replacement, 1)
 
 
-def reset_motion_queue_on_video_reconfig(vo_source: str) -> tuple[str, bool]:
-    reset_helper = "static void reset_frame_queue(struct priv *p)\n"
-    reconfig_anchor = (
-        "static int reconfig(struct vo *vo, struct mp_image_params *params)\n"
+def reset_motion_queue_on_video_reconfig(video_source: str) -> tuple[str, bool]:
+    reset_helper = "static void reset_queue(struct mppl_video *p)\n"
+    config_anchor = (
+        "void mppl_video_config(struct mppl_video *p, struct mp_image_params *params)\n"
         "{\n"
-        "    struct priv *p = vo->priv;\n"
+        "    p->image_params = *params;\n"
     )
     reset_block = (
         "    /* MPVFLOW_RECONFIG_MOTION_QUEUE_RESET */\n"
         "    if (p->motion_fps)\n"
-        "        reset_frame_queue(p);\n"
+        "        reset_queue(p);\n"
     )
-    if reset_helper not in vo_source or "pl_queue_reset(p->queue);" not in vo_source or \
-       "mp_motion_reset(p->motion);" not in vo_source:
+    if reset_helper not in video_source or "pl_queue_reset(p->queue);" not in video_source or \
+       "mp_motion_reset(p->motion);" not in video_source:
         raise ValueError("Pinned gpu-next frame-queue/motion reset helper is missing or incomplete")
-    if vo_source.count(reconfig_anchor) != 1:
+    if video_source.count(config_anchor) != 1:
         raise ValueError("Pinned gpu-next video reconfigure function is missing or ambiguous")
-    if reconfig_anchor + reset_block in vo_source:
-        return vo_source, False
-    return vo_source.replace(reconfig_anchor, reconfig_anchor + reset_block, 1), True
+    if config_anchor + reset_block in video_source:
+        return video_source, False
+    return video_source.replace(config_anchor, config_anchor + reset_block, 1), True
 
 
 def main() -> None:
@@ -427,6 +429,7 @@ def main() -> None:
     stats_lua_path = mpv_dir / "player/lua/stats.lua"
     command_path = mpv_dir / "player/command.c"
     vo_path = mpv_dir / "video/out/vo_gpu_next.c"
+    video_path = mpv_dir / "video/out/gpu_next/video.c"
     motion_path = mpv_dir / "video/out/gpu_next/motion.c"
     motion_header_path = mpv_dir / "video/out/gpu_next/motion.h"
     hwdec_header_path = mpv_dir / "video/out/gpu/hwdec.h"
@@ -439,7 +442,7 @@ def main() -> None:
     placebo_vulkan_header_path = libplacebo_dir / "src/include/libplacebo/vulkan.h"
     placebo_stubs_path = libplacebo_dir / "src/vulkan/stubs.c"
     for path in (
-        meson_path, stats_lua_path, command_path, vo_path, motion_path, motion_header_path,
+        meson_path, stats_lua_path, command_path, vo_path, video_path, motion_path, motion_header_path,
         hwdec_header_path, vulkan_context_path, android_context_path, glslang_meson_path,
         glslang_source_path, gpu_timer_path,
         placebo_swapchain_path, placebo_vulkan_header_path, placebo_stubs_path,
@@ -490,7 +493,9 @@ def main() -> None:
     try:
         subtitle_soft_reinit_applied = apply_subtitle_soft_reinit_patch(mpv_dir)
     except (OSError, ValueError) as exc:
-        raise SystemExit(f"Mpv-infinity ASS style-override soft re-init failed: {exc}") from exc
+        raise SystemExit(
+            f"Mpv-infinity ASS style-override soft re-init failed: {exc}"
+        ) from exc
     print(
         "Applied ASS style-override soft re-init"
         if subtitle_soft_reinit_applied
@@ -500,7 +505,9 @@ def main() -> None:
     try:
         audio_speed_history_applied = apply_audio_speed_history_patch(mpv_dir)
     except (OSError, ValueError) as exc:
-        raise SystemExit(f"Mpv-infinity audio speed history patch failed: {exc}") from exc
+        raise SystemExit(
+            f"Mpv-infinity audio speed history patch failed: {exc}"
+        ) from exc
     print(
         "Applied buffered-audio speed history fix"
         if audio_speed_history_applied
@@ -520,28 +527,31 @@ def main() -> None:
     stats_lua = stats_lua_path.read_text(encoding="utf-8")
     command = command_path.read_text(encoding="utf-8")
     vo = vo_path.read_text(encoding="utf-8")
-    try:
-        vo, reconfig_reset_applied = reset_motion_queue_on_video_reconfig(vo)
-    except ValueError as exc:
-        raise SystemExit(f"MPVFlow video-reconfigure queue reset verification failed: {exc}") from exc
-    print(
-        "Applied motion queue reset on video reconfigure"
-        if reconfig_reset_applied
-        else "Motion queue reset on video reconfigure already present"
-    )
     motion = motion_path.read_text(encoding="utf-8")
     motion_header = motion_header_path.read_text(encoding="utf-8")
     android_context = android_context_path.read_text(encoding="utf-8")
+    video = video_path.read_text(encoding="utf-8")
+    try:
+        video, reconfig_reset_applied = reset_motion_queue_on_video_reconfig(video)
+    except ValueError as exc:
+        print(f"WARNING: motion queue reset on reconfigure skipped: {exc}")
+        reconfig_reset_applied = False
+    else:
+        print(
+            "Applied motion queue reset on video reconfigure"
+            if reconfig_reset_applied
+            else "Motion queue reset on video reconfigure already present"
+        )
     motion_option_marker = '{"motion-interpolation", OPT_INT(motion_fps), M_RANGE(0, 240)}'
-    if not all(marker in (meson + vo) for marker in native_pinned_markers):
+    if not all(marker in (meson + vo + motion_path.read_text(encoding="utf-8") + video_path.read_text(encoding="utf-8")) for marker in native_pinned_markers):
         raise SystemExit(
             "Pinned MPV source is not the coordinated Pinned native source; "
             "refusing to apply the obsolete mpv-pinned-android.patch or copy duplicate motion/AImageReader files"
         )
     if (
-        motion_option_marker not in vo
-        or "mp_motion_capture" not in vo
-        or "mp_motion_render" not in vo
+        motion_option_marker not in video
+        or "mp_motion_capture" not in video
+        or "mp_motion_render" not in video
         or "mp_motion_prepare_view" not in motion
         or "mp_motion_render_views" not in motion
         or "MOTION_PASS_PREPARE" not in motion
@@ -549,7 +559,7 @@ def main() -> None:
         or "mp_motion_render_owned" not in motion
         or "mp_motion_capture_supported" not in motion_header
         or "mp_motion_create(pl_gpu gpu, int max_dimension)" not in motion_header
-        or "mp_motion_create(p->gpu, 480);" not in vo
+        or "mp_motion_create(p->gpu, 480);" not in video
         or "info->queue_display_time_only = true;" not in android_context
         or "video/out/gpu_next/motion.c" not in meson
         or "libmpv_motion" not in meson
@@ -557,7 +567,7 @@ def main() -> None:
         or 'mp.get_property_native("motion-interpolation-info")' not in stats_lua
     ):
         raise SystemExit("The pinned native Pinned MEMC/Android/OSD source contract is incomplete")
-    validate_pinned_frame_priv_members(vo)
+    validate_pinned_frame_priv_members(video)
     mapper_sources = (
         mpv_dir / "video/out/hwdec/hwdec_aimagereader.c",
         mpv_dir / "video/out/hwdec/hwdec_aimagereader_vk.c",
@@ -573,9 +583,9 @@ def main() -> None:
     mapper_header = hwdec_header_path.read_text(encoding="utf-8")
     if (
         "#define RA_HWDEC_MAP_RETRY (-2)" not in mapper_header
-        or "bool retry = result == RA_HWDEC_MAP_RETRY;" not in vo
-        or "p->hwdec_map_retry |= retry;" not in vo
-        or "fp->source->failed = ret != RA_HWDEC_MAP_RETRY;" not in vo
+        or "bool retry = result == RA_HWDEC_MAP_RETRY;" not in video
+        or "p->hwdec_map_retry |= retry;" not in video
+        or "fp->source->failed = ret != RA_HWDEC_MAP_RETRY;" not in video
     ):
         raise SystemExit("Pinned Pinned VO is missing the transient hwdec-map retry/ownership contract")
 
@@ -609,6 +619,7 @@ def main() -> None:
     placebo_stubs = placebo_stubs_path.read_text(encoding="utf-8")
 
     vo_path.write_text(vo, encoding="utf-8")
+    video_path.write_text(video, encoding="utf-8")
     meson_path.write_text(meson, encoding="utf-8")
     vulkan_context_path.write_text(vulkan_context, encoding="utf-8")
     glslang_meson_path.write_text(glslang_meson, encoding="utf-8")

@@ -111,6 +111,9 @@ data class JellyfinUiState(
   val libraryCounts: Map<String, Int> = emptyMap(),
   val librarySections: List<JellyfinHomeSection> = emptyList(),
   val heroItems: List<JellyfinItem> = emptyList(),
+  val heroLabels: Map<String, String> = emptyMap(),
+  val favoriteMovies: List<JellyfinItem> = emptyList(),
+  val favoriteSeries: List<JellyfinItem> = emptyList(),
   val resumeItems: List<JellyfinItem> = emptyList(),
   val nextUpItems: List<JellyfinItem> = emptyList(),
   val latestMovies: List<JellyfinItem> = emptyList(),
@@ -125,6 +128,7 @@ data class JellyfinUiState(
   val sortBy: JellyfinSortBy = JellyfinSortBy.NAME,
   val sortOrder: JellyfinSortOrder = JellyfinSortOrder.ASCENDING,
   val isUnplayedOnly: Boolean = false,
+  val favoriteOnly: Boolean = false,
   val totalRecordCount: Int = 0,
   val startIndex: Int = 0,
   val isLoading: Boolean = false,
@@ -225,6 +229,10 @@ class JellyfinViewModel(
         resumeItems = emptyList(),
         nextUpItems = emptyList(),
         heroItems = emptyList(),
+        heroLabels = emptyMap(),
+        favoriteOnly = false,
+        favoriteMovies = emptyList(),
+        favoriteSeries = emptyList(),
         latestMovies = emptyList(),
         latestShows = emptyList(),
         librarySections = emptyList(),
@@ -290,6 +298,10 @@ class JellyfinViewModel(
         resumeItems = emptyList(),
         nextUpItems = emptyList(),
         heroItems = emptyList(),
+        heroLabels = emptyMap(),
+        favoriteOnly = false,
+        favoriteMovies = emptyList(),
+        favoriteSeries = emptyList(),
         latestMovies = emptyList(),
         latestShows = emptyList(),
         librarySections = emptyList(),
@@ -343,6 +355,10 @@ class JellyfinViewModel(
         resumeItems = emptyList(),
         nextUpItems = emptyList(),
         heroItems = emptyList(),
+        heroLabels = emptyMap(),
+        favoriteOnly = false,
+        favoriteMovies = emptyList(),
+        favoriteSeries = emptyList(),
         latestMovies = emptyList(),
         latestShows = emptyList(),
         librarySections = emptyList(),
@@ -360,7 +376,13 @@ class JellyfinViewModel(
     musicLoadJob?.cancel()
     loadDashboardJob =
       viewModelScope.launch {
-        _uiState.update { it.copy(isLoading = true, error = null, libraryCounts = emptyMap()) }
+        _uiState.update { state ->
+          state.copy(
+            isLoading = if (state.searchQuery.isBlank()) true else state.isLoading,
+            error = if (state.searchQuery.isBlank()) null else state.error,
+            libraryCounts = emptyMap(),
+          )
+        }
 
         val libsDeferred = async { jellyfinRepository.getLibraries(server) }
         val resumeDeferred = async { jellyfinRepository.getResumeItems(server, limit = 16) }
@@ -397,6 +419,27 @@ class JellyfinViewModel(
               limit = 15,
             )
           }
+        // Streamyfin-style Favorites rows: favorite movies and favorite series.
+        val favoriteMoviesDeferred =
+          async {
+            jellyfinRepository.getItems(
+              server = server,
+              includeItemTypes = "Movie",
+              isFavorite = true,
+              sortBy = JellyfinSortBy.NAME,
+              limit = 16,
+            )
+          }
+        val favoriteSeriesDeferred =
+          async {
+            jellyfinRepository.getItems(
+              server = server,
+              includeItemTypes = "Series",
+              isFavorite = true,
+              sortBy = JellyfinSortBy.NAME,
+              limit = 16,
+            )
+          }
 
         val libsResult = libsDeferred.await()
         val libs = sortJellyfinLibraries(libsResult.getOrDefault(emptyList()))
@@ -419,6 +462,8 @@ class JellyfinViewModel(
         val topRatedResult = topRatedDeferred.await()
         val musicResult = musicDeferred.await()
         val heroResult = heroDeferred.await()
+        val favoriteMoviesResult = favoriteMoviesDeferred.await()
+        val favoriteSeriesResult = favoriteSeriesDeferred.await()
 
         val resumeRaw = resumeResult.getOrDefault(emptyList())
         val latestRaw = latestResult.getOrDefault(emptyList())
@@ -426,11 +471,8 @@ class JellyfinViewModel(
         val topRatedRaw = topRatedResult.getOrNull()?.items ?: emptyList()
         val musicRaw = musicResult.getOrNull()?.items ?: emptyList()
 
-        // Helper filter to exclude music and folders from general video home sections
-        fun isVideoMedia(item: JellyfinItem): Boolean {
-          if (item.isAudio || item.isFolder || item.type == "Folder" || item.type == "MusicAlbum" || item.type == "Audio" || item.type == "MusicArtist" || item.type == "CollectionFolder") return false
-          return true
-        }
+        // Helper filter to exclude music and structural folders while accepting folder-backed series.
+        fun isVideoMedia(item: JellyfinItem): Boolean = JellyfinHomeHeroPolicy.isVideoMedia(item)
 
         val resume = resumeRaw.filter { isVideoMedia(it) }
 
@@ -515,41 +557,81 @@ class JellyfinViewModel(
           .distinctBy { it.id }
           .take(16)
 
-        // Hero Items: 15 unplayed random Movies & TV Series
+        val favoriteMovies =
+          favoriteMoviesResult.getOrNull()?.items.orEmpty()
+            .filter { isVideoMedia(it) }
+            .distinctBy { it.id }
+            .take(16)
+        val favoriteSeries =
+          favoriteSeriesResult.getOrNull()?.items.orEmpty()
+            .filter { isVideoMedia(it) }
+            .distinctBy { it.id }
+            .take(16)
+
+        // Streamyfin-style hero: Continue Watching, Next Up, and Recently Added mixed
+        // into one carousel, weighted 3/2/5 and deduplicated by series.
         val fetchedHero =
           heroResult.getOrNull()?.items?.filter {
             !it.isPlayed && isVideoMedia(it) && (!it.backdropImageTag.isNullOrBlank() || !it.primaryImageTag.isNullOrBlank())
           } ?: emptyList()
-
-        val finalHero =
-          if (fetchedHero.isNotEmpty()) {
-            resolveShowsAsSeries(server, fetchedHero)
-              .distinctBy { mediaDeduplicationKey(it) }
-              .take(15)
-          } else {
-            resolveShowsAsSeries(
-              server,
+        // Keep the globally ordered latest results first so items from one library do not
+        // crowd out newer additions from other libraries in the hero's Recently Added quota.
+        val recentlyAddedForHero =
+          (latestRaw + librarySections.flatMap { it.items })
+            .filter { isVideoMedia(it) && (!it.backdropImageTag.isNullOrBlank() || !it.primaryImageTag.isNullOrBlank()) }
+            .distinctBy { it.id }
+        val heroSlides =
+          JellyfinHomeHeroPolicy.build(
+            continueWatching = resume,
+            nextUp = nextUp,
+            recentlyAdded = recentlyAddedForHero,
+          )
+        val finalHero: List<JellyfinItem>
+        val heroLabels: Map<String, String>
+        if (heroSlides.isNotEmpty()) {
+          finalHero = heroSlides.map { it.item }
+          heroLabels = heroSlides.associate { it.item.id to it.label }
+        } else {
+          val fallbackSource =
+            fetchedHero.ifEmpty {
               (librarySections.flatMap { it.items } + recommendations)
-                .filter { !it.isPlayed && isVideoMedia(it) && (!it.backdropImageTag.isNullOrBlank() || !it.primaryImageTag.isNullOrBlank()) },
-            )
+                .filter { !it.isPlayed && isVideoMedia(it) && (!it.backdropImageTag.isNullOrBlank() || !it.primaryImageTag.isNullOrBlank()) }
+            }
+          val fallbackItems =
+            resolveShowsAsSeries(server, fallbackSource)
+              .filter { !it.isPlayed && isVideoMedia(it) && (!it.backdropImageTag.isNullOrBlank() || !it.primaryImageTag.isNullOrBlank()) }
               .distinctBy { mediaDeduplicationKey(it) }
               .take(15)
-          }
+          finalHero = fallbackItems
+          heroLabels = fallbackItems.associate { it.id to JellyfinHomeHeroPolicy.FEATURED }
+        }
 
-        _uiState.update {
-          it.copy(
+        _uiState.update { state ->
+          state.copy(
             libraries = libs,
             libraryCounts = libraryCounts,
             librarySections = librarySections,
             resumeItems = resume,
             nextUpItems = nextUp,
+            favoriteMovies = favoriteMovies,
+            favoriteSeries = favoriteSeries,
             latestMovies = latestMovies,
             latestShows = latestShows,
             latestMusic = latestMusic,
             recommendations = recommendations,
             heroItems = finalHero,
-            isLoading = false,
-            error = if (libs.isEmpty() && latestRaw.isEmpty() && resumeRaw.isEmpty() && librarySections.isEmpty()) libsResult.exceptionOrNull()?.message else null,
+            heroLabels = heroLabels,
+            isLoading = if (state.searchQuery.isBlank()) false else state.isLoading,
+            error =
+              if (state.searchQuery.isBlank()) {
+                if (libs.isEmpty() && latestRaw.isEmpty() && resumeRaw.isEmpty() && librarySections.isEmpty()) {
+                  libsResult.exceptionOrNull()?.message
+                } else {
+                  null
+                }
+              } else {
+                state.error
+              },
           )
         }
       }
@@ -664,6 +746,19 @@ class JellyfinViewModel(
     reloadLibraryItems(active, library)
   }
 
+  fun toggleFavoriteOnly() {
+    val newFilter = !_uiState.value.favoriteOnly
+    _uiState.update {
+      it.copy(
+        favoriteOnly = newFilter,
+        selectedGenreFilter = if (newFilter) null else it.selectedGenreFilter,
+      )
+    }
+    val active = _uiState.value.activeServer ?: return
+    val library = _uiState.value.openLibrary ?: return
+    reloadLibraryItems(active, library)
+  }
+
   fun navigateToItem(item: JellyfinItem) {
     val active = _uiState.value.activeServer ?: return
     val isMusic = item.collectionType?.equals("music", ignoreCase = true) == true ||
@@ -700,6 +795,7 @@ class JellyfinViewModel(
         openLibrary = library,
         selectedLibraryId = library.id,
         selectedGenreFilter = null,
+        favoriteOnly = false,
         availableGenres = emptyList(),
         searchQuery = "",
         musicActiveTab = JellyfinMusicTab.HOME,
@@ -740,6 +836,7 @@ class JellyfinViewModel(
           currentItems = emptyList(),
           selectedLibraryId = null,
           selectedGenreFilter = null,
+          favoriteOnly = false,
           availableGenres = emptyList(),
           searchQuery = "",
           musicActiveTab = JellyfinMusicTab.HOME,
@@ -1125,6 +1222,7 @@ class JellyfinViewModel(
             sortBy = currentState.sortBy,
             sortOrder = currentState.sortOrder,
             isPlayed = if (currentState.isUnplayedOnly) false else null,
+            isFavorite = if (currentState.favoriteOnly) true else null,
             genres = currentState.selectedGenreFilter,
             startIndex = startIndex,
             limit = 100,
@@ -1237,6 +1335,7 @@ class JellyfinViewModel(
     val sortBy = requestedState.sortBy
     val sortOrder = requestedState.sortOrder
     val isUnplayedOnly = requestedState.isUnplayedOnly
+    val isFavoriteOnly = requestedState.openLibrary != null && requestedState.favoriteOnly
     val selectedGenreFilter = requestedState.selectedGenreFilter
     val currentItems = if (offset == 0) emptyList() else requestedState.currentItems
     _uiState.update {
@@ -1269,6 +1368,7 @@ class JellyfinViewModel(
             sortBy = sortBy,
             sortOrder = sortOrder,
             isPlayed = if (isUnplayedOnly) false else null,
+            isFavorite = if (isFavoriteOnly) true else null,
             genres = selectedGenreFilter,
             startIndex = offset,
             limit = 100,
@@ -1369,7 +1469,14 @@ class JellyfinViewModel(
         )
       }
       onSuccess?.invoke()
-      refresh()
+      val state = _uiState.value
+      val activeServer = state.activeServer
+      if (state.searchQuery.isNotBlank() && activeServer != null && state.openLibrary == null) {
+        loadHomeDashboard(activeServer)
+        performSearch(state.searchQuery, debounceMs = 0L, startIndex = 0)
+      } else {
+        refresh()
+      }
     }
   }
 
@@ -1765,21 +1872,66 @@ class JellyfinViewModel(
     fun updateItemInList(list: List<JellyfinItem>): List<JellyfinItem> =
       list.map { if (it.id == item.id) it.copy(isFavorite = newFavoriteState) else it }
 
+    fun updateFavoriteRow(list: List<JellyfinItem>, eligible: Boolean): List<JellyfinItem> {
+      val withoutItem = list.filter { it.id != item.id }
+      if (!newFavoriteState || !eligible) return withoutItem
+      return (withoutItem + item.copy(isFavorite = true))
+        .sortedBy { it.name.lowercase() }
+        .take(16)
+    }
+
     _uiState.update { state ->
       state.copy(
         heroItems = updateItemInList(state.heroItems),
         resumeItems = updateItemInList(state.resumeItems),
+        favoriteMovies = updateFavoriteRow(state.favoriteMovies, item.type == "Movie"),
+        favoriteSeries = updateFavoriteRow(state.favoriteSeries, item.isSeries || item.type == "Series"),
         latestMovies = updateItemInList(state.latestMovies),
         latestShows = updateItemInList(state.latestShows),
         librarySections = state.librarySections.map { it.copy(items = updateItemInList(it.items)) },
         recommendations = updateItemInList(state.recommendations),
-        currentItems = updateItemInList(state.currentItems),
+        currentItems =
+          if (state.favoriteOnly && !newFavoriteState) {
+            state.currentItems.filter { it.id != item.id }
+          } else {
+            updateItemInList(state.currentItems)
+          },
         detailItem = if (state.detailItem?.id == item.id) state.detailItem.copy(isFavorite = newFavoriteState) else state.detailItem,
       )
     }
 
     viewModelScope.launch {
-      jellyfinRepository.toggleFavorite(server, item, newFavoriteState)
+      jellyfinRepository
+        .toggleFavorite(server, item, newFavoriteState)
+        .onSuccess {
+          val state = _uiState.value
+          val active = state.activeServer
+          if (state.favoriteOnly) {
+            refresh()
+          } else if (state.openLibrary == null && active != null) {
+            if (state.searchQuery.isNotBlank()) {
+              // Refresh the dashboard without stranding an active home search page.
+              loadHomeDashboard(active)
+              performSearch(state.searchQuery, debounceMs = 0L, startIndex = 0)
+            } else {
+              refresh()
+            }
+          }
+        }
+        .onFailure {
+          val failureState = _uiState.value
+          val failureActive = failureState.activeServer
+          if (failureState.openLibrary != null || failureState.favoriteOnly) {
+            refresh()
+          } else if (failureActive != null) {
+            if (failureState.searchQuery.isNotBlank()) {
+              loadHomeDashboard(failureActive)
+              performSearch(failureState.searchQuery, debounceMs = 0L, startIndex = 0)
+            } else {
+              refresh()
+            }
+          }
+        }
     }
   }
 
@@ -2385,6 +2537,8 @@ class JellyfinViewModel(
             currentItems = updateList(state.currentItems),
             resumeItems = updateList(state.resumeItems),
             heroItems = updateList(state.heroItems),
+            favoriteMovies = updateList(state.favoriteMovies),
+            favoriteSeries = updateList(state.favoriteSeries),
             latestMovies = updateList(state.latestMovies),
             latestShows = updateList(state.latestShows),
             librarySections = state.librarySections.map { it.copy(items = updateList(it.items)) },
@@ -2427,6 +2581,8 @@ class JellyfinViewModel(
           currentItems = updateList(state.currentItems),
           resumeItems = updateList(state.resumeItems),
           heroItems = updateList(state.heroItems),
+          favoriteMovies = updateList(state.favoriteMovies),
+          favoriteSeries = updateList(state.favoriteSeries),
           latestMovies = updateList(state.latestMovies),
           latestShows = updateList(state.latestShows),
           librarySections = state.librarySections.map { it.copy(items = updateList(it.items)) },

@@ -70,6 +70,8 @@ import app.infinity.mpvz.ui.player.controls.components.LocalHidePlayerButtonsBac
 import app.infinity.mpvz.ui.player.controls.components.LocalPlayerGlassSurfaceOwner
 import app.infinity.mpvz.ui.player.controls.components.panels.DraggablePanel
 import app.infinity.mpvz.ui.theme.controlColor
+import androidx.compose.ui.graphics.luminance
+import app.infinity.mpvz.ui.theme.CleanFrostedGlassPolicy
 import app.infinity.mpvz.ui.theme.liquidGlassPane
 import app.infinity.mpvz.ui.theme.spacing
 import app.infinity.mpvz.preferences.preference.collectAsState
@@ -398,7 +400,12 @@ private fun PlayerControlTile(
       ),
     shape = RoundedCornerShape(18.dp),
     color = if (liquidGlassSurfaces) {
-      if (active) MaterialTheme.colorScheme.primary.copy(alpha = 0.18f) else Color.Transparent
+      if (active) {
+        val dark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+        CleanFrostedGlassPolicy.vibrantAccent(MaterialTheme.colorScheme.primary, dark).copy(alpha = 0.26f)
+      } else {
+        Color.Transparent
+      }
     } else containerColor,
     contentColor = contentColor,
     tonalElevation = if (active && !liquidGlassSurfaces) 2.dp else 0.dp,

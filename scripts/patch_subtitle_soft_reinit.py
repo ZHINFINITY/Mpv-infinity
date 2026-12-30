@@ -178,6 +178,195 @@ REDECODE_ANCHOR = (
 # The soft flag must not ride on the redecode: the track kept its events, so replaying the
 # cached packets would add every visible cue a second time.
 
+# --- New mpv (UPDATE_SUB_ASS_STYLE) ---
+# New mpv marks the two override options UPDATE_SUB_ASS_STYLE, but its handler destroys and
+# re-inits the ASS tracks and replays cached packets. Adapt it to the same style-only refresh
+# the old UPDATE_SUB_SOFT patch used, so the parsed tracks, library and fonts stay.
+
+NEW_STRUCT_PATCH = STRUCT_ANCHOR + (
+    "    bool soft_styles_applied;  /* " + MARKER + ": styles file already in the track */\n"
+)
+
+NEW_TRACK_INIT_ANCHOR = (
+    "    mp_ass_add_default_styles(sd, ctx->ass_track, opts, shared_opts);\n"
+)
+
+NEW_TRACK_INIT_PATCH = NEW_TRACK_INIT_ANCHOR + (
+    "    /* " + MARKER + ": the styles file was read into the new track when override is on. */\n"
+    "    ctx->soft_styles_applied =\n"
+    "        opts->ass_styles_file && shared_opts->ass_style_override[sd->order];\n"
+)
+
+NEW_CONTROL_ANCHOR = (
+    "static int control(struct sd *sd, enum sd_ctrl cmd, void *arg)\n"
+    "{\n"
+    "    struct sd_ass_priv *ctx = sd->priv;\n"
+    "    switch (cmd) {\n"
+)
+
+NEW_REFRESH_FUNCTION = """/* """ + MARKER + """: re-apply init-time style writes to the retained track, events untouched. */
+static void assobjects_refresh_style(struct sd *sd)
+{
+    struct sd_ass_priv *ctx = sd->priv;
+    struct mp_subtitle_opts *opts = sd->opts;
+    struct mp_subtitle_shared_opts *shared_opts = sd->shared_opts;
+    bool override = shared_opts->ass_style_override[sd->order];
+
+    ass_set_style_overrides(ctx->ass_library,
+                            override ? opts->ass_style_override_list : NULL);
+    if (!override || !ctx->ass_track)
+        return;
+
+    if (opts->ass_styles_file && !ctx->soft_styles_applied) {
+        char *file = mp_get_user_path(NULL, sd->global, opts->ass_styles_file);
+        ass_read_styles(ctx->ass_track, file, NULL);
+        if (ctx->shadow_track)
+            ass_read_styles(ctx->shadow_track, file, NULL);
+        talloc_free(file);
+        ctx->soft_styles_applied = true;
+    }
+
+    ass_process_force_style(ctx->ass_track);
+    if (ctx->shadow_track)
+        ass_process_force_style(ctx->shadow_track);
+}
+
+"""
+
+NEW_UPDATE_OPTS_ANCHOR = """        if (flags & (UPDATE_SUB_FILT | UPDATE_SUB_HARD | UPDATE_SUB_ASS_STYLE)) {
+            ctx->clear_once = true;
+            reset(sd);
+        }
+        bool recreate_objects = flags & UPDATE_SUB_HARD;
+        if (!recreate_objects && (flags & UPDATE_SUB_ASS_STYLE)) {
+            // A styles file can supply fonts when overrides are enabled.
+            recreate_objects = !!sd->opts->ass_styles_file;
+#ifdef LIBASS_HAS_FONT_FILE
+            recreate_objects = recreate_objects || font_file_family_changed(sd);
+#endif
+        }
+        if (recreate_objects) {
+            assobjects_destroy(sd);
+            assobjects_init(sd);
+        } else if (flags & UPDATE_SUB_ASS_STYLE) {
+            // Plaintext and ASS use different libass shaping features.
+            bool recreate_renderer = ctx->ass_renderer &&
+                ctx->renderer_uses_plaintext != uses_plaintext(sd);
+            if (recreate_renderer)
+                enable_output(sd, false);
+            ass_tracks_destroy(ctx);
+            ass_tracks_init(sd);
+            if (recreate_renderer)
+                enable_output(sd, true);
+        }
+"""
+
+NEW_UPDATE_OPTS_PATCH = """        if (flags & (UPDATE_SUB_FILT | UPDATE_SUB_HARD)) {
+            ctx->clear_once = true;
+            reset(sd);
+        }
+        bool recreate_objects = flags & UPDATE_SUB_HARD;
+        if (!recreate_objects && (flags & UPDATE_SUB_ASS_STYLE)) {
+            // A styles file can supply fonts when overrides are enabled.
+            recreate_objects = !!sd->opts->ass_styles_file;
+#ifdef LIBASS_HAS_FONT_FILE
+            recreate_objects = recreate_objects || font_file_family_changed(sd);
+#endif
+        }
+        if (recreate_objects) {
+            assobjects_destroy(sd);
+            assobjects_init(sd);
+        } else if (flags & UPDATE_SUB_ASS_STYLE) {
+            /* """ + MARKER + """: keep the parsed tracks, library and fonts. */
+            assobjects_refresh_style(sd);
+            ctx->active_event_cache_valid = false;
+            // Retained track: tell dec_sub not to invalidate preload or replay.
+            *(uint64_t *)arg &= ~UPDATE_SUB_ASS_STYLE;
+            // Plaintext and ASS use different libass shaping features.
+            bool recreate_renderer = ctx->ass_renderer &&
+                ctx->renderer_uses_plaintext != uses_plaintext(sd);
+            if (recreate_renderer) {
+                enable_output(sd, false);
+                enable_output(sd, true);
+            }
+        }
+"""
+
+NEW_PRELOAD_ANCHOR = """        if (flags & (UPDATE_SUB_HARD | UPDATE_SUB_ASS_STYLE))
+            sub->preload_attempted = false;
+"""
+
+NEW_PRELOAD_PATCH = """        // """ + MARKER + """: a soft style update keeps the preloaded packets; do not preload again.
+        if (flags & UPDATE_SUB_HARD || (flags & UPDATE_SUB_ASS_STYLE && sub->opts->ass_styles_file))
+            sub->preload_attempted = false;
+"""
+
+NEW_REDECODE_ANCHOR = """        // Replay the active cue before the renderer can see an empty track.
+        if (r == CONTROL_OK &&
+            (flags & (UPDATE_SUB_FILT | UPDATE_SUB_HARD | UPDATE_SUB_ASS_STYLE)))
+            redecode_cached_packets(sub);
+"""
+
+NEW_REDECODE_PATCH = """        // """ + MARKER + """: the soft ASS style path keeps the events; do not replay them.
+        // Replay the active cue before the renderer can see an empty track.
+        if (r == CONTROL_OK &&
+            (flags & (UPDATE_SUB_FILT | UPDATE_SUB_HARD | UPDATE_SUB_ASS_STYLE)))
+            redecode_cached_packets(sub);
+"""
+
+
+def _new_sd_ass_source(source: str) -> str:
+    patched = _replace_once(source, STRUCT_ANCHOR, NEW_STRUCT_PATCH, "ASS track style state")
+    patched = _replace_once(
+        patched, NEW_TRACK_INIT_ANCHOR, NEW_TRACK_INIT_PATCH, "ASS track init style state"
+    )
+    patched = _replace_once(
+        patched, NEW_CONTROL_ANCHOR, NEW_REFRESH_FUNCTION + NEW_CONTROL_ANCHOR,
+        "ASS control function",
+    )
+    return _replace_once(
+        patched, NEW_UPDATE_OPTS_ANCHOR, NEW_UPDATE_OPTS_PATCH, "subtitle option update"
+    )
+
+
+def _new_dec_sub_source(source: str) -> str:
+    patched = _replace_once(
+        source, NEW_PRELOAD_ANCHOR, NEW_PRELOAD_PATCH, "subtitle preload state"
+    )
+    return _replace_once(patched, NEW_REDECODE_ANCHOR, NEW_REDECODE_PATCH, "subtitle redecode")
+
+
+def _apply_new_patch(mpv_dir: Path) -> bool:
+    sd_path = mpv_dir / "sub/sd_ass.c"
+    dec_path = mpv_dir / "sub/dec_sub.c"
+    sd_source = sd_path.read_text(encoding="utf-8")
+    dec_source = dec_path.read_text(encoding="utf-8")
+    sd_done = MARKER in sd_source
+    dec_done = MARKER in dec_source
+    if sd_done and dec_done:
+        if NEW_PRELOAD_PATCH in dec_source:
+            return False
+        dec_path.write_text(
+            _replace_once(dec_source, NEW_PRELOAD_ANCHOR, NEW_PRELOAD_PATCH, "subtitle preload state"),
+            encoding="utf-8",
+        )
+        return True
+    if sd_done or dec_done:
+        raise ValueError(
+            "incomplete ASS style-override soft re-init patch; refusing to continue "
+            f"with sd_ass.c={sd_done} dec_sub.c={dec_done}"
+        )
+    # Validate both files before writing any of them, so a bad anchor leaves no mixed tree.
+    new_sd = _new_sd_ass_source(sd_source)
+    new_dec = _new_dec_sub_source(dec_source)
+    sd_path.write_text(new_sd, encoding="utf-8")
+    try:
+        dec_path.write_text(new_dec, encoding="utf-8")
+    except OSError:
+        sd_path.write_text(sd_source, encoding="utf-8")
+        raise
+    return True
+
 
 def _replace_once(source: str, anchor: str, patch: str, label: str) -> str:
     count = source.count(anchor)
@@ -235,8 +424,29 @@ def _patch_command(mpv_dir: Path) -> None:
     path.write_text(patched, encoding="utf-8")
 
 
+def _upstream_has_ass_style_update(mpv_dir: Path) -> bool:
+    """Newer mpv marks the override options with UPDATE_SUB_ASS_STYLE."""
+    dec_sub = mpv_dir / "sub/dec_sub.c"
+    options = mpv_dir / "options/options.c"
+    sd_ass = mpv_dir / "sub/sd_ass.c"
+    if not (dec_sub.is_file() and options.is_file() and sd_ass.is_file()):
+        return False
+    options_source = options.read_text(encoding="utf-8")
+    sd_source = sd_ass.read_text(encoding="utf-8")
+    dec_source = dec_sub.read_text(encoding="utf-8")
+    return (
+        options_source.count(".flags = UPDATE_SUB_ASS_STYLE") == 2
+        and "UPDATE_SUB_ASS_STYLE" in sd_source
+        and "static void ass_tracks_init(struct sd *sd)" in sd_source
+        and "UPDATE_SUB_ASS_STYLE" in dec_source
+        and "redecode_cached_packets(sub);" in dec_source
+    )
+
+
 def apply_patch(mpv_dir: Path) -> bool:
     """Patch the pinned mpv tree in place; returns True when this call changed it."""
+    if _upstream_has_ass_style_update(mpv_dir):
+        return _apply_new_patch(mpv_dir)
     sd_ass = mpv_dir / "sub/sd_ass.c"
     if MARKER in sd_ass.read_text(encoding="utf-8"):
         return False
