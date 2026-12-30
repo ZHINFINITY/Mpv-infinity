@@ -267,9 +267,10 @@ NEW_UPDATE_OPTS_PATCH = """        if (flags & (UPDATE_SUB_FILT | UPDATE_SUB_HAR
         }
         bool recreate_objects = flags & UPDATE_SUB_HARD;
         if (!recreate_objects && (flags & UPDATE_SUB_ASS_STYLE)) {
-            // Only a font file change needs new ASS objects; style changes stay soft.
+            // A styles file can supply fonts when overrides are enabled.
+            recreate_objects = !!sd->opts->ass_styles_file;
 #ifdef LIBASS_HAS_FONT_FILE
-            recreate_objects = font_file_family_changed(sd);
+            recreate_objects = recreate_objects || font_file_family_changed(sd);
 #endif
         }
         if (recreate_objects) {
