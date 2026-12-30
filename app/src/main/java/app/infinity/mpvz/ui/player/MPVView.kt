@@ -189,7 +189,8 @@ class MPVView(
     mpvFlowDiagnosticsEnabled = BuildConfig.DEBUG && BuildConfig.MPV_HAS_MPVFLOW && mpvFlowFrameInterpolationActive
     val coreConfigurationKey =
       "${requestedBackend.configurationKey}|conf=${MpvConfigOverridePolicy.configurationKey()}|" +
-        "motion=${if (mpvFlowFrameInterpolationActive) requestedMpvFlowTargetFps else "off"}"
+        "motion=${if (mpvFlowFrameInterpolationActive) requestedMpvFlowTargetFps else "off"}|" +
+        "rg=${decoderPreferences.replaygain.get()}|idd=${decoderPreferences.imageDisplayDuration.get()}"
     val result =
       PlaybackSession.initialize(
         context = context.applicationContext,
@@ -450,6 +451,8 @@ class MPVView(
     acceptedInterpolationConfiguration = null
     val profile = decoderPreferences.profile.get()
     PlaybackSession.setOptionString("profile", profile)
+    PlaybackSession.setOptionString("replaygain", decoderPreferences.replaygain.get())
+    PlaybackSession.setOptionString("image-display-duration", decoderPreferences.imageDisplayDuration.get())
     val backend = selectRenderBackend()
     val useVulkan = backend.gpuApi == "vulkan"
     val hwdecMode =
@@ -1051,10 +1054,18 @@ class MPVView(
         )
       if (fps != null && holder?.surface?.isValid == true) {
         try {
-          holder.surface.setFrameRate(
-            fps.toFloat(),
-            android.view.Surface.FRAME_RATE_COMPATIBILITY_FIXED_SOURCE,
-          )
+          if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+            holder.surface.setFrameRate(
+              fps.toFloat(),
+              android.view.Surface.FRAME_RATE_COMPATIBILITY_FIXED_SOURCE,
+              android.view.Surface.CHANGE_FRAME_RATE_ONLY_IF_SEAMLESS,
+            )
+          } else {
+            holder.surface.setFrameRate(
+              fps.toFloat(),
+              android.view.Surface.FRAME_RATE_COMPATIBILITY_FIXED_SOURCE,
+            )
+          }
           Log.i(
             TAG,
             "MPVFLOW_DIAGNOSTIC event=surface_frame_rate_hint rate_hz=$fps " +

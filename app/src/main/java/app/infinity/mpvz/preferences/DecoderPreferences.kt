@@ -93,6 +93,11 @@ class DecoderPreferences(
   /** Boost SDR content into the HDR range when using the Linear HDR pipeline. */
   val boostSdrToHdr = preferenceStore.getBoolean("boost_sdr_to_hdr", true)
   val useYUV420P = preferenceStore.getBoolean("use_yuv420p", false)
+
+  /** ReplayGain mode applied to audio (no / track / album). */
+  val replaygain = preferenceStore.getString("replaygain", "no")
+  /** How long an image stays on screen before auto-closing (seconds or "inf"). */
+  val imageDisplayDuration = preferenceStore.getString("image_display_duration", "inf")
   val mpvFlowFrameInterpolation = preferenceStore.getBoolean("mpvflow_frame_interpolation", false)
   val mpvFlowTargetFps = preferenceStore.getInt("mpvflow_target_fps", DEFAULT_MPVFLOW_TARGET_FPS)
   val mpvFlowQuality = preferenceStore.getInt("mpvflow_quality", DEFAULT_MPVFLOW_QUALITY)
