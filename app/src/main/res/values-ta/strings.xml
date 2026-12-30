@@ -2467,7 +2467,8 @@
 <string name="sort_sheet_codec_support">கோடெக் ஆதரவு</string>
 <string name="sort_sheet_progress_bar">முன்னேற்றப் பட்டை</string>
 <string name="sort_sheet_cover_art_size">அட்டை அளவு</string>
-<string name="sort_sheet_unplayed_only">இயக்காதவை மட்டும்</string>
+<string name="sort_sheet_unplayed_only">இயக்காதவை மட்டும்</string><string name="sort_sheet_favorites_only">பிடித்தவை மட்டும்</string>
+
 <string name="sort_sheet_grid_columns">கட்ட நெடுவரிசைகள்</string>
 <string name="sort_sheet_columns_label">%1$s (%2$s)</string>
 <string name="sort_sheet_value_with_unit">%1$d %2$s</string>

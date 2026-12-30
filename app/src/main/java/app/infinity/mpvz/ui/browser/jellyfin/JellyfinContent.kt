@@ -201,8 +201,8 @@ fun JellyfinContent(
   }
 
   val homeListState = rememberLazyListState()
-  val libraryListState = remember(uiState.openLibrary, uiState.sortBy, uiState.sortOrder, uiState.isUnplayedOnly) { LazyListState() }
-  val libraryGridState = remember(uiState.openLibrary, uiState.sortBy, uiState.sortOrder, uiState.isUnplayedOnly) { LazyGridState() }
+  val libraryListState = remember(uiState.openLibrary, uiState.sortBy, uiState.sortOrder, uiState.isUnplayedOnly, uiState.favoriteOnly) { LazyListState() }
+  val libraryGridState = remember(uiState.openLibrary, uiState.sortBy, uiState.sortOrder, uiState.isUnplayedOnly, uiState.favoriteOnly) { LazyGridState() }
 
   if (uiState.openLibrary == null) {
     FabScrollHelper.trackScrollForFabVisibility(
@@ -490,6 +490,8 @@ fun JellyfinContent(
           genres = uiState.availableGenres,
           selectedGenre = uiState.selectedGenreFilter,
           onSelectGenre = viewModel::setGenreFilter,
+          favoriteOnly = uiState.favoriteOnly,
+          onToggleFavoriteOnly = viewModel::toggleFavoriteOnly,
         )
       }
 
@@ -591,6 +593,7 @@ fun JellyfinContent(
                         JellyfinHeroBanner(
                           items = uiState.heroItems,
                           server = server,
+                          sourceLabels = uiState.heroLabels,
                           onPlay = { item ->
                             if (item.isSeries || item.isFolder || item.isSeason) {
                               viewModel.openDetail(item)
@@ -662,6 +665,32 @@ fun JellyfinContent(
                           isContinueWatching = true,
                           onItemClick = { item -> viewModel.playItem(context, item) },
                           onItemLongClick = { item -> viewModel.openDetail(item) },
+                        )
+                      }
+                    }
+
+                    // 3c. Favorites Sections — Streamyfin-style favorite movies and series rows.
+                    if (uiState.favoriteMovies.isNotEmpty()) {
+                      item {
+                        JellyfinHorizontalSection(
+                          title = "Favorite Movies",
+                          subtitle = "Movies you marked as favorite",
+                          items = uiState.favoriteMovies,
+                          server = server,
+                          onItemClick = { item -> viewModel.openDetail(item) },
+                          onItemLongClick = { item -> viewModel.playItem(context, item) },
+                        )
+                      }
+                    }
+                    if (uiState.favoriteSeries.isNotEmpty()) {
+                      item {
+                        JellyfinHorizontalSection(
+                          title = "Favorite Series",
+                          subtitle = "Shows you marked as favorite",
+                          items = uiState.favoriteSeries,
+                          server = server,
+                          onItemClick = { item -> viewModel.openDetail(item) },
+                          onItemLongClick = { item -> viewModel.playItem(context, item) },
                         )
                       }
                     }
@@ -1305,6 +1334,11 @@ fun JellyfinContent(
     onUnplayedOnlyChange = {
       viewModel.toggleUnplayedOnly()
     },
+    favoriteOnly = uiState.favoriteOnly,
+    onFavoriteOnlyChange = { checked ->
+      if (checked != uiState.favoriteOnly) viewModel.toggleFavoriteOnly()
+    },
+    showFavoriteFilter = uiState.openLibrary?.isMusic != true,
     layoutMode = layoutMode,
     onLayoutModeChange = { newMode ->
       browserPreferences.jellyfinLayoutMode.set(newMode)

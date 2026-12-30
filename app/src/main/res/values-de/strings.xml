@@ -2482,7 +2482,8 @@ Bitte starten Sie die App neu, damit alle Änderungen wirksam werden.</string>
 <string name="sort_sheet_codec_support">Codec-Unterstützung</string>
 <string name="sort_sheet_progress_bar">Fortschrittsbalken</string>
 <string name="sort_sheet_cover_art_size">Covergröße</string>
-<string name="sort_sheet_unplayed_only">Nur ungesehene</string>
+<string name="sort_sheet_unplayed_only">Nur ungesehene</string><string name="sort_sheet_favorites_only">Nur Favoriten</string>
+
 <string name="sort_sheet_grid_columns">Rasterspalten</string>
 <string name="sort_sheet_columns_label">%1$s (%2$s)</string>
 <string name="sort_sheet_value_with_unit">%1$d %2$s</string>
