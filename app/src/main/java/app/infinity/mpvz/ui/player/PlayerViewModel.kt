@@ -2544,6 +2544,11 @@ class PlayerViewModel(
       }
     }
     viewModelScope.launch {
+      decoderPreferences.boostSdrToHdr.changes().drop(1).collect {
+        refreshHdrScreenOutputForCurrentVideo()
+      }
+    }
+    viewModelScope.launch {
       PlaybackSession.effectiveLinearHdrAvailable.drop(1).collect {
         reconcileHdrModeWithRenderer()
       }
