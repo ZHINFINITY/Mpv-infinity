@@ -1,5 +1,5 @@
 diff --git a/audio/out/ao.h b/audio/out/ao.h
-index ce044fdc4..691e299f9 100644
+index ce044fd..691e299 100644
 --- a/audio/out/ao.h
 +++ b/audio/out/ao.h
 @@ -96,6 +96,13 @@ bool ao_untimed(struct ao *ao);
@@ -17,7 +17,7 @@ index ce044fdc4..691e299f9 100644
  void ao_start(struct ao *ao);
  void ao_set_paused(struct ao *ao, bool paused, bool eof);
 diff --git a/audio/out/buffer.c b/audio/out/buffer.c
-index c4c88cec6..77fc6ad56 100644
+index 60ada89..dcdff44 100644
 --- a/audio/out/buffer.c
 +++ b/audio/out/buffer.c
 @@ -20,6 +20,7 @@
@@ -28,17 +28,18 @@ index c4c88cec6..77fc6ad56 100644
  
  #include "ao.h"
  #include "internal.h"
-@@ -67,6 +68,9 @@ struct buffer_state {
-                                 // This field is only set in ao_set_paused(),
-                                 // and is considered as a temporary solution;
-                                 // DO NOT USE IT IN OTHER PLACES.
+@@ -61,6 +62,10 @@ struct buffer_state {
+     bool paused;                // logically paused
+     bool hw_paused;             // driver->set_pause() was used successfully
+ 
 +    uint64_t total_consumed;    // samples consumed by read_buffer()
 +    uint64_t reset_gen;         // incremented on ao_reset()
 +    _Atomic int pull_period_samples; // max callback size observed on pull AOs
++
+     int64_t end_time_ns;        // absolute output time of last played sample
+     int64_t queued_time_ns;     // remaining device time while a pull AO is paused
  
-     // "Push" AOs only (AOs with driver->write).
-     bool recover_pause;         // non-hw_paused: needs to recover delay
-@@ -152,6 +156,7 @@ static int read_buffer(struct ao *ao, void **data, int samples, bool *eof,
+@@ -148,6 +153,7 @@ static int read_buffer(struct ao *ao, void **data, int samples, bool *eof,
                     fdata[n], copy * ao->sstride);
          }
          mp_aframe_skip_samples(p->pending, copy);
@@ -46,7 +47,7 @@ index c4c88cec6..77fc6ad56 100644
          pos += copy;
          *eof = false;
      }
-@@ -186,6 +191,15 @@ static int ao_read_data_locked(struct ao *ao, void **data, int samples,
+@@ -182,6 +188,15 @@ static int ao_read_data_locked(struct ao *ao, void **data, int samples,
      struct buffer_state *p = ao->buffer_state;
      mp_assert(!ao->driver->write);
  
@@ -62,7 +63,7 @@ index c4c88cec6..77fc6ad56 100644
      int pos = read_buffer(ao, data, samples, eof, pad_silence);
  
      if (pos > 0)
-@@ -322,6 +336,263 @@ double ao_get_delay(struct ao *ao)
+@@ -335,6 +350,263 @@ double ao_get_delay(struct ao *ao)
      return driver_delay + pending / (double)ao->samplerate;
  }
  
@@ -326,7 +327,7 @@ index c4c88cec6..77fc6ad56 100644
  // Fully stop playback; clear buffers, including queue.
  void ao_reset(struct ao *ao)
  {
-@@ -335,6 +606,7 @@ void ao_reset(struct ao *ao)
+@@ -348,6 +620,7 @@ void ao_reset(struct ao *ao)
      mp_async_queue_reset(p->queue);
      mp_filter_reset(p->filter_root);
      mp_async_queue_resume_reading(p->queue);
@@ -335,7 +336,7 @@ index c4c88cec6..77fc6ad56 100644
      if (!ao->stream_silence && ao->driver->reset) {
          if (ao->driver->write) {
 diff --git a/player/audio.c b/player/audio.c
-index ba50b7efd..54c873ca9 100644
+index ad96253..284cdc8 100644
 --- a/player/audio.c
 +++ b/player/audio.c
 @@ -30,6 +30,7 @@
@@ -346,7 +347,7 @@ index ba50b7efd..54c873ca9 100644
  #include "audio/format.h"
  #include "audio/out/ao.h"
  #include "demux/demux.h"
-@@ -266,6 +267,40 @@ static void ao_speed_hist_push(struct ao_chain *ao_c, double wall,
+@@ -267,6 +268,40 @@ static void ao_speed_hist_push(struct ao_chain *ao_c, double wall,
      ao_speed_hist_prune(ao_c, 10.0);
  }
  
@@ -387,7 +388,7 @@ index ba50b7efd..54c873ca9 100644
  static double ao_speed_hist_wall_to_media(struct ao_chain *ao_c, double wall,
                                            double cur_speed)
  {
-@@ -351,6 +386,258 @@ static double ao_speed_hist_base_speed_at_wall(struct ao_chain *ao_c,
+@@ -352,6 +387,258 @@ static double ao_speed_hist_base_speed_at_wall(struct ao_chain *ao_c,
      return ao_speed_hist_at(ao_c, 0)->base_speed;
  }
  
@@ -646,7 +647,7 @@ index ba50b7efd..54c873ca9 100644
  // Call this if opts->playback_speed or mpctx->speed_factor_* change.
  void update_playback_speed(struct MPContext *mpctx)
  {
-@@ -360,6 +647,105 @@ void update_playback_speed(struct MPContext *mpctx)
+@@ -361,6 +648,105 @@ void update_playback_speed(struct MPContext *mpctx)
      update_speed_filters(mpctx);
  }
  
@@ -752,7 +753,7 @@ index ba50b7efd..54c873ca9 100644
  static bool has_video_track(struct MPContext *mpctx)
  {
      if (mpctx->vo_chain && mpctx->vo_chain->is_coverart)
-@@ -377,6 +763,11 @@ static bool has_video_track(struct MPContext *mpctx)
+@@ -378,6 +764,11 @@ static bool has_video_track(struct MPContext *mpctx)
  static void ao_chain_reset_state(struct ao_chain *ao_c)
  {
      ao_c->last_out_pts = MP_NOPTS_VALUE;
@@ -764,16 +765,16 @@ index ba50b7efd..54c873ca9 100644
      ao_speed_hist_reset(ao_c);
      ao_c->out_eof = false;
      ao_c->start_pts_known = false;
-@@ -389,6 +780,8 @@ static void ao_chain_reset_state(struct ao_chain *ao_c)
- void reset_audio_state(struct MPContext *mpctx)
+@@ -397,6 +788,8 @@ void reset_audio_state(struct MPContext *mpctx)
  {
+     reset_audio_pcm_observer(mpctx);
      if (mpctx->ao_chain) {
 +        if (mpctx->ao_chain->rewind_filter)
 +            mp_filter_reset(mpctx->ao_chain->rewind_filter);
          ao_chain_reset_state(mpctx->ao_chain);
          struct track *t = mpctx->ao_chain->track;
          if (t && t->dec)
-@@ -440,6 +833,8 @@ static void ao_chain_uninit(struct ao_chain *ao_c)
+@@ -449,6 +842,8 @@ static void ao_chain_uninit(struct ao_chain *ao_c)
      if (ao_c->filter_src)
          mp_pin_disconnect(ao_c->filter_src);
  
@@ -782,7 +783,7 @@ index ba50b7efd..54c873ca9 100644
      talloc_free(ao_c->filter->f);
      talloc_free(ao_c->ao_filter);
      talloc_free(ao_c);
-@@ -501,6 +896,9 @@ static void ao_chain_set_ao(struct ao_chain *ao_c, struct ao *ao)
+@@ -512,6 +907,9 @@ static void ao_chain_set_ao(struct ao_chain *ao_c, struct ao *ao)
      if (ao_c->ao != ao) {
          mp_assert(!ao_c->ao);
          ao_c->ao = ao;
@@ -792,7 +793,7 @@ index ba50b7efd..54c873ca9 100644
          ao_c->ao_queue = ao_get_queue(ao_c->ao);
          ao_c->queue_filter = mp_async_queue_create_filter(ao_c->ao_filter,
                                                            MP_PIN_IN, ao_c->ao_queue);
-@@ -743,7 +1141,20 @@ static bool ao_chain_init_decoder(struct MPContext *mpctx, struct ao_chain *ao_c
+@@ -778,7 +1176,20 @@ static bool ao_chain_init_decoder(struct MPContext *mpctx, struct ao_chain *ao_c
      if (!init_audio_decoder(mpctx, track))
          return false;
      ao_c->dec_src = track->dec->f->pins[0];
@@ -814,7 +815,7 @@ index ba50b7efd..54c873ca9 100644
      return true;
  }
  
-@@ -771,6 +1182,8 @@ void reinit_audio_decoder(struct MPContext *mpctx)
+@@ -806,6 +1217,8 @@ void reinit_audio_decoder(struct MPContext *mpctx)
          return;
      }
      // The filter chain still holds the old decoder's EOF.
@@ -823,7 +824,7 @@ index ba50b7efd..54c873ca9 100644
      mp_filter_reset(ao_c->filter->f);
      reset_audio_state(mpctx);
  }
-@@ -842,7 +1255,10 @@ double playing_audio_pts_at(struct MPContext *mpctx, double wall_offset)
+@@ -877,7 +1290,10 @@ double playing_audio_pts_at(struct MPContext *mpctx, double wall_offset)
      double delay = ao_get_delay(mpctx->ao) - wall_offset;
      double media = ao_speed_hist_wall_to_media(mpctx->ao_chain, delay,
                                                 mpctx->audio_speed);
@@ -835,7 +836,7 @@ index ba50b7efd..54c873ca9 100644
  }
  
  // Return pts value corresponding to currently playing audio adjusted for AO
-@@ -966,7 +1382,7 @@ static void ao_process(struct mp_filter *f)
+@@ -1044,7 +1460,7 @@ static void ao_process(struct mp_filter *f)
              }
          }
          double startpts = mpctx->audio_status == STATUS_SYNCING ?
@@ -844,7 +845,7 @@ index ba50b7efd..54c873ca9 100644
          mp_aframe_clip_timestamps(af, startpts, endpts);
  
          int samples = mp_aframe_get_size(af);
-@@ -979,10 +1395,15 @@ static void ao_process(struct mp_filter *f)
+@@ -1057,10 +1473,15 @@ static void ao_process(struct mp_filter *f)
              return;
          }
  
@@ -863,10 +864,10 @@ index ba50b7efd..54c873ca9 100644
              speed = mpctx->audio_speed;
          double wall_dur = rate > 0 ? samples / rate : 0;
 diff --git a/player/command.c b/player/command.c
-index faa1674f6..c44c6431f 100644
+index 28c70e3..557561f 100644
 --- a/player/command.c
 +++ b/player/command.c
-@@ -9049,7 +9049,7 @@ void mp_option_run_callback(struct MPContext *mpctx, struct mp_option_callback *
+@@ -9671,7 +9671,7 @@ void mp_option_run_callback(struct MPContext *mpctx, struct mp_option_callback *
  
      if (opt_ptr == &opts->playback_speed || opt_ptr == &opts->playback_pitch ||
          opt_ptr == &opts->pitch_correction) {
@@ -876,10 +877,10 @@ index faa1674f6..c44c6431f 100644
      }
  
 diff --git a/player/core.h b/player/core.h
-index f1c744d76..fc1514a93 100644
+index 21f13b9..4f0db17 100644
 --- a/player/core.h
 +++ b/player/core.h
-@@ -202,6 +202,7 @@ struct ao_chain {
+@@ -210,6 +210,7 @@ struct ao_chain {
      bool spdif_passthrough, spdif_failed;
  
      struct mp_output_chain *filter;
@@ -887,7 +888,7 @@ index f1c744d76..fc1514a93 100644
  
      struct ao *ao;
      struct mp_async_queue *ao_queue;
-@@ -211,6 +212,16 @@ struct ao_chain {
+@@ -219,6 +220,16 @@ struct ao_chain {
  
      bool out_eof;
      double last_out_pts;
@@ -904,7 +905,7 @@ index f1c744d76..fc1514a93 100644
  
      // Tail-anchored history of (wall_duration, effective_speed, base_speed)
      // segments written to the AO queue.
-@@ -544,6 +555,7 @@ void fill_audio_out_buffers(struct MPContext *mpctx);
+@@ -573,6 +584,7 @@ void fill_audio_out_buffers(struct MPContext *mpctx);
  double written_audio_pts(struct MPContext *mpctx);
  void clear_audio_output_buffers(struct MPContext *mpctx);
  void update_playback_speed(struct MPContext *mpctx);

@@ -1,5 +1,5 @@
 diff --git a/audio/aframe.c b/audio/aframe.c
-index c6a5e8ac9..0f06d22d5 100644
+index c9d7fa1..819fcbb 100644
 --- a/audio/aframe.c
 +++ b/audio/aframe.c
 @@ -40,10 +40,12 @@ struct mp_aframe {
@@ -39,8 +39,8 @@ index c6a5e8ac9..0f06d22d5 100644
      }
  
      return frame;
-@@ -202,14 +207,19 @@ struct AVFrame *mp_aframe_to_avframe(struct mp_aframe *frame)
-     if (!mp_chmap_is_lavc(&frame->chmap))
+@@ -199,14 +204,19 @@ struct AVFrame *mp_aframe_to_avframe(struct mp_aframe *frame)
+     if (af_to_avformat(frame->format) != frame->av_frame->format)
          return NULL;
  
 -    if (!frame->av_frame->opaque_ref && frame->speed != 1.0) {
@@ -60,7 +60,7 @@ index c6a5e8ac9..0f06d22d5 100644
      }
  
      return av_frame_clone(frame->av_frame);
-@@ -258,6 +268,7 @@ void mp_aframe_copy_attributes(struct mp_aframe *dst, struct mp_aframe *src)
+@@ -255,6 +265,7 @@ void mp_aframe_copy_attributes(struct mp_aframe *dst, struct mp_aframe *src)
  {
      dst->pts = src->pts;
      dst->speed = src->speed;
@@ -68,7 +68,7 @@ index c6a5e8ac9..0f06d22d5 100644
  
      int rate = dst->av_frame->sample_rate;
  
-@@ -415,6 +426,17 @@ double mp_aframe_get_speed(struct mp_aframe *frame)
+@@ -412,6 +423,17 @@ double mp_aframe_get_speed(struct mp_aframe *frame)
      return frame->speed;
  }
  
@@ -87,7 +87,7 @@ index c6a5e8ac9..0f06d22d5 100644
  // to play at a different speed).
  // Return the sample rate at which the frame would have to be played to result
 diff --git a/audio/aframe.h b/audio/aframe.h
-index d92fd3efe..5d5969b2e 100644
+index d92fd3e..5d5969b 100644
 --- a/audio/aframe.h
 +++ b/audio/aframe.h
 @@ -45,6 +45,7 @@ int mp_aframe_get_rate(struct mp_aframe *frame);
@@ -107,7 +107,7 @@ index d92fd3efe..5d5969b2e 100644
  int mp_aframe_get_planes(struct mp_aframe *frame);
  int mp_aframe_get_total_plane_samples(struct mp_aframe *frame);
 diff --git a/filters/f_autoconvert.c b/filters/f_autoconvert.c
-index d5c9b9cdb..9e4c9c1cc 100644
+index d5c9b9c..9e4c9c1 100644
 --- a/filters/f_autoconvert.c
 +++ b/filters/f_autoconvert.c
 @@ -44,6 +44,7 @@ struct priv {
@@ -143,7 +143,7 @@ index d5c9b9cdb..9e4c9c1cc 100644
      p->sub.out = f->ppins[1];
  
 diff --git a/filters/f_output_chain.c b/filters/f_output_chain.c
-index 0bd18dc2f..38b5fa074 100644
+index 20c32a6..2bf0f09 100644
 --- a/filters/f_output_chain.c
 +++ b/filters/f_output_chain.c
 @@ -55,7 +55,7 @@ struct chain {
@@ -155,7 +155,7 @@ index 0bd18dc2f..38b5fa074 100644
  
      struct mp_output_chain public;
  };
-@@ -572,13 +572,14 @@ bool mp_output_chain_command(struct mp_output_chain *c, const char *target,
+@@ -617,13 +617,14 @@ bool mp_output_chain_command(struct mp_output_chain *c, const char *target,
  // supports it, reset *speed, then keep setting the speed on the other filters.
  // The purpose of this is to make sure only 1 filter changes speed.
  static void set_speed_any(struct mp_user_filter **filters, int num_filters,
@@ -171,7 +171,7 @@ index 0bd18dc2f..38b5fa074 100644
          };
          if (mp_filter_command(filters[n]->f, &cmd))
              *speed = 1.0;
-@@ -586,13 +587,15 @@ static void set_speed_any(struct mp_user_filter **filters, int num_filters,
+@@ -631,13 +632,15 @@ static void set_speed_any(struct mp_user_filter **filters, int num_filters,
  }
  
  void mp_output_chain_set_audio_speed(struct mp_output_chain *c,
@@ -188,7 +188,7 @@ index 0bd18dc2f..38b5fa074 100644
      p->audio_speed_pending = true;
  
      // A compressed tail may already be buffered in the chain, with no next
-@@ -608,22 +611,23 @@ static void apply_audio_speed(struct chain *p)
+@@ -653,22 +656,23 @@ static void apply_audio_speed(struct chain *p)
      double speed = p->audio_speed;
      double resample = p->audio_resample;
      double drop = p->audio_drop;
@@ -218,10 +218,10 @@ index 0bd18dc2f..38b5fa074 100644
  
  bool mp_output_chain_requires_pcm(struct mp_output_chain *c)
 diff --git a/filters/f_output_chain.h b/filters/f_output_chain.h
-index 04c6abacd..52dc817c3 100644
+index bba3cd6..c114643 100644
 --- a/filters/f_output_chain.h
 +++ b/filters/f_output_chain.h
-@@ -81,7 +81,8 @@ bool mp_output_chain_update_filters(struct mp_output_chain *p,
+@@ -82,7 +82,8 @@ bool mp_output_chain_update_filters(struct mp_output_chain *p,
  
  // Desired audio speed, with resample being strict resampling.
  void mp_output_chain_set_audio_speed(struct mp_output_chain *p,
@@ -232,7 +232,7 @@ index 04c6abacd..52dc817c3 100644
  // Whether enabled user filters or requested speed processing require PCM.
  bool mp_output_chain_requires_pcm(struct mp_output_chain *p);
 diff --git a/filters/f_swresample.c b/filters/f_swresample.c
-index 136048172..78bce31fb 100644
+index 5913f0b..cf2b666 100644
 --- a/filters/f_swresample.c
 +++ b/filters/f_swresample.c
 @@ -55,6 +55,9 @@ struct priv {
@@ -245,7 +245,7 @@ index 136048172..78bce31fb 100644
      double speed;
  
      struct mp_swresample public;
-@@ -405,6 +408,8 @@ static struct mp_frame filter_resample_output(struct priv *p,
+@@ -408,6 +411,8 @@ static struct mp_frame filter_resample_output(struct priv *p,
                             (p->input ? mp_aframe_duration(p->input) : 0);
              mp_aframe_set_pts(out, p->current_pts - delay);
              mp_aframe_mul_speed(out, p->speed);
@@ -254,7 +254,7 @@ index 136048172..78bce31fb 100644
          }
      } else {
          TA_FREEP(&out);
-@@ -513,6 +518,10 @@ static void swresample_process(struct mp_filter *f)
+@@ -516,6 +521,10 @@ static void swresample_process(struct mp_filter *f)
          }
  
          p->input = input;
@@ -265,7 +265,7 @@ index 136048172..78bce31fb 100644
      }
  
      int new_rate = rate_from_speed(p->in_rate_user, p->speed);
-@@ -585,6 +594,8 @@ static bool swresample_command(struct mp_filter *f, struct mp_filter_command *cm
+@@ -588,6 +597,8 @@ static bool swresample_command(struct mp_filter *f, struct mp_filter_command *cm
  
      if (cmd->type == MP_FILTER_COMMAND_SET_SPEED_RESAMPLE) {
          p->cmd_speed = cmd->speed;
@@ -274,7 +274,7 @@ index 136048172..78bce31fb 100644
          return true;
      }
  
-@@ -622,6 +633,9 @@ struct mp_swresample *mp_swresample_create(struct mp_filter *parent,
+@@ -625,6 +636,9 @@ struct mp_swresample *mp_swresample_create(struct mp_filter *parent,
      p->public.f = f;
      p->public.speed = 1.0;
      p->cmd_speed = 1.0;
@@ -285,10 +285,10 @@ index 136048172..78bce31fb 100644
  
      if (opts) {
 diff --git a/filters/filter.h b/filters/filter.h
-index 5bf1e48a8..805c3c2cd 100644
+index 6bcc339..d1b3528 100644
 --- a/filters/filter.h
 +++ b/filters/filter.h
-@@ -387,6 +387,8 @@ struct mp_filter_command {
+@@ -388,6 +388,8 @@ struct mp_filter_command {
  
      // For MP_FILTER_COMMAND_SET_SPEED and MP_FILTER_COMMAND_SET_SPEED_RESAMPLE
      double speed;
@@ -298,7 +298,7 @@ index 5bf1e48a8..805c3c2cd 100644
      // For MP_FILTER_COMMAND_IS_ACTIVE
      bool is_active;
 diff --git a/player/audio.c b/player/audio.c
-index 9f40534d6..82e7f5f76 100644
+index 913c134..ad96253 100644
 --- a/player/audio.c
 +++ b/player/audio.c
 @@ -82,7 +82,8 @@ static void update_speed_filters(struct MPContext *mpctx)
@@ -484,7 +484,7 @@ index 9f40534d6..82e7f5f76 100644
      ao_c->out_eof = false;
      ao_c->start_pts_known = false;
      ao_c->start_pts = MP_NOPTS_VALUE;
-@@ -672,14 +832,52 @@ double written_audio_pts(struct MPContext *mpctx)
+@@ -706,14 +866,52 @@ double written_audio_pts(struct MPContext *mpctx)
      return mpctx->ao_chain ? mpctx->ao_chain->last_out_pts : MP_NOPTS_VALUE;
  }
  
@@ -541,7 +541,7 @@ index 9f40534d6..82e7f5f76 100644
  }
  
  // This garbage is needed for untimed AOs. These consume audio infinitely fast,
-@@ -783,10 +981,34 @@ static void ao_process(struct mp_filter *f)
+@@ -860,10 +1058,34 @@ static void ao_process(struct mp_filter *f)
          }
  
          mpctx->shown_aframes += samples;
@@ -578,7 +578,7 @@ index 9f40534d6..82e7f5f76 100644
          update_throttle(mpctx);
  
          // Gapless case: the AO is still playing from previous file. It makes
-@@ -1028,6 +1250,7 @@ void fill_audio_out_buffers(struct MPContext *mpctx)
+@@ -1122,6 +1344,7 @@ void fill_audio_out_buffers(struct MPContext *mpctx)
              mp_wakeup_core(mpctx);
              // stops untimed AOs, stops pull AOs from streaming silence
              ao_reset(ao_c->ao);
@@ -586,7 +586,7 @@ index 9f40534d6..82e7f5f76 100644
          } else {
              if (!ao_c->ao_underrun) {
                  MP_WARN(mpctx, "Audio device underrun detected.\n");
-@@ -1073,4 +1296,6 @@ void clear_audio_output_buffers(struct MPContext *mpctx)
+@@ -1167,4 +1390,6 @@ void clear_audio_output_buffers(struct MPContext *mpctx)
  {
      if (mpctx->ao)
          ao_reset(mpctx->ao);
@@ -594,11 +594,11 @@ index 9f40534d6..82e7f5f76 100644
 +        ao_speed_hist_reset(mpctx->ao_chain);
  }
 diff --git a/player/core.h b/player/core.h
-index 23e34302c..f1c744d76 100644
+index a830a8d..21f13b9 100644
 --- a/player/core.h
 +++ b/player/core.h
-@@ -186,6 +186,14 @@ struct vo_chain {
-     bool underrun_signaled;
+@@ -194,6 +194,14 @@ struct vo_chain {
+     unsigned int dovi_fel_pairs;
  };
  
 +#define AO_SPEED_HIST_MAX 256
@@ -612,7 +612,7 @@ index 23e34302c..f1c744d76 100644
  // Like vo_chain, for audio.
  struct ao_chain {
      struct mp_log *log;
-@@ -204,6 +212,13 @@ struct ao_chain {
+@@ -212,6 +220,13 @@ struct ao_chain {
      bool out_eof;
      double last_out_pts;
  
@@ -626,15 +626,7 @@ index 23e34302c..f1c744d76 100644
      double start_pts;
      bool start_pts_known;
  
-@@ -362,6 +377,7 @@ typedef struct MPContext {
-     double avd_filtered;
-     // Timing error (in seconds) due to rounding on vsync boundaries
-     double display_sync_error;
-+    double display_sync_speed;
-     // Number of mistimed frames.
-     int mistimed_frames_total;
-     bool hrseek_active;     // skip all data until hrseek_pts
-@@ -520,6 +536,10 @@ void uninit_audio_decoder(struct MPContext *mpctx);
+@@ -550,6 +565,10 @@ void uninit_audio_decoder(struct MPContext *mpctx);
  void reinit_audio_decoder(struct MPContext *mpctx);
  int reinit_audio_filters(struct MPContext *mpctx);
  double playing_audio_pts(struct MPContext *mpctx);
@@ -646,15 +638,15 @@ index 23e34302c..f1c744d76 100644
  double written_audio_pts(struct MPContext *mpctx);
  void clear_audio_output_buffers(struct MPContext *mpctx);
 diff --git a/player/video.c b/player/video.c
-index 93db06c4e..b3c7a8e75 100644
+index 777569e..c6f0a70 100644
 --- a/player/video.c
 +++ b/player/video.c
-@@ -649,9 +649,19 @@ static void handle_new_frame(struct MPContext *mpctx)
-             frame_time = 0;
+@@ -998,9 +998,19 @@ static void handle_new_frame(struct MPContext *mpctx)
+             frame_time = mpctx->next_pts_unrounded - mpctx->video_pts_unrounded;
          }
      }
 -    mpctx->time_frame += frame_time / mpctx->video_speed;
--    if (mpctx->ao_chain && !mpctx->ao_chain->delaying_audio_start)
+-    if (mpctx->ao_chain)
 -        mpctx->delay -= frame_time;
 +    if (mpctx->ao_chain && mpctx->audio_status == STATUS_PLAYING &&
 +        mpctx->ao && !ao_untimed(mpctx->ao) && !mpctx->display_sync_active)
@@ -666,13 +658,13 @@ index 93db06c4e..b3c7a8e75 100644
 +        mpctx->time_frame += prev_wall - new_wall;
 +    } else {
 +        mpctx->time_frame += frame_time / mpctx->video_speed;
-+        if (mpctx->ao_chain && !mpctx->ao_chain->delaying_audio_start)
++        if (mpctx->ao_chain)
 +            mpctx->delay -= frame_time;
 +    }
      if (mpctx->video_status >= STATUS_PLAYING)
-         adjust_sync(mpctx, pts, frame_time);
+         adjust_sync(mpctx, mpctx->next_pts_unrounded, frame_time);
      MP_TRACE(mpctx, "frametime=%5.3f\n", frame_time);
-@@ -910,8 +920,8 @@ static void update_avsync_before_frame(struct MPContext *mpctx)
+@@ -1312,8 +1322,8 @@ static void update_avsync_before_frame(struct MPContext *mpctx)
      } else if (mpctx->audio_status == STATUS_PLAYING && !ao_untimed(mpctx->ao)) {
          double buffered_audio = ao_get_delay(mpctx->ao);
  
@@ -683,7 +675,7 @@ index 93db06c4e..b3c7a8e75 100644
          double difference = buffered_audio - predicted;
          MP_STATS(mpctx, "value %f audio-diff", difference);
  
-@@ -926,7 +936,7 @@ static void update_avsync_before_frame(struct MPContext *mpctx)
+@@ -1328,7 +1338,7 @@ static void update_avsync_before_frame(struct MPContext *mpctx)
              buffered_audio = predicted + difference / opts->autosync;
          }
  
@@ -692,7 +684,7 @@ index 93db06c4e..b3c7a8e75 100644
      } else {
          /* If we're more than 200 ms behind the right playback
           * position, don't try to speed up display of following
-@@ -942,7 +952,9 @@ static void update_avsync_before_frame(struct MPContext *mpctx)
+@@ -1344,7 +1354,9 @@ static void update_avsync_before_frame(struct MPContext *mpctx)
  }
  
  // Update the A/V sync difference when a new video frame is being shown.
@@ -703,20 +695,20 @@ index 93db06c4e..b3c7a8e75 100644
  {
      struct MPOpts *opts = mpctx->opts;
  
-@@ -955,10 +967,10 @@ static void update_av_diff(struct MPContext *mpctx, double offset)
+@@ -1357,10 +1369,10 @@ static void update_av_diff(struct MPContext *mpctx, double offset)
      if (mpctx->vo_chain && mpctx->vo_chain->is_sparse)
          return;
  
 -    double a_pos = playing_audio_pts(mpctx);
 +    double a_pos = playing_audio_pts_at(mpctx, wall_offset);
      if (a_pos != MP_NOPTS_VALUE && mpctx->video_pts != MP_NOPTS_VALUE) {
-         mpctx->last_av_difference = a_pos - mpctx->video_pts
+         mpctx->last_av_difference = a_pos - mpctx->video_pts_unrounded
 -                                  + opts->audio_delay + offset;
 +                                  + opts->audio_delay;
      }
  
      if (fabs(mpctx->last_av_difference) > 0.5 && !mpctx->drop_message_shown) {
-@@ -997,7 +1009,7 @@ static double calc_best_speed(double vsync, double frame,
+@@ -1399,7 +1411,7 @@ static double calc_best_speed(double vsync, double frame,
      return -1;
  }
  
@@ -725,7 +717,7 @@ index 93db06c4e..b3c7a8e75 100644
  {
      double total = 0;
      int num = 0;
-@@ -1005,7 +1017,7 @@ static double find_best_speed(struct MPContext *mpctx, double vsync)
+@@ -1407,7 +1419,7 @@ static double find_best_speed(struct MPContext *mpctx, double vsync)
          double dur = mpctx->past_frames[n].approx_duration;
          if (dur <= 0)
              continue;
@@ -734,7 +726,19 @@ index 93db06c4e..b3c7a8e75 100644
                                   mpctx->opts->sync_max_video_change / 100,
                                   mpctx->opts->sync_max_factor);
          if (best <= 0)
-@@ -1128,13 +1140,29 @@ static void handle_display_sync_frame(struct MPContext *mpctx,
+@@ -1517,11 +1529,6 @@ static void handle_display_sync_frame(struct MPContext *mpctx,
+         mpctx->video_status < STATUS_PLAYING)
+         return;
+ 
+-    if (opts->playback_speed != mpctx->display_sync_speed) {
+-        mpctx->display_sync_error = 0.0;
+-        mpctx->display_sync_speed = opts->playback_speed;
+-    }
+-
+     bool resample = mode == VS_DISP_RESAMPLE || mode == VS_DISP_RESAMPLE_VDROP ||
+                     mode == VS_DISP_RESAMPLE_NONE;
+     bool drop = mode == VS_DISP_VDROP || mode == VS_DISP_RESAMPLE ||
+@@ -1537,13 +1544,29 @@ static void handle_display_sync_frame(struct MPContext *mpctx,
          return;
  
      double approx_duration = MPMAX(0, mpctx->past_frames[0].approx_duration);
@@ -766,16 +770,25 @@ index 93db06c4e..b3c7a8e75 100644
  
      // Determine for how many vsyncs a frame should be displayed. This can be
      // e.g. 2 for 30hz on a 60hz display. It can also be 0 if the video
-@@ -1195,7 +1223,7 @@ static void handle_display_sync_frame(struct MPContext *mpctx,
-     }
- 
-     mpctx->total_avsync_change = 0;
--    update_av_diff(mpctx, time_left * opts->playback_speed);
-+    update_av_diff(mpctx, time_left);
+@@ -1575,7 +1598,7 @@ static void handle_display_sync_frame(struct MPContext *mpctx,
+     // Tolerate some desync to avoid frame dropping due to jitter. Without
+     // display timing the difference is stale, and only a shown frame brings
+     // the timing back.
+-    av_diff /= opts->playback_speed;
++    av_diff /= eff_speed;
+     if (drop && !isnan(time_left) && fabs(av_diff) >= 0.020 &&
+         fabs(av_diff) / vsync >= 1)
+         drop_repeat = -av_diff / vsync; // round towards 0
+@@ -1606,7 +1629,7 @@ static void handle_display_sync_frame(struct MPContext *mpctx,
+     // Without display timing it is unknown when the frame will be displayed,
+     // keep the last A/V difference.
+     if (!isnan(time_left))
+-        update_av_diff(mpctx, time_left * opts->playback_speed);
++        update_av_diff(mpctx, time_left);
  
      mpctx->past_frames[0].num_vsyncs = num_vsyncs;
  
-@@ -1250,8 +1278,7 @@ static void schedule_frame(struct MPContext *mpctx, struct vo_frame *frame)
+@@ -1664,8 +1687,7 @@ static void schedule_frame(struct MPContext *mpctx, struct vo_frame *frame)
              update_playback_speed(mpctx);
          }
  
@@ -785,7 +798,7 @@ index 93db06c4e..b3c7a8e75 100644
      }
  }
  
-@@ -1572,7 +1599,14 @@ void write_video(struct MPContext *mpctx)
+@@ -2107,7 +2129,14 @@ void write_video(struct MPContext *mpctx)
      if (opts->untimed || (vo->driver->caps & VO_CAP_UNTIMED))
          diff = -1; // disable frame dropping and aspects of frame timing
      if (diff >= 0) {
@@ -802,7 +815,7 @@ index 93db06c4e..b3c7a8e75 100644
      }
  
 diff --git a/test/output_chain.c b/test/output_chain.c
-index 14e134aad..25ac3f07b 100644
+index 14e134a..25ac3f0 100644
 --- a/test/output_chain.c
 +++ b/test/output_chain.c
 @@ -133,7 +133,7 @@ static void test_processing_negotiation(void)

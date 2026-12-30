@@ -28,7 +28,7 @@ from patch_paired_color_mask import (  # noqa: E402
     unpatch_source as unpatch_paired_color_mask,
 )
 
-PATCHED_MOTION_SHA256 = "793ac79e8243727bb58286ca6bb6a6b6e539ba3e8abae34c4dae7b6503c5cb2e"
+PATCHED_MOTION_SHA256 = "f17a6177b69df927622eb564abb53585246e1f188c3a3b5aa621ade192ae9288"
 
 
 def tap_count(scale: float) -> int:

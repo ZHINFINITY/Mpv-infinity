@@ -2482,7 +2482,8 @@
 <string name="sort_sheet_codec_support">コーデック対応</string>
 <string name="sort_sheet_progress_bar">進行状況バー</string>
 <string name="sort_sheet_cover_art_size">ジャケットサイズ</string>
-<string name="sort_sheet_unplayed_only">未再生のみ</string>
+<string name="sort_sheet_unplayed_only">未再生のみ</string><string name="sort_sheet_favorites_only">お気に入りのみ</string>
+
 <string name="sort_sheet_grid_columns">グリッド列</string>
 <string name="sort_sheet_columns_label">%1$s (%2$s)</string>
 <string name="sort_sheet_value_with_unit">%1$d %2$s</string>
@@ -2541,4 +2542,7 @@
   <string name="player_jump_to_time_hint">時・分・秒を入力します。数字は右から入ります。</string>
   <string name="player_jump_to_time_out_of_range">この時刻は動画の終わりを過ぎています。</string>
   <string name="player_jump_to_time_backspace">数字を削除</string>
+    <string name="pref_glass_status_frosted_fast">オン — フロスト（高速）モード有効</string>
+    <string name="pref_glass_frosted_fast">フロスト（高速）</string>
+    <string name="pref_glass_frosted_fast_summary">細い縁取りと低いGPU負荷のTelegram風フロストブラー</string>
 </resources>

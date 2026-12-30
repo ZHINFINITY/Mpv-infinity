@@ -14,10 +14,10 @@ from patch_paired_color_mask import (
     unpatch_source as unpatch_paired_color_mask,
 )
 
-MPV_REVISION = "645f8ecdd3c94379048e9ee3e7014e174de0bd02"
-MOTION_SHA256 = "756c1da75d274d81c2e84f988bae1785aa6b6a9a813d16d3b47d9656b31016d0"
-MOTION_ANTIALIAS_SHA256 = "793ac79e8243727bb58286ca6bb6a6b6e539ba3e8abae34c4dae7b6503c5cb2e"
-MOTION_HEADER_SHA256 = "12fedd08063a540b69667a51e146d539ebae509b63c07964f573410a7d0ae427"
+MPV_REVISION = "d5668d1c98d71ba5a9e5315da433b5d4be42a661"
+MOTION_SHA256 = "1ffc9c45bef90a03d1e3ac8ddf0df9243e17e4c8ae85194064b7a5ac077cda09"
+MOTION_ANTIALIAS_SHA256 = "f17a6177b69df927622eb564abb53585246e1f188c3a3b5aa621ade192ae9288"
+MOTION_HEADER_SHA256 = "93e1f4e9cc19c6faf01f3e90e58b12678ef0e73b1644444707447b7de3bf2cfc"
 
 
 def _sha256(path: Path) -> str:
@@ -39,8 +39,9 @@ def verify_mpv_source(mpv_dir: Path) -> bool:
     motion_path = root / "video/out/gpu_next/motion.c"
     header_path = root / "video/out/gpu_next/motion.h"
     vo_path = root / "video/out/vo_gpu_next.c"
+    video_path = root / "video/out/gpu_next/video.c"
     android_context_path = root / "video/out/vulkan/context_android.c"
-    required = (motion_path, header_path, vo_path, android_context_path)
+    required = (motion_path, header_path, vo_path, video_path, android_context_path)
     missing = [str(path) for path in required if not path.is_file()]
     if missing:
         raise ValueError("Mpv-infinity Pinned source is missing required files: " + ", ".join(missing))
@@ -77,13 +78,14 @@ def verify_mpv_source(mpv_dir: Path) -> bool:
 
     header = header_path.read_text(encoding="utf-8")
     vo = vo_path.read_text(encoding="utf-8")
+    video = video_path.read_text(encoding="utf-8")
     android_context = android_context_path.read_text(encoding="utf-8")
     contracts = (
         ("prepared compute dispatch", "MOTION_PASS_PREPARE" in motion and "pl_dispatch_prepare_compute" in motion),
         ("capture/render ownership API", "mp_motion_capture_supported" in motion and "mp_motion_render_owned" in motion),
         ("motion API declaration", "mp_motion_create(pl_gpu gpu, int max_dimension)" in header),
-        ("480px analysis cap", "mp_motion_create(p->gpu, 480);" in vo),
-        ("Pinned motion option", '{"motion-interpolation", OPT_INT(motion_fps), M_RANGE(0, 240)}' in vo),
+        ("480px analysis cap", "mp_motion_create(p->gpu, 480);" in video),
+        ("Pinned motion option", '{"motion-interpolation", OPT_INT(motion_fps), M_RANGE(0, 240)}' in video),
         ("Android display-time presentation", "info->queue_display_time_only = true;" in android_context),
     )
     failed = [name for name, passed in contracts if not passed]

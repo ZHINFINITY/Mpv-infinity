@@ -2467,7 +2467,8 @@
 <string name="sort_sheet_codec_support">கோடெக் ஆதரவு</string>
 <string name="sort_sheet_progress_bar">முன்னேற்றப் பட்டை</string>
 <string name="sort_sheet_cover_art_size">அட்டை அளவு</string>
-<string name="sort_sheet_unplayed_only">இயக்காதவை மட்டும்</string>
+<string name="sort_sheet_unplayed_only">இயக்காதவை மட்டும்</string><string name="sort_sheet_favorites_only">பிடித்தவை மட்டும்</string>
+
 <string name="sort_sheet_grid_columns">கட்ட நெடுவரிசைகள்</string>
 <string name="sort_sheet_columns_label">%1$s (%2$s)</string>
 <string name="sort_sheet_value_with_unit">%1$d %2$s</string>
@@ -2526,4 +2527,7 @@
   <string name="player_jump_to_time_hint">மணி, நிமிடம், வினாடிகளை உள்ளிடவும். இலக்கங்கள் வலப்புறமாக நிரம்பும்.</string>
   <string name="player_jump_to_time_out_of_range">இந்த நேரம் வீடியோவின் முடிவைத் தாண்டியது.</string>
   <string name="player_jump_to_time_backspace">இலக்கத்தை நீக்கு</string>
+    <string name="pref_glass_status_frosted_fast">இயக்கத்தில் — பனித்த (வேகமான) பயன்முறை செயலில் உள்ளது</string>
+    <string name="pref_glass_frosted_fast">பனித்த (வேகமான)</string>
+    <string name="pref_glass_frosted_fast_summary">மெல்லிய விளிம்பு மற்றும் குறைந்த GPU பயன்பாட்டுடன் சுத்தமான Telegram பாணி மங்கல்</string>
 </resources>

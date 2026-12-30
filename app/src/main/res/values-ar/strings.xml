@@ -2482,7 +2482,8 @@
 <string name="sort_sheet_codec_support">دعم الترميز</string>
 <string name="sort_sheet_progress_bar">شريط التقدم</string>
 <string name="sort_sheet_cover_art_size">حجم صورة الغلاف</string>
-<string name="sort_sheet_unplayed_only">غير المشغّل فقط</string>
+<string name="sort_sheet_unplayed_only">غير المشغّل فقط</string><string name="sort_sheet_favorites_only">المفضلة فقط</string>
+
 <string name="sort_sheet_grid_columns">أعمدة الشبكة</string>
 <string name="sort_sheet_columns_label">%1$s (%2$s)</string>
 <string name="sort_sheet_value_with_unit">%1$d %2$s</string>
@@ -2545,4 +2546,7 @@
   <string name="player_jump_to_time_hint">اكتب الساعات والدقائق والثواني. تُملأ الأرقام من اليمين.</string>
   <string name="player_jump_to_time_out_of_range">هذا الوقت بعد نهاية الفيديو.</string>
   <string name="player_jump_to_time_backspace">حذف رقم</string>
+    <string name="pref_glass_status_frosted_fast">مفعّل — وضع الزجاج المصنفر (السريع) نشط</string>
+    <string name="pref_glass_frosted_fast">مصنفر (سريع)</string>
+    <string name="pref_glass_frosted_fast_summary">تمويه مصنفر نظيف بأسلوب Telegram بحافة دقيقة واحدة واستهلاك أقل لمعالج الرسوميات</string>
 </resources>

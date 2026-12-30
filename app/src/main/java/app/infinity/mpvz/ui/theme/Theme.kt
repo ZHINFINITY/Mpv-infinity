@@ -310,15 +310,14 @@ fun MpvInfinityTheme(
   val lensRefraction by preferences.lensRefraction.collectAsState()
   val lensDepth by preferences.lensDepth.collectAsState()
   val colourEdge by preferences.colourEdge.collectAsState()
-  val betterLiquidGlass by preferences.betterLiquidGlass.collectAsState()
+  val frostedFastGlass by preferences.frostedFastGlass.collectAsState()
   BetterGlassProfile.updateRuntime(
-    active = glassEnabled && betterLiquidGlass,
+    active = glassEnabled && !frostedFastGlass,
     density = LocalDensity.current.density,
   )
   val glassCustomization = remember(
-    glassFrost, glassRefraction, glassDepth, glassMotion, glassOpacity, glassHighlight,
-    glassRimStrength, glassRimWidth, glassRimSoftness, lensRefraction, lensDepth, colourEdge,
-    betterLiquidGlass,
+    glassEnabled, glassFrost, glassRefraction, glassDepth, glassMotion, glassOpacity, glassHighlight,
+    glassRimStrength, glassRimWidth, glassRimSoftness, lensRefraction, lensDepth, colourEdge, frostedFastGlass,
   ) {
     GlassCustomization(frost = GlassCustomizationPolicy.strength(glassFrost), refraction = GlassCustomizationPolicy.strength(glassRefraction),
       depth = GlassCustomizationPolicy.strength(glassDepth), motion = GlassCustomizationPolicy.motion(glassMotion),
@@ -329,14 +328,15 @@ fun MpvInfinityTheme(
       lensRefraction = glassRefraction.coerceIn(0f, 2f) * lensRefraction.coerceIn(0f, 2f),
       lensDepth = glassDepth.coerceIn(0f, 2f) * lensDepth.coerceIn(0f, 2f),
       colourEdge = colourEdge,
-      betterOptics = betterLiquidGlass)
+      betterOptics = glassEnabled && !frostedFastGlass,
+      frostedFast = frostedFastGlass)
   }
   val lensContext = LocalContext.current
-  val lensGlassEnabled = remember(glassEnabled) {
+  val lensGlassEnabled = remember(glassEnabled, frostedFastGlass) {
     LensGlassPolicy.lensAllowed(
       sdkInt = android.os.Build.VERSION.SDK_INT,
       deviceSupported = GlassDeviceSupport.allowsGlass(lensContext),
-      glassEnabled = glassEnabled,
+      glassEnabled = glassEnabled && !frostedFastGlass,
     )
   }
   val activeCustomThemeId by preferences.activeCustomThemeId.collectAsState()

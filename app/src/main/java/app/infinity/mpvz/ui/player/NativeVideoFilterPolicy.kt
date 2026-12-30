@@ -70,6 +70,87 @@ data class NativeVideoFilterConfig(
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 object NativeVideoFilterPolicy {
   /**
+   * Decides whether ExoPlayer's `setVideoEffects(...)` should be invoked for the current playback
+   * state.
+   *
+   * Media3 requires `setVideoEffects(...)` to be called before `prepare()` (while the player is in
+   * `STATE_IDLE`) to initialize its OpenGL `PlaybackVideoGraphWrapper` video sink — and calling it
+   * even with `emptyList()` activates that GL sink, breaking direct hardware `SurfaceView`
+   * HDR10/HLG/Dolby Vision passthrough. Only invoke `setVideoEffects` when:
+   * - Media3 Flow does not own the sink, AND
+   * - on unknown/HDR streams, only if the effects pipeline was already initialized and must be
+   *   cleared to `emptyList()`, OR
+   * - on confirmed SDR streams, only if the effects pipeline is already initialized or the player
+   *   is still in `STATE_IDLE` (otherwise callers must keep the API 31+ `RenderEffect` fallback).
+   */
+  fun shouldInvokeMedia3SetVideoEffects(
+    config: NativeVideoFilterConfig,
+    hasFlowSink: Boolean,
+    requiresHdrPassthrough: Boolean,
+    effectsPipelineInitialized: Boolean,
+    playerIsIdle: Boolean,
+  ): Boolean {
+    if (hasFlowSink) return false
+    if (requiresHdrPassthrough) return effectsPipelineInitialized
+    if (config.isIdentity()) return effectsPipelineInitialized
+    return effectsPipelineInitialized || playerIsIdle
+  }
+
+  /**
+   * Returns true when a confirmed SDR stream on a non-Flow engine needs a one-shot
+   * `stop() -> setVideoEffects() -> prepare()` cycle to initialize Media3's GL effects pipeline
+   * without ever touching it on unknown or HDR streams. Because PlayerView uses a separately
+   * composed SurfaceView, a View-level RenderEffect does not filter decoded video buffers on any
+   * API level, so confirmed SDR filters use Media3's effect graph across all supported Android
+   * versions.
+   */
+  fun shouldReinitializeForSdrEffects(
+    config: NativeVideoFilterConfig,
+    hasFlowSink: Boolean,
+    requiresHdrPassthrough: Boolean,
+    effectsPipelineInitialized: Boolean,
+    playerIsIdle: Boolean,
+  ): Boolean =
+    !hasFlowSink &&
+      !requiresHdrPassthrough &&
+      !config.isIdentity() &&
+      !effectsPipelineInitialized &&
+      !playerIsIdle
+
+  /**
+   * Verifies that a format-driven or user-driven SDR effects restart targets the exact active
+   * playback item. When triggered from `onVideoInputFormatChanged` ([requireEventToken] = true),
+   * the callback's [eventToken] must be present, current, and identical to [currentItemToken] so
+   * a stale callback from an earlier item cannot restart a newly loaded item.
+   */
+  internal fun canRestartForFormatCallback(
+    eventToken: NativePlaybackErrorToken?,
+    currentItemToken: NativePlaybackErrorToken?,
+    requireEventToken: Boolean,
+    isCurrentToken: (NativePlaybackErrorToken) -> Boolean,
+  ): Boolean {
+    if (currentItemToken == null || !isCurrentToken(currentItemToken)) return false
+    if (requireEventToken && eventToken == null) return false
+    if (eventToken != null && eventToken != currentItemToken) return false
+    return true
+  }
+
+  /**
+   * Allows at most one SDR effects reinitialization attempt per distinct media item identity
+   * (such as its URI) so a failed initialization on one item cannot permanently consume the
+   * restart allowance for later items played in the same engine instance.
+   */
+  fun canAttemptSdrEffectsInit(
+    attempted: Boolean,
+    attemptedItemKey: String?,
+    currentItemKey: String?,
+  ): Boolean {
+    if (currentItemKey.isNullOrBlank()) return false
+    if (!attempted) return true
+    return attemptedItemKey != currentItemKey
+  }
+
+  /**
    * Builds the ordered list of Media3 [Effect]s for [config]. Returns an empty list for the
    * identity configuration so ExoPlayer bypasses the GL effect graph with zero overhead.
    */

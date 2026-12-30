@@ -20,7 +20,7 @@ ROOT = Path(__file__).resolve().parents[2]
 APP_FIXTURE = ROOT / "app/src/main/cpp/mpvflow/pinned/test/gpu_motion.c"
 APP_MOTION = ROOT / "app/src/main/cpp/mpvflow/pinned/motion.c"
 APP_SHADER_GENERATOR = ROOT / "app/src/main/cpp/mpvflow/pinned/test/gpu_motion.py"
-MPV_REVISION = "645f8ecdd3c94379048e9ee3e7014e174de0bd02"
+MPV_REVISION = "d5668d1c98d71ba5a9e5315da433b5d4be42a661"
 MATCH_GROUP_SIZE_MARKER = "#define MATCH_GROUP_SIZE 64"
 MATCH_SHARED_BYTES_MARKER = (
     "#define MATCH_SHARED_BYTES ((49 + 361) * 16 + "
@@ -246,7 +246,7 @@ def adapt(source: str) -> str:
 
 
 MPV_MOTION_TARGET = """motion_shaders = custom_target('motion-shaders',
-        input: files('../video/out/gpu_next/motion.c', '../video/out/vo_gpu_next.c'),
+        input: files('../video/out/gpu_next/motion.c', '../video/out/gpu_next/video.c'),
         output: 'gpu_motion_shaders.h',
         command: [python, files('gpu_motion.py'), '--source', '@INPUT0@',
                   '--vo-source', '@INPUT1@',
@@ -273,7 +273,7 @@ def adapt_meson(source: str) -> str:
     adapted = source.replace(MPV_MOTION_TARGET, MPV_MOTION_TARGET + "\n" + APP_MOTION_TARGET, 1)
     adapted = adapted.replace(MPV_MOTION_EXEC, BOTH_MOTION_EXECS, 1)
     adapted = adapted.replace(GPU_TEST_TARGET, GPU_TEST_EXTENDED, 1)
-    if "input: files('../video/out/gpu_next/motion.c', '../video/out/vo_gpu_next.c')" not in adapted:
+    if "input: files('../video/out/gpu_next/motion.c', '../video/out/gpu_next/video.c')" not in adapted:
         raise ValueError("the pinned MPV shader source was not preserved")
     if "input: files('mpvflow_app_motion.c')" not in adapted or "'--prefix', 'app_test_'" not in adapted:
         raise ValueError("app-only policy shader target is not separately prefixed")
@@ -313,7 +313,7 @@ def self_test() -> None:
             if symbol not in generated:
                 raise ValueError("generated app shader header is missing " + symbol)
     sample_meson = """motion_shaders = custom_target('motion-shaders',
-        input: files('../video/out/gpu_next/motion.c', '../video/out/vo_gpu_next.c'),
+        input: files('../video/out/gpu_next/motion.c', '../video/out/gpu_next/video.c'),
         output: 'gpu_motion_shaders.h',
         command: [python, files('gpu_motion.py'), '--source', '@INPUT0@',
                   '--vo-source', '@INPUT1@',
