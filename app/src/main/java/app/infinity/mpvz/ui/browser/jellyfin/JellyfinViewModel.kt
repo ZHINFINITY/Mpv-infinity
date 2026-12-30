@@ -1469,7 +1469,14 @@ class JellyfinViewModel(
         )
       }
       onSuccess?.invoke()
-      refresh()
+      val state = _uiState.value
+      val activeServer = state.activeServer
+      if (state.searchQuery.isNotBlank() && activeServer != null && state.openLibrary == null) {
+        loadHomeDashboard(activeServer)
+        performSearch(state.searchQuery, debounceMs = 0L, startIndex = 0)
+      } else {
+        refresh()
+      }
     }
   }
 
