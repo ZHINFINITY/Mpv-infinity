@@ -2538,6 +2538,10 @@
 <string name="home_empty_audiobook_message">オーディオブックのフォルダを選ぶと、そのフォルダやファイルがここに表示されます</string>
 <string name="home_empty_audio_message">音声ファイルをデバイスに追加するとここに表示されます</string>
 <string name="home_empty_video_message">動画ファイルをデバイスに追加するとここに表示されます</string>
+  <string name="btn_label_jump_to_time">時刻へジャンプ</string>
+  <string name="player_jump_to_time_hint">時・分・秒を入力します。数字は右から入ります。</string>
+  <string name="player_jump_to_time_out_of_range">この時刻は動画の終わりを過ぎています。</string>
+  <string name="player_jump_to_time_backspace">数字を削除</string>
     <string name="pref_glass_status_frosted_fast">オン — フロスト（高速）モード有効</string>
     <string name="pref_glass_frosted_fast">フロスト（高速）</string>
     <string name="pref_glass_frosted_fast_summary">細い縁取りと低いGPU負荷のTelegram風フロストブラー</string>

@@ -154,6 +154,7 @@ enum class Sheets {
   AudiobookSleepTimer,
   FrameInterpolationFps,
   AudioOutput,
+  JumpToTime,
 }
 
 enum class Panels {

@@ -2628,4 +2628,8 @@
 <string name="home_empty_audiobook_message">Choose an audiobook folder to see its folders and files here</string>
 <string name="home_empty_audio_message">Add some audio files to your device to see them here</string>
 <string name="home_empty_video_message">Add some video files to your device to see them here</string>
+  <string name="btn_label_jump_to_time">Jump to time</string>
+  <string name="player_jump_to_time_hint">Type hours, minutes and seconds. Digits fill from the right.</string>
+  <string name="player_jump_to_time_out_of_range">This time is past the end of the video.</string>
+  <string name="player_jump_to_time_backspace">Delete digit</string>
 </resources>
