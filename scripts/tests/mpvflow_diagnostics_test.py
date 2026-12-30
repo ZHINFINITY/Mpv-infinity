@@ -50,7 +50,7 @@ require(DECODER_PREFERENCES, 'getBoolean("mpvflow_soft_blend_debug", false)', "S
 require(MPV_VIEW, 'PlaybackSession.setOptionString("motion-interpolation", targetFps.toString())', "the selected target must reach native Pinned")
 require(MPV_VIEW, "BuildConfig.MPV_HAS_PINNED_MEMC", "Pinned must be gated by the packaged runtime capability")
 require(MPV_VIEW, 'MpvConfigOverridePolicy.isOwnedByMpvConf("motion-interpolation")', "explicit mpv.conf motion settings must remain authoritative")
-require(MPV_VIEW, 'if (mpvFlowFrameInterpolationEnabled) "display-resample" else "audio"', "Pinned must retain display-resample synchronization")
+require(MPV_VIEW, 'if (mpvFlowFrameInterpolationEnabled || displayResampleActive) "display-resample" else "audio"', "Pinned must retain display-resample synchronization")
 require(MPV_CONFIG, '"motion-interpolation"', "the Pinned motion property must be included in interpolation config ownership")
 assert 'setOptionString("mpvflow-target-fps"' not in MPV_VIEW, "MPV must not pass MPVFlow-only renderer options"
 
