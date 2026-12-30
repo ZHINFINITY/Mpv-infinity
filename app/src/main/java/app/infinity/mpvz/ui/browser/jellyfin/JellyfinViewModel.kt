@@ -597,8 +597,8 @@ class JellyfinViewModel(
           heroLabels = fallbackItems.associate { it.id to JellyfinHomeHeroPolicy.FEATURED }
         }
 
-        _uiState.update {
-          it.copy(
+        _uiState.update { state ->
+          state.copy(
             libraries = libs,
             libraryCounts = libraryCounts,
             librarySections = librarySections,
@@ -612,8 +612,17 @@ class JellyfinViewModel(
             recommendations = recommendations,
             heroItems = finalHero,
             heroLabels = heroLabels,
-            isLoading = false,
-            error = if (libs.isEmpty() && latestRaw.isEmpty() && resumeRaw.isEmpty() && librarySections.isEmpty()) libsResult.exceptionOrNull()?.message else null,
+            isLoading = if (state.searchQuery.isBlank()) false else state.isLoading,
+            error =
+              if (state.searchQuery.isBlank()) {
+                if (libs.isEmpty() && latestRaw.isEmpty() && resumeRaw.isEmpty() && librarySections.isEmpty()) {
+                  libsResult.exceptionOrNull()?.message
+                } else {
+                  null
+                }
+              } else {
+                state.error
+              },
           )
         }
       }
@@ -1894,7 +1903,18 @@ class JellyfinViewModel(
           }
         }
         .onFailure {
-          refresh()
+          val failureState = _uiState.value
+          val failureActive = failureState.activeServer
+          if (failureState.openLibrary != null || failureState.favoriteOnly) {
+            refresh()
+          } else if (failureActive != null) {
+            if (failureState.searchQuery.isNotBlank()) {
+              loadHomeDashboard(failureActive)
+              performSearch(failureState.searchQuery, debounceMs = 0L, startIndex = 0)
+            } else {
+              refresh()
+            }
+          }
         }
     }
   }
