@@ -1241,7 +1241,7 @@ fun JellyfinContent(
               Icon(
                 imageVector = imageVector,
                 contentDescription = stringResource(R.string.ui_quick_play),
-                modifier = Modifier.animateIcon({ if (quickPlayFabDirect) 0f else checkedProgress }),
+                modifier = Modifier.animateIcon({ if (quickPlayFabDirect) 0f else checkedProgress }, color = app.infinity.mpvz.ui.browser.fab.quickPlayFabIconColor()),
               )
             }
           },

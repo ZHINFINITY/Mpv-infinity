@@ -17,6 +17,7 @@ import androidx.compose.ui.unit.dp
 import app.infinity.mpvz.preferences.AppearancePreferences
 import app.infinity.mpvz.preferences.preference.collectAsState
 import app.infinity.mpvz.ui.theme.AppMotion
+import app.infinity.mpvz.ui.theme.LocalGlassCustomization
 import app.infinity.mpvz.ui.theme.liquidGlassPane
 import org.koin.compose.koinInject
 
@@ -52,6 +53,14 @@ internal fun Modifier.playerGlassSurface(
 ): Modifier {
   if (!enabled) return this
   val reducedMotion = AppMotion.shouldReduceMotion()
+  val frostedFast = LocalGlassCustomization.current.frostedFast
+  if (frostedFast) {
+    return liquidGlassPane(
+      enabled = true,
+      opacity = 0.84f,
+      highlight = if (reducedMotion) 0.10f else 0.20f,
+    )
+  }
   // Preserve the player's original 80% frosted backing. Rows inside it provide lighter
   // 35% / 65% resting / selected surfaces, rather than opaque cards hiding the video.
   val tint =

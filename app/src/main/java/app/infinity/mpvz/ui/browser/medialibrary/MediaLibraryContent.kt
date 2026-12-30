@@ -578,7 +578,7 @@ fun MediaLibraryContent(forceAudio: Boolean = false) {
                 Icon(
                   imageVector = imageVector,
                   contentDescription = null,
-                  modifier = Modifier.animateIcon({ if (quickPlayFabDirect) 0f else checkedProgress }),
+                  modifier = Modifier.animateIcon({ if (quickPlayFabDirect) 0f else checkedProgress }, color = app.infinity.mpvz.ui.browser.fab.quickPlayFabIconColor()),
                 )
               }
             }
