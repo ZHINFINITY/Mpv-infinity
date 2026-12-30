@@ -9795,8 +9795,8 @@ class PlayerActivity :
     val requestedQueueItem = PlaybackSession.queue.value.items.getOrNull(requestedPlaylistIndex)
     val networkStreamVideoHint =
       sourceIntent.getStringExtra("launch_source") == "network_stream" &&
-        requestedQueueItem?.isTrustedNetworkVideoSource() == true &&
-        !isKnownAudioLaunch(sourceIntent)
+        !isKnownAudioLaunch(sourceIntent) &&
+        (requestedQueueItem == null || requestedQueueItem.isTrustedNetworkVideoSource())
     val jellyfinStreamVideoHint =
       sourceIntent.getStringExtra("launch_source") == "jellyfin_stream" &&
         !isKnownAudioLaunch(sourceIntent)

@@ -67,7 +67,7 @@ class JellyfinNativeEngineContractTest(unittest.TestCase):
         pip = player[player.index("private fun commitPipDismissal()"):player.index("private fun schedulePipExitResolution()")]
         self.assertLess(pip.index("captureActiveJellyfinPosition()"), pip.index("nativeEngineOrNull()?.stop()"))
         destroy = player[player.index("override fun onDestroy()"):player.index("private fun silenceAudioOnClose()")]
-        self.assertLess(destroy.index("captureActiveJellyfinPosition()"), destroy.index("nativeEngineOrNull()?.stop()"))
+        self.assertLess(destroy.index("captureActiveJellyfinPosition()"), destroy.index("cleanupNativeEngine?.stop()"))
 
     def test_media_utils_puts_video_hints_into_player_intent(self):
         utils = MEDIA_UTILS.read_text()
@@ -127,7 +127,7 @@ class JellyfinNativeEngineContractTest(unittest.TestCase):
         )
         native_block = player[player.index("if (canUseNative)"):player.index("// If a web source cannot be resolved")]
         self.assertLess(
-            native_block.index("captureActiveJellyfinPosition()\n          reportJellyfinStop()\n        }\n        activeSaveMediaIdentifier"),
+            native_block.index("captureActiveJellyfinPosition()\n              reportJellyfinStop()\n            }\n            activeSaveMediaIdentifier"),
             native_block.index("nativeEngine.play("),
         )
         fallback_start = player.index("// If a web source cannot be resolved")
