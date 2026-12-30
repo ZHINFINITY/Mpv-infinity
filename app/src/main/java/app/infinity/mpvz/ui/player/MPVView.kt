@@ -190,7 +190,7 @@ class MPVView(
     val coreConfigurationKey =
       "${requestedBackend.configurationKey}|conf=${MpvConfigOverridePolicy.configurationKey()}|" +
         "motion=${if (mpvFlowFrameInterpolationActive) requestedMpvFlowTargetFps else "off"}|" +
-        "rg=${audioPreferences.replaygain.get()}|idd=${decoderPreferences.imageDisplayDuration.get()}"
+        "rg=${audioPreferences.replaygain.get()}|idd=${decoderPreferences.imageDisplayDuration.get()}|dr=${decoderPreferences.displayResample.get()}"
     val result =
       PlaybackSession.initialize(
         context = context.applicationContext,
@@ -529,8 +529,10 @@ class MPVView(
     val displayResampleDisplayFpsRc =
       when {
         !displayResampleRequested -> null
-        displayRefreshRate != null ->
+        displayRefreshRate != null &&
+          !MpvConfigOverridePolicy.isOwnedByMpvConf("display-fps-override") ->
           PlaybackSession.setOptionString("display-fps-override", displayRefreshRate.hz.toString())
+        displayRefreshRate != null -> null
         !MpvConfigOverridePolicy.isOwnedByMpvConf("display-fps-override") ->
           PlaybackSession.setOptionString("display-fps-override", "0")
         else -> null

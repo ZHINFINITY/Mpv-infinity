@@ -407,6 +407,22 @@ object DecoderPreferencesScreen : Screen {
 
               PreferenceDivider()
 
+              val boostSdrToHdr by preferences.boostSdrToHdr.collectAsState()
+              SwitchPreference(
+                modifier = Modifier.settingsSearchTarget(R.string.pref_decoder_boost_sdr_to_hdr_title),
+                value = boostSdrToHdr,
+                onValueChange = { preferences.boostSdrToHdr.set(it) },
+                title = { Text(stringResource(R.string.pref_decoder_boost_sdr_to_hdr_title)) },
+                summary = {
+                  Text(
+                    stringResource(R.string.pref_decoder_boost_sdr_to_hdr_summary),
+                    color = MaterialTheme.colorScheme.outline,
+                  )
+                },
+              )
+
+              PreferenceDivider()
+
               SwitchPreference(
                 modifier = Modifier.settingsSearchTarget(R.string.pref_decoder_mpvflow_title),
                 value = mpvFlowFrameInterpolationEnabled,

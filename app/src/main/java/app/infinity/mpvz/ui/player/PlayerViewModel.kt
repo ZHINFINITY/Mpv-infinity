@@ -2597,12 +2597,13 @@ class PlayerViewModel(
     viewModelScope.launch {
       runCatching {
         PlaybackSession.propString["video-params/gamma"].collect { gamma ->
-          if (_hdrScreenMode.value != HdrScreenMode.OFF) return@collect
+          val currentMode = _hdrScreenMode.value
+          if (currentMode != HdrScreenMode.OFF && currentMode != HdrScreenMode.LINEAR) return@collect
           if (gamma.isNullOrBlank()) return@collect
           val sourceIsHdr = gamma.lowercase() in setOf("pq", "hlg", "st2084", "smpte2084")
           if (sourceIsHdr == _lastSourceIsHdr) return@collect
           _lastSourceIsHdr = sourceIsHdr
-          applyHdrScreenOutput(HdrScreenMode.OFF)
+          applyHdrScreenOutput(currentMode)
         }
       }
     }
@@ -8459,7 +8460,7 @@ class PlayerViewModel(
         PlaybackSession.getPropertyString("video-params/gamma")?.lowercase() in
           setOf("pq", "hlg", "st2084", "smpte2084")
       }.getOrDefault(false)
-    if (mode == HdrScreenMode.OFF) _lastSourceIsHdr = sourceIsHdr
+    _lastSourceIsHdr = sourceIsHdr
     runCatching {
       val boostSdr = decoderPreferences.boostSdrToHdr.get()
       applyHdrScreenOutputOptions(mode, pipelineReady, boostSdr, sourceIsHdr)

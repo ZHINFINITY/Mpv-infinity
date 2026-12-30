@@ -791,6 +791,15 @@ object SearchablePreferences {
       )
       add(
         SearchablePreference(
+          titleRes = R.string.pref_decoder_display_resample_title,
+          summaryRes = R.string.pref_decoder_display_resample_summary,
+          keywords = listOf("display", "resample", "video sync", "refresh rate", "fps"),
+          category = "Decoder",
+          screen = DecoderPreferencesScreen,
+        ),
+      )
+      add(
+        SearchablePreference(
           titleRes = R.string.pref_anime4k_title,
           summaryRes = R.string.pref_anime4k_summary,
           keywords = listOf("anime4k", "upscale", "shader", "anime", "upscale"),
