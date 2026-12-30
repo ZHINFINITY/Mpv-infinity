@@ -85,7 +85,7 @@ jobs:
         uses: actions/checkout@v6
         with:
           repository: FongMi/mpv
-          ref: 645f8ecdd3c94379048e9ee3e7014e174de0bd02
+          ref: d5668d1c98d71ba5a9e5315da433b5d4be42a661
           path: mpv-source
           fetch-depth: 1
 
@@ -101,7 +101,7 @@ jobs:
         uses: actions/checkout@v6
         with:
           repository: KhronosGroup/Vulkan-Headers
-          ref: a4f8ada9f4f97c45b8c89c57997be9cebaae65d2
+          ref: ca4ece43971296ea761ab4d80425b2bdc142db71
           path: vulkan-headers
           fetch-depth: 1
 
@@ -109,8 +109,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          test "$(git -C vulkan-headers rev-parse HEAD)" = "a4f8ada9f4f97c45b8c89c57997be9cebaae65d2"
-          test "$(awk '/^#define VK_HEADER_VERSION / { print $3 }' vulkan-headers/include/vulkan/vulkan_core.h)" = "328"
+          test "$(git -C vulkan-headers rev-parse HEAD)" = "ca4ece43971296ea761ab4d80425b2bdc142db71"
+          test "$(awk '/^#define VK_HEADER_VERSION / { print $3 }' vulkan-headers/include/vulkan/vulkan_core.h)" = "370"
           test -e /usr/lib/x86_64-linux-gnu/libvulkan.so
           mkdir -p "$RUNNER_TEMP/vulkan-sdk/lib/pkgconfig"
           cat > "$RUNNER_TEMP/vulkan-sdk/lib/pkgconfig/vulkan.pc" <<EOF
@@ -118,8 +118,8 @@ jobs:
           includedir=$GITHUB_WORKSPACE/vulkan-headers/include
           libdir=/usr/lib/x86_64-linux-gnu
           Name: Vulkan
-          Description: Pinned Vulkan 1.4.328 headers with the system loader
-          Version: 1.4.328
+          Description: Pinned Vulkan 1.4.370 headers with the system loader
+          Version: 1.4.370
           Libs: -L\${libdir} -lvulkan
           Cflags: -I\${includedir}
           EOF
@@ -150,7 +150,7 @@ jobs:
         run: |
           set -euo pipefail
           pkg-config --exists 'libplacebo >= 7.387.0'
-          test "$(pkg-config --modversion vulkan)" = "1.4.328"
+          test "$(pkg-config --modversion vulkan)" = "1.4.370"
           pkg-config --modversion libplacebo
 
       - name: Adapt only the temporary MPV 645 GPU motion test fixture

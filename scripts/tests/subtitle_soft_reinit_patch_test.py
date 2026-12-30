@@ -93,6 +93,85 @@ COMMAND = """void mp_option_run_callback(struct MPContext *mpctx, struct mp_opti
 }
 """
 
+NEW_SD_ASS = """struct sd_ass_priv {
+    struct ass_track *ass_track;
+    struct ass_track *shadow_track;
+    bool active_event_cache_valid;
+    bool is_converted;
+};
+
+static void ass_tracks_init(struct sd *sd)
+{
+    struct sd_ass_priv *ctx = sd->priv;
+    struct mp_subtitle_opts *opts = sd->opts;
+    struct mp_subtitle_shared_opts *shared_opts = sd->shared_opts;
+    mp_ass_add_default_styles(sd, ctx->ass_track, opts, shared_opts);
+}
+
+static int control(struct sd *sd, enum sd_ctrl cmd, void *arg)
+{
+    struct sd_ass_priv *ctx = sd->priv;
+    switch (cmd) {
+    case SD_CTRL_UPDATE_OPTS: {
+        uint64_t flags = *(uint64_t *)arg;
+        if (flags & UPDATE_SUB_FILT) {
+            filters_destroy(sd);
+            filters_init(sd);
+        }
+        if (flags & (UPDATE_SUB_FILT | UPDATE_SUB_HARD | UPDATE_SUB_ASS_STYLE)) {
+            ctx->clear_once = true;
+            reset(sd);
+        }
+        bool recreate_objects = flags & UPDATE_SUB_HARD;
+        if (!recreate_objects && (flags & UPDATE_SUB_ASS_STYLE)) {
+            // A styles file can supply fonts when overrides are enabled.
+            recreate_objects = !!sd->opts->ass_styles_file;
+#ifdef LIBASS_HAS_FONT_FILE
+            recreate_objects = recreate_objects || font_file_family_changed(sd);
+#endif
+        }
+        if (recreate_objects) {
+            assobjects_destroy(sd);
+            assobjects_init(sd);
+        } else if (flags & UPDATE_SUB_ASS_STYLE) {
+            // Plaintext and ASS use different libass shaping features.
+            bool recreate_renderer = ctx->ass_renderer &&
+                ctx->renderer_uses_plaintext != uses_plaintext(sd);
+            if (recreate_renderer)
+                enable_output(sd, false);
+            ass_tracks_destroy(ctx);
+            ass_tracks_init(sd);
+            if (recreate_renderer)
+                enable_output(sd, true);
+        }
+        ctx->ass_configured = false; // ass always needs to be reconfigured
+        return CONTROL_OK;
+    }
+    }
+}
+"""
+
+NEW_DEC_SUB = """int sub_control(struct dec_sub *sub, enum sd_ctrl cmd, void *arg)
+{
+    switch (cmd) {
+    case SD_CTRL_UPDATE_OPTS: {
+        uint64_t flags = *(uint64_t *)arg;
+        if (sub->sd->driver != &sd_ass)
+            flags &= ~UPDATE_SUB_ASS_STYLE;
+        if (flags & (UPDATE_SUB_HARD | UPDATE_SUB_ASS_STYLE))
+            sub->preload_attempted = false;
+        if (flags && sub->sd->driver->control)
+            r = sub->sd->driver->control(sub->sd, cmd, &flags);
+        // Replay the active cue before the renderer can see an empty track.
+        if (r == CONTROL_OK &&
+            (flags & (UPDATE_SUB_FILT | UPDATE_SUB_HARD | UPDATE_SUB_ASS_STYLE)))
+            redecode_cached_packets(sub);
+        break;
+    }
+    }
+}
+"""
+
 FILES = {
     "options/m_option.h": M_OPTION,
     "options/options.c": OPTIONS,
@@ -240,6 +319,114 @@ def main() -> None:
         else:
             failures.append("missing anchor must raise ValueError")
 
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        write_tree(root, {
+            "options/options.c": OPTIONS.replace(
+                ".flags = UPDATE_SUB_HARD", ".flags = UPDATE_SUB_ASS_STYLE",
+            ),
+            "sub/sd_ass.c": NEW_SD_ASS,
+        })
+        (root / "sub/dec_sub.c").write_text(NEW_DEC_SUB, encoding="utf-8")
+        changed = PATCHER.apply_patch(root)
+        check(changed, "new mpv UPDATE_SUB_ASS_STYLE tree must be patched", failures)
+        sd_ass = (root / "sub/sd_ass.c").read_text(encoding="utf-8")
+        dec_sub = (root / "sub/dec_sub.c").read_text(encoding="utf-8")
+        check(PATCHER.MARKER in sd_ass and PATCHER.MARKER in dec_sub,
+              "new mpv patch marker missing", failures)
+        new_soft = sd_ass.split("else if (flags & UPDATE_SUB_ASS_STYLE) {")[1].split(
+            "ctx->ass_configured = false;")[0]
+        check("assobjects_refresh_style(sd);" in new_soft,
+              "new mpv soft path must refresh style on the retained track", failures)
+        check("ctx->active_event_cache_valid = false;" in new_soft,
+              "new mpv soft path must invalidate the active cue cache", failures)
+        check("ass_tracks_destroy" not in new_soft and "ass_tracks_init" not in new_soft,
+              "new mpv soft path must not rebuild ASS tracks", failures)
+        check("if (flags & (UPDATE_SUB_FILT | UPDATE_SUB_HARD)) {" in sd_ass,
+              "new mpv soft path must not reset/flush the subtitle state", failures)
+        check("(flags & (UPDATE_SUB_FILT | UPDATE_SUB_HARD | UPDATE_SUB_ASS_STYLE)))\n            redecode_cached_packets(sub);" in dec_sub,
+              "new mpv rebuild path must be able to replay cached subtitle packets", failures)
+        check("*(uint64_t *)arg &= ~UPDATE_SUB_ASS_STYLE;" in sd_ass,
+              "new mpv soft path must clear UPDATE_SUB_ASS_STYLE so retained tracks skip replay", failures)
+        check("if (flags & UPDATE_SUB_HARD || (flags & UPDATE_SUB_ASS_STYLE && sub->opts->ass_styles_file))\n            sub->preload_attempted = false;" in dec_sub,
+              "new mpv soft path must keep preload completion for retained tracks", failures)
+        before = (sd_ass, dec_sub)
+        second = PATCHER.apply_patch(root)
+        check(not second, "a second new-mpv apply must report no change", failures)
+        check(((root / "sub/sd_ass.c").read_text(encoding="utf-8"),
+               (root / "sub/dec_sub.c").read_text(encoding="utf-8")) == before,
+              "a second new-mpv apply must not rewrite the files", failures)
+
+        # A bad dec_sub anchor must not leave a half-patched tree.
+        with tempfile.TemporaryDirectory() as bad_tmp:
+            bad_root = Path(bad_tmp)
+            write_tree(bad_root, {
+                "options/options.c": OPTIONS.replace(
+                    ".flags = UPDATE_SUB_HARD", ".flags = UPDATE_SUB_ASS_STYLE",
+                ),
+                "sub/sd_ass.c": NEW_SD_ASS,
+            })
+            bad_dec = NEW_DEC_SUB.replace("Replay the active cue before", "Changed comment")
+            (bad_root / "sub/dec_sub.c").write_text(bad_dec, encoding="utf-8")
+            bad_before = ((bad_root / "sub/sd_ass.c").read_text(encoding="utf-8"), bad_dec)
+            try:
+                PATCHER.apply_patch(bad_root)
+            except ValueError:
+                pass
+            else:
+                failures.append("bad dec_sub anchor must raise ValueError")
+            check(((bad_root / "sub/sd_ass.c").read_text(encoding="utf-8"),
+                   (bad_root / "sub/dec_sub.c").read_text(encoding="utf-8")) == bad_before,
+                  "bad dec_sub anchor must leave both files unchanged", failures)
+
+        # A partial tree (only one file patched) must fail, not report already present.
+        with tempfile.TemporaryDirectory() as partial_tmp:
+            partial_root = Path(partial_tmp)
+            write_tree(partial_root, {
+                "options/options.c": OPTIONS.replace(
+                    ".flags = UPDATE_SUB_HARD", ".flags = UPDATE_SUB_ASS_STYLE",
+                ),
+                "sub/sd_ass.c": sd_ass,
+            })
+            (partial_root / "sub/dec_sub.c").write_text(NEW_DEC_SUB, encoding="utf-8")
+            try:
+                PATCHER.apply_patch(partial_root)
+            except ValueError:
+                pass
+            else:
+                failures.append("partial new-mpv patch must raise ValueError")
+            check((partial_root / "sub/dec_sub.c").read_text(encoding="utf-8") == NEW_DEC_SUB,
+                  "partial new-mpv patch must not rewrite the unpatched file", failures)
+
+        # A tree patched by fe599574 has the marker in both files but still uses the
+        # old preload reset anchor; rerunning must install the missing preload guard.
+        with tempfile.TemporaryDirectory() as legacy_tmp:
+            legacy_root = Path(legacy_tmp)
+            legacy_dec = dec_sub.replace(
+                PATCHER.NEW_PRELOAD_PATCH, PATCHER.NEW_PRELOAD_ANCHOR
+            )
+            check(legacy_dec != dec_sub, "legacy fixture must remove the preload guard", failures)
+            write_tree(legacy_root, {
+                "options/options.c": OPTIONS.replace(
+                    ".flags = UPDATE_SUB_HARD", ".flags = UPDATE_SUB_ASS_STYLE",
+                ),
+                "sub/sd_ass.c": sd_ass,
+            })
+            (legacy_root / "sub/dec_sub.c").write_text(legacy_dec, encoding="utf-8")
+            legacy_changed = PATCHER.apply_patch(legacy_root)
+            check(legacy_changed, "legacy new-mpv tree must add the preload guard", failures)
+            check(
+                (legacy_root / "sub/dec_sub.c").read_text(encoding="utf-8") == dec_sub,
+                "legacy new-mpv tree must end with the current dec_sub.c",
+                failures,
+            )
+            check(
+                PATCHER.NEW_PRELOAD_PATCH
+                in (legacy_root / "sub/dec_sub.c").read_text(encoding="utf-8"),
+                "legacy new-mpv tree must keep the softened preload guard",
+                failures,
+            )
+
     prepare = (ROOT / "scripts/prepare-mpvflow.py").read_text(encoding="utf-8")
     check(
         "from patch_subtitle_soft_reinit import apply_patch as apply_subtitle_soft_reinit_patch"
@@ -250,6 +437,11 @@ def main() -> None:
     check(
         "apply_subtitle_soft_reinit_patch(mpv_dir)" in prepare,
         "prepare-mpvflow.py never applies the soft re-init patch",
+        failures,
+    )
+    check(
+        "Mpv-infinity ASS style-override soft re-init failed" in prepare,
+        "prepare-mpvflow.py must fail instead of continuing after an incomplete patch",
         failures,
     )
 

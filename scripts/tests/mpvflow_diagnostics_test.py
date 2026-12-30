@@ -38,7 +38,7 @@ for marker in (
     "mp_motion_render_views",
     '"motion-interpolation-info", mp_property_motion_info',
     'mp.get_property_native("motion-interpolation-info")',
-    "validate_pinned_frame_priv_members(vo)",
+    "validate_pinned_frame_priv_members(video)",
     '"bool retry = result == RA_HWDEC_MAP_RETRY;"',
 ):
     require(PREPARE, marker, f"native Pinned source contract missing {marker!r}")

@@ -5,7 +5,7 @@ from __future__ import annotations
 import hashlib
 from pathlib import Path
 
-UPSTREAM_MOTION_SHA256 = "756c1da75d274d81c2e84f988bae1785aa6b6a9a813d16d3b47d9656b31016d0"
+UPSTREAM_MOTION_SHA256 = "1ffc9c45bef90a03d1e3ac8ddf0df9243e17e4c8ae85194064b7a5ac077cda09"
 MARKER = "MPVFLOW_MPVRX_ANALYSIS_DOWNSAMPLE_AA_V1"
 ORIGINAL_BLOCK = """            vec2 p = (vec2(gl_GlobalInvocationID.xy) + 0.5) * source_scale - 0.5;
             vec3 sampled = sample_color(source, p);

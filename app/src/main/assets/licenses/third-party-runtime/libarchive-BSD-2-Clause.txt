@@ -1,5 +1,5 @@
-libarchive 3.7.7
-https://github.com/libarchive/libarchive/tree/v3.7.7
+libarchive 3.8.9
+https://github.com/libarchive/libarchive/tree/v3.8.9
 
 The following notice is reproduced from the libarchive distribution's COPYING
 file. The library is statically linked into the MPVFlow arm64 libmpv.so so that
