@@ -2553,4 +2553,10 @@
     <string name="pref_glass_status_frosted_fast">مفعّل — وضع الزجاج المصنفر (السريع) نشط</string>
     <string name="pref_glass_frosted_fast">مصنفر (سريع)</string>
     <string name="pref_glass_frosted_fast_summary">تمويه مصنفر نظيف بأسلوب Telegram بحافة دقيقة واحدة واستهلاك أقل لمعالج الرسوميات</string>
+  <string name="toast_vcd_dat_requires_mpv">VCD .dat uses the MPV engine because Native does not decode MPEG-1 video</string>
+  <string name="pref_decoder_replaygain_title">ReplayGain</string>
+  <string name="pref_decoder_replaygain_summary">Apply ReplayGain adjustment to audio</string>
+  <string name="pref_decoder_image_display_duration_title">Image display duration</string>
+  <string name="pref_decoder_image_display_duration_summary">How long to keep an image open (inf = never auto-close)</string>
+  <string name="ui_deleted_partial">Deleted %1$d, failed %2$d</string>
 </resources>
