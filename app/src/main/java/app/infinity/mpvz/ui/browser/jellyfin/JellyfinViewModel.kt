@@ -618,7 +618,7 @@ class JellyfinViewModel(
             recommendations = recommendations,
             heroItems = finalHero,
             heroLabels = heroLabels,
-            isLoading = false,
+            isLoading = if (state.searchQuery.isBlank()) false else state.isLoading,
             error =
               if (state.searchQuery.isBlank()) {
                 if (libs.isEmpty() && latestRaw.isEmpty() && resumeRaw.isEmpty() && librarySections.isEmpty()) {
