@@ -9793,10 +9793,15 @@ class PlayerActivity :
     val requestedLegacyMediaIdentifier = legacyMediaIdentifier
     val requestedPlaylistIndex = playlistIndex
     val requestedQueueItem = PlaybackSession.queue.value.items.getOrNull(requestedPlaylistIndex)
+    val networkVideoEvidence =
+      sourceIntent.type?.startsWith("video/", ignoreCase = true) == true ||
+        sourceIntent.getStringExtra("mime_type")?.startsWith("video/", ignoreCase = true) == true ||
+        extractUriFromIntent(sourceIntent)?.lastPathSegment?.fileExtension()?.lowercase() in FileTypeUtils.VIDEO_EXTENSIONS
     val networkStreamVideoHint =
       sourceIntent.getStringExtra("launch_source") == "network_stream" &&
-        requestedQueueItem?.isTrustedNetworkVideoSource() == true &&
-        !isKnownAudioLaunch(sourceIntent)
+        !isKnownAudioLaunch(sourceIntent) &&
+        (requestedQueueItem?.isTrustedNetworkVideoSource() == true ||
+          (requestedQueueItem == null && networkVideoEvidence))
     val jellyfinStreamVideoHint =
       sourceIntent.getStringExtra("launch_source") == "jellyfin_stream" &&
         !isKnownAudioLaunch(sourceIntent)
