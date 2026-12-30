@@ -574,9 +574,12 @@ class JellyfinViewModel(
           heroResult.getOrNull()?.items?.filter {
             !it.isPlayed && isVideoMedia(it) && (!it.backdropImageTag.isNullOrBlank() || !it.primaryImageTag.isNullOrBlank())
           } ?: emptyList()
+        // Keep the globally ordered latest results first so items from one library do not
+        // crowd out newer additions from other libraries in the hero's Recently Added quota.
         val recentlyAddedForHero =
-          (librarySections.flatMap { it.items } + legacyLatestMovies + legacyLatestShows)
+          (latestRaw + librarySections.flatMap { it.items })
             .filter { isVideoMedia(it) && (!it.backdropImageTag.isNullOrBlank() || !it.primaryImageTag.isNullOrBlank()) }
+            .distinctBy { it.id }
         val heroSlides =
           JellyfinHomeHeroPolicy.build(
             continueWatching = resume,
