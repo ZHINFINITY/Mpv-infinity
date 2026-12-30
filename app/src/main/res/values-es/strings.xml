@@ -2542,6 +2542,10 @@ Reinicia la aplicación para que se apliquen todos los cambios.</string>
   <string name="dynamic_crop_info">Usa la orientación horizontal. El zoom se mantiene en escenas oscuras y puede tardar un poco en cambiar tras un corte. Si al inicio no se pueden leer los fotogramas, el vídeo comienza ajustado a la pantalla.</string>
   <string name="dynamic_crop_config">La geometría de la imagen se configura en mpv.conf.</string>
   <string name="static_crop_mpv_only">El recorte fijo solo está disponible en MPV. En Native, usa el recorte dinámico.</string>
+  <string name="btn_label_jump_to_time">Saltar a tiempo</string>
+  <string name="player_jump_to_time_hint">Escribe horas, minutos y segundos. Los dígitos se llenan desde la derecha.</string>
+  <string name="player_jump_to_time_out_of_range">Este tiempo está después del final del video.</string>
+  <string name="player_jump_to_time_backspace">Borrar dígito</string>
     <string name="pref_glass_status_frosted_fast">Activado — Modo esmerilado (rápido) activo</string>
     <string name="pref_glass_frosted_fast">Esmerilado (rápido)</string>
     <string name="pref_glass_frosted_fast_summary">Desenfoque esmerilado limpio al estilo Telegram con borde fino y menor uso de GPU</string>

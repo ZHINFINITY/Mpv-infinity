@@ -1328,6 +1328,16 @@ fun RenderPlayerButton(
       }
     }
 
+      PlayerButton.JUMP_TO_TIME -> {
+        ControlsButton(
+          icon = Icons.RoundedFilled.JumpToTime,
+          onClick = { onOpenSheet(Sheets.JumpToTime) },
+          title = stringResource(R.string.btn_label_jump_to_time),
+          color = if (hideBackground) controlColor else MaterialTheme.colorScheme.onSurface,
+          modifier = Modifier.size(buttonSize),
+        )
+      }
+
       PlayerButton.NONE -> { // Do nothing
       }
     }

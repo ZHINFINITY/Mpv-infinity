@@ -2527,6 +2527,10 @@
   <string name="dynamic_crop_info">از حالت افقی استفاده کنید. در صحنه‌های تاریک بزرگ‌نمایی حفظ می‌شود و هنگام تغییر صحنه ممکن است کمی تأخیر داشته باشد. اگر فریم‌های آغازین در دسترس نباشند، پخش با نمایش کامل تصویر شروع می‌شود.</string>
   <string name="dynamic_crop_config">اندازه، نسبت ابعاد یا موقعیت تصویر در mpv.conf تنظیم شده است.</string>
   <string name="static_crop_mpv_only">برش ثابت فقط در MPV در دسترس است. در Native از برش پویا استفاده کنید.</string>
+  <string name="btn_label_jump_to_time">پرش به زمان</string>
+  <string name="player_jump_to_time_hint">ساعت، دقیقه و ثانیه را وارد کنید. رقم‌ها از راست پر می‌شوند.</string>
+  <string name="player_jump_to_time_out_of_range">این زمان بعد از پایان ویدیو است.</string>
+  <string name="player_jump_to_time_backspace">حذف رقم</string>
     <string name="pref_glass_status_frosted_fast">روشن — حالت مات (سریع) فعال است</string>
     <string name="pref_glass_frosted_fast">مات (سریع)</string>
     <string name="pref_glass_frosted_fast_summary">تاری مات و تمیز به سبک تلگرام با حاشیه ظریف و مصرف کمتر پردازنده گرافیکی</string>

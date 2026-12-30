@@ -2546,6 +2546,10 @@
   <string name="dynamic_crop_info">استخدم الوضع الأفقي. يبقى التكبير ثابتًا في المشاهد المظلمة وقد يتأخر قليلًا عند انتقال المشاهد. إذا تعذّرت قراءة الإطارات الأولى، يبدأ العرض بحجم يناسب الشاشة.</string>
   <string name="dynamic_crop_config">يتحكم ملف mpv.conf في أبعاد الصورة أو موضعها.</string>
   <string name="static_crop_mpv_only">القص الثابت متاح في MPV فقط. استخدم القص الديناميكي في Native.</string>
+  <string name="btn_label_jump_to_time">الانتقال إلى الوقت</string>
+  <string name="player_jump_to_time_hint">اكتب الساعات والدقائق والثواني. تُملأ الأرقام من اليمين.</string>
+  <string name="player_jump_to_time_out_of_range">هذا الوقت بعد نهاية الفيديو.</string>
+  <string name="player_jump_to_time_backspace">حذف رقم</string>
     <string name="pref_glass_status_frosted_fast">مفعّل — وضع الزجاج المصنفر (السريع) نشط</string>
     <string name="pref_glass_frosted_fast">مصنفر (سريع)</string>
     <string name="pref_glass_frosted_fast_summary">تمويه مصنفر نظيف بأسلوب Telegram بحافة دقيقة واحدة واستهلاك أقل لمعالج الرسوميات</string>

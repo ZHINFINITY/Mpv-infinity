@@ -2542,6 +2542,10 @@ Bitte starten Sie die App neu, damit alle Änderungen wirksam werden.</string>
   <string name="dynamic_crop_info">Im Querformat verwenden. In dunklen Szenen bleibt der Zoom erhalten. Bei Schnitten kann er sich leicht verzögert ändern. Sind anfangs keine Bilder verfügbar, startet die Wiedergabe mit eingepasstem Bild.</string>
   <string name="dynamic_crop_config">Die Bildgeometrie wird über mpv.conf gesteuert.</string>
   <string name="static_crop_mpv_only">Fester Zuschnitt ist nur in MPV verfügbar. Verwende in Native den dynamischen Zuschnitt.</string>
+  <string name="btn_label_jump_to_time">Zu Zeit springen</string>
+  <string name="player_jump_to_time_hint">Stunden, Minuten und Sekunden eingeben. Ziffern füllen von rechts.</string>
+  <string name="player_jump_to_time_out_of_range">Diese Zeit liegt nach dem Ende des Videos.</string>
+  <string name="player_jump_to_time_backspace">Ziffer löschen</string>
     <string name="pref_glass_status_frosted_fast">Ein — Mattiert (Schnell) aktiv</string>
     <string name="pref_glass_frosted_fast">Mattiert (Schnell)</string>
     <string name="pref_glass_frosted_fast_summary">Klares mattiertes Glas im Telegram-Stil mit feinem Rand und geringerer GPU-Last</string>

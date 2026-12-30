@@ -2527,6 +2527,10 @@
   <string name="dynamic_crop_info">Gunakan mode lanskap. Zoom tetap stabil pada adegan gelap dan mungkin sedikit terlambat saat adegan berganti. Jika bingkai awal tidak dapat dibaca, pemutaran dimulai dengan video disesuaikan ke layar.</string>
   <string name="dynamic_crop_config">Ukuran, rasio, atau posisi video diatur di mpv.conf.</string>
   <string name="static_crop_mpv_only">Pemangkasan tetap hanya tersedia di MPV. Gunakan pemangkasan dinamis di Native.</string>
+  <string name="btn_label_jump_to_time">Lompat ke waktu</string>
+  <string name="player_jump_to_time_hint">Ketik jam, menit, dan detik. Angka terisi dari kanan.</string>
+  <string name="player_jump_to_time_out_of_range">Waktu ini melewati akhir video.</string>
+  <string name="player_jump_to_time_backspace">Hapus angka</string>
     <string name="pref_glass_status_frosted_fast">Aktif — Mode buram (cepat) aktif</string>
     <string name="pref_glass_frosted_fast">Buram (Cepat)</string>
     <string name="pref_glass_frosted_fast_summary">Blur buram bersih bergaya Telegram dengan garis tepi tipis dan penggunaan GPU lebih rendah</string>

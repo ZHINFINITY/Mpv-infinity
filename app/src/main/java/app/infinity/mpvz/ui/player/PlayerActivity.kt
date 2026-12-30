@@ -3120,6 +3120,8 @@ class PlayerActivity :
         val nativeFrame by nativeFirstFrame.collectAsState()
         val hdrMode by viewModel.hdrScreenMode.collectAsState()
         val transfer by PlaybackSession.propString["video-params/gamma"].collectAsState()
+        val outputTransfer by PlaybackSession.propString["video-out-params/gamma"].collectAsState()
+        val targetTrc by PlaybackSession.propString["target-trc"].collectAsState()
         val nativeActive = glassEngineMode == PlaybackEngineMode.NATIVE
         var glassDrawerVisible by androidx.compose.runtime.remember { mutableStateOf(false) }
         val surface = if (nativeActive) binding.media3Player.videoSurfaceView as? android.view.SurfaceView
@@ -3137,7 +3139,19 @@ class PlayerActivity :
                 native.videoHasHdrStaticMetadata == true)) ||
             (!nativeActive && transfer?.lowercase() in setOf("pq", "hlg", "st2084", "smpte2084"))
         if (hdrDetected) hdrLatched[0] = true
-        val hdr = hdrMode != HdrScreenMode.OFF || hdrDetected || hdrLatched[0]
+        val appOwnsHdrOutput =
+          !MpvConfigOverridePolicy.ownsAny(MpvConfigControlledFeatures.HDR_OUTPUT)
+        val effectiveOutputTransfer =
+          targetTrc?.takeIf { it.isNotBlank() && !it.equals("auto", ignoreCase = true) }
+            ?: outputTransfer
+        val verifiedSdrOutput =
+          effectiveOutputTransfer?.lowercase() in setOf(
+            "bt.1886", "srgb", "linear", "prophoto", "scrgb",
+          ) ||
+            (effectiveOutputTransfer?.lowercase()?.startsWith("gamma") == true)
+        val hdr =
+          (!nativeActive && (if (appOwnsHdrOutput) (hdrMode != HdrScreenMode.OFF) else !verifiedSdrOutput)) ||
+            hdrDetected || hdrLatched[0]
         val isAudioEffective = audioOnly || hasPreclassifiedMusicLaunch()
         LaunchedEffect(hdr, isAudioEffective) {
           applyWindowHdrColorMode(hdr && !isAudioEffective)

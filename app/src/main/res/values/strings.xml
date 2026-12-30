@@ -2632,4 +2632,8 @@
   <string name="dynamic_crop_info">Use landscape mode. Keeps the last confirmed zoom on dark scenes. Changes may lag a cut. If frames are unavailable, the player starts in Fit.</string>
   <string name="dynamic_crop_config">Video geometry is controlled by mpv.conf.</string>
   <string name="static_crop_mpv_only">Fixed crop is MPV only. Use dynamic crop on Native.</string>
+  <string name="btn_label_jump_to_time">Jump to time</string>
+  <string name="player_jump_to_time_hint">Type hours, minutes and seconds. Digits fill from the right.</string>
+  <string name="player_jump_to_time_out_of_range">This time is past the end of the video.</string>
+  <string name="player_jump_to_time_backspace">Delete digit</string>
 </resources>

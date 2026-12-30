@@ -2542,6 +2542,10 @@ Reinicie o aplicativo para que todas as alterações entrem em vigor.</string>
   <string name="dynamic_crop_info">Use o modo paisagem. O zoom é mantido em cenas escuras e pode demorar um pouco para mudar após um corte. Se os primeiros quadros estiverem inacessíveis, a reprodução começará com o vídeo ajustado à tela.</string>
   <string name="dynamic_crop_config">A geometria da imagem é definida em mpv.conf.</string>
   <string name="static_crop_mpv_only">O corte fixo só está disponível no MPV. No Native, use o corte dinâmico.</string>
+  <string name="btn_label_jump_to_time">Ir para o tempo</string>
+  <string name="player_jump_to_time_hint">Digite horas, minutos e segundos. Os dígitos preenchem da direita.</string>
+  <string name="player_jump_to_time_out_of_range">Este tempo está depois do fim do vídeo.</string>
+  <string name="player_jump_to_time_backspace">Apagar dígito</string>
     <string name="pref_glass_status_frosted_fast">Ativado — Modo fosco (rápido) ativo</string>
     <string name="pref_glass_frosted_fast">Fosco (Rápido)</string>
     <string name="pref_glass_frosted_fast_summary">Desfoque fosco limpo no estilo Telegram com borda fina e menor uso de GPU</string>

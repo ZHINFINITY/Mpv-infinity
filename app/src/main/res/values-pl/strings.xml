@@ -2541,6 +2541,10 @@
   <string name="dynamic_crop_info">Używaj w poziomie. W ciemnych scenach powiększenie pozostaje bez zmian. Po cięciu może zmienić się z opóźnieniem. Jeśli pierwsze klatki są niedostępne, odtwarzanie rozpocznie się z obrazem dopasowanym do ekranu.</string>
   <string name="dynamic_crop_config">Geometrię obrazu określa plik mpv.conf.</string>
   <string name="static_crop_mpv_only">Stałe kadrowanie jest dostępne tylko w MPV. W trybie Native użyj kadrowania dynamicznego.</string>
+  <string name="btn_label_jump_to_time">Przejdź do czasu</string>
+  <string name="player_jump_to_time_hint">Wpisz godziny, minuty i sekundy. Cyfry wypełniają od prawej.</string>
+  <string name="player_jump_to_time_out_of_range">Ten czas jest poza końcem filmu.</string>
+  <string name="player_jump_to_time_backspace">Usuń cyfrę</string>
     <string name="pref_glass_status_frosted_fast">Włączone — Tryb matowy (szybki) aktywny</string>
     <string name="pref_glass_frosted_fast">Matowy (szybki)</string>
     <string name="pref_glass_frosted_fast_summary">Czyste matowe rozmycie w stylu Telegrama z cienką krawędzią i mniejszym obciążeniem GPU</string>

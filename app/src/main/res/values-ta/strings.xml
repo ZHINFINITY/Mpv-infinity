@@ -2527,6 +2527,10 @@
   <string name="dynamic_crop_info">கிடைமட்டமாகப் பார்க்கவும். இருண்ட காட்சிகளில் பெரிதாக்கம் மாறாது. காட்சி மாறும்போது சிறிது தாமதம் ஏற்படலாம். தொடக்கத்தில் படச்சட்டங்கள் கிடைக்காவிட்டால், முழுக் காணொளியும் திரைக்குள் பொருந்தும் வகையில் இயக்கம் தொடங்கும்.</string>
   <string name="dynamic_crop_config">காணொளியின் அளவு, விகிதம் அல்லது நிலை mpv.conf இல் அமைக்கப்பட்டுள்ளது.</string>
   <string name="static_crop_mpv_only">நிலையான செதுக்கல் MPV இல் மட்டுமே கிடைக்கும். Native இல் தானியங்கு செதுக்கலைப் பயன்படுத்தவும்.</string>
+  <string name="btn_label_jump_to_time">நேரத்திற்குச் செல்</string>
+  <string name="player_jump_to_time_hint">மணி, நிமிடம், வினாடிகளை உள்ளிடவும். இலக்கங்கள் வலப்புறமாக நிரம்பும்.</string>
+  <string name="player_jump_to_time_out_of_range">இந்த நேரம் வீடியோவின் முடிவைத் தாண்டியது.</string>
+  <string name="player_jump_to_time_backspace">இலக்கத்தை நீக்கு</string>
     <string name="pref_glass_status_frosted_fast">இயக்கத்தில் — பனித்த (வேகமான) பயன்முறை செயலில் உள்ளது</string>
     <string name="pref_glass_frosted_fast">பனித்த (வேகமான)</string>
     <string name="pref_glass_frosted_fast_summary">மெல்லிய விளிம்பு மற்றும் குறைந்த GPU பயன்பாட்டுடன் சுத்தமான Telegram பாணி மங்கல்</string>

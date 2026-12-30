@@ -2544,6 +2544,10 @@
   <string name="dynamic_crop_info">Смотрите горизонтально. В тёмных сценах масштаб сохраняется. На склейках возможна задержка. Если первые кадры недоступны, в начале воспроизведения видео вписывается в экран.</string>
   <string name="dynamic_crop_config">Размер, пропорции или положение видео заданы в mpv.conf.</string>
   <string name="static_crop_mpv_only">Постоянная обрезка доступна только в MPV. Для Native включите динамическую.</string>
+  <string name="btn_label_jump_to_time">Перейти ко времени</string>
+  <string name="player_jump_to_time_hint">Введите часы, минуты и секунды. Цифры заполняются справа.</string>
+  <string name="player_jump_to_time_out_of_range">Это время за концом видео.</string>
+  <string name="player_jump_to_time_backspace">Удалить цифру</string>
     <string name="pref_glass_status_frosted_fast">Вкл. — активен матовый (быстрый) режим</string>
     <string name="pref_glass_frosted_fast">Матовый (быстрый)</string>
     <string name="pref_glass_frosted_fast_summary">Чистое матовое размытие в стиле Telegram с тонкой кромкой и меньшей нагрузкой на GPU</string>
