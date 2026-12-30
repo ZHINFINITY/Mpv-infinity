@@ -3,6 +3,7 @@
 #include <android/native_window.h>
 #include <android/native_window_jni.h>
 #include <algorithm>
+#include <cstdlib>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
@@ -95,6 +96,8 @@ struct Renderer {
   int width;
   int height;
   std::string fontsDirectory;
+  std::string previousFontconfigFile;
+  bool hadPreviousFontconfigFile = false;
   int nextId = 1;
   std::vector<Track> tracks;
   ANativeWindow* window = nullptr;
@@ -361,6 +364,37 @@ Java_androidx_media3_subtitle_libass_LibassNative_nativeCreate(JNIEnv* env, jcla
     const char* chars = env->GetStringUTFChars(fonts, nullptr);
     if (chars) state->fontsDirectory = chars;
     env->ReleaseStringUTFChars(fonts, chars);
+  }
+  // Android ships no usable fontconfig configuration, so libass falls back to an arbitrary
+  // system font (e.g. MiClockTibetan) for "Arial", breaking English ASS subtitles. Write a
+  // minimal config that keeps the system fonts available and aliases Arial to the bundled
+  // Roboto Flex, then point fontconfig at it before the library is initialised.
+  if (!state->fontsDirectory.empty()) {
+    const std::string configPath = state->fontsDirectory + "/fonts.conf";
+    bool ok = true;
+    FILE* config = std::fopen(configPath.c_str(), "w");
+    if (!config) ok = false;
+    if (ok && std::fputs("<?xml version=\"1.0\"?>\n", config) == EOF) ok = false;
+    if (ok && std::fputs("<!DOCTYPE fontconfig SYSTEM \"fonts.dtd\">\n", config) == EOF) ok = false;
+    if (ok && std::fputs("<fontconfig>\n", config) == EOF) ok = false;
+    if (ok && std::fputs("  <dir>/system/fonts</dir>\n", config) == EOF) ok = false;
+    if (ok && std::fputs(("  <dir>" + state->fontsDirectory + "</dir>\n").c_str(), config) == EOF) ok = false;
+    if (ok && std::fputs("  <alias><family>Arial</family><prefer><family>Roboto Flex</family></prefer></alias>\n", config) == EOF) ok = false;
+    if (ok && std::fputs("  <alias><family>sans-serif</family><prefer><family>Roboto Flex</family></prefer></alias>\n", config) == EOF) ok = false;
+    if (ok && std::fputs("</fontconfig>\n", config) == EOF) ok = false;
+    if (config && std::fclose(config) != 0) ok = false;
+    if (ok) {
+      // Remember the previous process value so nativeRelease can restore it instead of
+      // leaving an app-wide fontconfig selector behind after the renderer closes.
+      const char* previous = std::getenv("FONTCONFIG_FILE");
+      if (previous) {
+        state->previousFontconfigFile = previous;
+        state->hadPreviousFontconfigFile = true;
+      }
+      setenv("FONTCONFIG_FILE", configPath.c_str(), 1);
+    } else {
+      std::remove(configPath.c_str());
+    }
   }
 #if MEDIA3_LIBASS_HAS_NATIVE
   state->library = ass_library_init();
@@ -756,6 +790,13 @@ Java_androidx_media3_subtitle_libass_LibassNative_nativeRelease(JNIEnv*, jclass,
       ANativeWindow_release(state->window);
       state->window = nullptr;
     }
+  }
+  // Restore the process-wide fontconfig selector captured at creation time so closing a
+  // renderer does not leave a stale FONTCONFIG_FILE pointing at a deleted config.
+  if (state->hadPreviousFontconfigFile) {
+    setenv("FONTCONFIG_FILE", state->previousFontconfigFile.c_str(), 1);
+  } else {
+    unsetenv("FONTCONFIG_FILE");
   }
   delete state;
 }

@@ -1854,19 +1854,34 @@ class NativeMedia3Engine internal constructor(
       // at) so libass can resolve custom families named in style overrides; without it a font
       // picked in the subtitle settings silently falls back to the default.
       val fontsDirectory = File(appContext.filesDir, "fonts")
+      // Seed the bundled Roboto Flex, mirroring the mpv engine: an empty fonts dir leaves
+      // libass with only its broken-metrics builtin, and Android's fontconfig fallback resolves
+      // "Arial" (the ASS default) to an unrelated system font (e.g. MiClockTibetan), which
+      // renders English ASS subtitles with collapsed spaces and wrong glyphs.
+      runCatching {
+        if (!fontsDirectory.isDirectory) fontsDirectory.mkdirs()
+        val resourceId = appContext.resources.getIdentifier("roboto_flex", "font", appContext.packageName)
+        val bundled = File(fontsDirectory, "RobotoFlex-mpvz-bundled.ttf")
+        // Only stage the bundled font when it is missing or empty. Do not delete or replace
+        // a non-empty file: it may be a valid user-imported font sharing this basename.
+        if (!bundled.isFile || bundled.length() == 0L) {
+          val temp = File(fontsDirectory, "RobotoFlex-mpvz-bundled.ttf.tmp")
+          temp.delete()
+          runCatching {
+            appContext.resources.openRawResource(resourceId).use { input ->
+              temp.outputStream().use { output -> input.copyTo(output) }
+            }
+            if (!temp.renameTo(bundled)) {
+              temp.delete()
+            }
+          }.onFailure { temp.delete() }
+        }
+      }
       LibassSubtitleRenderer(width, height, fontsDirectory.takeIf { d -> d.isDirectory }?.path).also {
-        // Directory-based fontconfig config may not parse, so also register each font file
-        // explicitly with libass under its REAL family name (read from the TTF name table):
-        // libass matches `Fontname` against the family, not the file name, so registering
-        // "Anton-Regular" while the settings say "Anton" never resolves.
-        fontsDirectory.takeIf { d -> d.isDirectory }?.listFiles()
-          ?.filter { file -> file.name.lowercase().endsWith(".ttf") || file.name.lowercase().endsWith(".otf") }
-          ?.forEach { file ->
-            runCatching {
-              val familyName = FontFamilyName.read(file) ?: file.nameWithoutExtension
-              it.addFont(familyName, file.readBytes())
-            }.onFailure { Log.w(logTag, "custom font registration failed: ${file.name}") }
-          }
+        // libass scans fontsDirectory itself (via ass_set_fonts) and resolves families from
+        // each file's internal name table; the Arial/sans-serif aliases are handled by the
+        // fontconfig config written in nativeCreate before font selection. Registering fonts
+        // here after ass_set_fonts ran was too late to affect family selection.
         libassRenderer = it
         libassRendererSize = width to height
         view.setRenderer(it)
