@@ -280,6 +280,8 @@ NEW_UPDATE_OPTS_PATCH = """        if (flags & (UPDATE_SUB_FILT | UPDATE_SUB_HAR
             /* """ + MARKER + """: keep the parsed tracks, library and fonts. */
             assobjects_refresh_style(sd);
             ctx->active_event_cache_valid = false;
+            // Retained track: tell dec_sub not to invalidate preload or replay.
+            *(uint64_t *)arg &= ~UPDATE_SUB_ASS_STYLE;
             // Plaintext and ASS use different libass shaping features.
             bool recreate_renderer = ctx->ass_renderer &&
                 ctx->renderer_uses_plaintext != uses_plaintext(sd);
@@ -295,7 +297,7 @@ NEW_PRELOAD_ANCHOR = """        if (flags & (UPDATE_SUB_HARD | UPDATE_SUB_ASS_ST
 """
 
 NEW_PRELOAD_PATCH = """        // """ + MARKER + """: a soft style update keeps the preloaded packets; do not preload again.
-        if (flags & UPDATE_SUB_HARD)
+        if (flags & UPDATE_SUB_HARD || (flags & UPDATE_SUB_ASS_STYLE && sub->opts->ass_styles_file))
             sub->preload_attempted = false;
 """
 
@@ -308,7 +310,7 @@ NEW_REDECODE_ANCHOR = """        // Replay the active cue before the renderer ca
 NEW_REDECODE_PATCH = """        // """ + MARKER + """: the soft ASS style path keeps the events; do not replay them.
         // Replay the active cue before the renderer can see an empty track.
         if (r == CONTROL_OK &&
-            (flags & (UPDATE_SUB_FILT | UPDATE_SUB_HARD)))
+            (flags & (UPDATE_SUB_FILT | UPDATE_SUB_HARD | UPDATE_SUB_ASS_STYLE)))
             redecode_cached_packets(sub);
 """
 

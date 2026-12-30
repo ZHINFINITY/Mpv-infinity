@@ -344,14 +344,12 @@ def main() -> None:
               "new mpv soft path must not rebuild ASS tracks", failures)
         check("if (flags & (UPDATE_SUB_FILT | UPDATE_SUB_HARD)) {" in sd_ass,
               "new mpv soft path must not reset/flush the subtitle state", failures)
-        check("(flags & (UPDATE_SUB_FILT | UPDATE_SUB_HARD)))\n            redecode_cached_packets(sub);" in dec_sub,
-              "new mpv soft path must not replay cached subtitle packets", failures)
-        check("UPDATE_SUB_FILT | UPDATE_SUB_HARD | UPDATE_SUB_ASS_STYLE" not in dec_sub,
-              "new mpv redecode still includes UPDATE_SUB_ASS_STYLE", failures)
-        check("if (flags & UPDATE_SUB_HARD)\n            sub->preload_attempted = false;" in dec_sub,
-              "new mpv soft path must keep preload completion", failures)
-        check("UPDATE_SUB_HARD | UPDATE_SUB_ASS_STYLE" not in dec_sub,
-              "new mpv preload reset still includes UPDATE_SUB_ASS_STYLE", failures)
+        check("(flags & (UPDATE_SUB_FILT | UPDATE_SUB_HARD | UPDATE_SUB_ASS_STYLE)))\n            redecode_cached_packets(sub);" in dec_sub,
+              "new mpv rebuild path must be able to replay cached subtitle packets", failures)
+        check("*(uint64_t *)arg &= ~UPDATE_SUB_ASS_STYLE;" in sd_ass,
+              "new mpv soft path must clear UPDATE_SUB_ASS_STYLE so retained tracks skip replay", failures)
+        check("if (flags & UPDATE_SUB_HARD || (flags & UPDATE_SUB_ASS_STYLE && sub->opts->ass_styles_file))\n            sub->preload_attempted = false;" in dec_sub,
+              "new mpv soft path must keep preload completion for retained tracks", failures)
         before = (sd_ass, dec_sub)
         second = PATCHER.apply_patch(root)
         check(not second, "a second new-mpv apply must report no change", failures)
