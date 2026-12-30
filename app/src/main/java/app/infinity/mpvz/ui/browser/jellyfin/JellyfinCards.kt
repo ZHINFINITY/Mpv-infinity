@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -252,9 +253,9 @@ fun JellyfinHeroBanner(
           verticalArrangement = Arrangement.Bottom,
         ) {
           // Badges Row
-          Row(
+          FlowRow(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
+            verticalArrangement = Arrangement.spacedBy(4.dp),
             modifier = Modifier.padding(bottom = 6.dp),
           ) {
             // Type Pill (Featured)
@@ -336,14 +337,15 @@ fun JellyfinHeroBanner(
               }
             }
 
-            // Year
-            item.productionYear?.let { year ->
-              Text(
-                text = year.toString(),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-              )
-            }
+          }
+          // Year stacked below the badges so it cannot overflow or wrap vertically
+          item.productionYear?.let { year ->
+            Text(
+              text = year.toString(),
+              style = MaterialTheme.typography.labelSmall,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+              modifier = Modifier.padding(bottom = 2.dp),
+            )
           }
 
           // Title
@@ -1046,7 +1048,6 @@ fun JellyfinPosterCard(
       val subtitle =
         run {
           val before = buildList {
-            item.productionYear?.let { add(it.toString()) }
             if (item.isSeries && item.childCount != null && item.childCount > 0) {
               add(if (item.childCount == 1) "1 Season" else "${item.childCount} Seasons")
             } else if (item.type == "Episode") {
@@ -1061,16 +1062,29 @@ fun JellyfinPosterCard(
           }
           buildStarSubtitle(before, item.communityRating, item.criticRating)
         }
-      Text(
-        text = subtitle,
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        // "S1:E4 • <episode name>" plus rating does not fit one line; two keeps names whole.
-        maxLines = 2,
-        overflow = TextOverflow.Ellipsis,
-        textAlign = TextAlign.Start,
-        modifier = Modifier.fillMaxWidth(),
-      )
+      if (subtitle.isNotBlank()) {
+        Text(
+          text = subtitle,
+          style = MaterialTheme.typography.bodySmall,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+          // "S1:E4 • <episode name>" plus rating does not fit one line; two keeps names whole.
+          maxLines = 2,
+          overflow = TextOverflow.Ellipsis,
+          textAlign = TextAlign.Start,
+          modifier = Modifier.fillMaxWidth(),
+        )
+      }
+      item.productionYear?.let { year ->
+        Text(
+          text = year.toString(),
+          style = MaterialTheme.typography.bodySmall,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis,
+          textAlign = TextAlign.Start,
+          modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
+        )
+      }
     }
   }
 }
