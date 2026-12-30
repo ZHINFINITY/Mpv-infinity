@@ -410,6 +410,13 @@ class NativeMedia3Engine internal constructor(
     AudioOutputRouter.attach(player)
   }
   private var attachedView: PlayerView? = null
+  private var dynamicCrop = false
+  internal var directCropScale = 1f
+    private set
+  private val surfaceCrop = SurfaceCropController(player) { scale ->
+    directCropScale = scale
+    applyVideoScale()
+  }
   private var videoZoom = 0f
   private var horizontalFlip = false
   private var verticalFlip = false
@@ -570,6 +577,7 @@ class NativeMedia3Engine internal constructor(
       mediaItemEpoch = playbackMediaEpoch.incrementAndGet(),
       playbackGeneration = PlaybackSession.state.value.generation,
     )
+    surfaceCrop.detach()
     _hasRenderedFirstFrame.value = false
     _renderedFirstFrameToken.value = null
     _currentPlaybackErrorToken.value = null
@@ -684,7 +692,13 @@ class NativeMedia3Engine internal constructor(
     ) {
       val eventToken = playbackErrorTokenFor(eventTime)
       if (eventToken != null && !isCurrentPlaybackToken(eventToken)) return
+      // Decoder metadata updates for the same geometry must not undo the crop.
+      val previous = currentVideoFormat
+      if (previous != null && (previous.width != format.width || previous.height != format.height ||
+          previous.pixelWidthHeightRatio != format.pixelWidthHeightRatio)
+      ) surfaceCrop.detach()
       currentVideoFormat = format
+      attachedView?.let(::applyVideoViewport)
       applyVideoFilters(
         expectedPlaybackToken = eventToken,
         requireVerifiedEventToken = true,
@@ -825,6 +839,7 @@ class NativeMedia3Engine internal constructor(
       localStallRecoveryAttempts = 0
       localStallFallbackEmitted = false
       _hasRenderedFirstFrame.value = true
+      attachedView?.let(::applyVideoViewport)
       publishPlaybackSnapshot()
       attachedView?.post {
         ensureLibassRenderer()
@@ -920,6 +935,7 @@ class NativeMedia3Engine internal constructor(
     }
 
     override fun onEvents(player: Player, events: Player.Events) {
+      if (events.contains(Player.EVENT_POSITION_DISCONTINUITY)) surfaceCrop.onSeek()
       if (events.contains(Player.EVENT_TRACKS_CHANGED)) configureSubtitleView()
       if (events.contains(Player.EVENT_TRACKS_CHANGED) ||
         events.contains(Player.EVENT_PLAYBACK_STATE_CHANGED) ||
@@ -952,6 +968,7 @@ class NativeMedia3Engine internal constructor(
   }
 
   fun attach(view: PlayerView) {
+    surfaceCrop.detach()
     attachedView?.player = null
     attachedView = view
     subtitleOverlay = view.rootView.findViewById(R.id.media3_subtitle_overlay)
@@ -1089,6 +1106,7 @@ class NativeMedia3Engine internal constructor(
       pendingSeekDisplayPositionMs = state.positionMs
       initialResumeTargetMs = state.positionMs
       hasEstablishedPlaybackPosition = false
+      surfaceCrop.detach()
       _hasRenderedFirstFrame.value = false
       endedUri = null
       lastKnownDurationMs = 0L
@@ -1195,6 +1213,14 @@ class NativeMedia3Engine internal constructor(
     }
   }
 
+  fun setDynamicCrop(enabled: Boolean) {
+    if (dynamicCrop == enabled) return
+    dynamicCrop = enabled
+    media3FlowSink?.dynamicCropEnabled = enabled
+    attachedView?.let(::applyVideoViewport)
+    if (media3FlowSink?.flowRendererActive == true && !player.isPlaying) media3FlowSink.redraw()
+  }
+
   fun setVideoAspect(aspect: VideoAspect) {
     videoAspect.select(aspect)
     customAspectRatio = null
@@ -1218,7 +1244,19 @@ class NativeMedia3Engine internal constructor(
   }
 
   private fun applyVideoViewport(view: PlayerView) {
-    view.resizeMode = if (customAspectRatio != null) {
+    val format = currentVideoFormat
+    val inFlow = media3FlowSink?.flowRendererActive == true
+    val canCrop = dynamicCrop && format != null && format.rotationDegrees == 0 &&
+      format.drmInitData == null && format.cryptoType == C.CRYPTO_TYPE_NONE
+    // Flow fits the picture in its own final shader. With a direct decoder, preserve
+    // the natural aspect even when Android cannot supply a sample (e.g. secure output).
+    if (canCrop && !inFlow && _hasRenderedFirstFrame.value) surfaceCrop.attach(view)
+    else surfaceCrop.detach()
+    view.resizeMode = if (canCrop && inFlow) {
+      AspectRatioFrameLayout.RESIZE_MODE_FILL
+    } else if (canCrop) {
+      AspectRatioFrameLayout.RESIZE_MODE_FIT
+    } else if (customAspectRatio != null) {
       androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT
     } else {
       videoAspect.resizeMode()
@@ -1226,7 +1264,7 @@ class NativeMedia3Engine internal constructor(
     val content = view.findViewById<AspectRatioFrameLayout>(
       androidx.media3.ui.R.id.exo_content_frame,
     )
-    val ratio = customAspectRatio ?: media3NaturalContentAspectRatio(currentVideoSize)
+    val ratio = customAspectRatio.takeUnless { canCrop } ?: media3NaturalContentAspectRatio(currentVideoSize)
     // A zero ratio disables AspectRatioFrameLayout's natural measurement. Only write a ratio when
     // one is known; otherwise let PlayerView keep its own pending video-size behavior intact.
     ratio?.let { content?.setAspectRatio(it) }
@@ -1256,8 +1294,8 @@ class NativeMedia3Engine internal constructor(
         ?.clipChildren = false
     }
     attachedView?.videoSurfaceView?.apply {
-      scaleX = scale.x
-      scaleY = scale.y
+      scaleX = scale.x * directCropScale
+      scaleY = scale.y * directCropScale
       translationX = videoPanX
       translationY = videoPanY
       invalidate()
@@ -1955,6 +1993,7 @@ class NativeMedia3Engine internal constructor(
     localBufferingStartedAtMs = null
     localStallRecoveryAttempts = 0
     localStallFallbackEmitted = false
+    surfaceCrop.detach()
     _hasRenderedFirstFrame.value = false
     endedUri = null
     lastKnownDurationMs = 0L
@@ -2561,12 +2600,14 @@ class NativeMedia3Engine internal constructor(
     libassRenderer?.let { renderer ->
       renderer.getTrackIds().keys.toList().forEach { renderer.removeTrack(it) }
     }
+    surfaceCrop.detach()
     _hasRenderedFirstFrame.value = false
     publishSnapshot()
   }
 
   fun release() {
     cancelChapterScan()
+    surfaceCrop.release()
     clearLoop()
     loopHandler.removeCallbacks(timelineRunnable)
     seekDispatcher.cancel()

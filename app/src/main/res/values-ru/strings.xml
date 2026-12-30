@@ -2540,6 +2540,10 @@
 <string name="home_empty_audiobook_message">Выберите папку аудиокниги, чтобы увидеть её папки и файлы здесь</string>
 <string name="home_empty_audio_message">Добавьте аудиофайлы на устройство, чтобы увидеть их здесь</string>
 <string name="home_empty_video_message">Добавьте видеофайлы на устройство, чтобы увидеть их здесь</string>
+  <string name="dynamic_crop">Динамическая обрезка</string>
+  <string name="dynamic_crop_info">Смотрите горизонтально. В тёмных сценах масштаб сохраняется. На склейках возможна задержка. Если первые кадры недоступны, в начале воспроизведения видео вписывается в экран.</string>
+  <string name="dynamic_crop_config">Размер, пропорции или положение видео заданы в mpv.conf.</string>
+  <string name="static_crop_mpv_only">Постоянная обрезка доступна только в MPV. Для Native включите динамическую.</string>
   <string name="btn_label_jump_to_time">Перейти ко времени</string>
   <string name="player_jump_to_time_hint">Введите часы, минуты и секунды. Цифры заполняются справа.</string>
   <string name="player_jump_to_time_out_of_range">Это время за концом видео.</string>
