@@ -505,14 +505,14 @@ def main() -> None:
     try:
         audio_speed_history_applied = apply_audio_speed_history_patch(mpv_dir)
     except (OSError, ValueError) as exc:
-        print(f"WARNING: audio speed patch incomplete; the tree may hold a partial patch stack: {exc}")
-        audio_speed_history_applied = False
-    else:
-        print(
-            "Applied buffered-audio speed history fix"
-            if audio_speed_history_applied
-            else "Buffered-audio speed history fix already present"
-        )
+        raise SystemExit(
+            f"Mpv-infinity audio speed history patch failed: {exc}"
+        ) from exc
+    print(
+        "Applied buffered-audio speed history fix"
+        if audio_speed_history_applied
+        else "Buffered-audio speed history fix already present"
+    )
 
     native_pinned_markers = (
         "version: '>=7.387.0'",
