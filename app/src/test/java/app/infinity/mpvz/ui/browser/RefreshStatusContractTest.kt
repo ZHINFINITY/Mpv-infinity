@@ -781,13 +781,35 @@ class RefreshStatusContractTest {
     assertTrue(scanUtils.contains("for (key in unlistedProviderKeys) {\n        videosMap.remove(key)\n      }"))
     assertTrue(
       scanUtils.indexOf("videosMap.remove(key)") in
-        0 until scanUtils.indexOf("if (filesToProcess.isEmpty()) return true"),
+        0 until scanUtils.indexOf("if (filesToProcess.isEmpty()) return complete"),
     )
     assertTrue(scanUtils.contains("if (!folder.canRead())"))
     assertTrue(scanUtils.contains("listDirectoryEntries(folder, strict = true)"))
     assertTrue(scanUtils.contains("Folder is not readable"))
+
     assertFalse(scanUtils.contains("getVideosInFolderStrict"))
     assertFalse(scanUtils.contains("strictEnumeration"))
+    assertTrue(scanUtils.contains("var vcdInspectionFailed = false"))
+    assertTrue(
+      scanUtils.contains(
+        "if (isDatFile) {\n" +
+          "          if (!FileTypeUtils.isVcdDatFile(file) { vcdInspectionFailed = true }) continue",
+      ),
+    )
+    assertTrue(
+      scanUtils.contains(
+        "if (vcdInspectionFailed) {\n        complete = false\n      }",
+      ),
+    )
+    assertTrue(scanUtils.contains("if (filesToProcess.isEmpty()) return complete"))
+    assertFalse(scanUtils.contains("if (filesToProcess.isEmpty()) return true"))
+    assertTrue(
+      scanUtils.contains(
+        "filesystemVerificationAttempted = true\n" +
+          "        filesystemVerificationSucceeded =\n" +
+          "          scanVideosFromFileSystem(",
+      ),
+    )
     assertTrue(loadBody.contains("scanFresh = retryScan.verifiedFresh"))
     assertTrue(loadBody.contains("Published video snapshot without verified filesystem freshness"))
   }

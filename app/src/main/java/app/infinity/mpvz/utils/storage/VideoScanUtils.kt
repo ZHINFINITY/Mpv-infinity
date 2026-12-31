@@ -211,14 +211,16 @@ object VideoScanUtils : KoinComponent {
       } else if (folder.exists() && folder.isDirectory && folder.canRead()) {
         // MediaStore often leaves VCD .dat files unindexed. Even when MediaStore returned other
         // videos, do a cheap direct-folder pass for .dat files only.
-        scanVideosFromFileSystem(
-          context = context,
-          folder = folder,
-          videosMap = videosMap,
-          options = options,
-          noMediaPathFilter = noMediaPathFilter,
-          vcdDatOnly = true,
-        )
+        filesystemVerificationAttempted = true
+        filesystemVerificationSucceeded =
+          scanVideosFromFileSystem(
+            context = context,
+            folder = folder,
+            videosMap = videosMap,
+            options = options,
+            noMediaPathFilter = noMediaPathFilter,
+            vcdDatOnly = true,
+          )
       }
 
       VideoFolderScanResult(
@@ -469,14 +471,21 @@ object VideoScanUtils : KoinComponent {
       for (key in unlistedProviderKeys) {
         videosMap.remove(key)
       }
+      var complete = true
+      var vcdInspectionFailed = false
       val filesToProcess = mutableListOf<File>()
 
       for (file in files) {
         if (!file.isFile) continue
-        if (vcdDatOnly && !FileTypeUtils.isVcdDatFile(file)) continue
+        val isDatFile = file.extension.equals("dat", ignoreCase = true)
+        if (vcdDatOnly && !isDatFile) continue
         if (FileFilterUtils.shouldSkipFile(file, options, noMediaPathFilter)) continue
 
-        if (!FileTypeUtils.isSupportedMediaFile(file, options)) continue
+        if (isDatFile) {
+          if (!FileTypeUtils.isVcdDatFile(file) { vcdInspectionFailed = true }) continue
+        } else if (!FileTypeUtils.isSupportedMediaFile(file, options)) {
+          continue
+        }
 
         val path = normalizeStoragePath(file.absolutePath) ?: continue
         val videoKey = mediaPathKey(path) ?: path
@@ -485,7 +494,10 @@ object VideoScanUtils : KoinComponent {
         filesToProcess.add(file)
       }
 
-      if (filesToProcess.isEmpty()) return true
+      if (vcdInspectionFailed) {
+        complete = false
+      }
+      if (filesToProcess.isEmpty()) return complete
 
       val metadataMap =
         metadataCache.getOrExtractMetadataBatch(
@@ -494,7 +506,6 @@ object VideoScanUtils : KoinComponent {
           },
         )
 
-      var complete = true
       for (file in filesToProcess) {
         try {
           val path = normalizeStoragePath(file.absolutePath) ?: continue
