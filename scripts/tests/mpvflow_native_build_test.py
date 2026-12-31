@@ -80,6 +80,42 @@ assert patched_reconfig.index("p->image_params = *params;") < patched_reconfig.i
 patched_reconfig_again, reset_added_again = prepare_module.reset_motion_queue_on_video_reconfig(patched_reconfig)
 assert not reset_added_again and patched_reconfig_again == patched_reconfig
 
+queue_display_anchor = (
+    "    if (in->queue_display_time_only) {\n"
+    "        // Revised queue latency can move backwards without a missed vsync.\n"
+    "        // Keep the latest completion estimate, but do not measure cadence.\n"
+    "        in->base_vsync = vsync_time;\n"
+    "        return;\n"
+    "    }\n"
+)
+queue_display_fixture = "static void update_vsync_after_flip(void)\n{\n" + queue_display_anchor + "}\n"
+patched_queue, queue_display_added = prepare_module.publish_android_queue_display_estimate(
+    queue_display_fixture
+)
+assert queue_display_added
+assert "MPVFLOW_ANDROID_QUEUE_DISPLAY_ESTIMATE" in patched_queue
+assert "in->estimated_vsync_interval = avg / in->num_vsync_samples;" in patched_queue
+assert "in->estimated_vsync_jitter = in->vsync_interval > 1" in patched_queue
+assert "check_estimated_display_fps(vo);" not in patched_queue, (
+    "queue-only display estimates must not alter Android Vulkan pacing"
+)
+assert "in->base_vsync = vsync_time;" in patched_queue
+patched_queue_again, queue_display_added_again = (
+    prepare_module.publish_android_queue_display_estimate(patched_queue)
+)
+assert not queue_display_added_again and patched_queue_again == patched_queue
+for bad_queue_source in (
+    "static void update_vsync_after_flip(void) {}\n",
+    queue_display_fixture + queue_display_fixture,
+    "/* MPVFLOW_ANDROID_QUEUE_DISPLAY_ESTIMATE */\n",
+):
+    try:
+        prepare_module.publish_android_queue_display_estimate(bad_queue_source)
+    except SystemExit:
+        pass
+    else:
+        raise AssertionError("queue-display estimate patch must reject unexpected sources")
+
 pinned_motion = (PINNED_DIR / "motion.c").read_text(encoding="utf-8")
 pinned_test = (PINNED_DIR / "test/gpu_motion.c").read_text(encoding="utf-8")
 media3_native = (ROOT / "app/src/main/cpp/media3flow_vulkan_jni.cpp").read_text(encoding="utf-8")
@@ -870,6 +906,13 @@ surface_hint = view_source.split("internal fun updateSurfaceFrameRateHint()", 1)
 assert "PlaybackSession.isInitialized" in surface_hint and "PlaybackSession.surfaceFrameRateHintHz()" in surface_hint, (
     "source-FPS property updates must use the initialized core's interpolation target instead of reverting the Surface hint"
 )
+for marker in (
+    "event=preferred_display_mode",
+    "preferredDisplayModeId",
+    "applyPreferredDisplayMode",
+    "clearPreferredDisplayMode",
+):
+    assert marker in view_source, f"MPV Flow must enforce the active output display mode: missing {marker!r}"
 for marker in (
     'PlaybackSession.setOptionString("display-fps-override", displayRefreshRate.hz.toString())',
     'PlaybackSession.setOptionString("video-sync", "display-resample")',

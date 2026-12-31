@@ -7,6 +7,7 @@
 
 package app.infinity.mpvz.ui.player
 
+import android.app.Activity
 import android.content.Context
 import android.hardware.display.DisplayManager
 import android.os.Environment
@@ -135,6 +136,7 @@ class MPVView(
   private var displayResampleSessionActive = false
   private var lastAppliedDisplayFpsOverrideHz: Float? = null
   private var displayListenerRegistered = false
+  private var appliedPreferredDisplayModeId: Int? = null
 
   private val displayListener =
     object : DisplayManager.DisplayListener {
@@ -147,7 +149,16 @@ class MPVView(
         val activeDisplayId = display?.displayId ?: Display.DEFAULT_DISPLAY
         if (displayId != activeDisplayId) return
         val current = currentDisplayRefreshRate() ?: return
-        syncLiveDisplayFpsOverride(current)
+        if (appliedPreferredDisplayModeId != null) {
+          Log.i(
+            TAG,
+            "MPVFLOW_DIAGNOSTIC event=preferred_display_mode state=observed " +
+              "actual_hz=${current.hz} source=${current.source}",
+          )
+          syncLiveDisplayFpsOverride(preferredDisplayRefreshRate() ?: current)
+        } else {
+          syncLiveDisplayFpsOverride(current)
+        }
         updateSurfaceFrameRateHint()
       }
     }
@@ -701,7 +712,7 @@ class MPVView(
         !MpvConfigOverridePolicy.isOwnedByMpvConf("swapchain-depth")) {
         PlaybackSession.setOptionString("swapchain-depth", "2")
       } else null
-    if (mpvFlowFrameInterpolationEnabled && backend.gpuApi == "vulkan") {
+    if (backend.gpuApi == "vulkan") {
       val presentModeState =
         when {
           MpvConfigOverridePolicy.isOwnedByMpvConf("vulkan-swap-mode") -> "delegated"
@@ -1165,7 +1176,78 @@ class MPVView(
       displayListenerRegistered = false
     }
     stopMpvFlowDiagnostics()
+    clearPreferredDisplayMode()
     super.onDetachedFromWindow()
+  }
+
+  private fun applyPreferredDisplayMode(frameRateHz: Double) {
+    val window = (context as? Activity)?.window ?: return
+    val viewDisplay = display
+    val targetDisplay = viewDisplay ?: run {
+      val displayId = viewDisplay?.displayId ?: Display.DEFAULT_DISPLAY
+      context.getSystemService(DisplayManager::class.java)?.getDisplay(displayId)
+    } ?: return
+    val currentMode = targetDisplay.mode
+    val supportedModes = targetDisplay.supportedModes?.toList().orEmpty()
+    val targetRate =
+      resolvePreferredDisplayRefreshRateHz(
+        currentMode?.refreshRate ?: targetDisplay.refreshRate,
+        supportedModes.map { it.refreshRate },
+      ) ?: frameRateHz.toFloat()
+    val matchingModes =
+      supportedModes.filter { kotlin.math.abs(it.refreshRate - targetRate) <= 0.5f }
+    val chosenMode =
+      currentMode?.let { current ->
+        matchingModes.firstOrNull {
+          it.physicalWidth == current.physicalWidth && it.physicalHeight == current.physicalHeight
+        }
+      } ?: matchingModes.maxByOrNull {
+        it.physicalWidth.toLong() * it.physicalHeight.toLong()
+      }
+    if (chosenMode == null) {
+      Log.w(
+        TAG,
+        "MPVFLOW_DIAGNOSTIC event=preferred_display_mode state=unavailable " +
+          "target_hz=$targetRate requested_output_hz=$frameRateHz",
+      )
+      return
+    }
+    try {
+      if (appliedPreferredDisplayModeId != chosenMode.modeId ||
+        window.attributes.preferredDisplayModeId != chosenMode.modeId) {
+        val attributes = window.attributes
+        attributes.preferredDisplayModeId = chosenMode.modeId
+        attributes.preferredRefreshRate = chosenMode.refreshRate
+        window.attributes = attributes
+        appliedPreferredDisplayModeId = chosenMode.modeId
+        Log.i(
+          TAG,
+          "MPVFLOW_DIAGNOSTIC event=preferred_display_mode state=applied " +
+            "mode_id=${chosenMode.modeId} mode_hz=${chosenMode.refreshRate} " +
+            "target_hz=$targetRate requested_output_hz=$frameRateHz " +
+            "actual_hz=${targetDisplay.refreshRate}",
+        )
+      }
+    } catch (e: Exception) {
+      Log.e(TAG, "Failed to apply preferred display mode", e)
+    }
+  }
+
+  private fun clearPreferredDisplayMode() {
+    if (appliedPreferredDisplayModeId == null) return
+    val window = (context as? Activity)?.window ?: return
+    try {
+      if (window.attributes.preferredDisplayModeId != 0) {
+        val attributes = window.attributes
+        attributes.preferredDisplayModeId = 0
+        attributes.preferredRefreshRate = 0f
+        window.attributes = attributes
+      }
+      appliedPreferredDisplayModeId = null
+      Log.i(TAG, "MPVFLOW_DIAGNOSTIC event=preferred_display_mode state=cleared")
+    } catch (e: Exception) {
+      Log.e(TAG, "Failed to clear preferred display mode", e)
+    }
   }
 
   internal fun updateSurfaceFrameRateHint() {
@@ -1184,9 +1266,14 @@ class MPVView(
           sourceFrameRate = PlaybackSession.getPropertyDouble("container-fps"),
           interpolationFrameRate = activeInterpolationFrameRate,
         )
+      val explicitOutputRate = activeInterpolationFrameRate != null
+      if (explicitOutputRate && fps != null) {
+        applyPreferredDisplayMode(fps)
+      } else if (!explicitOutputRate) {
+        clearPreferredDisplayMode()
+      }
       if (fps != null && holder?.surface?.isValid == true) {
         try {
-          val explicitOutputRate = activeInterpolationFrameRate != null
           if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
             val changeStrategy =
               if (explicitOutputRate) {
