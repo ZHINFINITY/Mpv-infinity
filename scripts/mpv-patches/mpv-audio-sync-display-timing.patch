@@ -108,6 +108,15 @@ index 8436833e7a..ffe6adea17 100644
      return 0;
  
  err_out:
+@@ -208,3 +208,7 @@ static bool control(struct vo *vo, uint32_t request, void *data)
+         update_ra_ctx_options(vo, ctx_opts);
+         gl_video_configure_queue(p->renderer, vo);
++        if (p->ctx->can_schedule)
++            vo_set_queue_params(vo, MP_TIME_MS_TO_NS(40),
++                                vo_get_num_req_frames(vo),
++                                vo_get_num_frame_refs(vo));
+         get_and_update_icc_profile(p);
+
 diff --git a/video/out/vo_gpu_next.c b/video/out/vo_gpu_next.c
 index ee75146de9..275a66536c 100644
 --- a/video/out/vo_gpu_next.c
