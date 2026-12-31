@@ -33,16 +33,23 @@ import kotlin.math.pow
 /**
  * Result of scanning one folder for videos and audio. A successful provider snapshot is usable
  * even when filesystem verification fails, while [verifiedFresh] is false until both the provider
- * read and any required filesystem verification succeed.
+ * read and any required filesystem verification succeed. [filesystemListedFileKeys] is non-null
+ * after a successful directory listing even when media classification left verification
+ * incomplete, so callers can drop rows confirmed absent without certifying freshness.
  */
 data class VideoFolderScanResult(
   val videos: List<Video>,
   val providerReadSucceeded: Boolean,
   val filesystemVerificationAttempted: Boolean,
   val filesystemVerificationSucceeded: Boolean,
+  val filesystemListedFileKeys: Set<String>?,
 ) {
   val isUsable: Boolean
-    get() = providerReadSucceeded || filesystemVerificationSucceeded || videos.isNotEmpty()
+    get() =
+      providerReadSucceeded ||
+        filesystemVerificationSucceeded ||
+        filesystemListedFileKeys != null ||
+        videos.isNotEmpty()
 
   val verifiedFresh: Boolean
     get() =
@@ -57,6 +64,15 @@ data class VideoFolderScanResult(
   fun isFilesystemConfirmedEmpty(audioOnly: Boolean): Boolean =
     filesystemVerificationSucceeded &&
       videos.none { video -> !audioOnly || video.isAudio }
+
+  /**
+   * Prior visible rows whose files still appear in a successful directory listing. When no listing
+   * evidence was obtained, every row is retained because file existence is unknown.
+   */
+  fun retainVideosPresentInListing(visibleVideos: List<Video>): List<Video> {
+    val listedFileKeys = filesystemListedFileKeys ?: return visibleVideos
+    return visibleVideos.filter { video -> isMediaPathInListing(video.path, listedFileKeys) }
+  }
 }
 
 /**
@@ -67,12 +83,19 @@ object VideoScanUtils : KoinComponent {
   private const val TAG = "VideoScanUtils"
   private val metadataCache: VideoMetadataCacheRepository by inject()
 
+  private data class FilesystemScanOutcome(
+    val enumerationSucceeded: Boolean,
+    val listedFileKeys: Set<String> = emptySet(),
+    val verificationComplete: Boolean,
+  )
+
   private fun verifiedEmptyResult(): VideoFolderScanResult =
     VideoFolderScanResult(
       videos = emptyList(),
       providerReadSucceeded = true,
       filesystemVerificationAttempted = true,
       filesystemVerificationSucceeded = true,
+      filesystemListedFileKeys = null,
     )
 
   /**
@@ -179,6 +202,7 @@ object VideoScanUtils : KoinComponent {
       // even before MediaStore catches up. A failed verification does not discard provider rows.
       var filesystemVerificationAttempted = false
       var filesystemVerificationSucceeded = false
+      var filesystemListedFileKeys: Set<String>? = null
       val shouldVerifyFileSystem =
         shouldRunFilesystemVideoCheck(forceFileSystemCheck, videosMap.size, providerReadSucceeded)
       if (shouldVerifyFileSystem) {
@@ -200,19 +224,23 @@ object VideoScanUtils : KoinComponent {
             Log.w(TAG, "Folder is not readable: ${folder.absolutePath}")
             false
           } else {
-            scanVideosFromFileSystem(
-              context = context,
-              folder = folder,
-              videosMap = videosMap,
-              options = options,
-              noMediaPathFilter = noMediaPathFilter,
-            )
+            val outcome =
+              scanVideosFromFileSystem(
+                context = context,
+                folder = folder,
+                videosMap = videosMap,
+                options = options,
+                noMediaPathFilter = noMediaPathFilter,
+              )
+            filesystemListedFileKeys =
+              if (outcome.enumerationSucceeded) outcome.listedFileKeys else null
+            outcome.verificationComplete
           }
       } else if (folder.exists() && folder.isDirectory && folder.canRead()) {
         // MediaStore often leaves VCD .dat files unindexed. Even when MediaStore returned other
         // videos, do a cheap direct-folder pass for .dat files only.
         filesystemVerificationAttempted = true
-        filesystemVerificationSucceeded =
+        val outcome =
           scanVideosFromFileSystem(
             context = context,
             folder = folder,
@@ -221,6 +249,9 @@ object VideoScanUtils : KoinComponent {
             noMediaPathFilter = noMediaPathFilter,
             vcdDatOnly = true,
           )
+        filesystemListedFileKeys =
+          if (outcome.enumerationSucceeded) outcome.listedFileKeys else null
+        filesystemVerificationSucceeded = outcome.verificationComplete
       }
 
       VideoFolderScanResult(
@@ -228,6 +259,7 @@ object VideoScanUtils : KoinComponent {
         providerReadSucceeded = providerReadSucceeded,
         filesystemVerificationAttempted = filesystemVerificationAttempted,
         filesystemVerificationSucceeded = filesystemVerificationSucceeded,
+        filesystemListedFileKeys = filesystemListedFileKeys,
       )
     }
 
@@ -458,25 +490,32 @@ object VideoScanUtils : KoinComponent {
     options: MediaScanOptions,
     noMediaPathFilter: NoMediaPathFilter,
     vcdDatOnly: Boolean = false,
-  ): Boolean {
+  ): FilesystemScanOutcome {
     val files =
       try {
         listDirectoryEntries(folder, strict = true)
       } catch (e: IOException) {
         Log.e(TAG, "Filesystem video scan error", e)
-        return false
-      } ?: return false
+        null
+      }
+    if (files == null) {
+      return FilesystemScanOutcome(
+        enumerationSucceeded = false,
+        verificationComplete = false,
+      )
+    }
+    val listingEvidence = collectDirectoryListingEvidence(files)
+    val listedFileKeys = listingEvidence.listedFileKeys
     return try {
-      val unlistedProviderKeys = mediaKeysNotPresentInListing(videosMap.keys, files)
+      val unlistedProviderKeys = mediaKeysNotPresentInListing(videosMap.keys, listedFileKeys)
       for (key in unlistedProviderKeys) {
         videosMap.remove(key)
       }
-      var complete = true
+      var complete = !listingEvidence.hasUnresolvedEntries
       var vcdInspectionFailed = false
       val filesToProcess = mutableListOf<File>()
 
-      for (file in files) {
-        if (!file.isFile) continue
+      for (file in listingEvidence.regularFiles) {
         val isDatFile = file.extension.equals("dat", ignoreCase = true)
         if (vcdDatOnly && !isDatFile) continue
         if (FileFilterUtils.shouldSkipFile(file, options, noMediaPathFilter)) continue
@@ -497,7 +536,13 @@ object VideoScanUtils : KoinComponent {
       if (vcdInspectionFailed) {
         complete = false
       }
-      if (filesToProcess.isEmpty()) return complete
+      if (filesToProcess.isEmpty()) {
+        return FilesystemScanOutcome(
+          enumerationSucceeded = true,
+          listedFileKeys = listedFileKeys,
+          verificationComplete = complete,
+        )
+      }
 
       val metadataMap =
         metadataCache.getOrExtractMetadataBatch(
@@ -562,12 +607,20 @@ object VideoScanUtils : KoinComponent {
           Log.w(TAG, "Error processing file: ${file.absolutePath}", e)
         }
       }
-      complete
+      FilesystemScanOutcome(
+        enumerationSucceeded = true,
+        listedFileKeys = listedFileKeys,
+        verificationComplete = complete,
+      )
     } catch (e: CancellationException) {
       throw e
     } catch (e: Exception) {
       Log.e(TAG, "Filesystem video scan error", e)
-      false
+      FilesystemScanOutcome(
+        enumerationSucceeded = true,
+        listedFileKeys = listedFileKeys,
+        verificationComplete = false,
+      )
     }
   }
 

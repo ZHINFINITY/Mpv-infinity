@@ -657,9 +657,9 @@ class RefreshStatusContractTest {
     assertTrue(loadBody.contains("loadPlaybackInfo(publishedVideos, generation)"))
     assertTrue(
       publishBody.indexOf("if (generation != loadGeneration.get()) return@launch") in
-        0 until publishBody.indexOf("_videos.value = videoList"),
+        0 until publishBody.indexOf("_videos.value = retainedVideos"),
     )
-    assertTrue(publishBody.contains("_videos.value = videoList"))
+    assertTrue(publishBody.contains("_videos.value = retainedVideos"))
     assertTrue(
       Regex("""refreshVerificationPending = false\s+_videos\.value\s+}""").containsMatchIn(publishBody),
     )
@@ -745,14 +745,16 @@ class RefreshStatusContractTest {
     assertTrue(scanUtils.contains("val providerReadSucceeded: Boolean"))
     assertTrue(scanUtils.contains("val filesystemVerificationAttempted: Boolean"))
     assertTrue(scanUtils.contains("val filesystemVerificationSucceeded: Boolean"))
-    assertTrue(scanUtils.contains("val isUsable: Boolean"))
-    assertTrue(scanUtils.contains("providerReadSucceeded || filesystemVerificationSucceeded || videos.isNotEmpty()"))
-    assertTrue(scanUtils.contains("val verifiedFresh: Boolean"))
-    assertTrue(scanUtils.contains("providerReadSucceeded &&"))
-    assertTrue(scanUtils.contains("filesystemVerificationSucceeded || !filesystemVerificationAttempted"))
+    assertTrue(scanUtils.contains("val filesystemListedFileKeys: Set<String>?"))
     assertTrue(scanUtils.contains("fun isFilesystemConfirmedEmpty(audioOnly: Boolean): Boolean"))
     assertTrue(scanUtils.contains("filesystemVerificationSucceeded &&"))
     assertTrue(scanUtils.contains("videos.none { video -> !audioOnly || video.isAudio }"))
+    assertTrue(
+      scanUtils.contains(
+        "fun retainVideosPresentInListing(visibleVideos: List<Video>): List<Video>",
+      ),
+    )
+    assertTrue(scanUtils.contains("isMediaPathInListing(video.path, listedFileKeys)"))
     assertTrue(scanUtils.contains("suspend fun getVideosInFolderScan("))
     assertTrue(scanUtils.contains("if (!result.isUsable)"))
     assertTrue(scanUtils.contains("throw IOException(\"Unable to read videos in folder:"))
@@ -777,11 +779,15 @@ class RefreshStatusContractTest {
     assertTrue(scanUtils.contains("isConfirmedMissingStorageDirectory(folder, storageVolumeRoots)"))
     assertTrue(scanUtils.contains("StorageVolumeUtils.getStorageVolumeRoots(context)"))
     assertTrue(scanUtils.contains("Folder no longer exists"))
-    assertTrue(scanUtils.contains("val unlistedProviderKeys = mediaKeysNotPresentInListing(videosMap.keys, files)"))
+    assertTrue(
+      scanUtils.contains(
+        "val unlistedProviderKeys = mediaKeysNotPresentInListing(videosMap.keys, listedFileKeys)",
+      ),
+    )
     assertTrue(scanUtils.contains("for (key in unlistedProviderKeys) {\n        videosMap.remove(key)\n      }"))
     assertTrue(
       scanUtils.indexOf("videosMap.remove(key)") in
-        0 until scanUtils.indexOf("if (filesToProcess.isEmpty()) return complete"),
+        0 until scanUtils.indexOf("if (filesToProcess.isEmpty()) {"),
     )
     assertTrue(scanUtils.contains("if (!folder.canRead())"))
     assertTrue(scanUtils.contains("listDirectoryEntries(folder, strict = true)"))
@@ -801,7 +807,22 @@ class RefreshStatusContractTest {
         "if (vcdInspectionFailed) {\n        complete = false\n      }",
       ),
     )
-    assertTrue(scanUtils.contains("if (filesToProcess.isEmpty()) return complete"))
+    assertTrue(scanUtils.contains("private data class FilesystemScanOutcome("))
+    assertTrue(scanUtils.contains("val listingEvidence = collectDirectoryListingEvidence(files)"))
+    assertTrue(scanUtils.contains("val listedFileKeys = listingEvidence.listedFileKeys"))
+    assertTrue(scanUtils.contains("var complete = !listingEvidence.hasUnresolvedEntries"))
+    assertTrue(scanUtils.contains("for (file in listingEvidence.regularFiles) {"))
+    assertTrue(
+      scanUtils.contains(
+        "if (filesToProcess.isEmpty()) {\n" +
+          "        return FilesystemScanOutcome(\n" +
+          "          enumerationSucceeded = true,\n" +
+          "          listedFileKeys = listedFileKeys,\n" +
+          "          verificationComplete = complete,\n" +
+          "        )\n" +
+          "      }",
+      ),
+    )
     assertFalse(scanUtils.contains("if (filesToProcess.isEmpty()) return true"))
     assertTrue(
       scanUtils.contains(
@@ -815,8 +836,14 @@ class RefreshStatusContractTest {
     assertTrue(
       scanUtils.contains(
         "filesystemVerificationAttempted = true\n" +
-          "        filesystemVerificationSucceeded =\n" +
+          "        val outcome =\n" +
           "          scanVideosFromFileSystem(",
+      ),
+    )
+    assertTrue(
+      scanUtils.contains(
+        "filesystemListedFileKeys =\n" +
+          "          if (outcome.enumerationSucceeded) outcome.listedFileKeys else null",
       ),
     )
     assertTrue(loadBody.contains("scanFresh = retryScan.verifiedFresh"))
@@ -1483,13 +1510,15 @@ class RefreshStatusContractTest {
   }
 
   @Test
-  fun unverifiedEmptyVideoSnapshotsRetainVisibleRows() {
+  fun unverifiedEmptyVideoSnapshotsRetainOnlyListedRows() {
     val viewModel = read("app/src/main/java/app/infinity/mpvz/ui/browser/videolist/VideoListViewModel.kt")
     val publishBody =
       viewModel
         .substringAfter("val publishedVideos =")
         .substringBefore("loadPlaybackInfo(publishedVideos, generation)")
 
+    assertTrue(viewModel.contains("var scanResult = initialScan"))
+    assertTrue(viewModel.contains("scanResult = retryScan"))
     assertTrue(viewModel.contains("var scanFilesystemConfirmedEmpty ="))
     assertTrue(viewModel.contains("initialScan?.isFilesystemConfirmedEmpty(includeAudio) ?: false"))
     assertTrue(
@@ -1497,29 +1526,30 @@ class RefreshStatusContractTest {
         "scanFilesystemConfirmedEmpty = retryScan.isFilesystemConfirmedEmpty(includeAudio)",
       ),
     )
+    assertTrue(publishBody.contains("val visibleVideos = _videos.value"))
     assertTrue(
       Regex(
         """val retainUnverifiedEmpty =\s*""" +
           """videoList\.isEmpty\(\) &&\s*""" +
           """!scanFresh &&\s*""" +
           """!scanFilesystemConfirmedEmpty &&\s*""" +
-          """_videos\.value\.isNotEmpty\(\)\s*""" +
-          """if \(!retainUnverifiedEmpty\) \{\s*""" +
-          """// Check if folder became empty after having videos\s*""" +
-          """if \(previousVideoCount > 0 && videoList\.isEmpty\(\)\) \{\s*""" +
-          """_videosWereDeletedOrMoved\.value = true\s*""" +
-          """Log\.d\(tag, "[^"]+"\)\s*""" +
-          """} else if \(videoList\.isNotEmpty\(\)\) \{\s*""" +
-          """// Reset flag if folder now has videos\s*""" +
-          """_videosWereDeletedOrMoved\.value = false\s*""" +
-          """}\s*""" +
-          """previousVideoCount = videoList\.size\s*""" +
-          """_videos\.value = videoList\s*""" +
-          """} else \{\s*""" +
-          """Log\.w\([^)]*\)\s*}\s*""" +
-          """refreshVerificationPending = false\s*_videos\.value\s*}""",
+          """visibleVideos\.isNotEmpty\(\)""",
       ).containsMatchIn(publishBody),
     )
+    assertTrue(
+      publishBody.contains(
+        "scanResult?.retainVideosPresentInListing(visibleVideos) ?: visibleVideos",
+      ),
+    )
+    assertTrue(
+      publishBody.contains(
+        "droppedConfirmedRows =\n" +
+          "                retainUnverifiedEmpty && retainedVideos.size < visibleVideos.size",
+      ),
+    )
+    assertTrue(publishBody.contains("if (!retainUnverifiedEmpty || droppedConfirmedRows)"))
+    assertTrue(publishBody.contains("previousVideoCount = retainedVideos.size"))
+    assertTrue(publishBody.contains("_videos.value = retainedVideos"))
     assertTrue(publishBody.contains("Retaining \${_videos.value.size} videos after unverified"))
     assertTrue(viewModel.contains("completeVideoPublicationWaiters(generation, scanFresh)"))
   }

@@ -63,19 +63,139 @@ class DirectoryEnumerationTest {
       val kept = File(root, "kept.mp4").apply { writeBytes(byteArrayOf(1)) }
       val hidden = File(root, ".hidden.mp4").apply { writeBytes(byteArrayOf(1)) }
       val removed = File(root, "removed.mp4").apply { writeBytes(byteArrayOf(1)) }
+      val directory = File(root, "nested").apply { mkdir() }
       val keptKey = mediaPathKey(kept.absolutePath)!!
       val hiddenKey = mediaPathKey(hidden.absolutePath)!!
       val removedKey = mediaPathKey(removed.absolutePath)!!
+      val directoryKey = mediaPathKey(directory.absolutePath)!!
       assertTrue(removed.delete())
       val listing = listDirectoryEntries(root, strict = true)!!
+      val evidence = collectDirectoryListingEvidence(listing)
 
+      assertFalse(evidence.hasUnresolvedEntries)
       assertEquals(
-        setOf(removedKey),
-        mediaKeysNotPresentInListing(setOf(keptKey, hiddenKey, removedKey), listing),
+        setOf(removedKey, directoryKey),
+        mediaKeysNotPresentInListing(
+          setOf(keptKey, hiddenKey, removedKey, directoryKey),
+          evidence.listedFileKeys,
+        ),
       )
       assertEquals(
         setOf(keptKey, hiddenKey),
-        mediaKeysNotPresentInListing(setOf(keptKey, hiddenKey), emptyList()),
+        mediaKeysNotPresentInListing(setOf(keptKey, hiddenKey), emptySet()),
+      )
+    } finally {
+      root.deleteRecursively()
+    }
+  }
+
+  @Test
+  fun listedFileKeysIdentifyExistingFilesForRetention() {
+    val root = Files.createTempDirectory("mpv-listed-file-keys").toFile()
+    try {
+      val kept = File(root, "kept.mp4").apply { writeBytes(byteArrayOf(1)) }
+      val removed = File(root, "removed.mp4").apply { writeBytes(byteArrayOf(1)) }
+      val directory = File(root, "nested").apply { mkdir() }
+      val keptKey = mediaPathKey(kept.absolutePath)!!
+      assertTrue(removed.delete())
+
+      val evidence = collectDirectoryListingEvidence(listDirectoryEntries(root, strict = true)!!)
+
+      assertFalse(evidence.hasUnresolvedEntries)
+      assertEquals(setOf(keptKey), evidence.listedFileKeys)
+      assertTrue(isMediaPathInListing(kept.absolutePath, evidence.listedFileKeys))
+      assertFalse(isMediaPathInListing(removed.absolutePath, evidence.listedFileKeys))
+      assertFalse(isMediaPathInListing(directory.absolutePath, evidence.listedFileKeys))
+      assertFalse(isMediaPathInListing("", evidence.listedFileKeys))
+    } finally {
+      root.deleteRecursively()
+    }
+  }
+
+  @Test
+  fun videoFolderScanResultDistinguishesUsabilityFromFreshness() {
+    fun result(
+      providerReadSucceeded: Boolean,
+      filesystemVerificationAttempted: Boolean,
+      filesystemVerificationSucceeded: Boolean,
+      filesystemListedFileKeys: Set<String>?,
+    ) =
+      VideoFolderScanResult(
+        videos = emptyList(),
+        providerReadSucceeded = providerReadSucceeded,
+        filesystemVerificationAttempted = filesystemVerificationAttempted,
+        filesystemVerificationSucceeded = filesystemVerificationSucceeded,
+        filesystemListedFileKeys = filesystemListedFileKeys,
+      )
+
+    val providerOnly =
+      result(
+        providerReadSucceeded = true,
+        filesystemVerificationAttempted = false,
+        filesystemVerificationSucceeded = false,
+        filesystemListedFileKeys = null,
+      )
+    assertTrue(providerOnly.isUsable)
+    assertTrue(providerOnly.verifiedFresh)
+
+    val providerWithFailedVerification =
+      result(
+        providerReadSucceeded = true,
+        filesystemVerificationAttempted = true,
+        filesystemVerificationSucceeded = false,
+        filesystemListedFileKeys = emptySet(),
+      )
+    assertTrue(providerWithFailedVerification.isUsable)
+    assertFalse(providerWithFailedVerification.verifiedFresh)
+
+    val filesystemOnly =
+      result(
+        providerReadSucceeded = false,
+        filesystemVerificationAttempted = true,
+        filesystemVerificationSucceeded = true,
+        filesystemListedFileKeys = emptySet(),
+      )
+    assertTrue(filesystemOnly.isUsable)
+    assertFalse(filesystemOnly.verifiedFresh)
+
+    val listingOnly =
+      result(
+        providerReadSucceeded = false,
+        filesystemVerificationAttempted = true,
+        filesystemVerificationSucceeded = false,
+        filesystemListedFileKeys = emptySet(),
+      )
+    assertTrue(listingOnly.isUsable)
+    assertFalse(listingOnly.verifiedFresh)
+
+    val unusable =
+      result(
+        providerReadSucceeded = false,
+        filesystemVerificationAttempted = true,
+        filesystemVerificationSucceeded = false,
+        filesystemListedFileKeys = null,
+      )
+    assertFalse(unusable.isUsable)
+    assertFalse(unusable.verifiedFresh)
+  }
+
+  @Test
+  fun unknownFileStatusIsRetainedAndReportedAsUnresolved() {
+    val root = Files.createTempDirectory("mpv-listed-unknown-status").toFile()
+    try {
+      val vanished = File(root, "vanished.mp4").apply { writeBytes(byteArrayOf(1)) }
+      val vanishedKey = mediaPathKey(vanished.absolutePath)!!
+      val listing = listDirectoryEntries(root, strict = true)!!
+      assertTrue(vanished.delete())
+
+      val evidence = collectDirectoryListingEvidence(listing)
+
+      assertTrue(evidence.hasUnresolvedEntries)
+      assertEquals(setOf(vanishedKey), evidence.listedFileKeys)
+      assertTrue(isMediaPathInListing(vanished.absolutePath, evidence.listedFileKeys))
+      assertEquals(
+        emptySet<String>(),
+        mediaKeysNotPresentInListing(setOf(vanishedKey), evidence.listedFileKeys),
       )
     } finally {
       root.deleteRecursively()

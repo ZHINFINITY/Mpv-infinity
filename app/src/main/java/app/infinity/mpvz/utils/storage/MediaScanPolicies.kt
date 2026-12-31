@@ -66,24 +66,61 @@ internal fun isConfirmedMissingStorageDirectory(
 }
 
 /**
- * Provider media rows whose keys are absent from [listedFiles], the unfiltered directory listing.
- * Used after enumeration succeeds so a file deleted after the provider query cannot stay behind
- * in a snapshot certified as freshly verified.
+ * Provider media rows whose keys are absent from [listedFileKeys], the keys returned by
+ * [collectDirectoryListingEvidence] after enumeration succeeds.
  */
 internal fun mediaKeysNotPresentInListing(
   providerKeys: Set<String>,
-  listedFiles: List<File>,
+  listedFileKeys: Set<String>,
 ): Set<String> {
-  val listedKeys =
-    listedFiles.mapNotNullTo(hashSetOf()) { file ->
-      val path = normalizeStoragePath(file.absolutePath) ?: return@mapNotNullTo null
-      mediaPathKey(path) ?: path
-    }
   val unlisted = hashSetOf<String>()
   for (key in providerKeys) {
-    if (key !in listedKeys) unlisted += key
+    if (key !in listedFileKeys) unlisted += key
   }
   return unlisted
+}
+
+/**
+ * Regular files and path keys from a successful directory listing. Known directories are excluded
+ * because they cannot back a visible video row. An entry whose file status is no longer available
+ * (for example, storage unmounted mid-pass) is kept as present and reported as unresolved so
+ * callers neither delete its rows nor mark verification complete.
+ */
+internal data class DirectoryListingEvidence(
+  val listedFileKeys: Set<String>,
+  val regularFiles: List<File>,
+  val hasUnresolvedEntries: Boolean,
+)
+
+internal fun collectDirectoryListingEvidence(files: List<File>): DirectoryListingEvidence {
+  val listedFileKeys = hashSetOf<String>()
+  val regularFiles = ArrayList<File>(files.size)
+  var hasUnresolvedEntries = false
+  for (file in files) {
+    val path = normalizeStoragePath(file.absolutePath)
+    if (path == null) {
+      hasUnresolvedEntries = true
+      continue
+    }
+    val key = mediaPathKey(path) ?: path
+    when {
+      file.isFile -> {
+        listedFileKeys += key
+        regularFiles += file
+      }
+      file.isDirectory -> Unit
+      else -> {
+        listedFileKeys += key
+        hasUnresolvedEntries = true
+      }
+    }
+  }
+  return DirectoryListingEvidence(listedFileKeys, regularFiles, hasUnresolvedEntries)
+}
+
+internal fun isMediaPathInListing(path: String?, listedFileKeys: Set<String>): Boolean {
+  val key = mediaPathKey(path) ?: return false
+  return key in listedFileKeys
 }
 
 internal fun listDirectoryEntries(

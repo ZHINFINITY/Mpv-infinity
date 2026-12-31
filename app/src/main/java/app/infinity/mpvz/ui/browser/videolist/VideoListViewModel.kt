@@ -555,6 +555,7 @@ class VideoListViewModel(
               includeAudioOverride = if (includeAudio) true else null,
             )
           val initialScan = initialResult.getOrNull()
+          var scanResult = initialScan
           var videoList = initialScan?.videos.orEmpty()
           var scanFresh = initialScan?.verifiedFresh ?: false
           var scanFilesystemConfirmedEmpty =
@@ -600,6 +601,7 @@ class VideoListViewModel(
                 includeAudioOverride = if (includeAudio) true else null,
               ).getOrThrow()
             var retryVideoList = retryScan.videos
+            scanResult = retryScan
             scanFresh = retryScan.verifiedFresh
             scanFilesystemConfirmedEmpty = retryScan.isFilesystemConfirmedEmpty(includeAudio)
             if (includeAudio) {
@@ -625,23 +627,32 @@ class VideoListViewModel(
 
               // A failed verification can return an empty list for a readable folder. Keep the
               // visible rows and deleted-or-moved state until an empty snapshot is locally
-              // confirmed or verified.
+              // confirmed or verified, but drop rows for files absent from a successful listing.
+              val visibleVideos = _videos.value
               val retainUnverifiedEmpty =
                 videoList.isEmpty() &&
                   !scanFresh &&
                   !scanFilesystemConfirmedEmpty &&
-                  _videos.value.isNotEmpty()
-              if (!retainUnverifiedEmpty) {
+                  visibleVideos.isNotEmpty()
+              val retainedVideos =
+                if (retainUnverifiedEmpty) {
+                  scanResult?.retainVideosPresentInListing(visibleVideos) ?: visibleVideos
+                } else {
+                  videoList
+                }
+              val droppedConfirmedRows =
+                retainUnverifiedEmpty && retainedVideos.size < visibleVideos.size
+              if (!retainUnverifiedEmpty || droppedConfirmedRows) {
                 // Check if folder became empty after having videos
-                if (previousVideoCount > 0 && videoList.isEmpty()) {
+                if (previousVideoCount > 0 && retainedVideos.isEmpty()) {
                   _videosWereDeletedOrMoved.value = true
                   Log.d(tag, "Folder became empty (had $previousVideoCount videos before)")
-                } else if (videoList.isNotEmpty()) {
+                } else if (retainedVideos.isNotEmpty()) {
                   // Reset flag if folder now has videos
                   _videosWereDeletedOrMoved.value = false
                 }
-                previousVideoCount = videoList.size
-                _videos.value = videoList
+                previousVideoCount = retainedVideos.size
+                _videos.value = retainedVideos
               } else {
                 Log.w(
                   tag,
