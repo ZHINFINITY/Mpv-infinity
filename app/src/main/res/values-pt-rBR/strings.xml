@@ -331,7 +331,7 @@ Próximo: NEXT</string>
   <string name="pref_decoder_yuv420p_title">Usar formato de pixel YUV420P</string>
   <string name="pref_decoder_yuv420p_summary">Pode corrigir telas pretas em alguns codecs de vídeo e também melhorar o desempenho em troca de qualidade</string>
   <string name="pref_decoder_display_resample_title">Reamostragem da tela</string>
-  <string name="pref_decoder_display_resample_summary">Sincroniza o vídeo à taxa de atualização da tela usando display-resample.</string>
+  <string name="pref_decoder_display_resample_summary">Sincroniza o vídeo à taxa de atualização da tela usando display-resample. Native playback ignores this setting.</string>
   <string name="pref_decoder_mpvflow_title">Interpolação de quadros</string>
   <string name="pref_decoder_mpvflow_summary">Cria quadros intermediários para movimentos mais suaves.</string>
   <string name="pref_decoder_mpvflow_visibility_resolver_debug_title">Resolvedor de visibilidade</string>

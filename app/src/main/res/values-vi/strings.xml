@@ -323,7 +323,7 @@
   <string name="pref_decoder_yuv420p_title">Sử dụng định dạng pixel YUV420P</string>
   <string name="pref_decoder_yuv420p_summary">Có thể khắc phục màn hình đen trên một số codec video, cũng có thể cải thiện hiệu suất nhưng phải trả giá bằng chất lượng</string>
   <string name="pref_decoder_display_resample_title">Lấy mẫu lại màn hình</string>
-  <string name="pref_decoder_display_resample_summary">Đồng bộ video với tốc độ làm mới màn hình bằng display-resample.</string>
+  <string name="pref_decoder_display_resample_summary">Đồng bộ video với tốc độ làm mới màn hình bằng display-resample. Native playback ignores this setting.</string>
   <string name="pref_decoder_mpvflow_title">Nội suy khung hình</string>
   <string name="pref_decoder_mpvflow_summary">Tạo các khung hình trung gian để chuyển động mượt hơn.</string>
   <string name="pref_decoder_mpvflow_visibility_resolver_debug_title">Bộ phân giải khả năng hiển thị</string>
