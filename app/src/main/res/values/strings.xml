@@ -343,6 +343,10 @@
   <string name="pref_decoder_yuv420p_summary">May fix black screens on some video codecs, can also improve performance at the cost of quality</string>
   <string name="pref_decoder_mpvflow_title">Frame interpolation</string>
   <string name="pref_decoder_mpvflow_summary">Creates in-between frames for smoother motion.</string>
+  <string name="pref_decoder_display_resample_title">Display resample</string>
+  <string name="pref_decoder_display_resample_summary">Sync video to the display refresh rate using display-resample.</string>
+  <string name="pref_decoder_boost_sdr_to_hdr_title">Boost SDR to HDR</string>
+  <string name="pref_decoder_boost_sdr_to_hdr_summary">Inverse-tone-map SDR content into HDR when using Passthrough.</string>
   <string name="pref_decoder_mpvflow_visibility_resolver_debug_title">Visibility resolver</string>
   <string name="pref_decoder_mpvflow_soft_blend_debug_title">Soft blend</string>
   <string name="pref_decoder_mpvflow_target_fps_title">MPVFlow target frame rate</string>
@@ -1236,9 +1240,9 @@
   <string name="hdr_mode_bt2100_hlg_description">HLG HDR through the hdr-toys Astra and Bottosson shader chain</string>
   <string name="hdr_mode_bt2020" translatable="false">BT.2020</string>
   <string name="hdr_mode_bt2020_description">BT.2020 / BT.1886 conversion using hdr-toys gamut mapping</string>
-  <string name="hdr_mode_linear">Linear HDR</string>
-  <string name="hdr_mode_linear_short">Linear</string>
-  <string name="hdr_mode_linear_description">Linear light HDR pipeline with hdr-toys Astra and Bottosson shaders</string>
+  <string name="hdr_mode_linear">Passthrough</string>
+  <string name="hdr_mode_linear_short">Passthrough</string>
+  <string name="hdr_mode_linear_description">mpv-native HDR output without shaders</string>
   <string name="hdr_mode_output_diagnostic">HDR - %1$s Mode Output</string>
   <string name="pref_section_support">Support</string>
   <string name="pref_section_updates">Updates</string>

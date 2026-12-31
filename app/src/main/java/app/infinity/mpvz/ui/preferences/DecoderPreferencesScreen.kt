@@ -372,23 +372,6 @@ object DecoderPreferencesScreen : Screen {
 
               PreferenceDivider()
 
-              val replaygain by preferences.replaygain.collectAsState()
-              ListPreference(
-                modifier = Modifier.settingsSearchTarget(R.string.pref_decoder_replaygain_title),
-                value = replaygain,
-                onValueChange = { preferences.replaygain.set(it) },
-                values = listOf("no", "track", "album"),
-                title = { Text(stringResource(R.string.pref_decoder_replaygain_title)) },
-                summary = {
-                  Text(
-                    replaygain,
-                    color = MaterialTheme.colorScheme.outline,
-                  )
-                },
-              )
-
-              PreferenceDivider()
-
               val imageDisplayDuration by preferences.imageDisplayDuration.collectAsState()
               ListPreference(
                 modifier = Modifier.settingsSearchTarget(R.string.pref_decoder_image_display_duration_title),
@@ -399,6 +382,40 @@ object DecoderPreferencesScreen : Screen {
                 summary = {
                   Text(
                     imageDisplayDuration,
+                    color = MaterialTheme.colorScheme.outline,
+                  )
+                },
+              )
+
+              PreferenceDivider()
+
+              val videoSyncConfigOwned = "video-sync" in configOwnedOptions
+              val displayResample by preferences.displayResample.collectAsState()
+              SwitchPreference(
+                modifier = Modifier.settingsSearchTarget(R.string.pref_decoder_display_resample_title),
+                value = displayResample,
+                enabled = !videoSyncConfigOwned,
+                onValueChange = { preferences.displayResample.set(it) },
+                title = { Text(stringResource(R.string.pref_decoder_display_resample_title)) },
+                summary = {
+                  Text(
+                    stringResource(R.string.pref_decoder_display_resample_summary),
+                    color = MaterialTheme.colorScheme.outline,
+                  )
+                },
+              )
+
+              PreferenceDivider()
+
+              val boostSdrToHdr by preferences.boostSdrToHdr.collectAsState()
+              SwitchPreference(
+                modifier = Modifier.settingsSearchTarget(R.string.pref_decoder_boost_sdr_to_hdr_title),
+                value = boostSdrToHdr,
+                onValueChange = { preferences.boostSdrToHdr.set(it) },
+                title = { Text(stringResource(R.string.pref_decoder_boost_sdr_to_hdr_title)) },
+                summary = {
+                  Text(
+                    stringResource(R.string.pref_decoder_boost_sdr_to_hdr_summary),
                     color = MaterialTheme.colorScheme.outline,
                   )
                 },

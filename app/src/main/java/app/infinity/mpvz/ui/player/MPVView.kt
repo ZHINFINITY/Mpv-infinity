@@ -190,7 +190,7 @@ class MPVView(
     val coreConfigurationKey =
       "${requestedBackend.configurationKey}|conf=${MpvConfigOverridePolicy.configurationKey()}|" +
         "motion=${if (mpvFlowFrameInterpolationActive) requestedMpvFlowTargetFps else "off"}|" +
-        "rg=${decoderPreferences.replaygain.get()}|idd=${decoderPreferences.imageDisplayDuration.get()}"
+        "rg=${audioPreferences.replaygain.get()}|idd=${decoderPreferences.imageDisplayDuration.get()}|dr=${decoderPreferences.displayResample.get()}"
     val result =
       PlaybackSession.initialize(
         context = context.applicationContext,
@@ -451,7 +451,7 @@ class MPVView(
     acceptedInterpolationConfiguration = null
     val profile = decoderPreferences.profile.get()
     PlaybackSession.setOptionString("profile", profile)
-    PlaybackSession.setOptionString("replaygain", decoderPreferences.replaygain.get())
+    PlaybackSession.setOptionString("replaygain", audioPreferences.replaygain.get())
     PlaybackSession.setOptionString("image-display-duration", decoderPreferences.imageDisplayDuration.get())
     val backend = selectRenderBackend()
     val useVulkan = backend.gpuApi == "vulkan"
@@ -522,6 +522,34 @@ class MPVView(
     }
     var mpvFlowFrameInterpolationEnabled =
       mpvFlowFrameInterpolationCandidate && flowTimingOptionsReady
+    val displayResampleRequested =
+      decoderPreferences.displayResample.get() &&
+        !decoderPreferences.mpvFlowFrameInterpolation.get() &&
+        !MpvConfigOverridePolicy.isOwnedByMpvConf("video-sync")
+    val displayResampleDisplayFpsRc =
+      when {
+        !displayResampleRequested -> null
+        displayRefreshRate != null &&
+          !MpvConfigOverridePolicy.isOwnedByMpvConf("display-fps-override") ->
+          PlaybackSession.setOptionString("display-fps-override", displayRefreshRate.hz.toString())
+        displayRefreshRate != null -> null
+        !MpvConfigOverridePolicy.isOwnedByMpvConf("display-fps-override") ->
+          PlaybackSession.setOptionString("display-fps-override", "0")
+        else -> null
+      }
+    val displayResampleVideoSyncRc =
+      if (displayResampleRequested) PlaybackSession.setOptionString("video-sync", "display-resample") else null
+    val displayResampleReady =
+      !displayResampleRequested ||
+        (displayResampleVideoSyncRc == 0 &&
+          (displayRefreshRate == null || displayResampleDisplayFpsRc == 0))
+    if (displayResampleRequested && !displayResampleReady) {
+      PlaybackSession.setOptionString("video-sync", "audio")
+      if (!MpvConfigOverridePolicy.isOwnedByMpvConf("display-fps-override")) {
+        PlaybackSession.setOptionString("display-fps-override", "0")
+      }
+    }
+    val displayResampleActive = displayResampleRequested && displayResampleReady
     mpvFlowOsdStatsEnabled = false
     mpvFlowDiagnosticsEnabled = BuildConfig.DEBUG && BuildConfig.MPV_HAS_MPVFLOW && mpvFlowFrameInterpolationEnabled
     if (mpvFlowFrameInterpolationEnabled) {
@@ -904,7 +932,7 @@ class MPVView(
     if (!MpvConfigOverridePolicy.isOwnedByMpvConf("video-sync")) {
       PlaybackSession.setOptionString(
         "video-sync",
-        if (mpvFlowFrameInterpolationEnabled) "display-resample" else "audio",
+        if (mpvFlowFrameInterpolationEnabled || displayResampleActive) "display-resample" else "audio",
       )
     }
 
