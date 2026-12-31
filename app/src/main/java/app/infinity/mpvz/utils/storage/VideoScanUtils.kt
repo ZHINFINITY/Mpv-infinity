@@ -518,7 +518,12 @@ object VideoScanUtils : KoinComponent {
           val cachedMetadata = metadataMap[path]
           val isAudio = FileTypeUtils.isAudioFile(file)
           val duration = cachedMetadata?.durationMs ?: 0L
-          if (isAudio && !options.includesAudioDuration(duration)) continue
+          if (isAudio && !options.includesAudioDuration(duration)) {
+            if (duration <= 0L && options.minimumAudioDurationSeconds > 0) {
+              complete = false
+            }
+            continue
+          }
           val resolvedSize = cachedMetadata?.sizeBytes?.takeIf { it > 0 } ?: fileSize
           val mimeType = FileTypeUtils.getMimeTypeFromExtension(file.extension.lowercase())
 

@@ -805,6 +805,15 @@ class RefreshStatusContractTest {
     assertFalse(scanUtils.contains("if (filesToProcess.isEmpty()) return true"))
     assertTrue(
       scanUtils.contains(
+        "if (isAudio && !options.includesAudioDuration(duration)) {\n" +
+          "            if (duration <= 0L && options.minimumAudioDurationSeconds > 0) {\n" +
+          "              complete = false\n" +
+          "            }\n" +
+          "            continue",
+      ),
+    )
+    assertTrue(
+      scanUtils.contains(
         "filesystemVerificationAttempted = true\n" +
           "        filesystemVerificationSucceeded =\n" +
           "          scanVideosFromFileSystem(",
