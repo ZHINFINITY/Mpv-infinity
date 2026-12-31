@@ -818,16 +818,8 @@ object FolderListScreen : Screen {
                     if (scope == app.infinity.mpvz.preferences.BlacklistScope.AUDIO_ONLY) {
                       selectedPaths
                     } else {
-                      val suppressed =
-                        selectedPaths.filter { path ->
-                          videoFolders.none { folder ->
-                            folder.path !in selectedPaths &&
-                              folder.path.startsWith(path.trimEnd('/') + "/", ignoreCase = true)
-                          }
-                        }.toSet()
-                      // Preserve the submitted selection when suppression would otherwise
-                      // discard it entirely, so an explicit parent selection is not silently dropped.
-                      if (suppressed.isEmpty() && selectedPaths.isNotEmpty()) selectedPaths else suppressed
+                      app.infinity.mpvz.preferences.FolderBlacklistMatcher
+                        .resolveVideoBlacklistPaths(selectedPaths, videoFolders.map { it.path })
                     }
                   if (paths.isEmpty()) return@launch
                   foldersPreferences.addBlacklistedFolders(paths, scope)

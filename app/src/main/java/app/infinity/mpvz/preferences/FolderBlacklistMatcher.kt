@@ -41,6 +41,29 @@ internal object FolderBlacklistMatcher {
     }
   }
 
+  /**
+   * Resolves the paths to persist for a video-scope blacklist action. An explicitly selected
+   * ancestor is kept unless it would recursively hide a selected descendant; if suppression
+   * would discard the whole selection, the explicit selection is preserved as-is.
+   */
+  fun resolveVideoBlacklistPaths(
+    selectedPaths: Set<String>,
+    knownFolderPaths: Collection<String>,
+  ): Set<String> {
+    if (selectedPaths.isEmpty()) return emptySet()
+    val normalizedSelected = selectedPaths.mapTo(HashSet()) { normalize(it).lowercase() }
+    val suppressed =
+      selectedPaths.filter { path ->
+        val normalizedPath = normalize(path).lowercase()
+        knownFolderPaths.none { other ->
+          val normalizedOther = normalize(other).lowercase()
+          normalizedOther !in normalizedSelected &&
+            normalizedOther.startsWith("$normalizedPath/")
+        }
+      }.toSet()
+    return suppressed.ifEmpty { selectedPaths }
+  }
+
   private fun normalize(path: String): String {
     val slashNormalized = path.replace('\\', '/')
     if (slashNormalized.isEmpty()) return ""

@@ -65,6 +65,7 @@ import androidx.compose.material3.AssistChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.RadioButton
 import app.infinity.mpvz.preferences.BlacklistScope
+import app.infinity.mpvz.preferences.FolderBlacklistMatcher
 import app.infinity.mpvz.preferences.FoldersPreferences
 import app.infinity.mpvz.preferences.preference.collectAsState
 import app.infinity.mpvz.presentation.Screen
@@ -741,21 +742,10 @@ private fun AddFolderDialog(
             if (selectedScope == BlacklistScope.AUDIO_ONLY) {
               selectionState.selectedIds.toSet()
             } else {
-              val suppressed =
-                selectionState.selectedIds.filter { path ->
-                  availableFolders.none { folder ->
-                    folder.path !in selectionState.selectedIds &&
-                      (folder.path.equals(path, ignoreCase = true).not() &&
-                        folder.path.startsWith(path.trimEnd('/') + "/", ignoreCase = true))
-                  }
-                }.toSet()
-              // Preserve the submitted selection when suppression would otherwise discard it
-              // entirely, so an explicit parent selection is not silently dropped.
-              if (suppressed.isEmpty() && selectionState.selectedIds.isNotEmpty()) {
-                selectionState.selectedIds.toSet()
-              } else {
-                suppressed
-              }
+              FolderBlacklistMatcher.resolveVideoBlacklistPaths(
+                selectionState.selectedIds,
+                availableFolders.map { it.path },
+              )
             }
           onAddFolders(toBlacklist, selectedScope)
           onDismiss()
