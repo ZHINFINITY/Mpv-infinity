@@ -330,6 +330,8 @@ Siguiente: NEXT</string>
   <string name="renderer_build_notice_unsupported_device">Se usa OpenGL; este dispositivo no admite Vulkan 1.3.</string>
   <string name="pref_decoder_yuv420p_title">Usar formato de píxel YUV420P</string>
   <string name="pref_decoder_yuv420p_summary">Puede corregir pantallas negras con algunos códecs de vídeo y también mejorar el rendimiento a costa de la calidad</string>
+  <string name="pref_decoder_display_resample_title">Remuestreo de pantalla</string>
+  <string name="pref_decoder_display_resample_summary">Sincroniza el vídeo con la frecuencia de actualización de la pantalla mediante display-resample. La reproducción nativa ignora esta configuración.</string>
   <string name="pref_decoder_mpvflow_title">Interpolación de fotogramas</string>
   <string name="pref_decoder_mpvflow_summary">Crea fotogramas intermedios para suavizar el movimiento.</string>
   <string name="pref_decoder_mpvflow_visibility_resolver_debug_title">Resolutor de visibilidad</string>

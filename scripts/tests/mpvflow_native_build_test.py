@@ -80,6 +80,50 @@ assert patched_reconfig.index("p->image_params = *params;") < patched_reconfig.i
 patched_reconfig_again, reset_added_again = prepare_module.reset_motion_queue_on_video_reconfig(patched_reconfig)
 assert not reset_added_again and patched_reconfig_again == patched_reconfig
 
+queue_display_anchor = (
+    "    if (in->queue_display_time_only) {\n"
+    "        // Revised queue latency can move backwards without a missed vsync.\n"
+    "        // Keep the latest completion estimate, but do not measure cadence.\n"
+    "        in->base_vsync = vsync_time;\n"
+    "        return;\n"
+    "    }\n"
+)
+queue_display_fixture = "static void update_vsync_after_flip(void)\n{\n" + queue_display_anchor + "}\n"
+patched_queue, queue_display_added = prepare_module.publish_android_queue_display_estimate(
+    queue_display_fixture
+)
+assert queue_display_added
+assert "MPVFLOW_ANDROID_QUEUE_DISPLAY_ESTIMATE" in patched_queue
+assert "int64_t cadence_time = mp_time_ns();" in patched_queue, (
+    "queue-only cadence must use a monotonic clock so latency revisions cannot bias it"
+)
+assert "int64_t delta = cadence_time - prev_vsync;" in patched_queue
+assert "in->prev_vsync = cadence_time;" in patched_queue
+assert "vsync_time > prev_vsync" not in patched_queue, (
+    "queue-only cadence must not keep only positive display-time corrections"
+)
+assert "in->estimated_vsync_interval = avg / in->num_vsync_samples;" in patched_queue
+assert "in->estimated_vsync_jitter = in->vsync_interval > 1" in patched_queue
+assert "check_estimated_display_fps(vo);" not in patched_queue, (
+    "queue-only display estimates must not alter Android Vulkan pacing"
+)
+assert "in->base_vsync = vsync_time;" in patched_queue
+patched_queue_again, queue_display_added_again = (
+    prepare_module.publish_android_queue_display_estimate(patched_queue)
+)
+assert not queue_display_added_again and patched_queue_again == patched_queue
+for bad_queue_source in (
+    "static void update_vsync_after_flip(void) {}\n",
+    queue_display_fixture + queue_display_fixture,
+    "/* MPVFLOW_ANDROID_QUEUE_DISPLAY_ESTIMATE */\n",
+):
+    try:
+        prepare_module.publish_android_queue_display_estimate(bad_queue_source)
+    except SystemExit:
+        pass
+    else:
+        raise AssertionError("queue-display estimate patch must reject unexpected sources")
+
 pinned_motion = (PINNED_DIR / "motion.c").read_text(encoding="utf-8")
 pinned_test = (PINNED_DIR / "test/gpu_motion.c").read_text(encoding="utf-8")
 media3_native = (ROOT / "app/src/main/cpp/media3flow_vulkan_jni.cpp").read_text(encoding="utf-8")
@@ -716,6 +760,9 @@ assert "setPauseForEngineHandoff(true)" in handoff_source
 assert 'getPropertyBoolean("pause") == true' in handoff_source
 assert "Engine handoff aborted because MPV pause was not acknowledged" in handoff_source
 assert "setPauseForEngineHandoff(true)" in player_activity_source.split("nativeEngine.play(", 1)[0]
+assert player_activity_source.count("player.snapshotPreferredDisplayRefreshRateOnMain()") >= 2, (
+    "startup and interpolation restart must capture the preferred refresh rate on Main"
+)
 
 media3_flow_sink_source = (ROOT / "app/src/main/java/app/infinity/mpvz/ui/player/Media3FlowVideoSink.kt").read_text(
     encoding="utf-8"
@@ -871,6 +918,26 @@ assert "PlaybackSession.isInitialized" in surface_hint and "PlaybackSession.surf
     "source-FPS property updates must use the initialized core's interpolation target instead of reverting the Surface hint"
 )
 for marker in (
+    "event=preferred_display_mode",
+    "preferredDisplayModeId",
+    "applyPreferredDisplayMode",
+    "clearPreferredDisplayMode",
+    "displayResampleSessionActive()",
+    "displayResampleSurfaceHintFollowsDisplay()",
+    "setDisplayResampleSessionState",
+    "reconcileDisplayResampleRate",
+    "PlaybackSession.setSurfaceFrameRateHintHz(updatedHint)",
+    'resample=${if (decoderPreferences.displayResample.get()) 1 else 0}',
+    "interpolationTargetDisplayHz",
+    "effectiveMpvFlowTargetFps(targetFps, interpolationTargetDisplayHz)",
+    "!isSurfaceReady || holder?.surface?.isValid != true",
+):
+    assert marker in view_source, f"MPV Flow must enforce the active output display mode: missing {marker!r}"
+for marker in (
+    "displayFpsOverrideOwned",
+    "displayRefreshRate == null || displayFpsOverrideOwned || displayResampleDisplayFpsRc == 0",
+    "snapshotPreferredDisplayRefreshRateOnMain()",
+    "setDisplayResampleSessionState",
     'PlaybackSession.setOptionString("display-fps-override", displayRefreshRate.hz.toString())',
     'PlaybackSession.setOptionString("video-sync", "display-resample")',
     "displayRefreshRate != null",
@@ -911,10 +978,8 @@ assert present_mode_position < vo_creation_position, (
     "MPV Flow must request its Vulkan present mode before gpu-next creates the Android swapchain"
 )
 for marker in (
-    'backend.gpuApi == "vulkan"',
-    'MpvConfigOverridePolicy.isOwnedByMpvConf("vulkan-swap-mode") -> null',
-    'mpvFlowFrameInterpolationEnabled -> "mailbox"',
-    'else -> "auto"',
+    'if (backend.gpuApi == "vulkan") {',
+    'if (MpvConfigOverridePolicy.isOwnedByMpvConf("vulkan-swap-mode")) null else "mailbox"',
     "fallback=FIFO_if_unsupported",
 ):
     assert marker in init_options, f"MPV Flow present-mode request must retain {marker!r}"
@@ -964,6 +1029,12 @@ assert '"vulkan-swap-mode"' in renderer_ownership, (
     "explicit mpv.conf Vulkan swap-mode configuration must be discoverable and preserved"
 )
 decoder_screen = DECODER_SCREEN.read_text(encoding="utf-8")
+for marker in (
+    "MpvConfigOverride.optionNamesInConfig(storedMpvConf)",
+    "selectedPlaybackEngine != PlaybackEngineMode.NATIVE",
+    "enabled = !shadersConfigOwned || enableAnime4K",
+):
+    assert marker in decoder_screen, f"the Decoder screen must honor saved mpv.conf ownership and MPV-only scope: missing {marker!r}"
 for marker in (
     "val mpvFlowForcesRenderer =",
     "value = gpuNext || mpvFlowForcesRenderer",

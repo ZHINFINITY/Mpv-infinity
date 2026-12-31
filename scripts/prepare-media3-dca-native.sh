@@ -23,7 +23,13 @@ RUNTIME_DIR="$GENERATED_ROOT/runtime/arm64-v8a"
 
 case "$(uname -s)-$(uname -m)" in
   Linux-x86_64) HOST_TAG="linux-x86_64" ;;
-  Darwin-arm64) HOST_TAG="darwin-arm64" ;;
+  Darwin-arm64)
+    if [[ -d "$NDK_DIR/toolchains/llvm/prebuilt/darwin-arm64" ]]; then
+      HOST_TAG="darwin-arm64"
+    else
+      HOST_TAG="darwin-x86_64"
+    fi
+    ;;
   Darwin-x86_64) HOST_TAG="darwin-x86_64" ;;
   *) echo "Unsupported host for Android NDK configure: $(uname -s)-$(uname -m)" >&2; exit 1 ;;
 esac

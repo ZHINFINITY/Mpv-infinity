@@ -7,9 +7,11 @@
 
 package app.infinity.mpvz.ui.player
 
+import android.app.Activity
 import android.content.Context
 import android.hardware.display.DisplayManager
 import android.os.Environment
+import android.os.Handler
 import android.os.Looper
 import android.util.AttributeSet
 import android.os.Build
@@ -80,6 +82,20 @@ internal fun resolveFlowDisplayRefreshRateHz(
     .filterNotNull()
     .firstOrNull { it.isFinite() && it in 20f..360f }
 
+internal fun resolvePreferredDisplayRefreshRateHz(
+  currentRefreshRateHz: Float?,
+  supportedRefreshRatesHz: List<Float>,
+): Float? {
+  val validSupported = supportedRefreshRatesHz.filter { it.isFinite() && it in 20f..360f }
+  val current = currentRefreshRateHz?.takeIf { it.isFinite() && it in 20f..360f }
+  val ceiling = maxOf(current ?: 0f, 120f)
+  return (validSupported + listOfNotNull(current))
+    .filter { it <= ceiling + 0.5f }
+    .maxOrNull()
+    ?: validSupported.maxOrNull()
+    ?: current
+}
+
 internal data class FlowDisplayRefreshRate(val hz: Float, val source: String)
 
 class MPVView(
@@ -101,10 +117,12 @@ class MPVView(
   internal var forceMpvInterpolationOwner = false
   private var acceptedInterpolationConfiguration: Pair<Boolean, Int>? = null
 
+  @Volatile private var interpolationTargetDisplayHz = 0f
+
   internal fun interpolationConfigurationApplied(enabled: Boolean, targetFps: Int): Boolean {
     val accepted = acceptedInterpolationConfiguration ?: return false
     return accepted.first == enabled && (!enabled || accepted.second ==
-      effectiveMpvFlowTargetFps(targetFps, currentDisplayRefreshRate()?.hz ?: 0f))
+      effectiveMpvFlowTargetFps(targetFps, interpolationTargetDisplayHz))
   }
   var isSurfaceReady = false
     private set
@@ -117,6 +135,76 @@ class MPVView(
   @Volatile private var latestMpvFlowRuntimeSample: MpvFlowRuntimeCadenceSample? = null
 
   @Volatile private var cachedDisplayRefreshRate: FlowDisplayRefreshRate? = null
+  @Volatile private var cachedPreferredDisplayRefreshRate: FlowDisplayRefreshRate? = null
+  private var displayResampleSessionActive = false
+  private var displayResampleSurfaceHintFollowsDisplay = false
+  private var lastAppliedDisplayFpsOverrideHz: Float? = null
+  private var displayListenerRegistered = false
+  private var appliedPreferredDisplayModeId: Int? = null
+
+  private val displayListener =
+    object : DisplayManager.DisplayListener {
+      override fun onDisplayAdded(displayId: Int) = Unit
+
+      override fun onDisplayRemoved(displayId: Int) = Unit
+
+      override fun onDisplayChanged(displayId: Int) {
+        if (Looper.myLooper() != Looper.getMainLooper()) return
+        val activeDisplayId = display?.displayId ?: Display.DEFAULT_DISPLAY
+        if (displayId != activeDisplayId) return
+        val current = currentDisplayRefreshRate() ?: return
+        if (appliedPreferredDisplayModeId != null) {
+          Log.i(
+            TAG,
+            "MPVFLOW_DIAGNOSTIC event=preferred_display_mode state=observed " +
+              "actual_hz=${current.hz} source=${current.source}",
+          )
+        }
+        syncLiveDisplayFpsOverride(current)
+        updateSurfaceFrameRateHint()
+      }
+    }
+
+  private fun syncLiveDisplayFpsOverride(refreshed: FlowDisplayRefreshRate) {
+    if (Looper.myLooper() != Looper.getMainLooper()) return
+    if (!displayResampleSessionActive || !PlaybackSession.isInitialized) return
+    val previous = lastAppliedDisplayFpsOverrideHz
+    var changed = false
+    if (!MpvConfigOverridePolicy.isOwnedByMpvConf("display-fps-override")) {
+      if (previous == null || kotlin.math.abs(previous - refreshed.hz) >= 0.05f) {
+        PlaybackSession.setPropertyString("display-fps-override", refreshed.hz.toString())
+        lastAppliedDisplayFpsOverrideHz = refreshed.hz
+        changed = true
+      }
+    }
+    if (displayResampleSurfaceHintFollowsDisplay) {
+      val updatedHint = refreshed.hz.toDouble()
+      if (PlaybackSession.surfaceFrameRateHintHz() != updatedHint) {
+        PlaybackSession.setSurfaceFrameRateHintHz(updatedHint)
+        changed = true
+      }
+      interpolationOutputFrameRate = updatedHint
+    }
+    if (changed) {
+      Log.i(
+        TAG,
+        "DISPLAY_RESAMPLE event=refresh_rate_updated hz=${refreshed.hz} " +
+          "previous_hz=${previous ?: "none"} source=${refreshed.source} " +
+          "surface_hint_follows_display=$displayResampleSurfaceHintFollowsDisplay",
+      )
+    }
+  }
+
+  private fun reconcileDisplayResampleRate() {
+    if (Looper.myLooper() != Looper.getMainLooper()) {
+      post { reconcileDisplayResampleRate() }
+      return
+    }
+    if (!displayResampleSessionActive || !PlaybackSession.isInitialized) return
+    val current = snapshotDisplayRefreshRateOnMain() ?: return
+    syncLiveDisplayFpsOverride(current)
+    updateSurfaceFrameRateHint()
+  }
 
   /** Snapshot Android display state on Main before an authorized worker-thread restart. */
   internal fun snapshotDisplayRefreshRateOnMain(): FlowDisplayRefreshRate? {
@@ -124,12 +212,17 @@ class MPVView(
     return currentDisplayRefreshRate().also { cachedDisplayRefreshRate = it }
   }
 
+  internal fun snapshotPreferredDisplayRefreshRateOnMain(): FlowDisplayRefreshRate? {
+    check(Looper.myLooper() == Looper.getMainLooper()) { "Display snapshot must run on Main" }
+    return preferredDisplayRefreshRate().also { cachedPreferredDisplayRefreshRate = it }
+  }
+
   private fun currentDisplayRefreshRate(): FlowDisplayRefreshRate? {
     val viewDisplay = display
     val displayId = viewDisplay?.displayId ?: Display.DEFAULT_DISPLAY
     val managerDisplay = context.getSystemService(DisplayManager::class.java)?.getDisplay(displayId)
-    val viewRate = viewDisplay?.refreshRate
-    val managerRate = managerDisplay?.refreshRate
+    val viewRate = viewDisplay?.mode?.refreshRate ?: viewDisplay?.refreshRate
+    val managerRate = managerDisplay?.mode?.refreshRate ?: managerDisplay?.refreshRate
     val resolved = resolveFlowDisplayRefreshRateHz(viewRate, managerRate) ?: return null
     val source = if (viewRate != null && viewRate.isFinite() && viewRate in 20f..360f) {
       "attached_display"
@@ -137,6 +230,24 @@ class MPVView(
       "display_manager"
     }
     return FlowDisplayRefreshRate(resolved, source)
+  }
+
+  /** Highest supported refresh rate up to 120 Hz (or the active rate above 120 Hz). */
+  private fun preferredDisplayRefreshRate(): FlowDisplayRefreshRate? {
+    val current = currentDisplayRefreshRate()
+    val viewDisplay = display
+    val displayId = viewDisplay?.displayId ?: Display.DEFAULT_DISPLAY
+    val managerDisplay = context.getSystemService(DisplayManager::class.java)?.getDisplay(displayId)
+    val supportedRates = buildList {
+      viewDisplay?.supportedModes?.forEach { add(it.refreshRate) }
+      if (isEmpty()) managerDisplay?.supportedModes?.forEach { add(it.refreshRate) }
+    }
+    val resolved =
+      resolvePreferredDisplayRefreshRateHz(current?.hz, supportedRates) ?: current?.hz ?: return null
+    return FlowDisplayRefreshRate(
+      resolved,
+      if (viewDisplay != null) "attached_display_supported" else "display_manager_supported",
+    )
   }
 
   /**
@@ -162,10 +273,15 @@ class MPVView(
     val displayRefreshRate =
       if (Looper.myLooper() == Looper.getMainLooper()) snapshotDisplayRefreshRateOnMain()
       else cachedDisplayRefreshRate
+    val preferredDisplayRefreshRate =
+      if (Looper.myLooper() == Looper.getMainLooper()) snapshotPreferredDisplayRefreshRateOnMain()
+      else cachedPreferredDisplayRefreshRate
+    val mpvFlowTargetDisplayHz = preferredDisplayRefreshRate?.hz ?: displayRefreshRate?.hz ?: 0f
+    interpolationTargetDisplayHz = mpvFlowTargetDisplayHz
     val requestedMpvFlowTargetFps =
       effectiveMpvFlowTargetFps(
         decoderPreferences.mpvFlowTargetFps.get(),
-        displayRefreshRate?.hz ?: 0f,
+        mpvFlowTargetDisplayHz,
       )
     val requestedMpvFlowComputeApi = decoderPreferences.mpvFlowComputeApi.get()
     val mpvFlowFrameInterpolationActive =
@@ -189,6 +305,7 @@ class MPVView(
     mpvFlowDiagnosticsEnabled = BuildConfig.DEBUG && BuildConfig.MPV_HAS_MPVFLOW && mpvFlowFrameInterpolationActive
     val coreConfigurationKey =
       "${requestedBackend.configurationKey}|conf=${MpvConfigOverridePolicy.configurationKey()}|" +
+        "resample=${if (decoderPreferences.displayResample.get()) 1 else 0}|" +
         "motion=${if (mpvFlowFrameInterpolationActive) requestedMpvFlowTargetFps else "off"}|" +
         "rg=${audioPreferences.replaygain.get()}|idd=${decoderPreferences.imageDisplayDuration.get()}|dr=${decoderPreferences.displayResample.get()}"
     val result =
@@ -204,9 +321,14 @@ class MPVView(
       )
     // Refresh from the process-wide owner even when initOptions was skipped on core reuse.
     interpolationOutputFrameRate = PlaybackSession.surfaceFrameRateHintHz()
+    displayResampleSessionActive = PlaybackSession.displayResampleSessionActive()
+    displayResampleSurfaceHintFollowsDisplay =
+      PlaybackSession.displayResampleSurfaceHintFollowsDisplay()
     if (result.isFailure) {
       mpvFlowOsdStatsEnabled = false
       mpvFlowDiagnosticsEnabled = false
+    } else {
+      Handler(Looper.getMainLooper()).post { reconcileDisplayResampleRate() }
     }
     // Diagnostics and SurfaceHolder binding are Main-only; bindSessionCallbacksOnMain() owns them.
     return result
@@ -218,11 +340,13 @@ class MPVView(
     holder.removeCallback(this)
     holder.addCallback(this)
     if (holder.surface.isValid && !isSurfaceReady) surfaceCreated(holder)
+    reconcileDisplayResampleRate()
     updateMpvFlowDiagnostics()
   }
 
   fun releaseSurface() {
     stopMpvFlowDiagnostics()
+    clearPreferredDisplayMode()
     holder.removeCallback(this)
     if (isSurfaceReady || PlaybackSession.state.value.surfaceAttached) {
       isSurfaceReady = false
@@ -469,10 +593,15 @@ class MPVView(
     val displayRefreshRate =
       if (Looper.myLooper() == Looper.getMainLooper()) snapshotDisplayRefreshRateOnMain()
       else cachedDisplayRefreshRate
+    val preferredDisplayRefreshRate =
+      if (Looper.myLooper() == Looper.getMainLooper()) snapshotPreferredDisplayRefreshRateOnMain()
+      else cachedPreferredDisplayRefreshRate
+    val mpvFlowTargetDisplayHz = preferredDisplayRefreshRate?.hz ?: displayRefreshRate?.hz ?: 0f
+    interpolationTargetDisplayHz = mpvFlowTargetDisplayHz
     val mpvFlowTargetFps =
       effectiveMpvFlowTargetFps(
         decoderPreferences.mpvFlowTargetFps.get(),
-        displayRefreshRate?.hz ?: 0f,
+        mpvFlowTargetDisplayHz,
       )
     val mpvFlowComputeApi = decoderPreferences.mpvFlowComputeApi.get()
     val frameInterpolationConfigOwned =
@@ -485,12 +614,17 @@ class MPVView(
         !anime4kActive &&
         RendererBackendPolicy.canUseDirectGpuFlow(backend.vo, backend.gpuApi) &&
         (forceMpvInterpolationOwner || decoderPreferences.playbackEngine.get() != PlaybackEngineMode.NATIVE)
+    val displayResamplePref =
+      decoderPreferences.displayResample.get() &&
+        !MpvConfigOverridePolicy.isOwnedByMpvConf("video-sync")
+    val displayFpsOverrideOwned =
+      MpvConfigOverridePolicy.isOwnedByMpvConf("display-fps-override")
     val flowDisplayFpsOverrideRc =
       when {
         mpvFlowFrameInterpolationCandidate && displayRefreshRate != null ->
           PlaybackSession.setOptionString("display-fps-override", displayRefreshRate.hz.toString())
         mpvFlowFrameInterpolationCandidate -> null
-        !MpvConfigOverridePolicy.isOwnedByMpvConf("display-fps-override") ->
+        !displayResamplePref && !MpvConfigOverridePolicy.isOwnedByMpvConf("display-fps-override") ->
           PlaybackSession.setOptionString("display-fps-override", "0")
         else -> null
       }
@@ -523,17 +657,15 @@ class MPVView(
     var mpvFlowFrameInterpolationEnabled =
       mpvFlowFrameInterpolationCandidate && flowTimingOptionsReady
     val displayResampleRequested =
-      decoderPreferences.displayResample.get() &&
-        !decoderPreferences.mpvFlowFrameInterpolation.get() &&
-        !MpvConfigOverridePolicy.isOwnedByMpvConf("video-sync")
+      displayResamplePref &&
+        !mpvFlowFrameInterpolationEnabled
     val displayResampleDisplayFpsRc =
       when {
         !displayResampleRequested -> null
-        displayRefreshRate != null &&
-          !MpvConfigOverridePolicy.isOwnedByMpvConf("display-fps-override") ->
+        displayRefreshRate != null && !displayFpsOverrideOwned ->
           PlaybackSession.setOptionString("display-fps-override", displayRefreshRate.hz.toString())
         displayRefreshRate != null -> null
-        !MpvConfigOverridePolicy.isOwnedByMpvConf("display-fps-override") ->
+        !displayFpsOverrideOwned ->
           PlaybackSession.setOptionString("display-fps-override", "0")
         else -> null
       }
@@ -542,14 +674,39 @@ class MPVView(
     val displayResampleReady =
       !displayResampleRequested ||
         (displayResampleVideoSyncRc == 0 &&
-          (displayRefreshRate == null || displayResampleDisplayFpsRc == 0))
+          (displayRefreshRate == null || displayFpsOverrideOwned || displayResampleDisplayFpsRc == 0))
     if (displayResampleRequested && !displayResampleReady) {
       PlaybackSession.setOptionString("video-sync", "audio")
-      if (!MpvConfigOverridePolicy.isOwnedByMpvConf("display-fps-override")) {
+      if (!displayFpsOverrideOwned) {
         PlaybackSession.setOptionString("display-fps-override", "0")
       }
     }
     val displayResampleActive = displayResampleRequested && displayResampleReady
+    displayResampleSessionActive = displayResampleActive || mpvFlowFrameInterpolationEnabled
+    displayResampleSurfaceHintFollowsDisplay =
+      displayResampleActive && !mpvFlowFrameInterpolationEnabled
+    PlaybackSession.setDisplayResampleSessionState(
+      displayResampleSessionActive,
+      displayResampleSurfaceHintFollowsDisplay,
+    )
+    lastAppliedDisplayFpsOverrideHz =
+      if ((displayResampleActive || mpvFlowFrameInterpolationEnabled) &&
+        !displayFpsOverrideOwned) {
+        displayRefreshRate?.hz
+      } else {
+        null
+      }
+    if (displayResampleActive) {
+      Log.i(
+        TAG,
+        "DISPLAY_RESAMPLE event=timing_config state=applied " +
+          "video_sync_rc=$displayResampleVideoSyncRc " +
+          "display_fps_override_rc=${displayResampleDisplayFpsRc ?: if (displayFpsOverrideOwned) "delegated" else "unavailable"} " +
+          "display_refresh_hz=${displayRefreshRate?.hz} " +
+          "display_refresh_source=${displayRefreshRate?.source} " +
+          "preferred_refresh_hz=${preferredDisplayRefreshRate?.hz}",
+      )
+    }
     mpvFlowOsdStatsEnabled = false
     mpvFlowDiagnosticsEnabled = BuildConfig.DEBUG && BuildConfig.MPV_HAS_MPVFLOW && mpvFlowFrameInterpolationEnabled
     if (mpvFlowFrameInterpolationEnabled) {
@@ -564,9 +721,13 @@ class MPVView(
     }
     val frameInterpolationEnabled = mpvFlowFrameInterpolationEnabled
     interpolationOutputFrameRate =
-      if (mpvFlowFrameInterpolationEnabled) mpvFlowTargetFps.toDouble() else null
+      when {
+        mpvFlowFrameInterpolationEnabled -> mpvFlowTargetFps.toDouble()
+        displayResampleActive -> displayRefreshRate?.hz?.toDouble()
+        else -> null
+      }
     PlaybackSession.setSurfaceFrameRateHintHz(interpolationOutputFrameRate)
-    // A new file can publish its source FPS after Surface callbacks; reassert the active FRC output rate.
+    // A new file can publish its source FPS after Surface callbacks; reassert the active output rate.
     updateSurfaceFrameRateHint()
     val logLevel =
       MpvFlowLogConfig.effectiveMessageLevelOption(
@@ -593,14 +754,11 @@ class MPVView(
     val gpuApiApplyResult = PlaybackSession.setOptionString("gpu-api", backend.gpuApi)
     val gpuContextApplyResult = PlaybackSession.setOptionString("gpu-context", backend.gpuContext)
     // Mailbox replaces stale queued presentation images without reducing the requested output rate.
-    // libplacebo falls back to FIFO on Android surfaces that do not support mailbox presentation.
+    // Android Vulkan auto/FIFO can lock 120 Hz panels to 60 Hz; request mailbox for every Vulkan
+    // session. libplacebo falls back to FIFO on surfaces that do not support mailbox presentation.
     val flowSwapMode =
-      if (BuildConfig.MPV_HAS_PINNED_MEMC && backend.gpuApi == "vulkan") {
-        when {
-          MpvConfigOverridePolicy.isOwnedByMpvConf("vulkan-swap-mode") -> null
-          mpvFlowFrameInterpolationEnabled -> "mailbox"
-          else -> "auto"
-        }
+      if (backend.gpuApi == "vulkan") {
+        if (MpvConfigOverridePolicy.isOwnedByMpvConf("vulkan-swap-mode")) null else "mailbox"
       } else {
         null
       }
@@ -608,11 +766,12 @@ class MPVView(
       flowSwapMode?.let { PlaybackSession.setOptionString("vulkan-swap-mode", it) }
     // libplacebo requests swapchain_depth + 1 images; depth 2 asks for triple buffering.
     val flowSwapchainDepthResult =
-      if (mpvFlowFrameInterpolationEnabled && backend.gpuApi == "vulkan" &&
+      if (backend.gpuApi == "vulkan" &&
+        (mpvFlowFrameInterpolationEnabled || displayResampleActive) &&
         !MpvConfigOverridePolicy.isOwnedByMpvConf("swapchain-depth")) {
         PlaybackSession.setOptionString("swapchain-depth", "2")
       } else null
-    if (mpvFlowFrameInterpolationEnabled && backend.gpuApi == "vulkan") {
+    if (backend.gpuApi == "vulkan") {
       val presentModeState =
         when {
           MpvConfigOverridePolicy.isOwnedByMpvConf("vulkan-swap-mode") -> "delegated"
@@ -1056,17 +1215,108 @@ class MPVView(
 
   override fun surfaceDestroyed(holder: android.view.SurfaceHolder) {
     stopMpvFlowDiagnostics()
+    clearPreferredDisplayMode()
     isSurfaceReady = false
     PlaybackSession.unbindSurface(this)
   }
 
+  override fun onAttachedToWindow() {
+    super.onAttachedToWindow()
+    if (!displayListenerRegistered) {
+      context.getSystemService(DisplayManager::class.java)
+        ?.registerDisplayListener(displayListener, Handler(Looper.getMainLooper()))
+      displayListenerRegistered = true
+    }
+  }
+
   override fun onDetachedFromWindow() {
+    if (displayListenerRegistered) {
+      context.getSystemService(DisplayManager::class.java)
+        ?.unregisterDisplayListener(displayListener)
+      displayListenerRegistered = false
+    }
     stopMpvFlowDiagnostics()
+    clearPreferredDisplayMode()
     super.onDetachedFromWindow()
+  }
+
+  private fun applyPreferredDisplayMode(frameRateHz: Double) {
+    val window = (context as? Activity)?.window ?: return
+    val viewDisplay = display
+    val targetDisplay = viewDisplay ?: run {
+      val displayId = viewDisplay?.displayId ?: Display.DEFAULT_DISPLAY
+      context.getSystemService(DisplayManager::class.java)?.getDisplay(displayId)
+    } ?: return
+    val currentMode = targetDisplay.mode
+    val supportedModes = targetDisplay.supportedModes?.toList().orEmpty()
+    val targetRate =
+      resolvePreferredDisplayRefreshRateHz(
+        currentMode?.refreshRate ?: targetDisplay.refreshRate,
+        supportedModes.map { it.refreshRate },
+      ) ?: frameRateHz.toFloat()
+    val matchingModes =
+      supportedModes.filter { kotlin.math.abs(it.refreshRate - targetRate) <= 0.5f }
+    val chosenMode =
+      currentMode?.let { current ->
+        matchingModes.firstOrNull {
+          it.physicalWidth == current.physicalWidth && it.physicalHeight == current.physicalHeight
+        }
+      } ?: matchingModes.maxByOrNull {
+        it.physicalWidth.toLong() * it.physicalHeight.toLong()
+      }
+    if (chosenMode == null) {
+      Log.w(
+        TAG,
+        "MPVFLOW_DIAGNOSTIC event=preferred_display_mode state=unavailable " +
+          "target_hz=$targetRate requested_output_hz=$frameRateHz",
+      )
+      return
+    }
+    try {
+      if (appliedPreferredDisplayModeId != chosenMode.modeId ||
+        window.attributes.preferredDisplayModeId != chosenMode.modeId) {
+        val attributes = window.attributes
+        attributes.preferredDisplayModeId = chosenMode.modeId
+        attributes.preferredRefreshRate = chosenMode.refreshRate
+        window.attributes = attributes
+        appliedPreferredDisplayModeId = chosenMode.modeId
+        Log.i(
+          TAG,
+          "MPVFLOW_DIAGNOSTIC event=preferred_display_mode state=applied " +
+            "mode_id=${chosenMode.modeId} mode_hz=${chosenMode.refreshRate} " +
+            "target_hz=$targetRate requested_output_hz=$frameRateHz " +
+            "actual_hz=${targetDisplay.refreshRate}",
+        )
+      }
+    } catch (e: Exception) {
+      Log.e(TAG, "Failed to apply preferred display mode", e)
+    }
+  }
+
+  private fun clearPreferredDisplayMode() {
+    if (appliedPreferredDisplayModeId == null) return
+    val window = (context as? Activity)?.window ?: return
+    try {
+      if (window.attributes.preferredDisplayModeId != 0) {
+        val attributes = window.attributes
+        attributes.preferredDisplayModeId = 0
+        attributes.preferredRefreshRate = 0f
+        window.attributes = attributes
+      }
+      appliedPreferredDisplayModeId = null
+      Log.i(TAG, "MPVFLOW_DIAGNOSTIC event=preferred_display_mode state=cleared")
+    } catch (e: Exception) {
+      Log.e(TAG, "Failed to clear preferred display mode", e)
+    }
   }
 
   internal fun updateSurfaceFrameRateHint() {
     if (Looper.myLooper() != Looper.getMainLooper()) return
+    // MPV must not keep a window refresh-mode request while its Surface is inactive.
+    if (!isSurfaceReady || holder?.surface?.isValid != true) {
+      clearPreferredDisplayMode()
+      return
+    }
     if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
       val coreIsInitialized = PlaybackSession.isInitialized
       val activeInterpolationFrameRate =
@@ -1081,13 +1331,25 @@ class MPVView(
           sourceFrameRate = PlaybackSession.getPropertyDouble("container-fps"),
           interpolationFrameRate = activeInterpolationFrameRate,
         )
-      if (fps != null && holder?.surface?.isValid == true) {
+      val explicitOutputRate = activeInterpolationFrameRate != null
+      if (explicitOutputRate && fps != null) {
+        applyPreferredDisplayMode(fps)
+      } else if (!explicitOutputRate) {
+        clearPreferredDisplayMode()
+      }
+      if (fps != null) {
         try {
           if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+            val changeStrategy =
+              if (explicitOutputRate) {
+                android.view.Surface.CHANGE_FRAME_RATE_ALWAYS
+              } else {
+                android.view.Surface.CHANGE_FRAME_RATE_ONLY_IF_SEAMLESS
+              }
             holder.surface.setFrameRate(
               fps.toFloat(),
               android.view.Surface.FRAME_RATE_COMPATIBILITY_FIXED_SOURCE,
-              android.view.Surface.CHANGE_FRAME_RATE_ONLY_IF_SEAMLESS,
+              changeStrategy,
             )
           } else {
             holder.surface.setFrameRate(
@@ -1099,7 +1361,7 @@ class MPVView(
             TAG,
             "MPVFLOW_DIAGNOSTIC event=surface_frame_rate_hint rate_hz=$fps " +
               "interpolation_target_hz=${activeInterpolationFrameRate ?: "none"} " +
-              "source=$hintSource",
+              "source=$hintSource explicit_output_rate=$explicitOutputRate",
           )
         } catch (e: Exception) {
           Log.e(TAG, "Failed to set frame rate on surface", e)
