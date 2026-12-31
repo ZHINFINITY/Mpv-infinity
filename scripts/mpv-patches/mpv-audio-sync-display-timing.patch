@@ -4,7 +4,7 @@ index 68a3621c0f..3b50efeb7d 100644
 +++ b/video/out/gpu/context.h
 @@ -20,6 +20,9 @@ struct ra_ctx_opts {
  extern const struct m_sub_options ra_ctx_conf;
-
+ 
  struct ra_ctx {
 +    bool can_schedule;     // swap_buffers can schedule a frame for later display
 +    int64_t target_pts_ns; // mp_time_ns() display time of the next frame, or 0
@@ -15,7 +15,7 @@ index 68a3621c0f..3b50efeb7d 100644
 @@ -137,6 +140,10 @@ struct ra_swapchain_fns {
      // swapchains smart enough to do something with it.
      bool (*submit_frame)(struct ra_swapchain *sw, const struct vo_frame *frame);
-
+ 
 +    // Optional. For callers that submit through libplacebo directly: set up
 +    // the display time of the frame that is about to be presented.
 +    void (*prepare_present)(struct ra_swapchain *sw);
@@ -30,19 +30,19 @@ index 0a12cf8add..2017528bf0 100644
 @@ -15,24 +15,41 @@
   * License along with mpv.  If not, see <http://www.gnu.org/licenses/>.
   */
-
+ 
 +#include <time.h>
 +
  #include <EGL/egl.h>
  #include <EGL/eglext.h>
-
+ 
  #include "video/out/android_common.h"
  #include "egl_helpers.h"
  #include "common/common.h"
 +#include "osdep/timer.h"
 +#include "video/out/opengl/utils.h"
  #include "context.h"
-
+ 
 +typedef EGLBoolean (EGLAPIENTRYP PFN_PRESENTATION_TIME)(EGLDisplay, EGLSurface,
 +                                                        EGLnsecsANDROID);
 +
@@ -53,7 +53,7 @@ index 0a12cf8add..2017528bf0 100644
      EGLSurface egl_surface;
 +    PFN_PRESENTATION_TIME presentation_time;
  };
-
+ 
  static void android_swap_buffers(struct ra_ctx *ctx)
  {
      struct priv *p = ctx->priv;
@@ -68,11 +68,11 @@ index 0a12cf8add..2017528bf0 100644
 +    }
      eglSwapBuffers(p->egl_display, p->egl_surface);
  }
-
+ 
 @@ -88,6 +105,13 @@ static bool android_init(struct ra_ctx *ctx)
          goto fail;
      }
-
+ 
 +    const char *exts = eglQueryString(p->egl_display, EGL_EXTENSIONS);
 +    if (gl_check_extension(exts, "EGL_ANDROID_presentation_time")) {
 +        p->presentation_time = (PFN_PRESENTATION_TIME)
@@ -81,7 +81,7 @@ index 0a12cf8add..2017528bf0 100644
 +    ctx->can_schedule = !!p->presentation_time;
 +
      mpegl_load_functions(&p->gl, ctx->log);
-
+ 
      struct ra_ctx_params params = {
 diff --git a/video/out/vo_gpu.c b/video/out/vo_gpu.c
 index 8436833e7a..ffe6adea17 100644
@@ -94,21 +94,21 @@ index 8436833e7a..ffe6adea17 100644
 +    p->ctx->target_pts_ns =
 +        frame->display_synced || frame->still || frame->redraw ? 0 : frame->pts;
      struct ra_swapchain *sw = p->ctx->swapchain;
-
+ 
      struct ra_fbo fbo;
 @@ -317,6 +319,10 @@ static int preinit(struct vo *vo)
-
+ 
      gl_video_init_hwdecs(p->renderer, p->ctx, vo->hwdec_devs, false);
-
+ 
 +    // Render early so a scheduled frame is ready before it is due.
 +    if (p->ctx->can_schedule)
 +        vo_set_queue_params(vo, MP_TIME_MS_TO_NS(40), 1, 1);
 +
      return 0;
-
+ 
  err_out:
 diff --git a/video/out/vo_gpu_next.c b/video/out/vo_gpu_next.c
-index ee75146de5..66536536c 100644
+index ee75146de9..275a66536c 100644
 --- a/video/out/vo_gpu_next.c
 +++ b/video/out/vo_gpu_next.c
 @@ -1351,6 +1351,8 @@ static bool draw_frame(struct vo *vo, struct vo_frame *frame)
@@ -122,7 +122,7 @@ index ee75146de5..66536536c 100644
      params.info_priv = vo;
 @@ -1788,6 +1790,8 @@ static void flip_page(struct vo *vo)
      struct ra_swapchain *sw = p->ra_ctx->swapchain;
-
+ 
      if (p->frame_pending) {
 +        if (sw->fns->prepare_present)
 +            sw->fns->prepare_present(sw);
@@ -137,31 +137,31 @@ index ee75146de5..66536536c 100644
 +    // Render early so a scheduled frame is ready before it is due.
 +    vo_set_queue_params(vo, p->ra_ctx->can_schedule ? MP_TIME_MS_TO_NS(40) : 0,
 +                        req_frames, 2 * req_frames - 1);
-
+ 
      pars->params.deband_params = opts->deband ? &pars->deband_params : NULL;
-     pars->params.deband_opts->iterations = opts->deband_opts->iterations;
+     pars->deband_params.iterations = opts->deband_opts->iterations;
 diff --git a/video/out/vulkan/context.c b/video/out/vulkan/context.c
 index 5eaea94759..372b46464d 100644
 --- a/video/out/vulkan/context.c
 +++ b/video/out/vulkan/context.c
 @@ -17,9 +17,13 @@
-  * License along with mpv.  If not, see <http://www.gnu.org/licenses/>.
-  */
-
+ 
+ #include "config.h"
+ 
 +#include <string.h>
 +#include <time.h>
 +
  #include <libavutil/uuid.h>
-
+ 
  #include "options/m_config.h"
 +#include "osdep/timer.h"
  #include "video/out/placebo/ra_pl.h"
  #include "video/out/placebo/utils.h"
-
+ 
 @@ -181,6 +185,61 @@ void ra_vk_ctx_uninit(struct ra_ctx *ctx)
      TA_FREEP(&ctx->swapchain);
  }
-
+ 
 +// libplacebo calls vkQueuePresentKHR itself, so hook it to attach the display
 +// time (VK_GOOGLE_display_timing) of the frame being submitted on this thread.
 +static PFN_vkGetInstanceProcAddr real_gipa;
@@ -229,6 +229,7 @@ index 5eaea94759..372b46464d 100644
           * Extensions below this point are newer than our minimum required Vulkan
           * headers and so we only activate them if the build time headers contain
 @@ -423,9 +483,10 @@ pl_vulkan mppl_create_vulkan(struct vulkan_opts *opts,
+ 
      mp_assert(pllog);
      mp_assert(vkinst);
 +    real_gipa = vkinst->get_proc_addr;
@@ -252,7 +253,7 @@ index 5eaea94759..372b46464d 100644
 @@ -549,10 +613,24 @@ static bool start_frame(struct ra_swapchain *sw, struct ra_fbo *out_fbo)
      return true;
  }
-
+ 
 +static void prepare_present(struct ra_swapchain *sw)
 +{
 +    present_time_ns = 0;
@@ -273,7 +274,7 @@ index 5eaea94759..372b46464d 100644
 +    present_time_ns = 0;
 +    return ok;
  }
-
+ 
  static void swap_buffers(struct ra_swapchain *sw)
 @@ -625,6 +703,7 @@ static const struct ra_swapchain_fns vulkan_swapchain = {
      .target_ref_luma = target_ref_luma,
@@ -290,16 +291,16 @@ index 512830db9f..f45e35011c 100644
 @@ -15,6 +15,8 @@
   * License along with mpv.  If not, see <http://www.gnu.org/licenses/>.
   */
-
+ 
 +#include <string.h>
 +
  #include <vulkan/vulkan.h>
  #include <vulkan/vulkan_android.h>
-
+ 
 @@ -65,6 +67,12 @@ static bool android_init(struct ra_ctx *ctx)
      if (!ra_vk_ctx_init(ctx, vk, params, VK_PRESENT_MODE_FIFO_KHR))
          goto fail;
-
+ 
 +    for (int i = 0; i < vk->vulkan->num_extensions; i++) {
 +        if (strcmp(vk->vulkan->extensions[i], "VK_GOOGLE_display_timing") == 0)
 +            ctx->can_schedule = true;
