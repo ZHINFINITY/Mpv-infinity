@@ -69,6 +69,7 @@ import app.infinity.mpvz.preferences.FolderBlacklistMatcher
 import app.infinity.mpvz.preferences.FoldersPreferences
 import app.infinity.mpvz.preferences.preference.collectAsState
 import app.infinity.mpvz.presentation.Screen
+import app.infinity.mpvz.presentation.components.ConfirmDialog
 import app.infinity.mpvz.ui.browser.components.BrowserTopBar
 import app.infinity.mpvz.ui.browser.selection.SelectionState
 import app.infinity.mpvz.ui.browser.states.EmptyState
@@ -585,6 +586,7 @@ private fun AddFolderDialog(
   var selectionState by remember { mutableStateOf(SelectionState<String>()) }
   var showDropdown by remember { mutableStateOf(false) }
   var selectedScope by remember { mutableStateOf(BlacklistScope.BOTH) }
+  var pendingConflict by remember { mutableStateOf<Set<String>?>(null) }
 
   val availableFolders =
     remember(folders, blacklistedVideoFolders, blacklistedAudioFolders) {
@@ -748,11 +750,13 @@ private fun AddFolderDialog(
                 availableFolders.map { it.path },
               )
             }
-          // Do not silently dismiss when recursive hiding drops every selected folder;
-          // keep the dialog open so the conflicting selection can be adjusted.
-          if (toBlacklist.isEmpty() && selectionState.selectedIds.isNotEmpty()) {
+          val dropped = selectionState.selectedIds - toBlacklist
+          if (dropped.isNotEmpty()) {
+            // Confirm before saving a selection that would recursively hide kept descendants.
+            pendingConflict = selectionState.selectedIds.toSet()
             return@TextButton
           }
+          if (toBlacklist.isEmpty()) return@TextButton
           onAddFolders(toBlacklist, selectedScope)
           onDismiss()
         },
@@ -762,6 +766,19 @@ private fun AddFolderDialog(
     dismissButton = {
       TextButton(onClick = onDismiss) { Text(stringResource(R.string.generic_cancel)) }
     },)
+
+  if (pendingConflict != null) {
+    ConfirmDialog(
+      title = stringResource(R.string.pref_folders_blacklist_conflict_title),
+      subtitle = stringResource(R.string.pref_folders_blacklist_conflict_message, pendingConflict!!.size),
+      onConfirm = {
+        onAddFolders(pendingConflict!!, selectedScope)
+        pendingConflict = null
+        onDismiss()
+      },
+      onCancel = { pendingConflict = null },
+    )
+  }
 }
 
 @Composable
