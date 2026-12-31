@@ -505,6 +505,22 @@ object AudioPreferencesScreen : Screen {
               )
 
               PreferenceDivider()
+              val replaygain by preferences.replaygain.collectAsState()
+              ListPreference(
+                modifier = Modifier.settingsSearchTarget(R.string.pref_decoder_replaygain_title),
+                value = replaygain,
+                onValueChange = { preferences.replaygain.set(it) },
+                values = listOf("no", "track", "album"),
+                title = { Text(stringResource(R.string.pref_decoder_replaygain_title)) },
+                summary = {
+                  Text(
+                    replaygain,
+                    color = MaterialTheme.colorScheme.outline,
+                  )
+                },
+              )
+
+              PreferenceDivider()
               val drcEnabled by preferences.drcEnabled.collectAsState()
               SwitchPreference(
                 modifier = Modifier.settingsSearchTarget(R.string.pref_audio_drc_title),

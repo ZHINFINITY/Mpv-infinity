@@ -102,7 +102,7 @@ internal fun hdrScreenOutputSettings(
   val settings =
     when (activeMode) {
       HdrScreenMode.OFF -> offSettings(sourceIsHdr)
-      HdrScreenMode.LINEAR -> linearHdrSettings(boostSdrToHdr)
+      HdrScreenMode.LINEAR -> linearHdrSettings(boostSdrToHdr, sourceIsHdr)
       else -> hdrToysSettings(activeMode.hdrToysProfile ?: HdrToysProfile.BT_2100_PQ)
     }
 
@@ -118,7 +118,9 @@ private fun commonSettings(
   targetColorspaceHintMode: String,
   targetPrim: String,
   targetTrc: String,
+  targetContrast: String,
   targetPeak: String,
+  treatSrgbAsPower22: String,
   inverseToneMapping: String,
   hdrComputePeak: String,
   shaderOptions: String,
@@ -129,8 +131,8 @@ private fun commonSettings(
     "target-prim" to targetPrim,
     "target-trc" to targetTrc,
     "target-peak" to targetPeak,
-    "treat-srgb-as-power22" to "no",
-    "target-contrast" to "inf",
+    "treat-srgb-as-power22" to treatSrgbAsPower22,
+    "target-contrast" to targetContrast,
     "inverse-tone-mapping" to inverseToneMapping,
     "hdr-compute-peak" to hdrComputePeak,
     "hdr-reference-white" to "203",
@@ -148,10 +150,12 @@ private fun offSettings(sourceIsHdr: Boolean = false): List<Pair<String, String>
     // blacks and washes out SDR content). HDR sources keep mpv's automatic HDR negotiation
     // so they are not tone-mapped to SDR in OFF mode.
     targetColorspaceHint = if (sourceIsHdr) "auto" else "yes",
-    targetColorspaceHintMode = "target",
+    targetColorspaceHintMode = if (sourceIsHdr) "source-dynamic" else "target",
     targetPrim = "auto",
     targetTrc = if (sourceIsHdr) "auto" else "srgb",
+    targetContrast = "inf",
     targetPeak = "auto",
+    treatSrgbAsPower22 = if (sourceIsHdr) "auto" else "no",
     inverseToneMapping = "no",
     hdrComputePeak = "auto",
     shaderOptions = "",
@@ -165,26 +169,62 @@ private fun hdrToysSettings(profile: HdrToysProfile): List<Pair<String, String>>
     targetColorspaceHintMode = "target",
     targetPrim = profile.targetPrim,
     targetTrc = profile.targetTrc,
+    targetContrast = "inf",
     targetPeak = "auto",
+    treatSrgbAsPower22 = "auto",
     inverseToneMapping = "no",
     hdrComputePeak = "no",
     shaderOptions = profile.shaderOptionsValue,
   )
 
-private fun linearHdrSettings(boostSdrToHdr: Boolean): List<Pair<String, String>> =
-  commonSettings(
-    // Preserve the existing mpv-native HDR rendering policy, but reset every target value that a
-    // previous PQ/HLG/BT.2020 mode may have overridden. Without these resets Linear HDR depends on
-    // mode history and can keep rendering with stale primaries/TRC after the UI says Linear.
-    targetColorspaceHint = "yes",
-    targetColorspaceHintMode = "target",
-    targetPrim = "auto",
-    targetTrc = "auto",
-    targetPeak = "auto",
-    inverseToneMapping = if (boostSdrToHdr) "yes" else "no",
-    hdrComputePeak = "yes",
-    shaderOptions = "",
-  )
+private fun linearHdrSettings(
+  boostSdrToHdr: Boolean,
+  sourceIsHdr: Boolean,
+): List<Pair<String, String>> =
+  if (sourceIsHdr) {
+    commonSettings(
+      // mpv-native HDR output: let libplacebo choose the HDR target from the source and display.
+      targetColorspaceHint = "yes",
+      targetColorspaceHintMode = "source-dynamic",
+      targetPrim = "auto",
+      targetTrc = "auto",
+      targetContrast = "auto",
+      targetPeak = "auto",
+      treatSrgbAsPower22 = "auto",
+      inverseToneMapping = "no",
+      hdrComputePeak = "yes",
+      shaderOptions = "",
+    )
+  } else if (boostSdrToHdr) {
+    commonSettings(
+      // Optional SDR-to-HDR boost: ask libplacebo to inverse-tone-map into the HDR target.
+      targetColorspaceHint = "yes",
+      targetColorspaceHintMode = "target",
+      targetPrim = "auto",
+      targetTrc = "auto",
+      targetContrast = "auto",
+      targetPeak = "auto",
+      treatSrgbAsPower22 = "auto",
+      inverseToneMapping = "yes",
+      hdrComputePeak = "yes",
+      shaderOptions = "",
+    )
+  } else {
+    commonSettings(
+      // SDR source without boost: keep SDR output on Android's sRGB surface, do not switch
+      // the display into HDR mode for SDR video.
+      targetColorspaceHint = "yes",
+      targetColorspaceHintMode = "target",
+      targetPrim = "auto",
+      targetTrc = "srgb",
+      targetContrast = "inf",
+      targetPeak = "auto",
+      treatSrgbAsPower22 = "no",
+      inverseToneMapping = "no",
+      hdrComputePeak = "auto",
+      shaderOptions = "",
+    )
+  }
 
 /** Apply HDR settings as mpv init-time options (before playback starts). */
 fun applyHdrScreenOutputOptions(

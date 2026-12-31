@@ -34,6 +34,7 @@ class AudioPreferences(
    */
   val audioBackgroundPlayback = preferenceStore.getBoolean("audio_player_background_playback", true)
   val volumeNormalization = preferenceStore.getBoolean("audio_volume_normalization", false)
+  val replaygain = preferenceStore.getString("replaygain", "no")
   val drcEnabled = preferenceStore.getBoolean("audio_drc_enabled", false)
   val showAudioVisualizer = preferenceStore.getBoolean("show_audio_visualizer", false)
   /** Persisted equalizer state, so a new playback session restores the user's settings. */

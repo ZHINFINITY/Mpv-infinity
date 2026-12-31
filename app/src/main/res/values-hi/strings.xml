@@ -1142,7 +1142,7 @@
   <string name="hdr_mode_bt2020_description">hdr-toys गैमट मैपिंग का इस्तेमाल करके BT.2020 / BT.1886 कन्वर्शन</string>
   <string name="hdr_mode_linear">लीनियर HDR</string>
   <string name="hdr_mode_linear_short">लीनियर</string>
-  <string name="hdr_mode_linear_description">hdr-toys Astra और Bottosson शेडर के साथ लीनियर लाइट HDR पाइपलाइन</string>
+  <string name="hdr_mode_linear_description">mpv-native HDR output without shaders</string>
   <string name="hdr_mode_output_diagnostic">HDR - %1$s मोड आउटपुट</string>
   <string name="pref_section_support">सपोर्ट</string>
   <string name="pref_section_updates">अपडेट</string>
