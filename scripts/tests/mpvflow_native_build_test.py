@@ -911,10 +911,8 @@ assert present_mode_position < vo_creation_position, (
     "MPV Flow must request its Vulkan present mode before gpu-next creates the Android swapchain"
 )
 for marker in (
-    'backend.gpuApi == "vulkan"',
-    'MpvConfigOverridePolicy.isOwnedByMpvConf("vulkan-swap-mode") -> null',
-    'mpvFlowFrameInterpolationEnabled -> "mailbox"',
-    'else -> "auto"',
+    'if (backend.gpuApi == "vulkan") {',
+    'if (MpvConfigOverridePolicy.isOwnedByMpvConf("vulkan-swap-mode")) null else "mailbox"',
     "fallback=FIFO_if_unsupported",
 ):
     assert marker in init_options, f"MPV Flow present-mode request must retain {marker!r}"
