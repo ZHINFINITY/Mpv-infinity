@@ -94,6 +94,14 @@ patched_queue, queue_display_added = prepare_module.publish_android_queue_displa
 )
 assert queue_display_added
 assert "MPVFLOW_ANDROID_QUEUE_DISPLAY_ESTIMATE" in patched_queue
+assert "int64_t cadence_time = mp_time_ns();" in patched_queue, (
+    "queue-only cadence must use a monotonic clock so latency revisions cannot bias it"
+)
+assert "int64_t delta = cadence_time - prev_vsync;" in patched_queue
+assert "in->prev_vsync = cadence_time;" in patched_queue
+assert "vsync_time > prev_vsync" not in patched_queue, (
+    "queue-only cadence must not keep only positive display-time corrections"
+)
 assert "in->estimated_vsync_interval = avg / in->num_vsync_samples;" in patched_queue
 assert "in->estimated_vsync_jitter = in->vsync_interval > 1" in patched_queue
 assert "check_estimated_display_fps(vo);" not in patched_queue, (
@@ -752,6 +760,9 @@ assert "setPauseForEngineHandoff(true)" in handoff_source
 assert 'getPropertyBoolean("pause") == true' in handoff_source
 assert "Engine handoff aborted because MPV pause was not acknowledged" in handoff_source
 assert "setPauseForEngineHandoff(true)" in player_activity_source.split("nativeEngine.play(", 1)[0]
+assert player_activity_source.count("player.snapshotPreferredDisplayRefreshRateOnMain()") >= 2, (
+    "startup and interpolation restart must capture the preferred refresh rate on Main"
+)
 
 media3_flow_sink_source = (ROOT / "app/src/main/java/app/infinity/mpvz/ui/player/Media3FlowVideoSink.kt").read_text(
     encoding="utf-8"
@@ -917,6 +928,9 @@ for marker in (
     "reconcileDisplayResampleRate",
     "PlaybackSession.setSurfaceFrameRateHintHz(updatedHint)",
     'resample=${if (decoderPreferences.displayResample.get()) 1 else 0}',
+    "interpolationTargetDisplayHz",
+    "effectiveMpvFlowTargetFps(targetFps, interpolationTargetDisplayHz)",
+    "!isSurfaceReady || holder?.surface?.isValid != true",
 ):
     assert marker in view_source, f"MPV Flow must enforce the active output display mode: missing {marker!r}"
 for marker in (
@@ -1018,6 +1032,7 @@ decoder_screen = DECODER_SCREEN.read_text(encoding="utf-8")
 for marker in (
     "MpvConfigOverride.optionNamesInConfig(storedMpvConf)",
     "selectedPlaybackEngine != PlaybackEngineMode.NATIVE",
+    "enabled = !shadersConfigOwned || enableAnime4K",
 ):
     assert marker in decoder_screen, f"the Decoder screen must honor saved mpv.conf ownership and MPV-only scope: missing {marker!r}"
 for marker in (

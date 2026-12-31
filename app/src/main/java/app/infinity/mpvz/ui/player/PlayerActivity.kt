@@ -1018,6 +1018,7 @@ class PlayerActivity :
                   if (!stillCurrent()) return@withContext
                   cancelPlaybackLoadRecovery()
                   player.snapshotDisplayRefreshRateOnMain()
+                  player.snapshotPreferredDisplayRefreshRateOnMain()
                   mediaLoadJob?.cancel()
                   engineHandoffJob?.cancel()
                   viewModel.setAmbientLifecycleActive(false)
@@ -5420,6 +5421,7 @@ class PlayerActivity :
     // Flow's target FPS still uses the exact Main-thread display snapshot; no interpolation option,
     // preference, default, or package setting is changed by moving MPVLib.init off Main.
     player.snapshotDisplayRefreshRateOnMain()
+    player.snapshotPreferredDisplayRefreshRateOnMain()
     startupPhaseTiming?.mark("mpv_display_rate_snapshot")
     mpvCorePreparationJob?.cancel()
     val preparationStartedAt = android.os.SystemClock.elapsedRealtime()

@@ -496,7 +496,9 @@ object DecoderPreferencesScreen : Screen {
               SwitchPreference(
                 modifier = Modifier.settingsSearchTarget(R.string.pref_anime4k_title),
                 value = enableAnime4K,
-                enabled = !shadersConfigOwned,
+                // Config-owned shaders ignore the saved preference, but the user must still
+                // be able to turn an old saved Anime4K choice off so it stops blocking MPVFlow.
+                enabled = !shadersConfigOwned || enableAnime4K,
                 onValueChange = { enabled ->
                   preferences.enableAnime4K.set(enabled)
                   if (enabled && !useVulkan) {
