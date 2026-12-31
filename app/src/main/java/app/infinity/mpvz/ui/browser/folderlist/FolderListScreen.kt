@@ -821,7 +821,20 @@ object FolderListScreen : Screen {
                       app.infinity.mpvz.preferences.FolderBlacklistMatcher
                         .resolveVideoBlacklistPaths(selectedPaths, videoFolders.map { it.path })
                     }
-                  if (paths.isEmpty()) return@launch
+                  val dropped = selectedPaths - paths.toSet()
+                  if (paths.isEmpty()) {
+                    // Do not silently discard an explicitly selected folder (or report success)
+                    // when recursive hiding would conflict with a kept child folder.
+                    if (dropped.isNotEmpty()) {
+                      android.widget.Toast
+                        .makeText(
+                          context,
+                          context.getString(R.string.pref_folders_blacklist_conflict),
+                          android.widget.Toast.LENGTH_SHORT,
+                        ).show()
+                    }
+                    return@launch
+                  }
                   foldersPreferences.addBlacklistedFolders(paths, scope)
                   selectionManager.clear()
                   viewModel.refresh()
@@ -831,6 +844,14 @@ object FolderListScreen : Screen {
                       foldersBlacklistedMessage,
                       android.widget.Toast.LENGTH_SHORT,
                     ).show()
+                  if (dropped.isNotEmpty()) {
+                    android.widget.Toast
+                      .makeText(
+                        context,
+                        context.getString(R.string.pref_folders_blacklist_conflict),
+                        android.widget.Toast.LENGTH_SHORT,
+                      ).show()
+                  }
                 }
               },
               onDeleteClick = null,

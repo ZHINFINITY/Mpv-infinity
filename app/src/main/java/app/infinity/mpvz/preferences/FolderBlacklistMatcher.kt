@@ -42,9 +42,10 @@ internal object FolderBlacklistMatcher {
   }
 
   /**
-   * Resolves the paths to persist for a video-scope blacklist action. An explicitly selected
-   * ancestor is kept unless it would recursively hide a selected descendant; if suppression
-   * would discard the whole selection, the explicit selection is preserved as-is.
+   * Resolves the paths to persist for a video-scope blacklist action. A selected ancestor is
+   * dropped when it would recursively hide a known but unselected descendant folder, so that
+   * kept child folders stay visible. If suppression would discard every selected folder,
+   * the explicit selection is preserved as-is instead of producing an empty blacklist.
    */
   fun resolveVideoBlacklistPaths(
     selectedPaths: Set<String>,

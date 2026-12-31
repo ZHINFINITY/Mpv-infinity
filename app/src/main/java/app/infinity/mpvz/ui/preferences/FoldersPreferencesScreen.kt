@@ -593,14 +593,15 @@ private fun AddFolderDialog(
         // Video exclusion is recursive (prefix), audio exclusion is exact (containing folder).
         // A folder is unavailable only when it is excluded for both scopes; otherwise it can
         // still receive an explicit exclusion for the missing scope.
-        val videoExcluded = blacklistedVideoFolders.any { ignoredPath ->
-          val normalizedIgnoredPath = ignoredPath.replace('\\', '/').trimEnd('/')
-          normalizedFolderPath.equals(normalizedIgnoredPath, ignoreCase = true) ||
-            normalizedFolderPath.startsWith(normalizedIgnoredPath + "/", ignoreCase = true)
-        }
-        val audioExcluded = blacklistedAudioFolders.any { ignoredPath ->
-          normalizedFolderPath.equals(ignoredPath.replace('\\', '/').trimEnd('/'), ignoreCase = true)
-        }
+        val videoExcluded =
+          app.infinity.mpvz.preferences.FolderBlacklistMatcher.isBlacklisted(
+            normalizedFolderPath,
+            blacklistedVideoFolders,
+          )
+        val audioExcluded =
+          blacklistedAudioFolders.any { ignoredPath ->
+            normalizedFolderPath.equals(ignoredPath.replace('\\', '/').trimEnd('/'), ignoreCase = true)
+          }
         !(videoExcluded && audioExcluded)
       }
     }
@@ -747,6 +748,11 @@ private fun AddFolderDialog(
                 availableFolders.map { it.path },
               )
             }
+          // Do not silently dismiss when recursive hiding drops every selected folder;
+          // keep the dialog open so the conflicting selection can be adjusted.
+          if (toBlacklist.isEmpty() && selectionState.selectedIds.isNotEmpty()) {
+            return@TextButton
+          }
           onAddFolders(toBlacklist, selectedScope)
           onDismiss()
         },
