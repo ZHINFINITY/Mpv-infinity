@@ -330,6 +330,8 @@
   <string name="renderer_build_notice_unsupported_device">Используется OpenGL; устройство не поддерживает Vulkan 1.3.</string>
   <string name="pref_decoder_yuv420p_title">Использовать формат пикселей YUV420P</string>
   <string name="pref_decoder_yuv420p_summary">Может устранить чёрный экран для некоторых видеокодеков и повысить производительность за счёт качества</string>
+  <string name="pref_decoder_display_resample_title">Ресемплинг дисплея</string>
+  <string name="pref_decoder_display_resample_summary">Синхронизация видео с частотой обновления экрана с помощью display-resample.</string>
   <string name="pref_decoder_mpvflow_title">Интерполяция кадров</string>
   <string name="pref_decoder_mpvflow_summary">Создаёт промежуточные кадры для более плавного движения.</string>
   <string name="pref_decoder_mpvflow_visibility_resolver_debug_title">Определитель видимости</string>

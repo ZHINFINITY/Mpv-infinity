@@ -10,6 +10,7 @@ package app.infinity.mpvz.ui.player
 import android.content.Context
 import android.hardware.display.DisplayManager
 import android.os.Environment
+import android.os.Handler
 import android.os.Looper
 import android.util.AttributeSet
 import android.os.Build
@@ -117,6 +118,41 @@ class MPVView(
   @Volatile private var latestMpvFlowRuntimeSample: MpvFlowRuntimeCadenceSample? = null
 
   @Volatile private var cachedDisplayRefreshRate: FlowDisplayRefreshRate? = null
+  private var displayResampleSessionActive = false
+  private var lastAppliedDisplayFpsOverrideHz: Float? = null
+  private var displayListenerRegistered = false
+
+  private val displayListener =
+    object : DisplayManager.DisplayListener {
+      override fun onDisplayAdded(displayId: Int) = Unit
+
+      override fun onDisplayRemoved(displayId: Int) = Unit
+
+      override fun onDisplayChanged(displayId: Int) {
+        if (Looper.myLooper() != Looper.getMainLooper()) return
+        val activeDisplayId = display?.displayId ?: Display.DEFAULT_DISPLAY
+        if (displayId != activeDisplayId) return
+        val refreshed = snapshotDisplayRefreshRateOnMain() ?: return
+        syncLiveDisplayFpsOverride(refreshed)
+        updateSurfaceFrameRateHint()
+      }
+    }
+
+  private fun syncLiveDisplayFpsOverride(refreshed: FlowDisplayRefreshRate) {
+    if (Looper.myLooper() != Looper.getMainLooper()) return
+    if (!displayResampleSessionActive || !PlaybackSession.isInitialized) return
+    if (MpvConfigOverridePolicy.isOwnedByMpvConf("display-fps-override")) return
+    val previous = lastAppliedDisplayFpsOverrideHz
+    if (previous != null && kotlin.math.abs(previous - refreshed.hz) < 0.05f) return
+    PlaybackSession.setPropertyString("display-fps-override", refreshed.hz.toString())
+    lastAppliedDisplayFpsOverrideHz = refreshed.hz
+    PlaybackSession.setSurfaceFrameRateHintHz(refreshed.hz.toDouble())
+    Log.i(
+      TAG,
+      "DISPLAY_RESAMPLE event=refresh_rate_updated hz=${refreshed.hz} " +
+        "previous_hz=${previous ?: "none"} source=${refreshed.source}",
+    )
+  }
 
   /** Snapshot Android display state on Main before an authorized worker-thread restart. */
   internal fun snapshotDisplayRefreshRateOnMain(): FlowDisplayRefreshRate? {
@@ -128,8 +164,8 @@ class MPVView(
     val viewDisplay = display
     val displayId = viewDisplay?.displayId ?: Display.DEFAULT_DISPLAY
     val managerDisplay = context.getSystemService(DisplayManager::class.java)?.getDisplay(displayId)
-    val viewRate = viewDisplay?.refreshRate
-    val managerRate = managerDisplay?.refreshRate
+    val viewRate = viewDisplay?.mode?.refreshRate ?: viewDisplay?.refreshRate
+    val managerRate = managerDisplay?.mode?.refreshRate ?: managerDisplay?.refreshRate
     val resolved = resolveFlowDisplayRefreshRateHz(viewRate, managerRate) ?: return null
     val source = if (viewRate != null && viewRate.isFinite() && viewRate in 20f..360f) {
       "attached_display"
@@ -485,12 +521,15 @@ class MPVView(
         !anime4kActive &&
         RendererBackendPolicy.canUseDirectGpuFlow(backend.vo, backend.gpuApi) &&
         (forceMpvInterpolationOwner || decoderPreferences.playbackEngine.get() != PlaybackEngineMode.NATIVE)
+    val displayResamplePref =
+      decoderPreferences.displayResample.get() &&
+        !MpvConfigOverridePolicy.isOwnedByMpvConf("video-sync")
     val flowDisplayFpsOverrideRc =
       when {
         mpvFlowFrameInterpolationCandidate && displayRefreshRate != null ->
           PlaybackSession.setOptionString("display-fps-override", displayRefreshRate.hz.toString())
         mpvFlowFrameInterpolationCandidate -> null
-        !MpvConfigOverridePolicy.isOwnedByMpvConf("display-fps-override") ->
+        !displayResamplePref && !MpvConfigOverridePolicy.isOwnedByMpvConf("display-fps-override") ->
           PlaybackSession.setOptionString("display-fps-override", "0")
         else -> null
       }
@@ -522,6 +561,50 @@ class MPVView(
     }
     var mpvFlowFrameInterpolationEnabled =
       mpvFlowFrameInterpolationCandidate && flowTimingOptionsReady
+    val displayResampleRequested =
+      displayResamplePref &&
+        !mpvFlowFrameInterpolationEnabled
+    val displayResampleDisplayFpsRc =
+      when {
+        !displayResampleRequested -> null
+        displayRefreshRate != null &&
+          !MpvConfigOverridePolicy.isOwnedByMpvConf("display-fps-override") ->
+          PlaybackSession.setOptionString("display-fps-override", displayRefreshRate.hz.toString())
+        displayRefreshRate != null -> null
+        !MpvConfigOverridePolicy.isOwnedByMpvConf("display-fps-override") ->
+          PlaybackSession.setOptionString("display-fps-override", "0")
+        else -> null
+      }
+    val displayResampleVideoSyncRc =
+      if (displayResampleRequested) PlaybackSession.setOptionString("video-sync", "display-resample") else null
+    val displayResampleReady =
+      !displayResampleRequested ||
+        (displayResampleVideoSyncRc == 0 &&
+          (displayRefreshRate == null || displayResampleDisplayFpsRc == 0))
+    if (displayResampleRequested && !displayResampleReady) {
+      PlaybackSession.setOptionString("video-sync", "audio")
+      if (!MpvConfigOverridePolicy.isOwnedByMpvConf("display-fps-override")) {
+        PlaybackSession.setOptionString("display-fps-override", "0")
+      }
+    }
+    val displayResampleActive = displayResampleRequested && displayResampleReady
+    displayResampleSessionActive = displayResampleActive
+    lastAppliedDisplayFpsOverrideHz =
+      if (displayResampleActive && !MpvConfigOverridePolicy.isOwnedByMpvConf("display-fps-override")) {
+        displayRefreshRate?.hz
+      } else {
+        null
+      }
+    if (displayResampleActive) {
+      Log.i(
+        TAG,
+        "DISPLAY_RESAMPLE event=timing_config state=applied " +
+          "video_sync_rc=$displayResampleVideoSyncRc " +
+          "display_fps_override_rc=$displayResampleDisplayFpsRc " +
+          "display_refresh_hz=${displayRefreshRate?.hz} " +
+          "display_refresh_source=${displayRefreshRate?.source}",
+      )
+    }
     mpvFlowOsdStatsEnabled = false
     mpvFlowDiagnosticsEnabled = BuildConfig.DEBUG && BuildConfig.MPV_HAS_MPVFLOW && mpvFlowFrameInterpolationEnabled
     if (mpvFlowFrameInterpolationEnabled) {
@@ -536,9 +619,13 @@ class MPVView(
     }
     val frameInterpolationEnabled = mpvFlowFrameInterpolationEnabled
     interpolationOutputFrameRate =
-      if (mpvFlowFrameInterpolationEnabled) mpvFlowTargetFps.toDouble() else null
+      when {
+        mpvFlowFrameInterpolationEnabled -> mpvFlowTargetFps.toDouble()
+        displayResampleActive -> displayRefreshRate?.hz?.toDouble()
+        else -> null
+      }
     PlaybackSession.setSurfaceFrameRateHintHz(interpolationOutputFrameRate)
-    // A new file can publish its source FPS after Surface callbacks; reassert the active FRC output rate.
+    // A new file can publish its source FPS after Surface callbacks; reassert the active output rate.
     updateSurfaceFrameRateHint()
     val logLevel =
       MpvFlowLogConfig.effectiveMessageLevelOption(
@@ -904,7 +991,7 @@ class MPVView(
     if (!MpvConfigOverridePolicy.isOwnedByMpvConf("video-sync")) {
       PlaybackSession.setOptionString(
         "video-sync",
-        if (mpvFlowFrameInterpolationEnabled) "display-resample" else "audio",
+        if (mpvFlowFrameInterpolationEnabled || displayResampleActive) "display-resample" else "audio",
       )
     }
 
@@ -1032,7 +1119,21 @@ class MPVView(
     PlaybackSession.unbindSurface(this)
   }
 
+  override fun onAttachedToWindow() {
+    super.onAttachedToWindow()
+    if (!displayListenerRegistered) {
+      context.getSystemService(DisplayManager::class.java)
+        ?.registerDisplayListener(displayListener, Handler(Looper.getMainLooper()))
+      displayListenerRegistered = true
+    }
+  }
+
   override fun onDetachedFromWindow() {
+    if (displayListenerRegistered) {
+      context.getSystemService(DisplayManager::class.java)
+        ?.unregisterDisplayListener(displayListener)
+      displayListenerRegistered = false
+    }
     stopMpvFlowDiagnostics()
     super.onDetachedFromWindow()
   }

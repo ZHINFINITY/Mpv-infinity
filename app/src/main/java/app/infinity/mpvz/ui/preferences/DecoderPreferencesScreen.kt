@@ -406,6 +406,24 @@ object DecoderPreferencesScreen : Screen {
 
               PreferenceDivider()
 
+              val videoSyncConfigOwned = "video-sync" in configOwnedOptions
+              val displayResample by preferences.displayResample.collectAsState()
+              SwitchPreference(
+                modifier = Modifier.settingsSearchTarget(R.string.pref_decoder_display_resample_title),
+                value = displayResample,
+                enabled = !videoSyncConfigOwned,
+                onValueChange = { preferences.displayResample.set(it) },
+                title = { Text(stringResource(R.string.pref_decoder_display_resample_title)) },
+                summary = {
+                  Text(
+                    stringResource(R.string.pref_decoder_display_resample_summary),
+                    color = MaterialTheme.colorScheme.outline,
+                  )
+                },
+              )
+
+              PreferenceDivider()
+
               SwitchPreference(
                 modifier = Modifier.settingsSearchTarget(R.string.pref_decoder_mpvflow_title),
                 value = mpvFlowFrameInterpolationEnabled,

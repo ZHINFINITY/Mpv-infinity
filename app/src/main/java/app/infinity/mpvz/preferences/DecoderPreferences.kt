@@ -99,6 +99,9 @@ class DecoderPreferences(
   /** How long an image stays on screen before auto-closing (seconds or "inf"). */
   val imageDisplayDuration = preferenceStore.getString("image_display_duration", "inf")
   val mpvFlowFrameInterpolation = preferenceStore.getBoolean("mpvflow_frame_interpolation", false)
+
+  /** Sync video to the display refresh rate using mpv display-resample. */
+  val displayResample = preferenceStore.getBoolean("display_resample", false)
   val mpvFlowTargetFps = preferenceStore.getInt("mpvflow_target_fps", DEFAULT_MPVFLOW_TARGET_FPS)
   val mpvFlowQuality = preferenceStore.getInt("mpvflow_quality", DEFAULT_MPVFLOW_QUALITY)
   val mpvFlowComputeApi = preferenceStore.getEnum("mpvflow_compute_api", MpvFlowComputeApi.AUTO)

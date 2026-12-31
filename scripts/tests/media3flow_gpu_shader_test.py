@@ -280,7 +280,7 @@ assert "outputWallTimes.addLast(swapReturnedNs)" in SINK
 assert "outputWallTimes.addLast(frameTimeNanos" not in SINK
 assert "eglSwapReturnFps=" in SINK and "outputMetric=successful_eglSwapBuffers_return_not_scanout" in SINK
 assert 'MpvConfigOverridePolicy.isOwnedByMpvConf("motion-interpolation")' in MPV_VIEW
-assert 'if (mpvFlowFrameInterpolationEnabled) "display-resample" else "audio"' in MPV_VIEW
+assert 'if (mpvFlowFrameInterpolationEnabled || displayResampleActive) "display-resample" else "audio"' in MPV_VIEW
 assert "external fun nativeCreateContext" in NATIVE
 assert "external fun nativeGetRequiredHardwareBufferUsage(context: Long, output: Boolean, storage: Boolean)" in NATIVE
 assert "external fun nativeAnalyzePair" in NATIVE

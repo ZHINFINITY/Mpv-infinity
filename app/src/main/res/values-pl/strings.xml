@@ -322,6 +322,8 @@
   <string name="renderer_build_notice_unsupported_device">Używanie OpenGL; ten urządzenie lacks Vulkan 1.3.</string>
   <string name="pref_decoder_yuv420p_title">Używaj YUV420P pixel format</string>
   <string name="pref_decoder_yuv420p_summary">Może fix czarne ekrany Włączone some film kodeki, można also improve performance at ten cost — jakość</string>
+  <string name="pref_decoder_display_resample_title">Resampling ekranu</string>
+  <string name="pref_decoder_display_resample_summary">Synchronizuj wideo z częstotliwością odświeżania ekranu za pomocą display-resample.</string>
   <string name="pref_decoder_mpvflow_title">Klatka interpolation</string>
   <string name="pref_decoder_mpvflow_summary">Creates in-between klatki dla smoother motion.</string>
   <string name="pref_decoder_mpvflow_visibility_resolver_debug_title">Rozpoznawanie widoczności</string>

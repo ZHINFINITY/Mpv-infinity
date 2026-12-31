@@ -322,6 +322,8 @@
   <string name="renderer_build_notice_unsupported_device">Menggunakan OpenGL; perangkat ini tidak memiliki Vulkan 1.3.</string>
   <string name="pref_decoder_yuv420p_title">Gunakan format piksel YUV420P</string>
   <string name="pref_decoder_yuv420p_summary">Dapat memperbaiki layar hitam pada beberapa codec video, juga dapat meningkatkan kinerja dengan mengorbankan kualitas</string>
+  <string name="pref_decoder_display_resample_title">Resampel layar</string>
+  <string name="pref_decoder_display_resample_summary">Sinkronkan video ke laju refresh layar menggunakan display-resample.</string>
   <string name="pref_decoder_mpvflow_title">Interpolasi bingkai</string>
   <string name="pref_decoder_mpvflow_summary">Membuat bingkai di antara bingkai asli agar gerakan lebih mulus.</string>
   <string name="pref_decoder_mpvflow_visibility_resolver_debug_title">Resolver visibilitas</string>
