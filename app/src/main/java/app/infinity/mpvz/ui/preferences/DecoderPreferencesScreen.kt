@@ -93,8 +93,12 @@ object DecoderPreferencesScreen : Screen {
     val mpvFlowSoftBlendDebug by preferences.mpvFlowSoftBlendDebug.collectAsState()
     val mpvFlowTargetFps by preferences.mpvFlowTargetFps.collectAsState()
     val storedConfigOverrides by advancedPreferences.mpvConfOverrides.collectAsState()
+    val storedMpvConf by advancedPreferences.mpvConf.collectAsState()
     val configOwnedOptions =
-      remember(storedConfigOverrides) { MpvConfigOverride.resolveOptionNames(storedConfigOverrides) }
+      remember(storedConfigOverrides, storedMpvConf) {
+        MpvConfigOverride.resolveOptionNames(storedConfigOverrides) +
+          MpvConfigOverride.optionNamesInConfig(storedMpvConf)
+      }
     val profileConfigOwned = "profile" in configOwnedOptions
     val rendererBackendConfigOwned = setOf("gpu-api", "gpu-context").any(configOwnedOptions::contains)
     val decoderConfigOwned = MpvConfigControlledFeatures.HARDWARE_DECODER.any(configOwnedOptions::contains)
@@ -394,7 +398,7 @@ object DecoderPreferencesScreen : Screen {
               SwitchPreference(
                 modifier = Modifier.settingsSearchTarget(R.string.pref_decoder_display_resample_title),
                 value = displayResample,
-                enabled = !videoSyncConfigOwned,
+                enabled = !videoSyncConfigOwned && selectedPlaybackEngine != PlaybackEngineMode.NATIVE,
                 onValueChange = { preferences.displayResample.set(it) },
                 title = { Text(stringResource(R.string.pref_decoder_display_resample_title)) },
                 summary = {
@@ -422,7 +426,6 @@ object DecoderPreferencesScreen : Screen {
               )
 
               PreferenceDivider()
-
               SwitchPreference(
                 modifier = Modifier.settingsSearchTarget(R.string.pref_decoder_mpvflow_title),
                 value = mpvFlowFrameInterpolationEnabled,
@@ -491,7 +494,9 @@ object DecoderPreferencesScreen : Screen {
               SwitchPreference(
                 modifier = Modifier.settingsSearchTarget(R.string.pref_anime4k_title),
                 value = enableAnime4K,
-                enabled = !shadersConfigOwned,
+                // Config-owned shaders ignore the saved preference, but the user must still
+                // be able to turn an old saved Anime4K choice off so it stops blocking MPVFlow.
+                enabled = !shadersConfigOwned || enableAnime4K,
                 onValueChange = { enabled ->
                   preferences.enableAnime4K.set(enabled)
                   if (enabled && !useVulkan) {

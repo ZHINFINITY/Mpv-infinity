@@ -396,6 +396,54 @@ def enable_mailbox_suboptimal_tolerance(vulkan_context: str) -> str:
     return vulkan_context.replace(anchor, replacement, 1)
 
 
+def publish_android_queue_display_estimate(vo_source: str) -> tuple[str, bool]:
+    marker = "/* MPVFLOW_ANDROID_QUEUE_DISPLAY_ESTIMATE */"
+    anchor = (
+        "    if (in->queue_display_time_only) {\n"
+        "        // Revised queue latency can move backwards without a missed vsync.\n"
+        "        // Keep the latest completion estimate, but do not measure cadence.\n"
+        "        in->base_vsync = vsync_time;\n"
+        "        return;\n"
+        "    }\n"
+    )
+    replacement = (
+        "    if (in->queue_display_time_only) {\n"
+        "        // Revised queue latency can move backwards without a missed vsync.\n"
+        "        // Keep the latest completion estimate, but measure cadence from the\n"
+        "        // monotonic local clock so queue-latency revisions do not bias it.\n"
+        f"        {marker}\n"
+        "        int64_t cadence_time = mp_time_ns();\n"
+        "        if (prev_vsync > 0 && cadence_time > prev_vsync) {\n"
+        "            int64_t delta = cadence_time - prev_vsync;\n"
+        "            if (delta >= MP_TIME_S_TO_NS(1) / 400 && delta <= MP_TIME_S_TO_NS(1) / 20) {\n"
+        "                if (in->num_vsync_samples >= MAX_VSYNC_SAMPLES)\n"
+        "                    in->num_vsync_samples -= 1;\n"
+        "                MP_TARRAY_INSERT_AT(in, in->vsync_samples, in->num_vsync_samples, 0, delta);\n"
+        "                in->num_total_vsync_samples += 1;\n"
+        "                double avg = 0;\n"
+        "                for (int n = 0; n < in->num_vsync_samples; n++)\n"
+        "                    avg += in->vsync_samples[n];\n"
+        "                in->estimated_vsync_interval = avg / in->num_vsync_samples;\n"
+        "                in->estimated_vsync_jitter = in->vsync_interval > 1\n"
+        "                    ? vsync_stddef(vo, in->vsync_interval) / in->vsync_interval : -1;\n"
+        "            }\n"
+        "        }\n"
+        "        in->prev_vsync = cadence_time;\n"
+        "        in->base_vsync = vsync_time;\n"
+        "        return;\n"
+        "    }\n"
+    )
+    if marker in vo_source:
+        if replacement in vo_source:
+            return vo_source, False
+        raise SystemExit("Pinned MPV queue-display estimate patch is incomplete")
+    if vo_source.count(anchor) != 1:
+        raise SystemExit(
+            "Pinned MPV queue-display pacing block changed; refusing an unverified estimate patch"
+        )
+    return vo_source.replace(anchor, replacement, 1), True
+
+
 def reset_motion_queue_on_video_reconfig(video_source: str) -> tuple[str, bool]:
     reset_helper = "static void reset_queue(struct mppl_video *p)\n"
     config_anchor = (
@@ -429,6 +477,7 @@ def main() -> None:
     stats_lua_path = mpv_dir / "player/lua/stats.lua"
     command_path = mpv_dir / "player/command.c"
     vo_path = mpv_dir / "video/out/vo_gpu_next.c"
+    vo_common_path = mpv_dir / "video/out/vo.c"
     video_path = mpv_dir / "video/out/gpu_next/video.c"
     motion_path = mpv_dir / "video/out/gpu_next/motion.c"
     motion_header_path = mpv_dir / "video/out/gpu_next/motion.h"
@@ -442,7 +491,7 @@ def main() -> None:
     placebo_vulkan_header_path = libplacebo_dir / "src/include/libplacebo/vulkan.h"
     placebo_stubs_path = libplacebo_dir / "src/vulkan/stubs.c"
     for path in (
-        meson_path, stats_lua_path, command_path, vo_path, video_path, motion_path, motion_header_path,
+        meson_path, stats_lua_path, command_path, vo_path, vo_common_path, video_path, motion_path, motion_header_path,
         hwdec_header_path, vulkan_context_path, android_context_path, glslang_meson_path,
         glslang_source_path, gpu_timer_path,
         placebo_swapchain_path, placebo_vulkan_header_path, placebo_stubs_path,
@@ -527,10 +576,20 @@ def main() -> None:
     stats_lua = stats_lua_path.read_text(encoding="utf-8")
     command = command_path.read_text(encoding="utf-8")
     vo = vo_path.read_text(encoding="utf-8")
+    vo_common = vo_common_path.read_text(encoding="utf-8")
     motion = motion_path.read_text(encoding="utf-8")
     motion_header = motion_header_path.read_text(encoding="utf-8")
     android_context = android_context_path.read_text(encoding="utf-8")
     video = video_path.read_text(encoding="utf-8")
+    try:
+        vo_common, queue_display_estimate_applied = publish_android_queue_display_estimate(vo_common)
+    except (OSError, ValueError) as exc:
+        raise SystemExit(f"Mpv-infinity Android Vulkan cadence estimate patch failed: {exc}") from exc
+    print(
+        "Published Android Vulkan estimated display cadence"
+        if queue_display_estimate_applied
+        else "Android Vulkan estimated display cadence already present"
+    )
     try:
         video, reconfig_reset_applied = reset_motion_queue_on_video_reconfig(video)
     except ValueError as exc:
@@ -619,6 +678,7 @@ def main() -> None:
     placebo_stubs = placebo_stubs_path.read_text(encoding="utf-8")
 
     vo_path.write_text(vo, encoding="utf-8")
+    vo_common_path.write_text(vo_common, encoding="utf-8")
     video_path.write_text(video, encoding="utf-8")
     meson_path.write_text(meson, encoding="utf-8")
     vulkan_context_path.write_text(vulkan_context, encoding="utf-8")

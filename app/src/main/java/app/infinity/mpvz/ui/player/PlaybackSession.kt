@@ -278,6 +278,8 @@ object PlaybackSession : MPVLib.EventObserver {
   private var initialized = false
   @Volatile
   private var activeSurfaceFrameRateHintHz: Double? = null
+  @Volatile private var activeDisplayResampleSession = false
+  @Volatile private var activeDisplayResampleSurfaceHintFollowsDisplay = false
   @Volatile private var nativeCoreReady = false
   private var applicationContext: Context? = null
   private var desiredVideoOutput = "gpu"
@@ -347,6 +349,8 @@ object PlaybackSession : MPVLib.EventObserver {
       _effectiveLinearHdrAvailable.value = null
       activeCoreConfigurationKey = null
       activeSurfaceFrameRateHintHz = null
+      activeDisplayResampleSession = false
+      activeDisplayResampleSurfaceHintFollowsDisplay = false
       attachedSurfaceOwner = null
       loadedPlaybackItem = null
       loadedAudiobookEnded = false
@@ -380,6 +384,16 @@ object PlaybackSession : MPVLib.EventObserver {
 
   fun setSurfaceFrameRateHintHz(frameRateHz: Double?) {
     activeSurfaceFrameRateHintHz = frameRateHz?.takeIf { it.isFinite() && it > 0.0 }
+  }
+
+  fun displayResampleSessionActive(): Boolean = activeDisplayResampleSession
+
+  fun displayResampleSurfaceHintFollowsDisplay(): Boolean =
+    activeDisplayResampleSurfaceHintFollowsDisplay
+
+  fun setDisplayResampleSessionState(active: Boolean, surfaceHintFollowsDisplay: Boolean) {
+    activeDisplayResampleSession = active
+    activeDisplayResampleSurfaceHintFollowsDisplay = active && surfaceHintFollowsDisplay
   }
 
   fun invalidateCoreConfiguration() {
@@ -483,6 +497,8 @@ object PlaybackSession : MPVLib.EventObserver {
         retiringCore = false
         nativeCoreReady = false
         activeSurfaceFrameRateHintHz = null
+        activeDisplayResampleSession = false
+        activeDisplayResampleSurfaceHintFollowsDisplay = false
         observedProperties.clear()
         suspendedVideoTrack = null
         lastSelectedVideoTrackForRecovery = null
@@ -558,6 +574,8 @@ object PlaybackSession : MPVLib.EventObserver {
           activeCoreConfigurationKey = null
           _effectiveLinearHdrAvailable.value = null
           activeSurfaceFrameRateHintHz = null
+          activeDisplayResampleSession = false
+          activeDisplayResampleSurfaceHintFollowsDisplay = false
           attachedSurfaceOwner = null
           loadedPlaybackItem = null
           clearTimelinePropertiesLocked()

@@ -300,7 +300,8 @@ object FoldersPreferencesScreen : Screen {
     if (showAddDialog) {
       AddFolderDialog(
         folders = availableFolders,
-        blacklistedFolders = allBlacklistedFolders.toSet(),
+        blacklistedVideoFolders = blacklistedVideoFolders,
+        blacklistedAudioFolders = blacklistedAudioFolders,
         isLoading = isLoading,
         onDismiss = { showAddDialog = false },
         onAddFolders = { folderPaths, scope ->
@@ -574,7 +575,8 @@ private fun BlacklistedFolderItem(
 @Composable
 private fun AddFolderDialog(
   folders: List<VideoFolder>,
-  blacklistedFolders: Set<String>,
+  blacklistedVideoFolders: Set<String>,
+  blacklistedAudioFolders: Set<String>,
   isLoading: Boolean,
   onDismiss: () -> Unit,
   onAddFolders: (Set<String>, BlacklistScope) -> Unit,
@@ -584,8 +586,22 @@ private fun AddFolderDialog(
   var selectedScope by remember { mutableStateOf(BlacklistScope.BOTH) }
 
   val availableFolders =
-    remember(folders, blacklistedFolders) {
-      folders.filter { it.path !in blacklistedFolders }
+    remember(folders, blacklistedVideoFolders, blacklistedAudioFolders) {
+      folders.filter { folder ->
+        val normalizedFolderPath = folder.path.replace('\\', '/').trimEnd('/')
+        // Video exclusion is recursive (prefix), audio exclusion is exact (containing folder).
+        // A folder is unavailable only when it is excluded for both scopes; otherwise it can
+        // still receive an explicit exclusion for the missing scope.
+        val videoExcluded = blacklistedVideoFolders.any { ignoredPath ->
+          val normalizedIgnoredPath = ignoredPath.replace('\\', '/').trimEnd('/')
+          normalizedFolderPath.equals(normalizedIgnoredPath, ignoreCase = true) ||
+            normalizedFolderPath.startsWith(normalizedIgnoredPath + "/", ignoreCase = true)
+        }
+        val audioExcluded = blacklistedAudioFolders.any { ignoredPath ->
+          normalizedFolderPath.equals(ignoredPath.replace('\\', '/').trimEnd('/'), ignoreCase = true)
+        }
+        !(videoExcluded && audioExcluded)
+      }
     }
   val availableFolderPaths = remember(availableFolders) { availableFolders.map { it.path } }
 
@@ -718,7 +734,22 @@ private fun AddFolderDialog(
     confirmButton = {
       TextButton(
         onClick = {
-          onAddFolders(selectionState.selectedIds, selectedScope)
+          // For recursive video scopes, avoid blacklisting an ancestor whose descendant is being
+          // kept, otherwise recursive hiding would hide the kept child folder. Audio exclusions
+          // are exact per containing folder, so do not suppress for AUDIO_ONLY.
+          val toBlacklist =
+            if (selectedScope == BlacklistScope.AUDIO_ONLY) {
+              selectionState.selectedIds.toSet()
+            } else {
+              selectionState.selectedIds.filter { path ->
+                availableFolders.none { folder ->
+                  folder.path !in selectionState.selectedIds &&
+                    (folder.path.equals(path, ignoreCase = true).not() &&
+                      folder.path.startsWith(path.trimEnd('/') + "/", ignoreCase = true))
+                }
+              }.toSet()
+            }
+          onAddFolders(toBlacklist, selectedScope)
           onDismiss()
         },
         enabled = selectionState.isInSelectionMode && !isLoading,

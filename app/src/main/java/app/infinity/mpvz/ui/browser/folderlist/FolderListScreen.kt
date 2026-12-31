@@ -809,8 +809,22 @@ object FolderListScreen : Screen {
               onBlacklistClick = {
                 coroutineScope.launch {
                   val selectedFolders = selectionManager.getSelectedItems()
-                  val paths = selectedFolders.map { it.path }.toSet()
+                  val selectedPaths = selectedFolders.map { it.path }.toSet()
                   val scope = if (audioOnly) app.infinity.mpvz.preferences.BlacklistScope.AUDIO_ONLY else app.infinity.mpvz.preferences.BlacklistScope.VIDEO_ONLY
+                  // For recursive video scopes, do not blacklist an ancestor whose descendant is
+                  // being kept, otherwise recursive hiding would hide the kept child folder.
+                  // Audio exclusions are exact per containing folder, so no suppression is needed.
+                  val paths =
+                    if (scope == app.infinity.mpvz.preferences.BlacklistScope.AUDIO_ONLY) {
+                      selectedPaths
+                    } else {
+                      selectedPaths.filter { path ->
+                        videoFolders.none { folder ->
+                          folder.path !in selectedPaths &&
+                            folder.path.startsWith(path.trimEnd('/') + "/", ignoreCase = true)
+                        }
+                      }.toSet()
+                    }
                   foldersPreferences.addBlacklistedFolders(paths, scope)
                   selectionManager.clear()
                   viewModel.refresh()

@@ -42,9 +42,9 @@ class FolderBlacklistInversionTest {
 
     // SelectionState inverts to the parent and the other child. Persisting those paths must not
     // implicitly blacklist either selected child.
-    assertEquals(setOf(PARENT, OTHER), outcome.persistedBlacklist)
+    assertEquals(setOf(OTHER), outcome.persistedBlacklist)
     assertTrue(selectedPaths.intersect(outcome.persistedBlacklist).isEmpty())
-    assertEquals(selectedPaths, outcome.visiblePaths)
+    assertEquals(setOf(PARENT, CHILD_A, CHILD_B), outcome.visiblePaths)
   }
 
   @Test
@@ -111,10 +111,21 @@ class FolderBlacklistInversionTest {
     val invertedSelection =
       SelectionState(selectedIds = selectedPaths)
         .invertSelection(folders.map { it.bucketId })
-    val invertedPaths =
+    val allPaths = folders.map { it.path }
+    val selectedBeforeInversion = selectedPaths
+    val invertedSelectionPaths =
       invertedSelection
         .getSelected(folders) { it.bucketId }
         .mapTo(linkedSetOf()) { it.path }
+    // Do not blacklist an ancestor of a folder that is being kept, otherwise
+    // recursive hiding would hide the kept child folders.
+    val invertedPaths =
+      invertedSelectionPaths.filterTo(linkedSetOf()) { path ->
+        allPaths.none { other ->
+          other !in invertedSelectionPaths &&
+            other.startsWith(path.trimEnd('/') + "/", ignoreCase = true)
+        }
+      }
 
     val preferences = FoldersPreferences(InMemoryPreferenceStore())
     preferences.addBlacklistedFolders(invertedPaths, BlacklistScope.VIDEO_ONLY)

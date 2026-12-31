@@ -322,6 +322,8 @@
   <string name="renderer_build_notice_unsupported_device">استفاده ازOpenGLاین دستگاه فاقدVulkan1.3</string>
   <string name="pref_decoder_yuv420p_title">استفاده از فرمت پیکسل YUV420P</string>
   <string name="pref_decoder_yuv420p_summary">ممکن است صفحه نمایش سیاه را در برخی از کدک های ویدئویی تعمیر کند، همچنین می تواند عملکرد را با هزینه کیفیت بهبود بخشد</string>
+  <string name="pref_decoder_display_resample_title">بازنمونه‌برداری نمایشگر</string>
+  <string name="pref_decoder_display_resample_summary">همگام‌سازی ویدیو با نرخ تازه‌سازی نمایشگر با استفاده از display-resample. پخش بومی این تنظیم را نادیده می‌گیرد.</string>
   <string name="pref_decoder_mpvflow_title">چارچوب Interpolation</string>
   <string name="pref_decoder_mpvflow_summary">ایجاد در بین فریم برای حرکت صاف تر</string>
   <string name="pref_decoder_mpvflow_visibility_resolver_debug_title">قابلیت Visibility Resolutionr</string>

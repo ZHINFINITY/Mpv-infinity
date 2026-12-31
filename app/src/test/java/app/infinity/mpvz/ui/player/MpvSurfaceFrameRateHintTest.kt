@@ -52,4 +52,32 @@ class MpvSurfaceFrameRateHintTest {
     assertNull(resolveFlowDisplayRefreshRateHz(0f, 0f))
     assertNull(resolveFlowDisplayRefreshRateHz(500f, -1f))
   }
+
+  @Test
+  fun preferredRefreshResolverLiftsIdle60HzModeToSupported120Hz() {
+    assertEquals(
+      120f,
+      resolvePreferredDisplayRefreshRateHz(60f, listOf(30f, 60f, 90f, 120f))!!,
+      0f,
+    )
+  }
+
+  @Test
+  fun preferredRefreshResolverKeepsActive120HzModeBelowSupported144Hz() {
+    assertEquals(
+      120f,
+      resolvePreferredDisplayRefreshRateHz(120f, listOf(60f, 120f, 144f))!!,
+      0f,
+    )
+    assertEquals(
+      144f,
+      resolvePreferredDisplayRefreshRateHz(144f, listOf(60f, 120f, 144f))!!,
+      0f,
+    )
+  }
+
+  @Test
+  fun preferredRefreshResolverUsesTheHighestSupportedRateWithout120Hz() {
+    assertEquals(90f, resolvePreferredDisplayRefreshRateHz(60f, listOf(60f, 90f))!!, 0f)
+  }
 }

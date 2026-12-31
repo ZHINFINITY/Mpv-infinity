@@ -12,8 +12,10 @@ import java.io.File
 /**
  * Matches blacklist entries to individual folder paths.
  *
- * A blacklisted folder does not implicitly blacklist its descendants. Each folder is an
- * independent entry so an inverted selection can preserve explicitly selected child folders.
+ * A blacklisted folder also hides its descendants, so an ignored parent folder hides
+ * every folder beneath it. Matching is case-insensitive and requires a path boundary
+ * (exact path or a `/`-delimited prefix) to avoid hiding sibling folders whose names
+ * merely start with the ignored path.
  */
 internal object FolderBlacklistMatcher {
   fun isBlacklisted(
@@ -22,7 +24,10 @@ internal object FolderBlacklistMatcher {
   ): Boolean {
     val normalizedFolderPath = normalize(folderPath)
     return blacklistedPaths.any { blacklistedPath ->
-      normalizedFolderPath.equals(normalize(blacklistedPath), ignoreCase = true)
+      val normalizedBlacklistedPath = normalize(blacklistedPath)
+      if (normalizedBlacklistedPath == "/") return@any true
+      normalizedFolderPath.equals(normalizedBlacklistedPath, ignoreCase = true) ||
+        normalizedFolderPath.startsWith(normalizedBlacklistedPath + "/", ignoreCase = true)
     }
   }
 
@@ -30,8 +35,10 @@ internal object FolderBlacklistMatcher {
     mediaFilePath: String,
     blacklistedPaths: Set<String>,
   ): Boolean {
-    val containingFolder = File(mediaFilePath).parent ?: return false
-    return isBlacklisted(containingFolder, blacklistedPaths)
+    val containingFolder = normalize(File(mediaFilePath).parent ?: return false)
+    return blacklistedPaths.any { blacklistedPath ->
+      containingFolder.equals(normalize(blacklistedPath), ignoreCase = true)
+    }
   }
 
   private fun normalize(path: String): String {
