@@ -18,12 +18,17 @@ internal object FolderListBlacklistFilter {
     folders: Flow<List<VideoFolder>>,
     blacklistedPaths: Flow<Set<String>>,
     rootPath: String?,
+    audioOnly: Boolean = false,
   ): Flow<List<VideoFolder>> =
     combine(folders, blacklistedPaths) { allFolders, blacklist ->
       allFolders.filter { folder ->
         (rootPath.isNullOrBlank() || folder.path.equals(rootPath, ignoreCase = true) ||
           folder.path.startsWith(rootPath.trimEnd('/') + "/", ignoreCase = true)) &&
-          !FolderBlacklistMatcher.isBlacklisted(folder.path, blacklist)
+          if (audioOnly) {
+            blacklist.none { it.trimEnd('/').equals(folder.path.trimEnd('/'), ignoreCase = true) }
+          } else {
+            !FolderBlacklistMatcher.isBlacklisted(folder.path, blacklist)
+          }
       }
     }
 }

@@ -1253,11 +1253,13 @@ class MPVView(
     // prefer a supported mode within 0.5 Hz of the interpolation target so the window mode
     // agrees with the surface rate. Otherwise (display-resample sessions) keep the existing
     // resolver so the display can still lift, e.g. from 60 Hz to 120 Hz.
+    val closeToInterpolationTarget =
+      supportedModes.filter { kotlin.math.abs(it.refreshRate - frameRateHz.toFloat()) <= 0.5f }
     val targetRate =
       if (!displayResampleSurfaceHintFollowsDisplay) {
-        supportedModes.map { it.refreshRate }
-          .filter { kotlin.math.abs(it - frameRateHz.toFloat()) <= 0.5f }
-          .minByOrNull { kotlin.math.abs(it - frameRateHz.toFloat()) }
+        closeToInterpolationTarget
+          .minByOrNull { kotlin.math.abs(it.refreshRate - frameRateHz.toFloat()) }
+          ?.refreshRate
           ?: resolvePreferredDisplayRefreshRateHz(
             currentMode?.refreshRate ?: targetDisplay.refreshRate,
             supportedModes.map { it.refreshRate },
@@ -1269,8 +1271,15 @@ class MPVView(
           supportedModes.map { it.refreshRate },
         ) ?: frameRateHz.toFloat()
       }
+    // For MPV Flow interpolation sessions, prefer modes close to the interpolation target
+    // (frameRateHz) over a rate derived from the display's supported modes, so the window
+    // mode agrees with the surface rate when a matching mode exists.
     val matchingModes =
-      supportedModes.filter { kotlin.math.abs(it.refreshRate - targetRate) <= 0.5f }
+      if (!displayResampleSurfaceHintFollowsDisplay && closeToInterpolationTarget.isNotEmpty()) {
+        closeToInterpolationTarget
+      } else {
+        supportedModes.filter { kotlin.math.abs(it.refreshRate - targetRate) <= 0.5f }
+      }
     val chosenMode =
       currentMode?.let { current ->
         matchingModes.firstOrNull {
@@ -1332,55 +1341,55 @@ class MPVView(
       clearPreferredDisplayMode()
       return
     }
-    if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
-      val coreIsInitialized = PlaybackSession.isInitialized
-      val activeInterpolationFrameRate =
-        if (coreIsInitialized) {
-          PlaybackSession.surfaceFrameRateHintHz()
-        } else {
-          interpolationOutputFrameRate
-        }
-      val hintSource = if (coreIsInitialized) "playback_session" else "view_initialization"
-      val fps =
-        resolveSurfaceFrameRateHint(
-          sourceFrameRate = PlaybackSession.getPropertyDouble("container-fps"),
-          interpolationFrameRate = activeInterpolationFrameRate,
-        )
-      val explicitOutputRate = activeInterpolationFrameRate != null
-      if (explicitOutputRate && fps != null) {
-        applyPreferredDisplayMode(fps)
-      } else if (!explicitOutputRate) {
-        clearPreferredDisplayMode()
+    val coreIsInitialized = PlaybackSession.isInitialized
+    val activeInterpolationFrameRate =
+      if (coreIsInitialized) {
+        PlaybackSession.surfaceFrameRateHintHz()
+      } else {
+        interpolationOutputFrameRate
       }
-      if (fps != null) {
-        try {
-          if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
-            val changeStrategy =
-              if (explicitOutputRate) {
-                android.view.Surface.CHANGE_FRAME_RATE_ALWAYS
-              } else {
-                android.view.Surface.CHANGE_FRAME_RATE_ONLY_IF_SEAMLESS
-              }
-            holder.surface.setFrameRate(
-              fps.toFloat(),
-              android.view.Surface.FRAME_RATE_COMPATIBILITY_FIXED_SOURCE,
-              changeStrategy,
-            )
-          } else {
-            holder.surface.setFrameRate(
-              fps.toFloat(),
-              android.view.Surface.FRAME_RATE_COMPATIBILITY_FIXED_SOURCE,
-            )
-          }
-          Log.i(
-            TAG,
-            "MPVFLOW_DIAGNOSTIC event=surface_frame_rate_hint rate_hz=$fps " +
-              "interpolation_target_hz=${activeInterpolationFrameRate ?: "none"} " +
-              "source=$hintSource explicit_output_rate=$explicitOutputRate",
+    val hintSource = if (coreIsInitialized) "playback_session" else "view_initialization"
+    val fps =
+      resolveSurfaceFrameRateHint(
+        sourceFrameRate = PlaybackSession.getPropertyDouble("container-fps"),
+        interpolationFrameRate = activeInterpolationFrameRate,
+      )
+    val explicitOutputRate = activeInterpolationFrameRate != null
+    // The window preferred-display-mode request is available on all supported API levels,
+    // so apply/clear it regardless of SDK version; only Surface.setFrameRate is API 30+.
+    if (explicitOutputRate && fps != null) {
+      applyPreferredDisplayMode(fps)
+    } else if (!explicitOutputRate) {
+      clearPreferredDisplayMode()
+    }
+    if (fps != null && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+      try {
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+          val changeStrategy =
+            if (explicitOutputRate) {
+              android.view.Surface.CHANGE_FRAME_RATE_ALWAYS
+            } else {
+              android.view.Surface.CHANGE_FRAME_RATE_ONLY_IF_SEAMLESS
+            }
+          holder.surface.setFrameRate(
+            fps.toFloat(),
+            android.view.Surface.FRAME_RATE_COMPATIBILITY_FIXED_SOURCE,
+            changeStrategy,
           )
-        } catch (e: Exception) {
-          Log.e(TAG, "Failed to set frame rate on surface", e)
+        } else {
+          holder.surface.setFrameRate(
+            fps.toFloat(),
+            android.view.Surface.FRAME_RATE_COMPATIBILITY_FIXED_SOURCE,
+          )
         }
+        Log.i(
+          TAG,
+          "MPVFLOW_DIAGNOSTIC event=surface_frame_rate_hint rate_hz=$fps " +
+            "interpolation_target_hz=${activeInterpolationFrameRate ?: "none"} " +
+            "source=$hintSource explicit_output_rate=$explicitOutputRate",
+        )
+      } catch (e: Exception) {
+        Log.e(TAG, "Failed to set frame rate on surface", e)
       }
     }
   }

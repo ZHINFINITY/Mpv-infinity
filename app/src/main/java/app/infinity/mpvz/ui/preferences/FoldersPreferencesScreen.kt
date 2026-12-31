@@ -741,13 +741,21 @@ private fun AddFolderDialog(
             if (selectedScope == BlacklistScope.AUDIO_ONLY) {
               selectionState.selectedIds.toSet()
             } else {
-              selectionState.selectedIds.filter { path ->
-                availableFolders.none { folder ->
-                  folder.path !in selectionState.selectedIds &&
-                    (folder.path.equals(path, ignoreCase = true).not() &&
-                      folder.path.startsWith(path.trimEnd('/') + "/", ignoreCase = true))
-                }
-              }.toSet()
+              val suppressed =
+                selectionState.selectedIds.filter { path ->
+                  availableFolders.none { folder ->
+                    folder.path !in selectionState.selectedIds &&
+                      (folder.path.equals(path, ignoreCase = true).not() &&
+                        folder.path.startsWith(path.trimEnd('/') + "/", ignoreCase = true))
+                  }
+                }.toSet()
+              // Preserve the submitted selection when suppression would otherwise discard it
+              // entirely, so an explicit parent selection is not silently dropped.
+              if (suppressed.isEmpty() && selectionState.selectedIds.isNotEmpty()) {
+                selectionState.selectedIds.toSet()
+              } else {
+                suppressed
+              }
             }
           onAddFolders(toBlacklist, selectedScope)
           onDismiss()
