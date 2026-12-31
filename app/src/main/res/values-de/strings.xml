@@ -331,7 +331,7 @@ Weiter: NEXT</string>
   <string name="pref_decoder_yuv420p_title">YUV420P-Pixelformat verwenden</string>
   <string name="pref_decoder_yuv420p_summary">Kann schwarze Bildschirme bei einigen Videocodecs beheben und die Leistung auf Kosten der Qualität verbessern</string>
   <string name="pref_decoder_display_resample_title">Display-Resampling</string>
-  <string name="pref_decoder_display_resample_summary">Synchronisiert Video mit der Bildwiederholrate des Displays über display-resample. Native playback ignores this setting.</string>
+  <string name="pref_decoder_display_resample_summary">Synchronisiert Video mit der Bildwiederholrate des Displays über display-resample. Die native Wiedergabe ignoriert diese Einstellung.</string>
   <string name="pref_decoder_mpvflow_title">Frame-Interpolation</string>
   <string name="pref_decoder_mpvflow_summary">Erzeugt Zwischenbilder für flüssigere Bewegungen.</string>
   <string name="pref_decoder_mpvflow_visibility_resolver_debug_title">Sichtbarkeitsauflösung</string>

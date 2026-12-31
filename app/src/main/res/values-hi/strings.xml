@@ -323,7 +323,7 @@
   <string name="pref_decoder_yuv420p_title">YUV420P पिक्सल फॉर्मेट इस्तेमाल करें</string>
   <string name="pref_decoder_yuv420p_summary">कुछ वीडियो कोडेक्स पर काली स्क्रीन ठीक कर सकता है, क्वालिटी की कीमत पर परफॉर्मेंस भी बेहतर कर सकता है</string>
   <string name="pref_decoder_display_resample_title">डिस्प्ले रीसैंपल</string>
-  <string name="pref_decoder_display_resample_summary">display-resample का उपयोग करके वीडियो को डिस्प्ले रिफ्रेश दर से सिंक करें। Native playback ignores this setting.</string>
+  <string name="pref_decoder_display_resample_summary">display-resample का उपयोग करके वीडियो को डिस्प्ले रिफ्रेश दर से सिंक करें। नेटिव प्लेबैक इस सेटिंग को अनदेखा करता है।</string>
   <string name="pref_decoder_mpvflow_title">फ़्रेम इंटरपोलेशन</string>
   <string name="pref_decoder_mpvflow_summary">आंदोलन को अधिक सहज बनाने के लिए बीच के फ़्रेम बनाता है।</string>
   <string name="pref_decoder_mpvflow_visibility_resolver_debug_title">दृश्यता रिज़ॉल्वर</string>

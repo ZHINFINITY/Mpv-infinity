@@ -331,7 +331,7 @@
   <string name="pref_decoder_yuv420p_title">Использовать формат пикселей YUV420P</string>
   <string name="pref_decoder_yuv420p_summary">Может устранить чёрный экран для некоторых видеокодеков и повысить производительность за счёт качества</string>
   <string name="pref_decoder_display_resample_title">Ресемплинг дисплея</string>
-  <string name="pref_decoder_display_resample_summary">Синхронизация видео с частотой обновления экрана с помощью display-resample. Native playback ignores this setting.</string>
+  <string name="pref_decoder_display_resample_summary">Синхронизация видео с частотой обновления экрана с помощью display-resample. Воспроизведение Native игнорирует эту настройку.</string>
   <string name="pref_decoder_mpvflow_title">Интерполяция кадров</string>
   <string name="pref_decoder_mpvflow_summary">Создаёт промежуточные кадры для более плавного движения.</string>
   <string name="pref_decoder_mpvflow_visibility_resolver_debug_title">Определитель видимости</string>

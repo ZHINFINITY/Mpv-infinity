@@ -331,7 +331,7 @@
   <string name="pref_decoder_yuv420p_title">使用 YUV420P 像素格式</string>
   <string name="pref_decoder_yuv420p_summary">可能修复部分视频编解码器的黑屏问题，也可牺牲画质来提升性能</string>
   <string name="pref_decoder_display_resample_title">显示重采样</string>
-  <string name="pref_decoder_display_resample_summary">使用 display-resample 将视频同步到显示器刷新率。 Native playback ignores this setting.</string>
+  <string name="pref_decoder_display_resample_summary">使用 display-resample 将视频同步到显示器刷新率。 原生播放会忽略此设置。</string>
   <string name="pref_decoder_mpvflow_title">帧插值</string>
   <string name="pref_decoder_mpvflow_summary">生成中间帧，让动作更流畅。</string>
   <string name="pref_decoder_mpvflow_visibility_resolver_debug_title">可见性解析器</string>

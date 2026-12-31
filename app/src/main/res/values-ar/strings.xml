@@ -331,7 +331,7 @@
   <string name="pref_decoder_yuv420p_title">استخدام تنسيق البكسل YUV420P</string>
   <string name="pref_decoder_yuv420p_summary">قد يعالج الشاشة السوداء مع بعض برامج ترميز الفيديو، وقد يحسن الأداء أيضًا على حساب الجودة</string>
   <string name="pref_decoder_display_resample_title">إعادة أخذ عينات العرض</string>
-  <string name="pref_decoder_display_resample_summary">مزامنة الفيديو مع معدل تحديث الشاشة باستخدام display-resample. Native playback ignores this setting.</string>
+  <string name="pref_decoder_display_resample_summary">مزامنة الفيديو مع معدل تحديث الشاشة باستخدام display-resample. التشغيل الأصلي يتجاهل هذا الإعداد.</string>
   <string name="pref_decoder_mpvflow_title">استيفاء الإطارات</string>
   <string name="pref_decoder_mpvflow_summary">ينشئ إطارات بينية لحركة أكثر سلاسة.</string>
   <string name="pref_decoder_mpvflow_visibility_resolver_debug_title">محدِّد الرؤية</string>

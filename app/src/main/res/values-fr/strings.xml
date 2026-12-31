@@ -331,7 +331,7 @@ Suivant : NEXT</string>
   <string name="pref_decoder_yuv420p_title">Utiliser le format de pixel YUV420P</string>
   <string name="pref_decoder_yuv420p_summary">Peut corriger les écrans noirs avec certains codecs vidéo et améliorer les performances au détriment de la qualité</string>
   <string name="pref_decoder_display_resample_title">Rééchantillonnage de l’affichage</string>
-  <string name="pref_decoder_display_resample_summary">Synchronise la vidéo avec la fréquence de rafraîchissement de l’écran via display-resample. Native playback ignores this setting.</string>
+  <string name="pref_decoder_display_resample_summary">Synchronise la vidéo avec la fréquence de rafraîchissement de l’écran via display-resample. La lecture native ignore ce paramètre.</string>
   <string name="pref_decoder_mpvflow_title">Interpolation d’images</string>
   <string name="pref_decoder_mpvflow_summary">Crée des images intermédiaires pour des mouvements plus fluides.</string>
   <string name="pref_decoder_mpvflow_visibility_resolver_debug_title">Résolveur de visibilité</string>
