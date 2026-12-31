@@ -53,13 +53,17 @@ internal object FolderBlacklistMatcher {
   ): Set<String> {
     if (selectedPaths.isEmpty()) return emptySet()
     val normalizedSelected = selectedPaths.map { normalize(it) }
+    // Precompute the known folders that are not part of the selection once, so the
+    // descendant check below does not re-scan the selection for every known folder.
+    val unselectedKnown =
+      knownFolderPaths
+        .map { normalize(it) }
+        .filter { known -> normalizedSelected.none { it.equals(known, ignoreCase = true) } }
     val suppressed =
       selectedPaths.filter { path ->
         val normalizedPath = normalize(path)
-        knownFolderPaths.none { other ->
-          val normalizedOther = normalize(other)
-          normalizedSelected.none { it.equals(normalizedOther, ignoreCase = true) } &&
-            normalizedOther.startsWith("$normalizedPath/", ignoreCase = true)
+        unselectedKnown.none { other ->
+          other.startsWith("$normalizedPath/", ignoreCase = true)
         }
       }.toSet()
     // Do not fall back to the original selection: a fully suppressed selection means every
