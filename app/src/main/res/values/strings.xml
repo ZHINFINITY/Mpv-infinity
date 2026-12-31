@@ -344,7 +344,7 @@
   <string name="pref_decoder_mpvflow_title">Frame interpolation</string>
   <string name="pref_decoder_mpvflow_summary">Creates in-between frames for smoother motion.</string>
   <string name="pref_decoder_display_resample_title">Display resample</string>
-  <string name="pref_decoder_display_resample_summary">Sync video to the display refresh rate using display-resample.</string>
+  <string name="pref_decoder_display_resample_summary">Sync MPV video to the display refresh rate using display-resample. Native playback ignores this setting.</string>
   <string name="pref_decoder_mpvflow_visibility_resolver_debug_title">Visibility resolver</string>
   <string name="pref_decoder_mpvflow_soft_blend_debug_title">Soft blend</string>
   <string name="pref_decoder_mpvflow_target_fps_title">MPVFlow target frame rate</string>

@@ -911,9 +911,19 @@ for marker in (
     "preferredDisplayModeId",
     "applyPreferredDisplayMode",
     "clearPreferredDisplayMode",
+    "displayResampleSessionActive()",
+    "displayResampleSurfaceHintFollowsDisplay()",
+    "setDisplayResampleSessionState",
+    "reconcileDisplayResampleRate",
+    "PlaybackSession.setSurfaceFrameRateHintHz(updatedHint)",
+    'resample=${if (decoderPreferences.displayResample.get()) 1 else 0}',
 ):
     assert marker in view_source, f"MPV Flow must enforce the active output display mode: missing {marker!r}"
 for marker in (
+    "displayFpsOverrideOwned",
+    "displayRefreshRate == null || displayFpsOverrideOwned || displayResampleDisplayFpsRc == 0",
+    "snapshotPreferredDisplayRefreshRateOnMain()",
+    "setDisplayResampleSessionState",
     'PlaybackSession.setOptionString("display-fps-override", displayRefreshRate.hz.toString())',
     'PlaybackSession.setOptionString("video-sync", "display-resample")',
     "displayRefreshRate != null",
@@ -1005,6 +1015,11 @@ assert '"vulkan-swap-mode"' in renderer_ownership, (
     "explicit mpv.conf Vulkan swap-mode configuration must be discoverable and preserved"
 )
 decoder_screen = DECODER_SCREEN.read_text(encoding="utf-8")
+for marker in (
+    "MpvConfigOverride.optionNamesInConfig(storedMpvConf)",
+    "selectedPlaybackEngine != PlaybackEngineMode.NATIVE",
+):
+    assert marker in decoder_screen, f"the Decoder screen must honor saved mpv.conf ownership and MPV-only scope: missing {marker!r}"
 for marker in (
     "val mpvFlowForcesRenderer =",
     "value = gpuNext || mpvFlowForcesRenderer",
