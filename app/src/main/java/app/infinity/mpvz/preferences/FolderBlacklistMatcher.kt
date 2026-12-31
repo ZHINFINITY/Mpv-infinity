@@ -52,14 +52,14 @@ internal object FolderBlacklistMatcher {
     knownFolderPaths: Collection<String>,
   ): Set<String> {
     if (selectedPaths.isEmpty()) return emptySet()
-    val normalizedSelected = selectedPaths.mapTo(HashSet()) { normalize(it).lowercase() }
+    val normalizedSelected = selectedPaths.map { normalize(it) }
     val suppressed =
       selectedPaths.filter { path ->
-        val normalizedPath = normalize(path).lowercase()
+        val normalizedPath = normalize(path)
         knownFolderPaths.none { other ->
-          val normalizedOther = normalize(other).lowercase()
-          normalizedOther !in normalizedSelected &&
-            normalizedOther.startsWith("$normalizedPath/")
+          val normalizedOther = normalize(other)
+          normalizedSelected.none { it.equals(normalizedOther, ignoreCase = true) } &&
+            normalizedOther.startsWith("$normalizedPath/", ignoreCase = true)
         }
       }.toSet()
     // Do not fall back to the original selection: a fully suppressed selection means every

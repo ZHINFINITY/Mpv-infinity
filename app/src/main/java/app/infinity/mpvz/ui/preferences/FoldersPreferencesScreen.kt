@@ -587,6 +587,7 @@ private fun AddFolderDialog(
   var showDropdown by remember { mutableStateOf(false) }
   var selectedScope by remember { mutableStateOf(BlacklistScope.BOTH) }
   var pendingConflict by remember { mutableStateOf<Set<String>?>(null) }
+  var pendingConflictCount by remember { mutableStateOf(0) }
 
   val availableFolders =
     remember(folders, blacklistedVideoFolders, blacklistedAudioFolders) {
@@ -754,6 +755,7 @@ private fun AddFolderDialog(
           if (dropped.isNotEmpty()) {
             // Confirm before saving a selection that would recursively hide kept descendants.
             pendingConflict = selectionState.selectedIds.toSet()
+            pendingConflictCount = dropped.size
             return@TextButton
           }
           if (toBlacklist.isEmpty()) return@TextButton
@@ -770,13 +772,14 @@ private fun AddFolderDialog(
   if (pendingConflict != null) {
     ConfirmDialog(
       title = stringResource(R.string.pref_folders_blacklist_conflict_title),
-      subtitle = stringResource(R.string.pref_folders_blacklist_conflict_message, pendingConflict!!.size),
+      subtitle = stringResource(R.string.pref_folders_blacklist_conflict_message, pendingConflictCount),
       onConfirm = {
         onAddFolders(pendingConflict!!, selectedScope)
         pendingConflict = null
+        pendingConflictCount = 0
         onDismiss()
       },
-      onCancel = { pendingConflict = null },
+      onCancel = { pendingConflict = null; pendingConflictCount = 0 },
     )
   }
 }

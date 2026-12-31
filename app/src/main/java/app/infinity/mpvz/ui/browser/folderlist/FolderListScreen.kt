@@ -298,6 +298,7 @@ object FolderListScreen : Screen {
     var searchIndexJob by remember { mutableStateOf<Job?>(null) }
     val foldersBlacklistedMessage = stringResource(app.infinity.mpvz.R.string.pref_folders_blacklisted)
     var pendingBlacklistConflict by remember { mutableStateOf<Set<String>?>(null) }
+    var pendingBlacklistConflictCount by remember { mutableStateOf(0) }
 
     LaunchedEffect(internalIsSearching) {
       if (internalIsSearching) focusRequester.requestFocus()
@@ -828,6 +829,7 @@ object FolderListScreen : Screen {
                     // A selected folder would recursively hide a kept descendant. Confirm with the
                     // user before saving instead of silently discarding or auto-saving it.
                     pendingBlacklistConflict = selectedPaths
+                    pendingBlacklistConflictCount = dropped.size
                     return@launch
                   }
                   if (paths.isEmpty()) return@launch
@@ -1365,19 +1367,21 @@ object FolderListScreen : Screen {
       val conflictPaths = pendingBlacklistConflict!!
       ConfirmDialog(
         title = stringResource(R.string.pref_folders_blacklist_conflict_title),
-        subtitle = stringResource(R.string.pref_folders_blacklist_conflict_message, conflictPaths.size),
+        subtitle = stringResource(R.string.pref_folders_blacklist_conflict_message, pendingBlacklistConflictCount),
         onConfirm = {
           val scope = if (audioOnly) app.infinity.mpvz.preferences.BlacklistScope.AUDIO_ONLY else app.infinity.mpvz.preferences.BlacklistScope.VIDEO_ONLY
           foldersPreferences.addBlacklistedFolders(conflictPaths, scope)
           selectionManager.clear()
           viewModel.refresh()
           pendingBlacklistConflict = null
+          pendingBlacklistConflictCount = 0
           android.widget.Toast
             .makeText(context, foldersBlacklistedMessage, android.widget.Toast.LENGTH_SHORT)
             .show()
         },
         onCancel = {
           pendingBlacklistConflict = null
+          pendingBlacklistConflictCount = 0
         },
       )
     }
