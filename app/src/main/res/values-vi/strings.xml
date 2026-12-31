@@ -1144,7 +1144,7 @@
   <string name="hdr_mode_bt2020_description">Chuyển đổi BT.2020 / BT.1886 bằng cách sử dụng ánh xạ gam màu đồ chơi hdr</string>
   <string name="hdr_mode_linear">HDR tuyến tính</string>
   <string name="hdr_mode_linear_short">tuyến tính</string>
-  <string name="hdr_mode_linear_description">Đường dẫn HDR ánh sáng tuyến tính với bộ đổ bóng Astra và Bottosson của đồ chơi hdr</string>
+  <string name="hdr_mode_linear_description">mpv-native HDR output without shaders</string>
   <string name="hdr_mode_output_diagnostic">HDR - Đầu ra chế độ %1$s</string>
   <string name="pref_section_support">Ủng hộ</string>
   <string name="pref_section_updates">Cập nhật</string>

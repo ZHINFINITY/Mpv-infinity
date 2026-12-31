@@ -307,7 +307,7 @@ class MPVView(
       "${requestedBackend.configurationKey}|conf=${MpvConfigOverridePolicy.configurationKey()}|" +
         "resample=${if (decoderPreferences.displayResample.get()) 1 else 0}|" +
         "motion=${if (mpvFlowFrameInterpolationActive) requestedMpvFlowTargetFps else "off"}|" +
-        "rg=${decoderPreferences.replaygain.get()}|idd=${decoderPreferences.imageDisplayDuration.get()}"
+        "rg=${audioPreferences.replaygain.get()}|idd=${decoderPreferences.imageDisplayDuration.get()}|dr=${decoderPreferences.displayResample.get()}"
     val result =
       PlaybackSession.initialize(
         context = context.applicationContext,
@@ -575,7 +575,7 @@ class MPVView(
     acceptedInterpolationConfiguration = null
     val profile = decoderPreferences.profile.get()
     PlaybackSession.setOptionString("profile", profile)
-    PlaybackSession.setOptionString("replaygain", decoderPreferences.replaygain.get())
+    PlaybackSession.setOptionString("replaygain", audioPreferences.replaygain.get())
     PlaybackSession.setOptionString("image-display-duration", decoderPreferences.imageDisplayDuration.get())
     val backend = selectRenderBackend()
     val useVulkan = backend.gpuApi == "vulkan"

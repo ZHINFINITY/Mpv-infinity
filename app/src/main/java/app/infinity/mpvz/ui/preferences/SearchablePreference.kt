@@ -776,8 +776,8 @@ object SearchablePreferences {
           titleRes = R.string.pref_decoder_replaygain_title,
           summaryRes = R.string.pref_decoder_replaygain_summary,
           keywords = listOf("replaygain", "audio", "volume", "gain", "track", "album"),
-          category = "Decoder",
-          screen = DecoderPreferencesScreen,
+          category = "Audio",
+          screen = AudioPreferencesScreen,
         ),
       )
       add(

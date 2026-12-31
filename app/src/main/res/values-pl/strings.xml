@@ -1156,7 +1156,7 @@
   <string name="hdr_mode_bt2020_description">BT.2020 / BT.1886 conversion używanie hdr-toys gamut mapowanie</string>
   <string name="hdr_mode_linear">Liniowy HDR</string>
   <string name="hdr_mode_linear_short">Liniowy</string>
-  <string name="hdr_mode_linear_description">Linear jasny HDR pipeline z hdr-toys Astra i Bottosson shadery</string>
+  <string name="hdr_mode_linear_description">mpv-native HDR output without shaders</string>
   <string name="hdr_mode_output_diagnostic">HDR - %1$s Tryb Wyjście</string>
   <string name="pref_section_support">Pomoc</string>
   <string name="pref_section_updates">Aktualizacje</string>

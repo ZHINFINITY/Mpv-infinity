@@ -1144,7 +1144,7 @@
   <string name="hdr_mode_bt2020_description">விருப்பம்: BT.2020 / BT.1886 conversion using hdr-toys gamut mapping</string>
   <string name="hdr_mode_linear">விருப்பம்: Linear HDR</string>
   <string name="hdr_mode_linear_short">விருப்பம்: Linear</string>
-  <string name="hdr_mode_linear_description">Linear ஒளி HDR pipeline உடன் hdr-toys Astra மற்றும் Bottosson shaders</string>
+  <string name="hdr_mode_linear_description">mpv-native HDR output without shaders</string>
   <string name="hdr_mode_output_diagnostic">HDR - %1$s பயன்முறை Output</string>
   <string name="pref_section_support">ஆதரவு</string>
   <string name="pref_section_updates">புதுப்பிப்புகள்</string>
