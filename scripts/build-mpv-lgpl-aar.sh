@@ -159,7 +159,7 @@ patch_profile() {
     "$dir/buildscripts/patches/mpv-speed-audio-history.patch"
   cp "$ROOT/scripts/mpv-patches/mpv-audio-sync-display-timing.patch" \
     "$dir/buildscripts/patches/mpv-audio-sync-display-timing.patch"
-  if [[ -f "$dir/.mpv-lgpl-profile-patched" ]]; then
+  if [[ -f "$dir/.mpv-lgpl-profile-patched-v2" ]]; then
     echo "Reusing verified LGPL profile patches in $dir."
     return 0
   fi
@@ -349,7 +349,7 @@ DATE=unknown
 versions_path.write_text(versions)
 print("Pinned source dependencies; disabled FFmpeg GPL/nonfree and MPV GPL, Rubber Band, and DVDnav features.")
 PY
-  touch "$dir/.mpv-lgpl-profile-patched"
+  touch "$dir/.mpv-lgpl-profile-patched-v2"
 }
 
 build_profile() {

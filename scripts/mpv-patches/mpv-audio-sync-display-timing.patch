@@ -96,13 +96,14 @@ index 8436833e7a..ffe6adea17 100644
      struct ra_swapchain *sw = p->ctx->swapchain;
  
      struct ra_fbo fbo;
-@@ -317,6 +319,10 @@ static int preinit(struct vo *vo)
+@@ -317,6 +319,11 @@ static int preinit(struct vo *vo)
  
      gl_video_init_hwdecs(p->renderer, p->ctx, vo->hwdec_devs, false);
  
-+    // Render early so a scheduled frame is ready before it is due.
++    // Render early so a scheduled frame is ready before it is due, without
++    // changing the queue sizes chosen for interpolation.
 +    if (p->ctx->can_schedule)
-+        vo_set_queue_params(vo, MP_TIME_MS_TO_NS(40), 1, 1);
++        vo_set_queue_params(vo, MP_TIME_MS_TO_NS(40), vo_get_num_req_frames(vo), vo_get_num_frame_refs(vo));
 +
      return 0;
  
