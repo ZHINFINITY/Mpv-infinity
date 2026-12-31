@@ -44,8 +44,8 @@ internal object FolderBlacklistMatcher {
   /**
    * Resolves the paths to persist for a video-scope blacklist action. A selected ancestor is
    * dropped when it would recursively hide a known but unselected descendant folder, so that
-   * kept child folders stay visible. If suppression would discard every selected folder,
-   * the explicit selection is preserved as-is instead of producing an empty blacklist.
+   * kept child folders stay visible. When every selected folder is suppressed the result is
+   * empty; the caller must then confirm with the user before saving the original selection.
    */
   fun resolveVideoBlacklistPaths(
     selectedPaths: Set<String>,
@@ -62,7 +62,10 @@ internal object FolderBlacklistMatcher {
             normalizedOther.startsWith("$normalizedPath/")
         }
       }.toSet()
-    return suppressed.ifEmpty { selectedPaths }
+    // Do not fall back to the original selection: a fully suppressed selection means every
+    // chosen folder would recursively hide a kept descendant, so saving it must be an explicit
+    // user decision handled by the caller, not a silent default.
+    return suppressed
   }
 
   private fun normalize(path: String): String {

@@ -135,6 +135,7 @@ import app.infinity.mpvz.ui.player.AudiobookPlayback
 import app.infinity.mpvz.ui.browser.music.MusicPlaybackLauncher
 import app.infinity.mpvz.ui.player.launchDirectAudiobookFiles
 import app.infinity.mpvz.ui.securefolder.SecureFolderGateScreen
+import app.infinity.mpvz.presentation.components.ConfirmDialog
 import app.infinity.mpvz.ui.utils.LocalBackStack
 import app.infinity.mpvz.ui.utils.calculateResponsiveGridSpans
 import app.infinity.mpvz.utils.history.RecentlyPlayedOps
@@ -296,6 +297,7 @@ object FolderListScreen : Screen {
     val focusRequester = remember { FocusRequester() }
     var searchIndexJob by remember { mutableStateOf<Job?>(null) }
     val foldersBlacklistedMessage = stringResource(app.infinity.mpvz.R.string.pref_folders_blacklisted)
+    var pendingBlacklistConflict by remember { mutableStateOf<Set<String>?>(null) }
 
     LaunchedEffect(internalIsSearching) {
       if (internalIsSearching) focusRequester.requestFocus()
@@ -822,19 +824,13 @@ object FolderListScreen : Screen {
                         .resolveVideoBlacklistPaths(selectedPaths, videoFolders.map { it.path })
                     }
                   val dropped = selectedPaths - paths.toSet()
-                  if (paths.isEmpty()) {
-                    // Do not silently discard an explicitly selected folder (or report success)
-                    // when recursive hiding would conflict with a kept child folder.
-                    if (dropped.isNotEmpty()) {
-                      android.widget.Toast
-                        .makeText(
-                          context,
-                          context.getString(R.string.pref_folders_blacklist_conflict),
-                          android.widget.Toast.LENGTH_SHORT,
-                        ).show()
-                    }
+                  if (dropped.isNotEmpty()) {
+                    // A selected folder would recursively hide a kept descendant. Confirm with the
+                    // user before saving instead of silently discarding or auto-saving it.
+                    pendingBlacklistConflict = selectedPaths
                     return@launch
                   }
+                  if (paths.isEmpty()) return@launch
                   foldersPreferences.addBlacklistedFolders(paths, scope)
                   selectionManager.clear()
                   viewModel.refresh()
@@ -844,14 +840,6 @@ object FolderListScreen : Screen {
                       foldersBlacklistedMessage,
                       android.widget.Toast.LENGTH_SHORT,
                     ).show()
-                  if (dropped.isNotEmpty()) {
-                    android.widget.Toast
-                      .makeText(
-                        context,
-                        context.getString(R.string.pref_folders_blacklist_conflict),
-                        android.widget.Toast.LENGTH_SHORT,
-                      ).show()
-                  }
                 }
               },
               onDeleteClick = null,
@@ -1372,6 +1360,27 @@ object FolderListScreen : Screen {
       },
       onDismiss = { moveToSecureConfirmOpen.value = false },
     )
+
+    if (pendingBlacklistConflict != null) {
+      val conflictPaths = pendingBlacklistConflict!!
+      ConfirmDialog(
+        title = stringResource(R.string.pref_folders_blacklist_conflict_title),
+        subtitle = stringResource(R.string.pref_folders_blacklist_conflict_message, conflictPaths.size),
+        onConfirm = {
+          val scope = if (audioOnly) app.infinity.mpvz.preferences.BlacklistScope.AUDIO_ONLY else app.infinity.mpvz.preferences.BlacklistScope.VIDEO_ONLY
+          foldersPreferences.addBlacklistedFolders(conflictPaths, scope)
+          selectionManager.clear()
+          viewModel.refresh()
+          pendingBlacklistConflict = null
+          android.widget.Toast
+            .makeText(context, foldersBlacklistedMessage, android.widget.Toast.LENGTH_SHORT)
+            .show()
+        },
+        onCancel = {
+          pendingBlacklistConflict = null
+        },
+      )
+    }
 
     app.infinity.mpvz.ui.securefolder.SecureFolderProgressDialog(
       isOpen = moveToSecureProgressOpen.value,

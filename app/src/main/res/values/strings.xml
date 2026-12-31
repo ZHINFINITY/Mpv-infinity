@@ -735,7 +735,8 @@
   <string name="pref_folders_clear_all_confirm_message">This will remove all folders from the blacklist. You can add them back later.</string>
   <string name="pref_folders_blacklist">Blacklist</string>
   <string name="pref_folders_blacklisted">Folder(s) blacklisted</string>
-  <string name="pref_folders_blacklist_conflict">Some selected folders contain kept subfolders and cannot be blacklisted; deselect the subfolders first.</string>
+  <string name="pref_folders_blacklist_conflict_title">Hide subfolders too?</string>
+  <string name="pref_folders_blacklist_conflict_message">%1$d selected folder(s) contain subfolders you did not select. Blacklisting will hide those subfolders too.</string>
   <string name="pref_folders_blacklist_scope">Blacklist for</string>
   <!-- M3U Playlist Strings -->
   <string name="pref_subtitles_searching">Searching…</string>
