@@ -644,6 +644,8 @@ object MediaFileRepository : KoinComponent {
               showNewLabels = showNewLabels,
               thresholdDays = thresholdDays,
               maxAutoFlattenLevels = browserPreferences.treeFlattenDepth.get().maxLevels,
+              blacklistedVideoFolders = blacklistedVideoFolders,
+              blacklistedAudioFolders = blacklistedAudioFolders,
             )
           } else {
             // Preserve recursive counts/flattening for callers that request the complete tree.
@@ -661,6 +663,8 @@ object MediaFileRepository : KoinComponent {
                 showNewLabels = showNewLabels,
                 thresholdDays = thresholdDays,
                 maxAutoFlattenLevels = browserPreferences.treeFlattenDepth.get().maxLevels,
+                blacklistedVideoFolders = blacklistedVideoFolders,
+                blacklistedAudioFolders = blacklistedAudioFolders,
               )
             }
           }

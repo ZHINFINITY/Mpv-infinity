@@ -11,6 +11,7 @@ import android.content.Context
 import android.os.Environment
 import android.provider.MediaStore
 import android.util.Log
+import app.infinity.mpvz.preferences.FolderBlacklistMatcher
 import app.infinity.mpvz.ui.player.PlaybackIdentity
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -101,6 +102,8 @@ object TreeViewScanner {
     showNewLabels: Boolean = false,
     thresholdDays: Int = 7,
     maxAutoFlattenLevels: Int = -1,
+    blacklistedVideoFolders: Set<String> = emptySet(),
+    blacklistedAudioFolders: Set<String> = emptySet(),
   ): List<FolderData> =
     withContext(Dispatchers.IO) {
       val allFolders =
@@ -111,6 +114,8 @@ object TreeViewScanner {
           playedMediaTitles = playedMediaTitles,
           showNewLabels = showNewLabels,
           thresholdDays = thresholdDays,
+          blacklistedVideoFolders = blacklistedVideoFolders,
+          blacklistedAudioFolders = blacklistedAudioFolders,
         )
 
       getEffectiveChildren(parentPath, allFolders, maxAutoFlattenLevels)
@@ -130,6 +135,8 @@ object TreeViewScanner {
     showNewLabels: Boolean = false,
     thresholdDays: Int = 7,
     maxAutoFlattenLevels: Int = -1,
+    blacklistedVideoFolders: Set<String> = emptySet(),
+    blacklistedAudioFolders: Set<String> = emptySet(),
   ): List<FolderData> =
     withContext(Dispatchers.IO) {
       val parent = File(parentPath)
@@ -148,9 +155,17 @@ object TreeViewScanner {
 
       for (child in directChildren) {
         if (!child.isDirectory || FileFilterUtils.shouldSkipFolder(child, options, noMediaPathFilter)) continue
+        if (FolderBlacklistMatcher.isBlacklisted(child.absolutePath, blacklistedVideoFolders)) continue
 
         var folder = child
-        var scan = scanFolderContentsShallow(folder, options, noMediaPathFilter) ?: continue
+        var scan =
+          scanFolderContentsShallow(
+            folder,
+            options,
+            noMediaPathFilter,
+            blacklistedVideoFolders,
+            blacklistedAudioFolders,
+          ) ?: continue
         var remainingFlattenLevels = maxAutoFlattenLevels
         var flattenDepth = 0
 
@@ -158,7 +173,15 @@ object TreeViewScanner {
           remainingFlattenLevels != 0 && flattenDepth < 20
         ) {
           val nextFolder = scan.subdirectories.single()
-          val nextScan = scanFolderContentsShallow(nextFolder, options, noMediaPathFilter) ?: break
+          if (FolderBlacklistMatcher.isBlacklisted(nextFolder.absolutePath, blacklistedVideoFolders)) break
+          val nextScan =
+            scanFolderContentsShallow(
+              nextFolder,
+              options,
+              noMediaPathFilter,
+              blacklistedVideoFolders,
+              blacklistedAudioFolders,
+            ) ?: break
           folder = nextFolder
           scan = nextScan
           if (remainingFlattenLevels > 0) remainingFlattenLevels--
@@ -201,6 +224,8 @@ object TreeViewScanner {
     folder: File,
     options: MediaScanOptions,
     noMediaPathFilter: NoMediaPathFilter,
+    blacklistedVideoFolders: Set<String>,
+    blacklistedAudioFolders: Set<String>,
   ): ShallowFolderScan? {
     if (!folder.exists() || !folder.canRead() || !folder.isDirectory ||
       FileFilterUtils.shouldSkipFolder(folder, options, noMediaPathFilter)
@@ -218,7 +243,9 @@ object TreeViewScanner {
     for (entry in entries) {
       when {
         entry.isDirectory -> {
-          if (!FileFilterUtils.shouldSkipFolder(entry, options, noMediaPathFilter)) {
+          if (!FileFilterUtils.shouldSkipFolder(entry, options, noMediaPathFilter) &&
+            !FolderBlacklistMatcher.isBlacklisted(entry.absolutePath, blacklistedVideoFolders)
+          ) {
             subdirectories += entry
           }
         }
@@ -226,12 +253,20 @@ object TreeViewScanner {
         entry.isFile && !FileFilterUtils.shouldSkipFile(entry, options, noMediaPathFilter) &&
           FileTypeUtils.isSupportedMediaFile(entry, options) -> {
           val isAudio = FileTypeUtils.isAudioFile(entry)
-          val duration = if (isAudio) FileTypeUtils.getDurationMs(entry) else 0L
-          if (!isAudio || options.includesAudioDuration(duration)) {
-            mediaFiles += entry
-            totalSize += entry.length()
-            totalDuration += duration
-            lastModified = maxOf(lastModified, entry.lastModified() / 1000L)
+          val audioBlacklisted =
+            isAudio &&
+              FolderBlacklistMatcher.isExactFolderBlacklisted(
+                entry.parent ?: folder.absolutePath,
+                blacklistedAudioFolders,
+              )
+          if (!audioBlacklisted) {
+            val duration = if (isAudio) FileTypeUtils.getDurationMs(entry) else 0L
+            if (!isAudio || options.includesAudioDuration(duration)) {
+              mediaFiles += entry
+              totalSize += entry.length()
+              totalDuration += duration
+              lastModified = maxOf(lastModified, entry.lastModified() / 1000L)
+            }
           }
         }
       }
@@ -294,6 +329,8 @@ object TreeViewScanner {
     playedMediaTitles: Set<String>,
     showNewLabels: Boolean,
     thresholdDays: Int,
+    blacklistedVideoFolders: Set<String> = emptySet(),
+    blacklistedAudioFolders: Set<String> = emptySet(),
   ): Map<String, FolderNode> =
     withContext(Dispatchers.IO) {
       val now = System.currentTimeMillis()
@@ -303,6 +340,8 @@ object TreeViewScanner {
           showNewLabels = showNewLabels,
           thresholdDays = thresholdDays,
           playedMediaTitles = playedMediaTitles,
+          blacklistedVideoFolders = blacklistedVideoFolders,
+          blacklistedAudioFolders = blacklistedAudioFolders,
         )
 
       cachedTreeViewData?.let { cached ->
@@ -319,6 +358,8 @@ object TreeViewScanner {
           playedMediaTitles = playedMediaTitles,
           showNewLabels = showNewLabels,
           thresholdDays = thresholdDays,
+          blacklistedVideoFolders = blacklistedVideoFolders,
+          blacklistedAudioFolders = blacklistedAudioFolders,
         )
 
       cachedTreeViewData = data
@@ -332,6 +373,8 @@ object TreeViewScanner {
     showNewLabels: Boolean,
     thresholdDays: Int,
     playedMediaTitles: Set<String>,
+    blacklistedVideoFolders: Set<String>,
+    blacklistedAudioFolders: Set<String>,
   ): String {
     val playedTitlesHash =
       if (showNewLabels) {
@@ -339,8 +382,11 @@ object TreeViewScanner {
       } else {
         0
       }
+    val blacklistHash =
+      "${blacklistedVideoFolders.toList().sorted().hashCode()}|" +
+        "${blacklistedAudioFolders.toList().sorted().hashCode()}"
 
-    return "${options.cacheKey}|new=$showNewLabels|days=$thresholdDays|played=$playedTitlesHash"
+    return "${options.cacheKey}|new=$showNewLabels|days=$thresholdDays|played=$playedTitlesHash|blacklist=$blacklistHash"
   }
 
   private suspend fun buildTreeViewData(
@@ -350,6 +396,8 @@ object TreeViewScanner {
     playedMediaTitles: Set<String>,
     showNewLabels: Boolean,
     thresholdDays: Int,
+    blacklistedVideoFolders: Set<String>,
+    blacklistedAudioFolders: Set<String>,
   ): Map<String, FolderNode> =
     withContext(Dispatchers.IO) {
       val allFolders = mutableMapOf<String, FolderNode>()
@@ -363,7 +411,14 @@ object TreeViewScanner {
         )
       val currentTimeMs = System.currentTimeMillis()
 
-      scanMediaStoreRecursive(context, allFolders, noMediaPathFilter, newBadgeConfig, currentTimeMs)
+      scanMediaStoreRecursive(
+        context,
+        allFolders,
+        noMediaPathFilter,
+        newBadgeConfig,
+        currentTimeMs,
+        blacklistedVideoFolders,
+      )
       if (options.includeAudio) {
         scanAudioMediaStoreRecursive(
           context,
@@ -372,6 +427,8 @@ object TreeViewScanner {
           newBadgeConfig,
           currentTimeMs,
           options,
+          blacklistedVideoFolders,
+          blacklistedAudioFolders,
         )
       }
       scanFileSystemRoots(
@@ -382,6 +439,8 @@ object TreeViewScanner {
         forceFileSystemCheck = forceFileSystemCheck,
         newBadgeConfig = newBadgeConfig,
         currentTimeMs = currentTimeMs,
+        blacklistedVideoFolders = blacklistedVideoFolders,
+        blacklistedAudioFolders = blacklistedAudioFolders,
       )
       buildParentHierarchy(allFolders)
       markFlattenedFolders(allFolders, storageRootKeys)
@@ -396,6 +455,7 @@ object TreeViewScanner {
     noMediaPathFilter: NoMediaPathFilter,
     newBadgeConfig: NewBadgeConfig,
     currentTimeMs: Long,
+    blacklistedVideoFolders: Set<String>,
   ) {
     val projection =
       arrayOf(
@@ -430,6 +490,7 @@ object TreeViewScanner {
             if (!file.exists()) continue
             if (!FileTypeUtils.isVideoFile(file)) continue
             if (noMediaPathFilter.shouldExcludeDirectory(file.parentFile)) continue
+            if (FolderBlacklistMatcher.isBlacklisted(file.parent ?: "", blacklistedVideoFolders)) continue
 
             val folderPath = normalizeStoragePath(file.parent) ?: continue
             val folderKey = storagePathKey(folderPath) ?: continue
@@ -500,6 +561,8 @@ object TreeViewScanner {
     newBadgeConfig: NewBadgeConfig,
     currentTimeMs: Long,
     options: MediaScanOptions,
+    blacklistedVideoFolders: Set<String>,
+    blacklistedAudioFolders: Set<String>,
   ) {
     val projection =
       arrayOf(
@@ -529,6 +592,9 @@ object TreeViewScanner {
             val file = File(cursor.getString(dataColumn))
             if (!file.exists() || noMediaPathFilter.shouldExcludeDirectory(file.parentFile)) continue
             if (!FileTypeUtils.isAudioFile(file)) continue
+            val parentPath = file.parent ?: ""
+            if (FolderBlacklistMatcher.isBlacklisted(parentPath, blacklistedVideoFolders)) continue
+            if (FolderBlacklistMatcher.isExactFolderBlacklisted(parentPath, blacklistedAudioFolders)) continue
             val duration = cursor.getLong(durationColumn)
             if (!options.includesAudioDuration(duration)) continue
             val folderPath = normalizeStoragePath(file.parent) ?: continue
@@ -594,6 +660,8 @@ object TreeViewScanner {
     forceFileSystemCheck: Boolean,
     newBadgeConfig: NewBadgeConfig,
     currentTimeMs: Long,
+    blacklistedVideoFolders: Set<String>,
+    blacklistedAudioFolders: Set<String>,
   ) {
     try {
       val rootsToScan = linkedSetOf<File>()
@@ -623,6 +691,8 @@ object TreeViewScanner {
           noMediaPathFilter = noMediaPathFilter,
           newBadgeConfig = newBadgeConfig,
           currentTimeMs = currentTimeMs,
+          blacklistedVideoFolders = blacklistedVideoFolders,
+          blacklistedAudioFolders = blacklistedAudioFolders,
         )
       }
     } catch (e: Exception) {
@@ -639,10 +709,13 @@ object TreeViewScanner {
     newBadgeConfig: NewBadgeConfig,
     currentTimeMs: Long,
     currentDepth: Int = 0,
+    blacklistedVideoFolders: Set<String> = emptySet(),
+    blacklistedAudioFolders: Set<String> = emptySet(),
   ) {
     if (currentDepth >= maxDepth) return
     if (!directory.exists() || !directory.canRead() || !directory.isDirectory) return
     if (FileFilterUtils.shouldSkipFolder(directory, options, noMediaPathFilter)) return
+    if (FolderBlacklistMatcher.isBlacklisted(directory.absolutePath, blacklistedVideoFolders)) return
 
     try {
       val files = directory.listFiles() ?: return
@@ -653,7 +726,9 @@ object TreeViewScanner {
         try {
           when {
             file.isDirectory -> {
-              if (!FileFilterUtils.shouldSkipFolder(file, options, noMediaPathFilter)) {
+              if (!FileFilterUtils.shouldSkipFolder(file, options, noMediaPathFilter) &&
+                !FolderBlacklistMatcher.isBlacklisted(file.absolutePath, blacklistedVideoFolders)
+              ) {
                 subdirectories.add(file)
               }
             }
@@ -664,6 +739,14 @@ object TreeViewScanner {
               }
               if (FileTypeUtils.isSupportedMediaFile(file, options)) {
                 val isAudio = FileTypeUtils.isAudioFile(file)
+                if (isAudio &&
+                  FolderBlacklistMatcher.isExactFolderBlacklisted(
+                    file.parent ?: directory.absolutePath,
+                    blacklistedAudioFolders,
+                  )
+                ) {
+                  continue
+                }
                 val duration = if (isAudio) FileTypeUtils.getDurationMs(file) else 0L
                 if (!isAudio || options.includesAudioDuration(duration)) {
                   mediaFiles.add(file)
@@ -726,6 +809,8 @@ object TreeViewScanner {
           newBadgeConfig = newBadgeConfig,
           currentTimeMs = currentTimeMs,
           currentDepth = currentDepth + 1,
+          blacklistedVideoFolders = blacklistedVideoFolders,
+          blacklistedAudioFolders = blacklistedAudioFolders,
         )
       }
     } catch (e: Exception) {

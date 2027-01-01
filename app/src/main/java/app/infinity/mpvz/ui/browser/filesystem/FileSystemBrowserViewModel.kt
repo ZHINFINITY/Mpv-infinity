@@ -18,6 +18,7 @@ import app.infinity.mpvz.domain.browser.PathComponent
 import app.infinity.mpvz.domain.media.model.Video
 import app.infinity.mpvz.domain.playbackstate.repository.PlaybackStateRepository
 import app.infinity.mpvz.preferences.BrowserPreferences
+import app.infinity.mpvz.preferences.FolderBlacklistMatcher
 import app.infinity.mpvz.preferences.FoldersPreferences
 import app.infinity.mpvz.repository.MediaFileRepository
 import app.infinity.mpvz.ui.browser.base.BaseBrowserViewModel
@@ -634,8 +635,26 @@ class FileSystemBrowserViewModel(
           // Get hidden files preference
           // Scan directory - equivalent to Fossify's getRegularItemsOf()
           // Always show only videos (showAllFileTypes = false)
-          val directoryScan =
+          // A ZIP browser path has to be checked against the folder that contains the archive.
+          // Without this, an ignored directory could still open its archives and append ZIP rows.
+          val containingFolderPath =
             if (ZipArchiveMedia.isBrowserPath(path)) {
+              ZipArchiveMedia.parseBrowserPath(path)?.archivePath?.let { archivePath ->
+                File(archivePath).parent
+              }
+            } else {
+              path
+            }
+          val directoryBlacklisted =
+            containingFolderPath != null &&
+              FolderBlacklistMatcher.isBlacklisted(
+                containingFolderPath,
+                foldersPreferences.blacklistedFolders.get(),
+              )
+          val directoryScan =
+            if (directoryBlacklisted) {
+              Result.success(emptyList())
+            } else if (ZipArchiveMedia.isBrowserPath(path)) {
               // A ZIP opens as a folder of its own entries instead of being added to playlists.
               ZipArchiveMedia.scan(getApplication(), path, includeAudio = false)
             } else {
