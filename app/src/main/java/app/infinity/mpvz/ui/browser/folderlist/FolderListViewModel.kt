@@ -811,6 +811,12 @@ class FolderListViewModel(
   ): Job {
     val generation = loadGeneration.incrementAndGet()
     val loadRefreshGeneration = refreshGeneration
+    // A library-event load can run while the refresh's MediaStore scan is pending. Only loads
+    // that belong to the post-scan verification may mark the refresh's hidden verification
+    // incomplete, so a transient pre-scan failure cannot poison a later successful refresh.
+    val trackRefreshHiddenVerification =
+      !refreshScanPending &&
+        (forceHiddenVerification || forceHiddenDiscovery || refreshHiddenVerificationPending)
     // Preserve forced verification for the refresh itself and any carried waiters across
     // replacement loads until a qualifying snapshot publishes or the load fails.
     val effectiveForceFileSystemCheck =
@@ -958,7 +964,10 @@ class FolderListViewModel(
                     verificationToken = hiddenVerificationToken,
                     onVerificationIncomplete = {
                       synchronized(publicationLock) {
-                        if (refreshGeneration == loadRefreshGeneration) {
+                        if (
+                          trackRefreshHiddenVerification &&
+                            refreshGeneration == loadRefreshGeneration
+                        ) {
                           refreshHiddenVerificationIncomplete = true
                         }
                       }

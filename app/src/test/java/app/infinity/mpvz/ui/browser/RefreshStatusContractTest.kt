@@ -959,9 +959,19 @@ class RefreshStatusContractTest {
     assertTrue(startBody.contains("refreshHiddenVerificationIncomplete = false"))
     assertTrue(
       Regex(
+        """val trackRefreshHiddenVerification =\s*""" +
+          """!refreshScanPending &&\s*""" +
+          """\(forceHiddenVerification \|\| forceHiddenDiscovery \|\| refreshHiddenVerificationPending\)""",
+      ).containsMatchIn(loadBody),
+    )
+    assertTrue(
+      Regex(
         """onVerificationIncomplete = \{\s*""" +
           """synchronized\(publicationLock\) \{\s*""" +
-          """if \(refreshGeneration == loadRefreshGeneration\) \{\s*""" +
+          """if \(\s*""" +
+          """trackRefreshHiddenVerification &&\s*""" +
+          """refreshGeneration == loadRefreshGeneration\s*""" +
+          """\) \{\s*""" +
           """refreshHiddenVerificationIncomplete = true\s*}\s*}\s*}""",
       ).containsMatchIn(loadBody),
     )
@@ -1407,9 +1417,19 @@ class RefreshStatusContractTest {
     assertTrue(viewModel.contains("private var refreshHiddenVerificationIncomplete = false"))
     assertTrue(
       Regex(
+        """val trackRefreshHiddenVerification =\s*""" +
+          """!refreshScanPending &&\s*""" +
+          """\(forceHiddenVerification \|\| forceHiddenDiscovery \|\| refreshHiddenVerificationPending\)""",
+      ).containsMatchIn(viewModel),
+    )
+    assertTrue(
+      Regex(
         """onVerificationIncomplete = \{\s*""" +
           """synchronized\(publicationLock\) \{\s*""" +
-          """if \(refreshGeneration == loadRefreshGeneration\) \{\s*""" +
+          """if \(\s*""" +
+          """trackRefreshHiddenVerification &&\s*""" +
+          """refreshGeneration == loadRefreshGeneration\s*""" +
+          """\) \{\s*""" +
           """refreshHiddenVerificationIncomplete = true\s*}\s*}\s*}""",
       ).containsMatchIn(viewModel),
     )
