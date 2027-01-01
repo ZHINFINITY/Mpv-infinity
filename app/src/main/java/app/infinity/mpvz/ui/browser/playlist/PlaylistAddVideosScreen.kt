@@ -22,7 +22,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -99,7 +99,7 @@ data class PlaylistAddVideosScreen(
     // Folder list step (mirrors FolderListScreen's browsing + sort)
     val folderListViewModel: FolderListViewModel =
       viewModel(factory = FolderListViewModel.factory(application))
-    val videoFolders by folderListViewModel.videoFolders.collectAsState()
+    val videoFolders by folderListViewModel.videoFolders.collectAsStateWithLifecycle()
     val folderSortType by browserPreferences.folderSortType.collectAsState()
     val folderSortOrder by browserPreferences.folderSortOrder.collectAsState()
     val sortedFolders = remember(videoFolders, folderSortType, folderSortOrder) {
@@ -123,7 +123,7 @@ data class PlaylistAddVideosScreen(
       }
     val currentVideos: List<Video> =
       if (videoListViewModel != null) {
-        videoListViewModel.videos.collectAsState().value
+        videoListViewModel.videos.collectAsStateWithLifecycle().value
       } else {
         emptyList()
       }

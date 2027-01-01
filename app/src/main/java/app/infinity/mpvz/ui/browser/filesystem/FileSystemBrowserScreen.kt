@@ -63,7 +63,7 @@ import androidx.compose.material3.rememberTooltipState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -195,19 +195,19 @@ fun FileSystemBrowserScreen(path: String? = null) {
     )
 
   // State collection
-  val currentPath by viewModel.currentPath.collectAsState()
-  val items by viewModel.items.collectAsState()
-  val videoFilesWithPlayback by viewModel.videoFilesWithPlayback.collectAsState()
-  val newVideoIds by viewModel.newVideoIds.collectAsState()
-  val watchedVideoIds by viewModel.watchedVideoIds.collectAsState()
-  val searchVideoFilesWithPlayback by viewModel.searchVideoFilesWithPlayback.collectAsState()
-  val searchNewVideoIds by viewModel.searchNewVideoIds.collectAsState()
-  val isLoading by viewModel.isLoading.collectAsState()
-  val error by viewModel.error.collectAsState()
-  val isAtRoot by viewModel.isAtRoot.collectAsState()
-  val breadcrumbs by viewModel.breadcrumbs.collectAsState()
+  val currentPath by viewModel.currentPath.collectAsStateWithLifecycle()
+  val items by viewModel.items.collectAsStateWithLifecycle()
+  val videoFilesWithPlayback by viewModel.videoFilesWithPlayback.collectAsStateWithLifecycle()
+  val newVideoIds by viewModel.newVideoIds.collectAsStateWithLifecycle()
+  val watchedVideoIds by viewModel.watchedVideoIds.collectAsStateWithLifecycle()
+  val searchVideoFilesWithPlayback by viewModel.searchVideoFilesWithPlayback.collectAsStateWithLifecycle()
+  val searchNewVideoIds by viewModel.searchNewVideoIds.collectAsStateWithLifecycle()
+  val isLoading by viewModel.isLoading.collectAsStateWithLifecycle()
+  val error by viewModel.error.collectAsStateWithLifecycle()
+  val isAtRoot by viewModel.isAtRoot.collectAsStateWithLifecycle()
+  val breadcrumbs by viewModel.breadcrumbs.collectAsStateWithLifecycle()
   val playlistMode by playerPreferences.playlistMode.collectAsState()
-  val itemsWereDeletedOrMoved by viewModel.itemsWereDeletedOrMoved.collectAsState()
+  val itemsWereDeletedOrMoved by viewModel.itemsWereDeletedOrMoved.collectAsStateWithLifecycle()
   val showSubtitleIndicator by browserPreferences.showSubtitleIndicator.collectAsState()
   val showResolutionChip by browserPreferences.showResolutionChip.collectAsState()
   val showFramerateInResolution by browserPreferences.showFramerateInResolution.collectAsState()
@@ -261,7 +261,7 @@ fun FileSystemBrowserScreen(path: String? = null) {
   val folderPickerOpen = rememberSaveable { mutableStateOf(false) }
   val operationType = remember { mutableStateOf<CopyPasteOps.OperationType?>(null) }
   val progressDialogOpen = rememberSaveable { mutableStateOf(false) }
-  val operationProgress by CopyPasteOps.operationProgress.collectAsState()
+  val operationProgress by CopyPasteOps.operationProgress.collectAsStateWithLifecycle()
 
   // Bottom bar visibility state
   var showFloatingBottomBar by remember { mutableStateOf(false) }
