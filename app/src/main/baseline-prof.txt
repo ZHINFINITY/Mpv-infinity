@@ -69,3 +69,17 @@ Landroidx/media3/exoplayer/ExoPlayerImpl;
 HSPLandroidx/media3/exoplayer/ExoPlayerImpl;->**(**)**
 Landroidx/media3/exoplayer/ExoPlayerImplInternal;
 HSPLandroidx/media3/exoplayer/ExoPlayerImplInternal;->**(**)**
+
+# Activity, lifecycle and navigation startup before first composition
+Landroidx/activity/ComponentActivity;
+HSPLandroidx/activity/ComponentActivity;->**(**)**
+Landroidx/core/app/ComponentActivity;
+HSPLandroidx/core/app/ComponentActivity;->**(**)**
+Landroidx/lifecycle/ViewModelProvider;
+HSPLandroidx/lifecycle/ViewModelProvider;->**(**)**
+Landroidx/lifecycle/ViewModelStore;
+HSPLandroidx/lifecycle/ViewModelStore;->**(**)**
+Landroidx/lifecycle/LifecycleRegistry;
+HSPLandroidx/lifecycle/LifecycleRegistry;->**(**)**
+Landroidx/navigation3/runtime/NavBackStack;
+HSPLandroidx/navigation3/runtime/NavBackStack;->**(**)**
