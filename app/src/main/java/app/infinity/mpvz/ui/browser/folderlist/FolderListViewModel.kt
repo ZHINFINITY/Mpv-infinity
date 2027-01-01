@@ -127,9 +127,9 @@ class FolderListViewModel(
   // progress, so bounded passes continue without revalidating rows an earlier refresh covered and
   // without relying on persisted timestamps.
   private var refreshHiddenVerificationToken = 0L
-  // Remembers incomplete hidden verification for the current refresh so replacement loads cannot
-  // certify a snapshot after the original load already flushed its discovery checkpoint.
-  private var refreshHiddenVerificationIncomplete = false
+  // Paths whose post-scan hidden verification failed in the current refresh and have not been
+  // reverified or removed, so replacement loads cannot certify an incomplete snapshot.
+  private val refreshHiddenVerificationIncompletePaths = hashSetOf<String>()
   // Completed by the first qualifying folder snapshot published at or after each waiter's minimum
   // generation, including by a replacement scan/load that superseded the awaiting refresh.
   private val folderPublicationWaiters = mutableListOf<FolderPublicationWaiter>()
@@ -501,7 +501,7 @@ class FolderListViewModel(
       refreshHiddenDiscoveryPending = false
       refreshHiddenDiscoveryResetKeys.clear()
       refreshHiddenVerificationToken = nextHiddenVerificationToken.incrementAndGet()
-      refreshHiddenVerificationIncomplete = false
+      refreshHiddenVerificationIncompletePaths.clear()
       if (publicationWaiter != null) {
         folderPublicationWaiters.add(
           FolderPublicationWaiter(loadGeneration.get() + 1, publicationWaiter),
@@ -962,14 +962,45 @@ class FolderListViewModel(
                     requireVerifiedScan =
                       effectiveForceHiddenDiscovery || effectiveForceHiddenVerification,
                     verificationToken = hiddenVerificationToken,
-                    onVerificationIncomplete = {
+                    onVerificationIncomplete = { pathKey ->
                       synchronized(publicationLock) {
                         if (
                           trackRefreshHiddenVerification &&
                             refreshGeneration == loadRefreshGeneration
                         ) {
-                          refreshHiddenVerificationIncomplete = true
+                          refreshHiddenVerificationIncompletePaths += pathKey
                         }
+                      }
+                    },
+                    onVerificationComplete = { pathKey ->
+                      synchronized(publicationLock) {
+                        if (
+                          trackRefreshHiddenVerification &&
+                            refreshGeneration == loadRefreshGeneration
+                        ) {
+                          refreshHiddenVerificationIncompletePaths.remove(pathKey)
+                        }
+                      }
+                    },
+                    onVerificationCleared = { pathKey ->
+                      synchronized(publicationLock) {
+                        if (
+                          trackRefreshHiddenVerification &&
+                            refreshGeneration == loadRefreshGeneration
+                        ) {
+                          refreshHiddenVerificationIncompletePaths.removeAll { failedPath ->
+                            failedPath == pathKey || failedPath.startsWith("$pathKey/")
+                          }
+                        }
+                      }
+                    },
+                    isVerificationIncomplete = { pathKey ->
+                      synchronized(publicationLock) {
+                        trackRefreshHiddenVerification &&
+                          refreshGeneration == loadRefreshGeneration &&
+                          refreshHiddenVerificationIncompletePaths.any { failedPath ->
+                            failedPath == pathKey || failedPath.startsWith("$pathKey/")
+                          }
                       }
                     },
                     onVerificationPaused = {
@@ -1012,7 +1043,9 @@ class FolderListViewModel(
             // the scan replaces stale .nomedia counts, while metadata enrichment stays in background.
             val snapshotVerified =
               synchronized(publicationLock) {
-                mediaStoreScan.verifiedFresh && !refreshHiddenVerificationIncomplete && !hiddenScanIncomplete
+                mediaStoreScan.verifiedFresh &&
+                  refreshHiddenVerificationIncompletePaths.isEmpty() &&
+                  !hiddenScanIncomplete
               }
             notifyFolderSnapshotPublished(generation, onPublished, snapshotVerified)
             // Release a deferred resume reload before metadata enrichment so post-scan edits show
