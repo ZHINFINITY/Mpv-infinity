@@ -1156,7 +1156,7 @@ Bitte starten Sie die App neu, damit alle Änderungen wirksam werden.</string>
   <string name="hdr_mode_bt2020_description">BT.2020-/BT.1886-Konvertierung mit hdr-toys-Farbraumabbildung</string>
   <string name="hdr_mode_linear">Lineares HDR</string>
   <string name="hdr_mode_linear_short">Linear</string>
-  <string name="hdr_mode_linear_description">mpv-native HDR output without shaders</string>
+  <string name="hdr_mode_linear_description">MPV-natives HDR ohne Shader</string>
   <string name="hdr_mode_output_diagnostic">HDR – Ausgabe im Modus %1$s</string>
   <string name="pref_section_support">Support</string>
   <string name="pref_section_updates">Updates</string>
@@ -2557,4 +2557,8 @@ Bitte starten Sie die App neu, damit alle Änderungen wirksam werden.</string>
   <string name="pref_decoder_image_display_duration_title">Image display duration</string>
   <string name="pref_decoder_image_display_duration_summary">How long to keep an image open (inf = never auto-close)</string>
   <string name="ui_deleted_partial">Deleted %1$d, failed %2$d</string>
+  <string name="pref_decoder_boost_sdr_to_hdr_title">SDR auf HDR anheben</string>
+  <string name="pref_decoder_boost_sdr_to_hdr_summary">SDR-Inhalte per inverser Tonwertabbildung in HDR umwandeln, wenn Passthrough verwendet wird.</string>
+  <string name="pref_folders_blacklist_conflict_title">Unterordner ebenfalls ausblenden?</string>
+  <string name="pref_folders_blacklist_conflict_message">%1$d ausgewählte Ordner enthalten Unterordner, die du nicht ausgewählt hast. Durch das Blockieren werden diese Unterordner ebenfalls ausgeblendet.</string>
 </resources>

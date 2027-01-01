@@ -1156,7 +1156,7 @@
   <string name="hdr_mode_bt2020_description">使用 hdr-toys 色域映射进行 BT.2020 / BT.1886 转换</string>
   <string name="hdr_mode_linear">线性 HDR</string>
   <string name="hdr_mode_linear_short">线性</string>
-  <string name="hdr_mode_linear_description">mpv-native HDR output without shaders</string>
+  <string name="hdr_mode_linear_description">无着色器的 mpv 原生 HDR 输出</string>
   <string name="hdr_mode_output_diagnostic">HDR - %1$s 模式输出</string>
   <string name="pref_section_support">支持</string>
   <string name="pref_section_updates">更新</string>
@@ -2557,4 +2557,8 @@
   <string name="pref_decoder_image_display_duration_title">Image display duration</string>
   <string name="pref_decoder_image_display_duration_summary">How long to keep an image open (inf = never auto-close)</string>
   <string name="ui_deleted_partial">Deleted %1$d, failed %2$d</string>
+  <string name="pref_decoder_boost_sdr_to_hdr_title">将 SDR 提升为 HDR</string>
+  <string name="pref_decoder_boost_sdr_to_hdr_summary">使用直通时，通过反向色调映射将 SDR 内容转换为 HDR。</string>
+  <string name="pref_folders_blacklist_conflict_title">同时隐藏子文件夹？</string>
+  <string name="pref_folders_blacklist_conflict_message">所选 %1$d 个文件夹包含未选择的子文件夹。加入黑名单后，这些子文件夹也会被隐藏。</string>
 </resources>

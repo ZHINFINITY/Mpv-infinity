@@ -2542,4 +2542,8 @@
   <string name="pref_decoder_image_display_duration_title">Image display duration</string>
   <string name="pref_decoder_image_display_duration_summary">How long to keep an image open (inf = never auto-close)</string>
   <string name="ui_deleted_partial">Deleted %1$d, failed %2$d</string>
+  <string name="pref_decoder_boost_sdr_to_hdr_title">Tingkatkan SDR ke HDR</string>
+  <string name="pref_decoder_boost_sdr_to_hdr_summary">Peta ulang nada konten SDR ke HDR secara terbalik saat memakai passthrough.</string>
+  <string name="pref_folders_blacklist_conflict_title">Sembunyikan subfolder juga?</string>
+  <string name="pref_folders_blacklist_conflict_message">%1$d folder yang dipilih berisi subfolder yang tidak Anda pilih. Memblokirnya akan menyembunyikan subfolder tersebut juga.</string>
 </resources>

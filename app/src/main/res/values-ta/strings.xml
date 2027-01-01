@@ -2542,4 +2542,8 @@
   <string name="pref_decoder_image_display_duration_title">Image display duration</string>
   <string name="pref_decoder_image_display_duration_summary">How long to keep an image open (inf = never auto-close)</string>
   <string name="ui_deleted_partial">Deleted %1$d, failed %2$d</string>
+  <string name="pref_decoder_boost_sdr_to_hdr_title">SDR-ஐ HDR ஆக மேம்படுத்து</string>
+  <string name="pref_decoder_boost_sdr_to_hdr_summary">Passthrough பயன்படுத்தும்போது SDR உள்ளடக்கத்தை தலைகீழ் டோன் மேப்பிங்கால் HDR ஆக மாற்று.</string>
+  <string name="pref_folders_blacklist_conflict_title">துணைக்கோப்புறைகளையும் மறைக்கவா?</string>
+  <string name="pref_folders_blacklist_conflict_message">தேர்ந்தெடுத்த %1$d கோப்புறைகளில் நீங்கள் தேர்ந்தெடுக்காத துணைக்கோப்புறைகள் உள்ளன. தடுப்பது அவற்றையும் மறைக்கும்.</string>
 </resources>

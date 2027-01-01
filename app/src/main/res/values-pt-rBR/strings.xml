@@ -1156,7 +1156,7 @@ Reinicie o aplicativo para que todas as alterações entrem em vigor.</string>
   <string name="hdr_mode_bt2020_description">Conversão BT.2020 / BT.1886 usando mapeamento de gama do hdr-toys</string>
   <string name="hdr_mode_linear">HDR linear</string>
   <string name="hdr_mode_linear_short">Linear</string>
-  <string name="hdr_mode_linear_description">mpv-native HDR output without shaders</string>
+  <string name="hdr_mode_linear_description">Saída HDR nativa do mpv sem shaders</string>
   <string name="hdr_mode_output_diagnostic">HDR - Saída do modo %1$s</string>
   <string name="pref_section_support">Suporte</string>
   <string name="pref_section_updates">Atualizações</string>
@@ -2557,4 +2557,8 @@ Reinicie o aplicativo para que todas as alterações entrem em vigor.</string>
   <string name="pref_decoder_image_display_duration_title">Image display duration</string>
   <string name="pref_decoder_image_display_duration_summary">How long to keep an image open (inf = never auto-close)</string>
   <string name="ui_deleted_partial">Deleted %1$d, failed %2$d</string>
+  <string name="pref_decoder_boost_sdr_to_hdr_title">Melhorar SDR para HDR</string>
+  <string name="pref_decoder_boost_sdr_to_hdr_summary">Mapear inversamente o tom do conteúdo SDR para HDR ao usar a transferência direta.</string>
+  <string name="pref_folders_blacklist_conflict_title">Ocultar também as subpastas?</string>
+  <string name="pref_folders_blacklist_conflict_message">As %1$d pastas selecionadas contêm subpastas que você não selecionou. Ao bloquear, essas subpastas também serão ocultadas.</string>
 </resources>
