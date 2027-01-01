@@ -512,14 +512,15 @@ local function append_display_sync(s)
     local aspeed = mp.get_property_number("audio-speed-correction")
     if aspeed then
         local text = format("%+.3f%%", (aspeed - 1) * 100)
-        local rate = (mp.get_property_native("audio-params") or {{}})["samplerate"]
+        local rate = (mp.get_property_native("audio-out-params") or {{}})["samplerate"]
         if rate and rate > 0 then
             text = text .. format(" (%d Hz out)", math.floor(rate * aspeed + 0.5))
         end
         append(s, text, {{prefix="Audio resample:"}})
     end
 
-    local specified = mp.get_property_number("display-fps")
+    local override = mp.get_property_number("options/display-fps-override", 0)
+    local specified = (override > 0) and override or mp.get_property_number("display-fps")
     local estimated = mp.get_property_number("estimated-display-fps")
     if specified and estimated and specified > 0 and estimated > 0 then
         local mismatch = (estimated / specified - 1) * 100
