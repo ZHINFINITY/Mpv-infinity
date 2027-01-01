@@ -386,7 +386,13 @@ object TreeViewScanner {
       "${blacklistedVideoFolders.toList().sorted().hashCode()}|" +
         "${blacklistedAudioFolders.toList().sorted().hashCode()}"
 
-    return "${options.cacheKey}|new=$showNewLabels|days=$thresholdDays|played=$playedTitlesHash|blacklist=$blacklistHash"
+    return listOf(
+      options.cacheKey,
+      "new=$showNewLabels",
+      "days=$thresholdDays",
+      "played=$playedTitlesHash",
+      "blacklist=$blacklistHash",
+    ).joinToString("|")
   }
 
   private suspend fun buildTreeViewData(
