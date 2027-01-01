@@ -19,14 +19,61 @@ import android.util.Log
 import app.infinity.mpvz.database.repository.VideoMetadataCacheRepository
 import app.infinity.mpvz.domain.media.model.Video
 import app.infinity.mpvz.utils.media.VideoResolutionFormatter
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
 import java.io.File
+import java.io.IOException
 import java.util.Locale
 import kotlin.math.log10
 import kotlin.math.pow
+
+/**
+ * Result of scanning one folder for videos and audio. A successful provider snapshot is usable
+ * even when filesystem verification fails, while [verifiedFresh] is false until both the provider
+ * read and any required filesystem verification succeed. [filesystemListedFileKeys] is non-null
+ * after a successful directory listing even when media classification left verification
+ * incomplete, so callers can drop rows confirmed absent without certifying freshness.
+ */
+data class VideoFolderScanResult(
+  val videos: List<Video>,
+  val providerReadSucceeded: Boolean,
+  val filesystemVerificationAttempted: Boolean,
+  val filesystemVerificationSucceeded: Boolean,
+  val filesystemListedFileKeys: Set<String>?,
+) {
+  val isUsable: Boolean
+    get() =
+      providerReadSucceeded ||
+        filesystemVerificationSucceeded ||
+        filesystemListedFileKeys != null ||
+        videos.isNotEmpty()
+
+  val verifiedFresh: Boolean
+    get() =
+      providerReadSucceeded &&
+        (filesystemVerificationSucceeded || !filesystemVerificationAttempted)
+
+  /**
+   * True when filesystem verification completed and the requested media scope is empty, even if
+   * the provider read failed. This local emptiness is publishable while [verifiedFresh] stays
+   * false.
+   */
+  fun isFilesystemConfirmedEmpty(audioOnly: Boolean): Boolean =
+    filesystemVerificationSucceeded &&
+      videos.none { video -> !audioOnly || video.isAudio }
+
+  /**
+   * Prior visible rows whose files still appear in a successful directory listing. When no listing
+   * evidence was obtained, every row is retained because file existence is unknown.
+   */
+  fun retainVideosPresentInListing(visibleVideos: List<Video>): List<Video> {
+    val listedFileKeys = filesystemListedFileKeys ?: return visibleVideos
+    return visibleVideos.filter { video -> isMediaPathInListing(video.path, listedFileKeys) }
+  }
+}
 
 /**
  * Video Scanning Utilities
@@ -35,6 +82,21 @@ import kotlin.math.pow
 object VideoScanUtils : KoinComponent {
   private const val TAG = "VideoScanUtils"
   private val metadataCache: VideoMetadataCacheRepository by inject()
+
+  private data class FilesystemScanOutcome(
+    val enumerationSucceeded: Boolean,
+    val listedFileKeys: Set<String> = emptySet(),
+    val verificationComplete: Boolean,
+  )
+
+  private fun verifiedEmptyResult(): VideoFolderScanResult =
+    VideoFolderScanResult(
+      videos = emptyList(),
+      providerReadSucceeded = true,
+      filesystemVerificationAttempted = true,
+      filesystemVerificationSucceeded = true,
+      filesystemListedFileKeys = null,
+    )
 
   /**
    * Get all videos in a specific folder
@@ -46,8 +108,34 @@ object VideoScanUtils : KoinComponent {
     options: MediaScanOptions = MediaScanOptions(),
     forceFileSystemCheck: Boolean = false,
   ): List<Video> =
+    getVideosInFolderInternal(context, folderPath, options, forceFileSystemCheck).videos
+
+  /**
+   * Refresh-path variant that preserves provider rows when filesystem verification fails and
+   * reports both read states. Throws only when neither the provider nor the filesystem produced a
+   * usable snapshot, so existing rows are not replaced by a failed read.
+   */
+  suspend fun getVideosInFolderScan(
+    context: Context,
+    folderPath: String,
+    options: MediaScanOptions = MediaScanOptions(),
+    forceFileSystemCheck: Boolean = false,
+  ): VideoFolderScanResult {
+    val result = getVideosInFolderInternal(context, folderPath, options, forceFileSystemCheck)
+    if (!result.isUsable) {
+      throw IOException("Unable to read videos in folder: $folderPath")
+    }
+    return result
+  }
+
+  private suspend fun getVideosInFolderInternal(
+    context: Context,
+    folderPath: String,
+    options: MediaScanOptions,
+    forceFileSystemCheck: Boolean,
+  ): VideoFolderScanResult =
     withContext(Dispatchers.IO) {
-      val normalizedFolderPath = normalizeStoragePath(folderPath) ?: return@withContext emptyList()
+      val normalizedFolderPath = normalizeStoragePath(folderPath) ?: return@withContext verifiedEmptyResult()
       val videosMap = mutableMapOf<String, Video>()
       val noMediaPathFilter = NoMediaPathFilter(options)
       // Resolve against the real directory first: a stored folder path can differ from disk by
@@ -55,17 +143,36 @@ object VideoScanUtils : KoinComponent {
       // the raw path then hid every video in the folder.
       val folder = resolveExistingStorageDirectory(normalizedFolderPath) ?: File(normalizedFolderPath)
       val resolvedFolderPath = folder.absolutePath
+      val storageVolumeRoots = StorageVolumeUtils.getStorageVolumeRoots(context)
 
       if (noMediaPathFilter.shouldExcludeDirectory(folder)) {
-        return@withContext emptyList()
+        return@withContext verifiedEmptyResult()
+      }
+
+      // A deleted or moved folder, or a path positively identified as a regular file, is
+      // conclusively empty when an accessible ancestor within its mounted storage volume remains;
+      // distinguish that from storage that is unreadable or mounted away so refresh can clear
+      // confirmed removals without treating failed verification as an empty folder.
+      if (folder.isFile) {
+        Log.w(TAG, "Folder path is not a directory: ${folder.absolutePath}")
+        return@withContext verifiedEmptyResult()
+      }
+      if (!folder.exists() && isConfirmedMissingStorageDirectory(folder, storageVolumeRoots)) {
+        Log.w(TAG, "Folder no longer exists: ${folder.absolutePath}")
+        return@withContext verifiedEmptyResult()
       }
 
       // Query only direct children so folders with large nested trees do not force a full
       // descendant result set that is discarded by the parent-path check below.
-      scanVideosFromMediaStore(context, resolvedFolderPath, videosMap, noMediaPathFilter)
-      if (options.includeAudio) {
-        scanAudioFromMediaStore(context, resolvedFolderPath, videosMap, noMediaPathFilter, options)
-      }
+      val videoProviderReadSucceeded =
+        scanVideosFromMediaStore(context, resolvedFolderPath, videosMap, noMediaPathFilter)
+      val audioProviderReadSucceeded =
+        if (options.includeAudio) {
+          scanAudioFromMediaStore(context, resolvedFolderPath, videosMap, noMediaPathFilter, options)
+        } else {
+          true
+        }
+      val providerReadSucceeded = videoProviderReadSucceeded && audioProviderReadSucceeded
 
       // MediaStore reports 0 duration for formats its own extractor cannot measure
       // (.ts/.mts/.m2ts, and remuxes with codecs like AV1 or VC-1) — repair those entries
@@ -92,23 +199,68 @@ object VideoScanUtils : KoinComponent {
       }
 
       // Manual refreshes force a filesystem verification pass so new/deleted files are reflected
-      // even before MediaStore catches up.
-      if (folder.exists() && folder.canRead()) {
-        val fullFilesystemScan =
-          shouldRunFilesystemVideoCheck(forceFileSystemCheck, videosMap.size)
+      // even before MediaStore catches up. A failed verification does not discard provider rows.
+      var filesystemVerificationAttempted = false
+      var filesystemVerificationSucceeded = false
+      var filesystemListedFileKeys: Set<String>? = null
+      val shouldVerifyFileSystem =
+        shouldRunFilesystemVideoCheck(forceFileSystemCheck, videosMap.size, providerReadSucceeded)
+      if (shouldVerifyFileSystem) {
+        filesystemVerificationAttempted = true
+        filesystemVerificationSucceeded =
+          if (!folder.exists()) {
+            Log.w(TAG, "Folder no longer exists: ${folder.absolutePath}")
+            if (isConfirmedMissingStorageDirectory(folder, storageVolumeRoots)) {
+              videosMap.clear()
+              true
+            } else {
+              false
+            }
+          } else if (folder.isFile) {
+            Log.w(TAG, "Folder path is not a directory: ${folder.absolutePath}")
+            videosMap.clear()
+            true
+          } else if (!folder.canRead()) {
+            Log.w(TAG, "Folder is not readable: ${folder.absolutePath}")
+            false
+          } else {
+            val outcome =
+              scanVideosFromFileSystem(
+                context = context,
+                folder = folder,
+                videosMap = videosMap,
+                options = options,
+                noMediaPathFilter = noMediaPathFilter,
+              )
+            filesystemListedFileKeys =
+              if (outcome.enumerationSucceeded) outcome.listedFileKeys else null
+            outcome.verificationComplete
+          }
+      } else if (folder.exists() && folder.isDirectory && folder.canRead()) {
         // MediaStore often leaves VCD .dat files unindexed. Even when MediaStore returned other
         // videos, do a cheap direct-folder pass for .dat files only.
-        scanVideosFromFileSystem(
-          context,
-          folder,
-          videosMap,
-          options,
-          noMediaPathFilter,
-          vcdDatOnly = !fullFilesystemScan,
-        )
+        filesystemVerificationAttempted = true
+        val outcome =
+          scanVideosFromFileSystem(
+            context = context,
+            folder = folder,
+            videosMap = videosMap,
+            options = options,
+            noMediaPathFilter = noMediaPathFilter,
+            vcdDatOnly = true,
+          )
+        filesystemListedFileKeys =
+          if (outcome.enumerationSucceeded) outcome.listedFileKeys else null
+        filesystemVerificationSucceeded = outcome.verificationComplete
       }
 
-      videosMap.values.sortedBy { it.displayName.lowercase(Locale.getDefault()) }
+      VideoFolderScanResult(
+        videos = videosMap.values.sortedBy { it.displayName.lowercase(Locale.getDefault()) },
+        providerReadSucceeded = providerReadSucceeded,
+        filesystemVerificationAttempted = filesystemVerificationAttempted,
+        filesystemVerificationSucceeded = filesystemVerificationSucceeded,
+        filesystemListedFileKeys = filesystemListedFileKeys,
+      )
     }
 
   /**
@@ -119,7 +271,7 @@ object VideoScanUtils : KoinComponent {
     folderPath: String,
     videosMap: MutableMap<String, Video>,
     noMediaPathFilter: NoMediaPathFilter,
-  ) {
+  ): Boolean {
     val projection =
       arrayOf(
         MediaStore.Video.Media._ID,
@@ -134,22 +286,27 @@ object VideoScanUtils : KoinComponent {
         MediaStore.Video.Media.HEIGHT,
       )
 
-    val normalizedFolderPath = normalizeStoragePath(folderPath) ?: return
-    val normalizedFolderKey = storagePathKey(normalizedFolderPath) ?: return
+    val normalizedFolderPath = normalizeStoragePath(folderPath) ?: return false
+    val normalizedFolderKey = storagePathKey(normalizedFolderPath) ?: return false
     val selection =
       "LOWER(${MediaStore.Video.Media.DATA}) LIKE ? AND " +
         "LOWER(${MediaStore.Video.Media.DATA}) NOT LIKE ?"
     val selectionArgs = arrayOf("$normalizedFolderKey/%", "$normalizedFolderKey/%/%")
 
-    try {
-      context.contentResolver
-        .query(
+    return try {
+      val cursor =
+        context.contentResolver.query(
           MediaStore.Video.Media.EXTERNAL_CONTENT_URI,
           projection,
           selection,
           selectionArgs,
           "${MediaStore.Video.Media.DISPLAY_NAME} ASC",
-        )?.use { cursor ->
+        )
+      if (cursor == null) {
+        Log.e(TAG, "MediaStore video scan returned null cursor")
+        false
+      } else {
+        cursor.use { cursor ->
           val idColumn = cursor.getColumnIndexOrThrow(MediaStore.Video.Media._ID)
           val nameColumn = cursor.getColumnIndexOrThrow(MediaStore.Video.Media.DISPLAY_NAME)
           val dataColumn = cursor.getColumnIndexOrThrow(MediaStore.Video.Media.DATA)
@@ -215,8 +372,13 @@ object VideoScanUtils : KoinComponent {
               )
           }
         }
+        true
+      }
+    } catch (e: CancellationException) {
+      throw e
     } catch (e: Exception) {
       Log.e(TAG, "MediaStore video scan error", e)
+      false
     }
   }
 
@@ -226,7 +388,7 @@ object VideoScanUtils : KoinComponent {
     videosMap: MutableMap<String, Video>,
     noMediaPathFilter: NoMediaPathFilter,
     options: MediaScanOptions,
-  ) {
+  ): Boolean {
     val projection =
       arrayOf(
         MediaStore.Audio.Media._ID,
@@ -239,21 +401,26 @@ object VideoScanUtils : KoinComponent {
         MediaStore.Audio.Media.DATE_ADDED,
         MediaStore.Audio.Media.MIME_TYPE,
       )
-    val normalizedFolderPath = normalizeStoragePath(folderPath) ?: return
-    val normalizedFolderKey = storagePathKey(normalizedFolderPath) ?: return
+    val normalizedFolderPath = normalizeStoragePath(folderPath) ?: return false
+    val normalizedFolderKey = storagePathKey(normalizedFolderPath) ?: return false
     val selection =
       "LOWER(${MediaStore.Audio.Media.DATA}) LIKE ? AND " +
         "LOWER(${MediaStore.Audio.Media.DATA}) NOT LIKE ?"
 
-    try {
-      context.contentResolver
-        .query(
+    return try {
+      val cursor =
+        context.contentResolver.query(
           MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
           projection,
           selection,
           arrayOf("$normalizedFolderKey/%", "$normalizedFolderKey/%/%"),
           "${MediaStore.Audio.Media.DISPLAY_NAME} ASC",
-        )?.use { cursor ->
+        )
+      if (cursor == null) {
+        Log.e(TAG, "MediaStore audio scan returned null cursor")
+        false
+      } else {
+        cursor.use { cursor ->
           val idColumn = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media._ID)
           val nameColumn = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DISPLAY_NAME)
           val titleColumn = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.TITLE)
@@ -303,8 +470,13 @@ object VideoScanUtils : KoinComponent {
               )
           }
         }
+        true
+      }
+    } catch (e: CancellationException) {
+      throw e
     } catch (e: Exception) {
       Log.e(TAG, "MediaStore audio scan error", e)
+      false
     }
   }
 
@@ -318,17 +490,41 @@ object VideoScanUtils : KoinComponent {
     options: MediaScanOptions,
     noMediaPathFilter: NoMediaPathFilter,
     vcdDatOnly: Boolean = false,
-  ) {
-    try {
-      val files = folder.listFiles() ?: return
+  ): FilesystemScanOutcome {
+    val files =
+      try {
+        listDirectoryEntries(folder, strict = true)
+      } catch (e: IOException) {
+        Log.e(TAG, "Filesystem video scan error", e)
+        null
+      }
+    if (files == null) {
+      return FilesystemScanOutcome(
+        enumerationSucceeded = false,
+        verificationComplete = false,
+      )
+    }
+    val listingEvidence = collectDirectoryListingEvidence(files)
+    val listedFileKeys = listingEvidence.listedFileKeys
+    return try {
+      val unlistedProviderKeys = mediaKeysNotPresentInListing(videosMap.keys, listedFileKeys)
+      for (key in unlistedProviderKeys) {
+        videosMap.remove(key)
+      }
+      var complete = !listingEvidence.hasUnresolvedEntries
+      var vcdInspectionFailed = false
       val filesToProcess = mutableListOf<File>()
 
-      for (file in files) {
-        if (!file.isFile) continue
-        if (vcdDatOnly && !FileTypeUtils.isVcdDatFile(file)) continue
+      for (file in listingEvidence.regularFiles) {
+        val isDatFile = file.extension.equals("dat", ignoreCase = true)
+        if (vcdDatOnly && !isDatFile) continue
         if (FileFilterUtils.shouldSkipFile(file, options, noMediaPathFilter)) continue
 
-        if (!FileTypeUtils.isSupportedMediaFile(file, options)) continue
+        if (isDatFile) {
+          if (!FileTypeUtils.isVcdDatFile(file) { vcdInspectionFailed = true }) continue
+        } else if (!FileTypeUtils.isSupportedMediaFile(file, options)) {
+          continue
+        }
 
         val path = normalizeStoragePath(file.absolutePath) ?: continue
         val videoKey = mediaPathKey(path) ?: path
@@ -337,7 +533,16 @@ object VideoScanUtils : KoinComponent {
         filesToProcess.add(file)
       }
 
-      if (filesToProcess.isEmpty()) return
+      if (vcdInspectionFailed) {
+        complete = false
+      }
+      if (filesToProcess.isEmpty()) {
+        return FilesystemScanOutcome(
+          enumerationSucceeded = true,
+          listedFileKeys = listedFileKeys,
+          verificationComplete = complete,
+        )
+      }
 
       val metadataMap =
         metadataCache.getOrExtractMetadataBatch(
@@ -358,7 +563,12 @@ object VideoScanUtils : KoinComponent {
           val cachedMetadata = metadataMap[path]
           val isAudio = FileTypeUtils.isAudioFile(file)
           val duration = cachedMetadata?.durationMs ?: 0L
-          if (isAudio && !options.includesAudioDuration(duration)) continue
+          if (isAudio && !options.includesAudioDuration(duration)) {
+            if (duration <= 0L && options.minimumAudioDurationSeconds > 0) {
+              complete = false
+            }
+            continue
+          }
           val resolvedSize = cachedMetadata?.sizeBytes?.takeIf { it > 0 } ?: fileSize
           val mimeType = FileTypeUtils.getMimeTypeFromExtension(file.extension.lowercase())
 
@@ -390,12 +600,27 @@ object VideoScanUtils : KoinComponent {
               subtitleCodec = cachedMetadata?.subtitleCodec ?: "",
               isAudio = isAudio,
             )
+        } catch (e: CancellationException) {
+          throw e
         } catch (e: Exception) {
+          complete = false
           Log.w(TAG, "Error processing file: ${file.absolutePath}", e)
         }
       }
+      FilesystemScanOutcome(
+        enumerationSucceeded = true,
+        listedFileKeys = listedFileKeys,
+        verificationComplete = complete,
+      )
+    } catch (e: CancellationException) {
+      throw e
     } catch (e: Exception) {
       Log.e(TAG, "Filesystem video scan error", e)
+      FilesystemScanOutcome(
+        enumerationSucceeded = true,
+        listedFileKeys = listedFileKeys,
+        verificationComplete = false,
+      )
     }
   }
 
@@ -826,6 +1051,18 @@ object StorageVolumeUtils {
    */
   fun getExternalStorageVolumes(context: Context): List<StorageVolume> =
     getAllStorageVolumes(context).filter { !it.isPrimary }
+
+  /**
+   * Gets the mounted storage volume roots plus primary external storage, so missing paths can be
+   * checked against a volume that must still exist and be accessible.
+   */
+  fun getStorageVolumeRoots(context: Context): List<File> {
+    val roots = mutableListOf(Environment.getExternalStorageDirectory())
+    for (volume in getAllStorageVolumes(context)) {
+      getVolumePath(volume)?.let { path -> roots += File(path) }
+    }
+    return roots.distinctBy { storagePathKey(it.absolutePath) }
+  }
 
   /**
    * Gets the physical path of a storage volume

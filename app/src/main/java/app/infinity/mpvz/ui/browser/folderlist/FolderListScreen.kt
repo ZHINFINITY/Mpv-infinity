@@ -141,6 +141,7 @@ import app.infinity.mpvz.ui.utils.calculateResponsiveGridSpans
 import app.infinity.mpvz.utils.history.RecentlyPlayedOps
 import app.infinity.mpvz.utils.media.CopyPasteOps
 import app.infinity.mpvz.utils.media.MediaLibraryEvents
+import app.infinity.mpvz.utils.media.MediaScanUtils
 import app.infinity.mpvz.utils.media.MediaSearchEngine
 import app.infinity.mpvz.utils.media.MediaUtils
 import app.infinity.mpvz.utils.media.PlaybackStateOps
@@ -399,7 +400,8 @@ object FolderListScreen : Screen {
       var deleted = 0
       var failed = 0
       var deletedAnyFile = false
-      val deletedPaths = mutableListOf<Pair<String, Long>>()
+      val deletedStateEntries = mutableListOf<Pair<String, Long>>()
+      val deletedPaths = mutableListOf<String>()
       val deleteAll = browserPreferences.deleteFolderAllContents.get()
       // The audio-only folder browser must always be able to delete the audio files it shows,
       // regardless of the general "include audio in browser" preference (which only governs the
@@ -437,9 +439,10 @@ object FolderListScreen : Screen {
                 // A failed recursive delete can remove files before it fails.
                 deletedAnyFile = true
               }
-              deletedPaths += mediaPaths
-                .filter { path -> !java.io.File(path).exists() }
-                .map { path -> path to deletedAt }
+              val removedPaths =
+                mediaPaths.filter { path -> !java.io.File(path).exists() }
+              deletedPaths += removedPaths
+              deletedStateEntries += removedPaths.map { path -> path to deletedAt }
             }
           } else {
             var deletedAny = false
@@ -462,7 +465,8 @@ object FolderListScreen : Screen {
                     if (file.delete()) {
                       deletedAny = true
                       deletedAnyFile = true
-                      deletedPaths += file.absolutePath to deletedAt
+                      deletedPaths += file.absolutePath
+                      deletedStateEntries += file.absolutePath to deletedAt
                     } else {
                       deleteFailed = true
                     }
@@ -484,12 +488,15 @@ object FolderListScreen : Screen {
         }
       }
       withContext(Dispatchers.IO + NonCancellable) {
-        deletedPaths.forEach { (path, deletedAt) ->
+        deletedStateEntries.forEach { (path, deletedAt) ->
           // Keep state saved after this delete started; a replacement file at the same path may
           // already own a fresh resume row.
           RecentlyPlayedOps.onVideoDeleted(path, deletedAt)
           PlaybackStateOps.onVideoDeleted(path, deletedAt)
         }
+      }
+      if (deletedPaths.isNotEmpty()) {
+        MediaScanUtils.scanPathsAndNotifyOnCompletion(context, deletedPaths)
       }
       if (deletedAnyFile) {
         MediaLibraryEvents.notifyChanged()
@@ -631,6 +638,7 @@ object FolderListScreen : Screen {
         LifecycleEventObserver { _, event ->
           if (event == Lifecycle.Event.ON_RESUME) {
             viewModel.recalculateNewVideoCounts()
+            viewModel.softRefresh()
           }
         }
       lifecycleOwner.lifecycle.addObserver(observer)
@@ -1085,7 +1093,7 @@ object FolderListScreen : Screen {
                   gridState = gridState,
                   isRefreshing = isRefreshing,
                   selectionManager = selectionManager,
-                  onRefresh = { viewModel.refresh() },
+                  onRefresh = { viewModel.refreshAwait() },
                   onFolderClick = { folder ->
                     if (selectionManager.isInSelectionMode) {
                       selectionManager.toggle(folder)

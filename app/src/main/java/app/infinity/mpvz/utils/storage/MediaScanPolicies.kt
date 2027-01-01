@@ -8,12 +8,139 @@
 package app.infinity.mpvz.utils.storage
 
 import java.io.File
+import java.io.IOException
 import java.util.Locale
 
 internal fun shouldRunFilesystemVideoCheck(
   forceFileSystemCheck: Boolean,
   mediaStoreResultCount: Int,
-): Boolean = forceFileSystemCheck || mediaStoreResultCount == 0
+  providerReadSucceeded: Boolean = true,
+): Boolean =
+  forceFileSystemCheck || !providerReadSucceeded || mediaStoreResultCount == 0
+
+/**
+ * True when [directory] is absent on disk, is inside a readable, searchable [volumeRoots] entry
+ * that is still mounted, and has an accessible ancestor within that volume so the absence is a
+ * confirmed removal rather than unreadable or unmounted storage.
+ */
+internal fun isConfirmedMissingStorageDirectory(
+  directory: File,
+  volumeRoots: Collection<File>,
+): Boolean {
+  if (directory.exists()) return false
+  val directoryKey = storagePathKey(directory.absolutePath) ?: return false
+  val volumeRoot =
+    volumeRoots
+      .mapNotNull { root ->
+        val rootKey = storagePathKey(root.absolutePath) ?: return@mapNotNull null
+        if (directoryKey != rootKey && !directoryKey.startsWith("$rootKey/")) {
+          return@mapNotNull null
+        }
+        root to rootKey
+      }
+      .maxByOrNull { (_, rootKey) -> rootKey.length }
+      ?.first
+      ?: return false
+  return runCatching {
+    if (
+      !volumeRoot.exists() ||
+        !volumeRoot.isDirectory ||
+        !volumeRoot.canRead() ||
+        !volumeRoot.canExecute()
+    ) {
+      return@runCatching false
+    }
+    val rootKey = storagePathKey(volumeRoot.absolutePath) ?: return@runCatching false
+    var ancestor = directory.parentFile ?: return@runCatching false
+    while (!ancestor.exists()) {
+      val ancestorKey = storagePathKey(ancestor.absolutePath) ?: return@runCatching false
+      if (ancestorKey == rootKey) return@runCatching false
+      ancestor = ancestor.parentFile ?: return@runCatching false
+    }
+    val ancestorKey = storagePathKey(ancestor.absolutePath) ?: return@runCatching false
+    (ancestorKey == rootKey || ancestorKey.startsWith("$rootKey/")) &&
+      ancestor.isDirectory &&
+      ancestor.canRead() &&
+      ancestor.canExecute()
+  }.getOrDefault(false)
+}
+
+/**
+ * Provider media rows whose keys are absent from [listedFileKeys], the keys returned by
+ * [collectDirectoryListingEvidence] after enumeration succeeds.
+ */
+internal fun mediaKeysNotPresentInListing(
+  providerKeys: Set<String>,
+  listedFileKeys: Set<String>,
+): Set<String> {
+  val unlisted = hashSetOf<String>()
+  for (key in providerKeys) {
+    if (key !in listedFileKeys) unlisted += key
+  }
+  return unlisted
+}
+
+/**
+ * Regular files and path keys from a successful directory listing. Known directories are excluded
+ * because they cannot back a visible video row. An entry whose file status is no longer available
+ * (for example, storage unmounted mid-pass) is kept as present and reported as unresolved so
+ * callers neither delete its rows nor mark verification complete.
+ */
+internal data class DirectoryListingEvidence(
+  val listedFileKeys: Set<String>,
+  val regularFiles: List<File>,
+  val hasUnresolvedEntries: Boolean,
+)
+
+internal fun collectDirectoryListingEvidence(files: List<File>): DirectoryListingEvidence {
+  val listedFileKeys = hashSetOf<String>()
+  val regularFiles = ArrayList<File>(files.size)
+  var hasUnresolvedEntries = false
+  for (file in files) {
+    val path = normalizeStoragePath(file.absolutePath)
+    if (path == null) {
+      hasUnresolvedEntries = true
+      continue
+    }
+    val key = mediaPathKey(path) ?: path
+    when {
+      file.isFile -> {
+        listedFileKeys += key
+        regularFiles += file
+      }
+      file.isDirectory -> Unit
+      else -> {
+        listedFileKeys += key
+        hasUnresolvedEntries = true
+      }
+    }
+  }
+  return DirectoryListingEvidence(listedFileKeys, regularFiles, hasUnresolvedEntries)
+}
+
+internal fun isMediaPathInListing(path: String?, listedFileKeys: Set<String>): Boolean {
+  val key = mediaPathKey(path) ?: return false
+  return key in listedFileKeys
+}
+
+internal fun listDirectoryEntries(
+  directory: File,
+  strict: Boolean,
+): List<File>? {
+  val entries =
+    try {
+      directory.listFiles()
+    } catch (e: Exception) {
+      if (strict) {
+        throw IOException("Unable to list directory: ${directory.absolutePath}", e)
+      }
+      return null
+    }
+  if (entries == null && strict) {
+    throw IOException("Unable to list directory: ${directory.absolutePath}")
+  }
+  return entries?.toList()
+}
 
 internal fun shouldIncludePrimaryStorageInFilesystemFolderScan(
   options: MediaScanOptions,
