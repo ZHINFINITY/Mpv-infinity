@@ -8,6 +8,7 @@ Player controls, playback speed and improvements.
 - Playback speed: the short freeze and stutter when switching to 2x speed is fixed on both engines. The Native engine re-anchors frame timing on speed change and skips redundant rebuilds, and the MPV engine no longer stalls on the old-speed audio buffer.
 - Decoder settings: the Vulkan HW+ warning is hidden on the Native engine (it does not need Vulkan), and the MPV engine shows a short "Enable Vulkan for HW+" toast instead of a long explanation.
 - Improvements: audio speed patches now carry the nominal playback speed, speed patch application is verified at build time, and the stats overlay contract test is updated.
+- Folder blacklists: video folder ignores are recursive again. A folder ignored before this update now also hides its subfolders. Remove the parent entry in Folder settings to show them again.
 
 ## 2.2.9
 

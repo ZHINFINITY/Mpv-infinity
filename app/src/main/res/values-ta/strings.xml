@@ -323,7 +323,7 @@
   <string name="pref_decoder_yuv420p_title">பயன்படுத்து YUV420P pixel வடிவம்</string>
   <string name="pref_decoder_yuv420p_summary">இருக்கலாம் fix black திரைகள் இயக்கம் some வீடியோ codecs, முடியும் also improve performance இல் cost இன் தரம்</string>
   <string name="pref_decoder_display_resample_title">திரை மறுமாதிரி</string>
-  <string name="pref_decoder_display_resample_summary">display-resample ஐப் பயன்படுத்தி வீடியோவை திரை புதுப்பிப்பு விகிதத்துடன் ஒத்திசைக்கவும். சொந்த பின்னணி இந்த அமைப்பை புறக்கணிக்கிறது.</string>
+  <string name="pref_decoder_display_resample_summary">display-resample ஐப் பயன்படுத்தி வீடியோவை திரை புதுப்பிப்பு விகிதத்துடன் ஒத்திசைக்கவும். Native இயக்கம் இந்த அமைப்பை புறக்கணிக்கிறது.</string>
   <string name="pref_decoder_mpvflow_title">ஃப்ரேம் interpolation</string>
   <string name="pref_decoder_mpvflow_summary">Creates இல்-between ஃப்ரேம்கள் க்காக smoother motion.</string>
   <string name="pref_decoder_mpvflow_visibility_resolver_debug_title">விருப்பம்: Visibility resolver</string>

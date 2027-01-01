@@ -43,7 +43,7 @@ class FolderListBlacklistFilterTest {
 
       blacklist.value = setOf(PARENT)
       assertEquals(
-        listOf(CHILD, SIBLING),
+        listOf(SIBLING),
         withTimeout(5_000L) { emittedPaths.receive() },
       )
 
@@ -69,6 +69,6 @@ class FolderListBlacklistFilterTest {
   private companion object {
     const val PARENT = "/storage/emulated/0/Movies"
     const val CHILD = "$PARENT/Keep"
-    const val SIBLING = "$PARENT/Other"
+    const val SIBLING = "${PARENT}2"
   }
 }

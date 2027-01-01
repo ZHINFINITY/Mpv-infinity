@@ -174,7 +174,7 @@ class FolderListViewModel(
 
     viewModelScope.launch {
       FolderListBlacklistFilter
-        .observe(_allVideoFolders, blacklistFlow, rootPath)
+        .observe(_allVideoFolders, blacklistFlow, rootPath, audioOnly)
         .collectLatest { filteredFolders ->
           // Check if folders became empty after having folders
           if (previousFolderCount > 0 && filteredFolders.isEmpty()) {
