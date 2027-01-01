@@ -155,6 +155,8 @@ class RefreshStatusContractTest {
   fun folderRefreshPreservesForcedDiscoveryAcrossReplacementLoads() {
     val viewModel = read("app/src/main/java/app/infinity/mpvz/ui/browser/folderlist/FolderListViewModel.kt")
     val scanner = read("app/src/main/java/app/infinity/mpvz/utils/storage/FolderViewScanner.kt")
+    val failureTracker =
+      read("app/src/main/java/app/infinity/mpvz/utils/storage/HiddenVerificationFailureTracker.kt")
     val repository = read("app/src/main/java/app/infinity/mpvz/repository/MediaFileRepository.kt")
     val startBody =
       viewModel
@@ -240,10 +242,12 @@ class RefreshStatusContractTest {
     assertTrue(completeBody.contains("refreshHiddenVerificationPending = false"))
     assertTrue(failBody.contains("refreshHiddenVerificationPending = false"))
     assertTrue(
-      viewModel.contains("private val refreshHiddenVerificationIncompletePaths = hashSetOf<String>()"),
+      viewModel.contains(
+        "private val refreshHiddenVerificationFailures = HiddenVerificationFailureTracker()",
+      ),
     )
-    assertTrue(startBody.contains("refreshHiddenVerificationIncompletePaths.clear()"))
-    assertFalse(helperBody.contains("refreshHiddenVerificationIncompletePaths.clear()"))
+    assertTrue(startBody.contains("refreshHiddenVerificationFailures.clear()"))
+    assertFalse(helperBody.contains("refreshHiddenVerificationFailures.clear()"))
     assertTrue(viewModel.contains("val effectiveForceFileSystemCheck ="))
     assertTrue(
       viewModel.contains(
@@ -267,10 +271,16 @@ class RefreshStatusContractTest {
     assertTrue(viewModel.contains("forceHiddenVerification = true"))
     assertTrue(scanner.contains("forceVerification: Boolean = false"))
     assertTrue(scanner.contains("verificationToken: Long = 0L"))
-    assertTrue(scanner.contains("scanEntryKey(entry.path) !in verificationProgress.attemptedPaths"))
+    assertTrue(scanner.contains("shouldVisitIndexedHiddenDirectory("))
+    assertTrue(scanner.contains("verificationProgress?.attemptedPaths?.contains(entryKey) == true"))
     assertFalse(scanner.contains("lastScanned < scanEpoch"))
-    assertTrue(scanner.contains("forceVerification -> true"))
-    assertTrue(scanner.contains("else -> entry.lastScanned <= staleBefore"))
+    assertTrue(
+      failureTracker.contains(
+        "hasVerificationProgress -> !attempted || (forceVerification && verificationIncomplete)",
+      ),
+    )
+    assertTrue(failureTracker.contains("forceVerification -> true"))
+    assertTrue(failureTracker.contains("else -> stale"))
     assertTrue(repository.contains("forceVerification = forceVerification"))
     assertTrue(repository.contains("verificationToken = verificationToken"))
     assertTrue(viewModel.contains("retainOnUnverifiedRead = true"))
@@ -958,9 +968,11 @@ class RefreshStatusContractTest {
     assertTrue(loadBody.contains("val mediaStoreScan ="))
     assertTrue(loadBody.contains("val mediaStoreFolders = mediaStoreScan.folders"))
     assertTrue(
-      viewModel.contains("private val refreshHiddenVerificationIncompletePaths = hashSetOf<String>()"),
+      viewModel.contains(
+        "private val refreshHiddenVerificationFailures = HiddenVerificationFailureTracker()",
+      ),
     )
-    assertTrue(startBody.contains("refreshHiddenVerificationIncompletePaths.clear()"))
+    assertTrue(startBody.contains("refreshHiddenVerificationFailures.clear()"))
     assertTrue(
       Regex(
         """val trackRefreshHiddenVerification =\s*""" +
@@ -970,13 +982,13 @@ class RefreshStatusContractTest {
     )
     assertTrue(
       Regex(
-        """onVerificationIncomplete = \{ pathKey ->\s*""" +
+        """onVerificationIncomplete = \{ pathKey, phase ->\s*""" +
           """synchronized\(publicationLock\) \{\s*""" +
           """if \(\s*""" +
           """trackRefreshHiddenVerification &&\s*""" +
           """refreshGeneration == loadRefreshGeneration\s*""" +
           """\) \{\s*""" +
-          """refreshHiddenVerificationIncompletePaths \+= pathKey\s*}\s*}\s*}""",
+          """refreshHiddenVerificationFailures\.markIncomplete\(pathKey, phase\)\s*}\s*}\s*}""",
       ).containsMatchIn(loadBody),
     )
     assertTrue(
@@ -987,7 +999,7 @@ class RefreshStatusContractTest {
     assertTrue(
       Regex(
         """mediaStoreScan\.verifiedFresh &&\s*""" +
-          """refreshHiddenVerificationIncompletePaths\.isEmpty\(\) &&\s*""" +
+          """refreshHiddenVerificationFailures\.isEmpty\(\) &&\s*""" +
           """!hiddenScanIncomplete""",
       ).containsMatchIn(loadBody),
     )
@@ -1056,7 +1068,7 @@ class RefreshStatusContractTest {
     assertTrue(scanBody.contains("if (verificationToken > 0L && requireCompleteScan) {"))
     assertTrue(scanBody.contains("?.takeIf { it.token == verificationToken && it.scanKey == scanKey }"))
     assertTrue(scanBody.contains("verificationProgressState = it"))
-    assertTrue(scanBody.contains("scanEntryKey(entry.path) !in verificationProgress.attemptedPaths"))
+    assertTrue(scanBody.contains("verificationProgress?.attemptedPaths?.contains(entryKey) == true"))
     assertTrue(scanBody.contains("markVerificationAttempt(pathKey)"))
     val successfulDirectoryBody =
       scanBody
@@ -1069,7 +1081,7 @@ class RefreshStatusContractTest {
     assertTrue(emitIndex >= 0)
     assertTrue(enqueueChildrenIndex > emitIndex)
     assertTrue(attemptParentIndex > enqueueChildrenIndex)
-    assertTrue(scanBody.contains("verificationProgress != null ->"))
+    assertTrue(scanBody.contains("hasVerificationProgress = verificationProgress != null"))
     assertFalse(scanBody.contains("lastScanned < scanEpoch"))
     assertTrue(scanBody.contains("deferIndexedDirectory(pathKey, cached, indexUpdates)"))
     assertTrue(scanBody.contains("flushIndexUpdates(dao, indexUpdates, verificationToken)"))
@@ -1121,81 +1133,109 @@ class RefreshStatusContractTest {
     )
     assertTrue(
       Regex(
-        """onVerificationIncomplete = \{ pathKey ->\s*""" +
+        """onVerificationIncomplete = \{ pathKey, phase ->\s*""" +
           """synchronized\(publicationLock\) \{\s*""" +
           """if \(\s*""" +
           """trackRefreshHiddenVerification &&\s*""" +
           """refreshGeneration == loadRefreshGeneration\s*""" +
           """\) \{\s*""" +
-          """refreshHiddenVerificationIncompletePaths \+= pathKey\s*}\s*}\s*}""",
+          """refreshHiddenVerificationFailures\.markIncomplete\(pathKey, phase\)\s*}\s*}\s*}""",
       ).containsMatchIn(loadBody),
     )
     assertTrue(
       Regex(
-        """onVerificationComplete = \{ pathKey ->\s*""" +
+        """onVerificationComplete = \{ pathKey, phase ->\s*""" +
           """synchronized\(publicationLock\) \{\s*""" +
           """if \(\s*""" +
           """trackRefreshHiddenVerification &&\s*""" +
           """refreshGeneration == loadRefreshGeneration\s*""" +
           """\) \{\s*""" +
-          """refreshHiddenVerificationIncompletePaths\.remove\(pathKey\)\s*}\s*}\s*}""",
+          """refreshHiddenVerificationFailures\.markComplete\(pathKey, phase\)\s*}\s*}\s*}""",
       ).containsMatchIn(loadBody),
     )
     assertTrue(
       Regex(
-        """onVerificationCleared = \{ pathKey ->\s*""" +
+        """onVerificationCleared = \{ pathKey, phase ->\s*""" +
           """synchronized\(publicationLock\) \{\s*""" +
           """if \(\s*""" +
           """trackRefreshHiddenVerification &&\s*""" +
           """refreshGeneration == loadRefreshGeneration\s*""" +
           """\) \{\s*""" +
-          """refreshHiddenVerificationIncompletePaths\.removeAll \{ failedPath ->\s*""" +
-          """failedPath == pathKey \|\| failedPath\.startsWith\("\${'$'}pathKey/"\)\s*}\s*}\s*}\s*}""",
+          """refreshHiddenVerificationFailures\.clearSubtree\(pathKey, phase\)\s*}\s*}\s*}""",
       ).containsMatchIn(loadBody),
     )
     assertTrue(
       Regex(
-        """isVerificationIncomplete = \{ pathKey ->\s*""" +
+        """isVerificationIncomplete = \{ pathKey, phase ->\s*""" +
           """synchronized\(publicationLock\) \{\s*""" +
           """trackRefreshHiddenVerification &&\s*""" +
           """refreshGeneration == loadRefreshGeneration &&\s*""" +
-          """refreshHiddenVerificationIncompletePaths\.any \{ failedPath ->\s*""" +
-          """failedPath == pathKey \|\| failedPath\.startsWith\("\${'$'}pathKey/"\)\s*}\s*}\s*}""",
+          """refreshHiddenVerificationFailures\.isIncomplete\(pathKey, phase\)\s*}\s*}""",
       ).containsMatchIn(loadBody),
     )
     assertTrue(
-      viewModel.contains("private val refreshHiddenVerificationIncompletePaths = hashSetOf<String>()"),
+      viewModel.contains(
+        "private val refreshHiddenVerificationFailures = HiddenVerificationFailureTracker()",
+      ),
     )
-    assertTrue(startBody.contains("refreshHiddenVerificationIncompletePaths.clear()"))
-    assertFalse(helperBody.contains("refreshHiddenVerificationIncompletePaths.clear()"))
+    assertTrue(startBody.contains("refreshHiddenVerificationFailures.clear()"))
+    assertFalse(helperBody.contains("refreshHiddenVerificationFailures.clear()"))
+    assertFalse(viewModel.contains("refreshHiddenVerificationIncompletePaths"))
     assertTrue(
       Regex(
         """mediaStoreScan\.verifiedFresh &&\s*""" +
-          """refreshHiddenVerificationIncompletePaths\.isEmpty\(\) &&\s*""" +
+          """refreshHiddenVerificationFailures\.isEmpty\(\) &&\s*""" +
           """!hiddenScanIncomplete""",
       ).containsMatchIn(loadBody),
     )
     assertFalse(viewModel.contains("refreshHiddenVerificationIncomplete ="))
 
-    assertTrue(repository.contains("onVerificationIncomplete: (String) -> Unit = {}"))
-    assertTrue(repository.contains("onVerificationComplete: (String) -> Unit = {}"))
-    assertTrue(repository.contains("onVerificationCleared: (String) -> Unit = {}"))
-    assertTrue(repository.contains("isVerificationIncomplete: (String) -> Boolean = { false }"))
+    assertTrue(
+      repository.contains(
+        "onVerificationIncomplete: (String, HiddenVerificationPhase) -> Unit =",
+      ),
+    )
+    assertTrue(
+      repository.contains("onVerificationComplete: (String, HiddenVerificationPhase) -> Unit"),
+    )
+    assertTrue(
+      repository.contains("onVerificationCleared: (String, HiddenVerificationPhase) -> Unit"),
+    )
+    assertTrue(
+      repository.contains("isVerificationIncomplete: (String, HiddenVerificationPhase) -> Boolean"),
+    )
     assertTrue(repository.contains("onVerificationIncomplete = onVerificationIncomplete"))
     assertTrue(repository.contains("onVerificationComplete = onVerificationComplete"))
     assertTrue(repository.contains("onVerificationCleared = onVerificationCleared"))
     assertTrue(repository.contains("isVerificationIncomplete = isVerificationIncomplete"))
-    assertTrue(scanner.contains("onVerificationIncomplete: (String) -> Unit = {}"))
-    assertTrue(scanner.contains("onVerificationComplete: (String) -> Unit = {}"))
-    assertTrue(scanner.contains("onVerificationCleared: (String) -> Unit = {}"))
-    assertTrue(scanner.contains("isVerificationIncomplete: (String) -> Boolean = { false }"))
+    assertTrue(
+      scanner.contains(
+        "onVerificationIncomplete: (String, HiddenVerificationPhase) -> Unit =",
+      ),
+    )
+    assertTrue(
+      scanner.contains("onVerificationComplete: (String, HiddenVerificationPhase) -> Unit"),
+    )
+    assertTrue(
+      scanner.contains("onVerificationCleared: (String, HiddenVerificationPhase) -> Unit"),
+    )
+    assertTrue(
+      scanner.contains("isVerificationIncomplete: (String, HiddenVerificationPhase) -> Boolean"),
+    )
 
     assertTrue(scanner.contains("val attemptedPaths: MutableSet<String> = hashSetOf()"))
     assertFalse(scanner.contains("incompletePaths"))
     assertTrue(
       Regex(
-        """scanEntryKey\(entry\.path\) !in verificationProgress\.attemptedPaths \|\|\s*""" +
-          """\(forceVerification && isVerificationIncomplete\(scanEntryKey\(entry\.path\)\)\)""",
+        """shouldVisitIndexedHiddenDirectory\(\s*""" +
+          """hasVerificationProgress = verificationProgress != null,\s*""" +
+          """attempted = verificationProgress\?\.attemptedPaths\?\.contains\(entryKey\) == true,\s*""" +
+          """forceVerification = forceVerification,\s*""" +
+          """verificationIncomplete =\s*""" +
+          """verificationProgress != null &&\s*""" +
+          """isVerificationIncomplete\(entryKey, HiddenVerificationPhase\.CONTENT\),\s*""" +
+          """stale = entry\.lastScanned <= staleBefore,\s*""" +
+          """\)""",
       ).containsMatchIn(scanBody),
     )
     assertTrue(scanBody.contains("revisitIncomplete = forceVerification"))
@@ -1203,7 +1243,8 @@ class RefreshStatusContractTest {
     assertTrue(
       Regex(
         """entry\.lastScanned <= staleBefore \|\|\s*""" +
-          """\(revisitIncomplete && isVerificationIncomplete\(scanEntryKey\(entry\.path\)\)\)""",
+          """\(revisitIncomplete &&\s*""" +
+          """isVerificationIncomplete\(scanEntryKey\(entry\.path\), HiddenVerificationPhase\.DISCOVERY\)\)""",
       ).containsMatchIn(discoveryBody),
     )
 
@@ -1211,21 +1252,34 @@ class RefreshStatusContractTest {
       scanBody
         .substringAfter("val snapshot =")
         .substringBefore("if (indexUpdates.size >= INDEX_WRITE_BATCH_SIZE) {")
-    assertTrue(successfulDirectoryBody.contains("onVerificationComplete(pathKey)"))
     assertTrue(
-      successfulDirectoryBody.indexOf("onVerificationComplete(pathKey)") >
-        successfulDirectoryBody.indexOf("enqueueNewDirectory(child, isNoMediaRoot = false)"),
+      successfulDirectoryBody.contains(
+        "onVerificationComplete(pathKey, HiddenVerificationPhase.CONTENT)",
+      ),
     )
-    assertTrue(scanBody.contains("onVerificationCleared(pathKey)\n                continue"))
-    assertTrue(scanBody.contains("onVerificationCleared(missingChildKey)"))
     assertTrue(
-      Regex("""onVerificationComplete\(pathKey\)\s*if \(isHiddenRoot\) \{""")
-        .containsMatchIn(discoveryBody),
+      successfulDirectoryBody.indexOf(
+        "onVerificationComplete(pathKey, HiddenVerificationPhase.CONTENT)",
+      ) > successfulDirectoryBody.indexOf("enqueueNewDirectory(child, isNoMediaRoot = false)"),
+    )
+    assertTrue(
+      scanBody.contains(
+        "onVerificationCleared(pathKey, HiddenVerificationPhase.CONTENT)\n                continue",
+      ),
+    )
+    assertTrue(
+      scanBody.contains("onVerificationCleared(missingChildKey, HiddenVerificationPhase.CONTENT)"),
+    )
+    assertTrue(
+      Regex(
+        """onVerificationComplete\(pathKey, HiddenVerificationPhase\.DISCOVERY\)\s*""" +
+          """if \(isHiddenRoot\) \{""",
+      ).containsMatchIn(discoveryBody),
     )
     assertTrue(
       Regex(
         """deleteIndexedSubtree\(dao, discoveryScanKey, path, cached, indexUpdates\)\s*""" +
-          """onVerificationCleared\(pathKey\)""",
+          """onVerificationCleared\(pathKey, HiddenVerificationPhase\.DISCOVERY\)""",
       ).containsMatchIn(discoveryBody),
     )
   }
@@ -1303,7 +1357,7 @@ class RefreshStatusContractTest {
     assertTrue(
       Regex(
         """mediaStoreScan\.verifiedFresh &&\s*""" +
-          """refreshHiddenVerificationIncompletePaths\.isEmpty\(\) &&\s*""" +
+          """refreshHiddenVerificationFailures\.isEmpty\(\) &&\s*""" +
           """!hiddenScanIncomplete""",
       ).containsMatchIn(loadBody),
     )
@@ -1335,15 +1389,17 @@ class RefreshStatusContractTest {
           """!isConfirmedMissingStorageDirectory\(directory, storageVolumeRoots\)\s*""" +
           """if \(hasUnreadableAncestor\(directory, rootPath\) \|\| unavailableMissingDirectory\) \{\s*""" +
           """if \(requireCompleteScan\) \{\s*""" +
-          """onVerificationIncomplete\(pathKey\)\s*}\s*""" +
+          """onVerificationIncomplete\(\s*""" +
+          """pathKey,\s*HiddenVerificationPhase\.CONTENT,\s*\)\s*}\s*""" +
           """markVerificationAttempt\(pathKey\)\s*""" +
           """deferIndexedDirectory\(pathKey, cached, indexUpdates\)\s*""" +
           """continue\s*}\s*""" +
           """deleteIndexedSubtree\(dao, scanKey, path, cached, indexUpdates\)\s*""" +
-          """onVerificationCleared\(pathKey\)\s*""" +
+          """onVerificationCleared\(pathKey, HiddenVerificationPhase\.CONTENT\)\s*""" +
           """} else \{\s*""" +
           """if \(requireCompleteScan\) \{\s*""" +
-          """onVerificationIncomplete\(pathKey\)\s*}\s*""" +
+          """onVerificationIncomplete\(\s*""" +
+          """pathKey,\s*HiddenVerificationPhase\.CONTENT,\s*\)\s*}\s*""" +
           """markVerificationAttempt\(pathKey\)\s*""" +
           """deferIndexedDirectory\(pathKey, cached, indexUpdates\)\s*""" +
           """}\s*continue\s*}""",
@@ -1391,11 +1447,11 @@ class RefreshStatusContractTest {
           """!isConfirmedMissingStorageDirectory\(directory, storageVolumeRoots\)\s*""" +
           """if \(hasUnreadableAncestor\(directory, work\.rootPath\) \|\| unavailableMissingDirectory\) \{\s*""" +
           """if \(failOnIncomplete\) \{\s*""" +
-          """onVerificationIncomplete\(pathKey\)\s*}\s*""" +
+          """onVerificationIncomplete\(pathKey, HiddenVerificationPhase\.DISCOVERY\)\s*}\s*""" +
           """deferIndexedDirectory\(pathKey, cached, indexUpdates\)\s*""" +
           """continue\s*}\s*""" +
           """deleteIndexedSubtree\(dao, discoveryScanKey, path, cached, indexUpdates\)\s*""" +
-          """onVerificationCleared\(pathKey\)""",
+          """onVerificationCleared\(pathKey, HiddenVerificationPhase\.DISCOVERY\)""",
       ).containsMatchIn(discoveryBody),
     )
     assertTrue(
@@ -1452,7 +1508,10 @@ class RefreshStatusContractTest {
     assertTrue(
       scanBody.contains(
         "if (hasUnreadableAncestor(missingFile, rootPath) || unavailableMissingDirectory) {\n" +
-          "                      onVerificationIncomplete(missingChildKey)\n" +
+          "                      onVerificationIncomplete(\n" +
+          "                        missingChildKey,\n" +
+          "                        HiddenVerificationPhase.CONTENT,\n" +
+          "                      )\n" +
           "                      return@forEach\n" +
           "                    }\n" +
           "                  } else if (\n" +
@@ -1471,12 +1530,13 @@ class RefreshStatusContractTest {
           """!isConfirmedMissingStorageDirectory\(directory, storageVolumeRoots\)\s*""" +
           """if \(hasUnreadableAncestor\(directory, rootPath\) \|\| unavailableMissingDirectory\) \{\s*""" +
           """if \(requireCompleteScan\) \{\s*""" +
-          """onVerificationIncomplete\(pathKey\)\s*}\s*""" +
+          """onVerificationIncomplete\(\s*""" +
+          """pathKey,\s*HiddenVerificationPhase\.CONTENT,\s*\)\s*}\s*""" +
           """markVerificationAttempt\(pathKey\)\s*""" +
           """deferIndexedDirectory\(pathKey, cached, indexUpdates\)\s*""" +
           """continue\s*}\s*""" +
           """deleteIndexedSubtree\(dao, scanKey, path, cached, indexUpdates\)\s*""" +
-          """onVerificationCleared\(pathKey\)\s*""" +
+          """onVerificationCleared\(pathKey, HiddenVerificationPhase\.CONTENT\)\s*""" +
           """continue\s*}""",
       ).containsMatchIn(scanBody),
     )
@@ -1507,9 +1567,20 @@ class RefreshStatusContractTest {
         .substringAfter("private suspend fun discoverNoMediaRootsIncrementally(")
         .substringBefore("private fun pendingDirectoryEntry(")
 
-    assertTrue(scanner.contains("onVerificationIncomplete: (String) -> Unit = {}"))
-    assertTrue(scanner.contains("onVerificationComplete: (String) -> Unit = {}"))
-    assertTrue(scanner.contains("onVerificationCleared: (String) -> Unit = {}"))
+    assertTrue(
+      scanner.contains(
+        "onVerificationIncomplete: (String, HiddenVerificationPhase) -> Unit =",
+      ),
+    )
+    assertTrue(
+      scanner.contains("onVerificationComplete: (String, HiddenVerificationPhase) -> Unit"),
+    )
+    assertTrue(
+      scanner.contains("onVerificationCleared: (String, HiddenVerificationPhase) -> Unit"),
+    )
+    assertTrue(
+      scanner.contains("isVerificationIncomplete: (String, HiddenVerificationPhase) -> Boolean"),
+    )
     assertTrue(scanner.contains("requireVerifiedScan: Boolean = false"))
     assertTrue(scanBody.contains("val requireCompleteScan = forceVerification || requireVerifiedScan"))
     assertTrue(scanBody.contains("failOnIncomplete = forceDiscovery || requireCompleteScan"))
@@ -1531,9 +1602,9 @@ class RefreshStatusContractTest {
           """if \(rootExists && !rootIsDirectory\) \{\s*""" +
           """dao\.deleteRoot\(scanKey, rootPath\)\s*""" +
           """removeCachedRoot\(cached, rootPath\)\s*""" +
-          """onVerificationCleared\(rootKey\)\s*""" +
+          """onVerificationCleared\(rootKey, HiddenVerificationPhase\.CONTENT\)\s*""" +
           """} else if \(\(!rootExists \|\| !rootAccessible\) && !confirmedMissing\) \{\s*""" +
-          """onVerificationIncomplete\(rootKey\)\s*""" +
+          """onVerificationIncomplete\(rootKey, HiddenVerificationPhase\.CONTENT\)\s*""" +
           """if \(forceVerification && rootExists\) \{\s*""" +
           """roots\[scanEntryKey\(rootPath\)\] = root\s*""" +
           """}\s*""" +
@@ -1546,13 +1617,21 @@ class RefreshStatusContractTest {
         .substringBefore("} else if ((!rootExists || !rootAccessible) && !confirmedMissing) {")
     assertTrue(nonDirectoryRootBranch.contains("dao.deleteRoot(scanKey, rootPath)"))
     assertTrue(nonDirectoryRootBranch.contains("removeCachedRoot(cached, rootPath)"))
-    assertTrue(nonDirectoryRootBranch.contains("onVerificationCleared(rootKey)"))
+    assertTrue(
+      nonDirectoryRootBranch.contains(
+        "onVerificationCleared(rootKey, HiddenVerificationPhase.CONTENT)",
+      ),
+    )
     assertFalse(nonDirectoryRootBranch.contains("onVerificationIncomplete"))
     val unavailableRootBranch =
       scanBody
         .substringAfter("if ((!rootExists || !rootAccessible) && !confirmedMissing) {")
         .substringBefore("} else if (rootAccessible && isHiddenMediaRoot(root, options)) {")
-    assertTrue(unavailableRootBranch.contains("onVerificationIncomplete(rootKey)"))
+    assertTrue(
+      unavailableRootBranch.contains(
+        "onVerificationIncomplete(rootKey, HiddenVerificationPhase.CONTENT)",
+      ),
+    )
     assertTrue(unavailableRootBranch.contains("if (forceVerification && rootExists) {"))
     assertTrue(unavailableRootBranch.contains("roots[scanEntryKey(rootPath)] = root"))
     assertFalse(unavailableRootBranch.contains("deleteRoot"))
@@ -1568,7 +1647,8 @@ class RefreshStatusContractTest {
           """if \(missingFile\.exists\(\)\) \{\s*""" +
           """return@forEach\s*}\s*""" +
           """if \(hasUnreadableAncestor\(missingFile, rootPath\) \|\| unavailableMissingDirectory\) \{\s*""" +
-          """onVerificationIncomplete\(missingChildKey\)\s*""" +
+          """onVerificationIncomplete\(\s*""" +
+          """missingChildKey,\s*HiddenVerificationPhase\.CONTENT,\s*\)\s*""" +
           """return@forEach\s*}\s*""" +
           """\} else if \(\s*""" +
           """isUnreadableOrUnderUnreadableAncestor\(missingFile, rootPath\) \|\|\s*""" +
@@ -1576,7 +1656,7 @@ class RefreshStatusContractTest {
           """\) \{\s*""" +
           """return@forEach\s*}\s*""" +
           """deleteIndexedSubtree\(dao, scanKey, missingPath, cached, indexUpdates\)\s*""" +
-          """onVerificationCleared\(missingChildKey\)""",
+          """onVerificationCleared\(missingChildKey, HiddenVerificationPhase\.CONTENT\)""",
       ).containsMatchIn(scanBody),
     )
     assertTrue(
@@ -1587,12 +1667,13 @@ class RefreshStatusContractTest {
           """!isConfirmedMissingStorageDirectory\(directory, storageVolumeRoots\)\s*""" +
           """if \(hasUnreadableAncestor\(directory, rootPath\) \|\| unavailableMissingDirectory\) \{\s*""" +
           """if \(requireCompleteScan\) \{\s*""" +
-          """onVerificationIncomplete\(pathKey\)\s*}\s*""" +
+          """onVerificationIncomplete\(\s*""" +
+          """pathKey,\s*HiddenVerificationPhase\.CONTENT,\s*\)\s*}\s*""" +
           """markVerificationAttempt\(pathKey\)\s*""" +
           """deferIndexedDirectory\(pathKey, cached, indexUpdates\)\s*""" +
           """continue\s*}\s*""" +
           """deleteIndexedSubtree\(dao, scanKey, path, cached, indexUpdates\)\s*""" +
-          """onVerificationCleared\(pathKey\)\s*""" +
+          """onVerificationCleared\(pathKey, HiddenVerificationPhase\.CONTENT\)\s*""" +
           """continue\s*}""",
       ).containsMatchIn(scanBody),
     )
@@ -1615,7 +1696,12 @@ class RefreshStatusContractTest {
       unreadableDirectoryBranch
         .substringAfter("if (requireCompleteScan) {")
         .substringBefore("deferIndexedDirectory")
-    assertTrue(forcedUnreadableDirectoryBranch.contains("onVerificationIncomplete(pathKey)"))
+    assertTrue(
+      Regex(
+        """onVerificationIncomplete\(\s*""" +
+          """pathKey,\s*HiddenVerificationPhase\.CONTENT,\s*\)""",
+      ).containsMatchIn(forcedUnreadableDirectoryBranch),
+    )
     assertFalse(unreadableDirectoryBranch.contains("deleteIndexedSubtree"))
     assertTrue(
       unreadableDirectoryBranch.contains(
@@ -1631,6 +1717,14 @@ class RefreshStatusContractTest {
       inspectBody.indexOf("onVerificationIncomplete(scanEntryKey(child.absolutePath))") in
         0 until inspectBody.indexOf("val subdirectories ="),
     )
+    assertTrue(
+      scanBody.contains(
+        "onVerificationIncomplete(\n" +
+          "                      childKey,\n" +
+          "                      HiddenVerificationPhase.CONTENT,\n" +
+          "                    )",
+      ),
+    )
     assertTrue(inspectBody.contains("shouldVisitDuringNoMediaScan(it)"))
     assertTrue(scanner.contains("private fun shouldVisitDuringNoMediaScan("))
     assertTrue(
@@ -1641,8 +1735,14 @@ class RefreshStatusContractTest {
     assertTrue(scanner.contains("(!file.canRead() || !file.canExecute())"))
     assertTrue(scanner.contains("hasUnreadableScannableChild(files)"))
     assertTrue(discoveryBody.contains("if (failOnIncomplete) {"))
-    assertTrue(discoveryBody.contains("onVerificationIncomplete(pathKey)"))
-    assertTrue(discoveryBody.contains("onVerificationIncomplete(scanEntryKey(child.absolutePath))"))
+    assertTrue(
+      discoveryBody.contains("onVerificationIncomplete(pathKey, HiddenVerificationPhase.DISCOVERY)"),
+    )
+    assertTrue(
+      discoveryBody.contains(
+        "onVerificationIncomplete(scanEntryKey(child.absolutePath), HiddenVerificationPhase.DISCOVERY)",
+      ),
+    )
     assertTrue(
       Regex(
         """if \(!directory\.exists\(\) \|\| !directory\.isDirectory\) \{\s*""" +
@@ -1651,11 +1751,11 @@ class RefreshStatusContractTest {
           """!isConfirmedMissingStorageDirectory\(directory, storageVolumeRoots\)\s*""" +
           """if \(hasUnreadableAncestor\(directory, work\.rootPath\) \|\| unavailableMissingDirectory\) \{\s*""" +
           """if \(failOnIncomplete\) \{\s*""" +
-          """onVerificationIncomplete\(pathKey\)\s*}\s*""" +
+          """onVerificationIncomplete\(pathKey, HiddenVerificationPhase\.DISCOVERY\)\s*}\s*""" +
           """deferIndexedDirectory\(pathKey, cached, indexUpdates\)\s*""" +
           """continue\s*}\s*""" +
           """deleteIndexedSubtree\(dao, discoveryScanKey, path, cached, indexUpdates\)\s*""" +
-          """onVerificationCleared\(pathKey\)\s*""" +
+          """onVerificationCleared\(pathKey, HiddenVerificationPhase\.DISCOVERY\)\s*""" +
           """continue\s*}""",
       ).containsMatchIn(discoveryBody),
     )
@@ -1664,7 +1764,9 @@ class RefreshStatusContractTest {
     assertFalse(discoveryBody.contains("Hidden-folder discovery did not finish"))
     assertFalse(discoveryBody.contains("throw IOException"))
     assertTrue(
-      viewModel.contains("private val refreshHiddenVerificationIncompletePaths = hashSetOf<String>()"),
+      viewModel.contains(
+        "private val refreshHiddenVerificationFailures = HiddenVerificationFailureTracker()",
+      ),
     )
     assertTrue(
       Regex(
@@ -1675,22 +1777,106 @@ class RefreshStatusContractTest {
     )
     assertTrue(
       Regex(
-        """onVerificationIncomplete = \{ pathKey ->\s*""" +
+        """onVerificationIncomplete = \{ pathKey, phase ->\s*""" +
           """synchronized\(publicationLock\) \{\s*""" +
           """if \(\s*""" +
           """trackRefreshHiddenVerification &&\s*""" +
           """refreshGeneration == loadRefreshGeneration\s*""" +
           """\) \{\s*""" +
-          """refreshHiddenVerificationIncompletePaths \+= pathKey\s*}\s*}\s*}""",
+          """refreshHiddenVerificationFailures\.markIncomplete\(pathKey, phase\)\s*}\s*}\s*}""",
       ).containsMatchIn(viewModel),
     )
     assertTrue(
-      viewModel.contains("refreshHiddenVerificationIncompletePaths.isEmpty() &&"),
+      viewModel.contains("refreshHiddenVerificationFailures.isEmpty() &&"),
     )
     assertTrue(
       viewModel.contains("notifyFolderSnapshotPublished(generation, onPublished, snapshotVerified)"),
     )
     assertTrue(viewModel.contains("failFolderPublicationWaiters(generation, e)"))
+  }
+
+  @Test
+  fun hiddenVerificationSeparatesDiscoveryFromContentRecovery() {
+    val scanner = read("app/src/main/java/app/infinity/mpvz/utils/storage/FolderViewScanner.kt")
+    val viewModel = read("app/src/main/java/app/infinity/mpvz/ui/browser/folderlist/FolderListViewModel.kt")
+    val tracker =
+      read("app/src/main/java/app/infinity/mpvz/utils/storage/HiddenVerificationFailureTracker.kt")
+    val scanBody =
+      scanner
+        .substringAfter("fun scanNoMediaFoldersIncrementally(")
+        .substringBefore("private fun inspectIndexedDirectory(")
+    val discoveryBody =
+      scanner
+        .substringAfter("private suspend fun discoverNoMediaRootsIncrementally(")
+        .substringBefore("private fun pendingDirectoryEntry(")
+    val loadBody =
+      viewModel
+        .substringAfter("private fun loadVideoFoldersLocked(")
+        .substringBefore("override fun onCleared()")
+
+    assertTrue(tracker.contains("private val contentFailures = hashSetOf<String>()"))
+    assertTrue(tracker.contains("private val discoveryFailures = hashSetOf<String>()"))
+    assertTrue(
+      tracker.contains("HiddenVerificationPhase.CONTENT -> contentFailures"),
+    )
+    assertTrue(
+      tracker.contains("HiddenVerificationPhase.DISCOVERY -> discoveryFailures"),
+    )
+    assertTrue(
+      discoveryBody.contains(
+        "onVerificationComplete(pathKey, HiddenVerificationPhase.DISCOVERY)",
+      ),
+    )
+    assertTrue(
+      scanBody.contains("onVerificationComplete(pathKey, HiddenVerificationPhase.CONTENT)"),
+    )
+    assertTrue(
+      discoveryBody.contains("onVerificationIncomplete(pathKey, HiddenVerificationPhase.DISCOVERY)"),
+    )
+    assertTrue(
+      discoveryBody.contains(
+        "onVerificationIncomplete(scanEntryKey(child.absolutePath), HiddenVerificationPhase.DISCOVERY)",
+      ),
+    )
+    assertTrue(
+      loadBody.contains("refreshHiddenVerificationFailures.markComplete(pathKey, phase)"),
+    )
+    assertTrue(
+      loadBody.contains("refreshHiddenVerificationFailures.isIncomplete(pathKey, phase)"),
+    )
+    assertTrue(
+      Regex(
+        """shouldVisitIndexedHiddenDirectory\(\s*""" +
+          """hasVerificationProgress = verificationProgress != null,\s*""" +
+          """attempted = verificationProgress\?\.attemptedPaths\?\.contains\(entryKey\) == true,\s*""" +
+          """forceVerification = forceVerification,\s*""" +
+          """verificationIncomplete =\s*""" +
+          """verificationProgress != null &&\s*""" +
+          """isVerificationIncomplete\(entryKey, HiddenVerificationPhase\.CONTENT\),\s*""" +
+          """stale = entry\.lastScanned <= staleBefore,\s*""" +
+          """\)""",
+      ).containsMatchIn(scanBody),
+    )
+    val finalIndexReadIndex =
+      loadBody.indexOf(
+        "visibleFolders = mergeFolders(mediaStoreFolders, MediaFileRepository.getIndexedNoMediaFolders())",
+      )
+    val finalPublishIndex =
+      loadBody.indexOf(
+        "if (!publishFoldersIfCurrent(generation, visibleFolders)) return@launch",
+        finalIndexReadIndex,
+      )
+    val snapshotVerifiedIndex = loadBody.indexOf("val snapshotVerified =", finalPublishIndex)
+    val notifyIndex =
+      loadBody.indexOf(
+        "notifyFolderSnapshotPublished(generation, onPublished, snapshotVerified)",
+        snapshotVerifiedIndex,
+      )
+    assertTrue(finalIndexReadIndex >= 0)
+    assertTrue(finalPublishIndex > finalIndexReadIndex)
+    assertTrue(snapshotVerifiedIndex > finalPublishIndex)
+    assertTrue(notifyIndex > snapshotVerifiedIndex)
+    assertTrue(loadBody.contains("refreshHiddenVerificationFailures.isEmpty() &&"))
   }
 
   @Test

@@ -25,6 +25,7 @@ import app.infinity.mpvz.utils.media.MediaInfoOps
 import app.infinity.mpvz.utils.media.VideoResolutionFormatter
 import app.infinity.mpvz.utils.storage.FileTypeUtils
 import app.infinity.mpvz.utils.storage.FolderViewScanner
+import app.infinity.mpvz.utils.storage.HiddenVerificationPhase
 import app.infinity.mpvz.utils.storage.MediaScanOptions
 import app.infinity.mpvz.utils.storage.StorageVolumeUtils
 import app.infinity.mpvz.utils.storage.TreeViewScanner
@@ -377,10 +378,10 @@ object MediaFileRepository : KoinComponent {
     forceVerification: Boolean = false,
     requireVerifiedScan: Boolean = false,
     verificationToken: Long = 0L,
-    onVerificationIncomplete: (String) -> Unit = {},
-    onVerificationComplete: (String) -> Unit = {},
-    onVerificationCleared: (String) -> Unit = {},
-    isVerificationIncomplete: (String) -> Boolean = { false },
+    onVerificationIncomplete: (String, HiddenVerificationPhase) -> Unit = { _, _ -> },
+    onVerificationComplete: (String, HiddenVerificationPhase) -> Unit = { _, _ -> },
+    onVerificationCleared: (String, HiddenVerificationPhase) -> Unit = { _, _ -> },
+    isVerificationIncomplete: (String, HiddenVerificationPhase) -> Boolean = { _, _ -> false },
     onVerificationPaused: () -> Unit = {},
     onDiscoveryStarted: (String) -> Unit = {},
     onDiscoveryIncomplete: () -> Unit = {},

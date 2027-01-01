@@ -26,6 +26,7 @@ import app.infinity.mpvz.utils.media.MetadataRetrieval
 import app.infinity.mpvz.utils.media.PlaybackStateEvents
 import app.infinity.mpvz.utils.permission.PermissionUtils.StorageOps
 import app.infinity.mpvz.utils.storage.FolderViewScanner
+import app.infinity.mpvz.utils.storage.HiddenVerificationFailureTracker
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -127,9 +128,9 @@ class FolderListViewModel(
   // progress, so bounded passes continue without revalidating rows an earlier refresh covered and
   // without relying on persisted timestamps.
   private var refreshHiddenVerificationToken = 0L
-  // Paths whose post-scan hidden verification failed in the current refresh and have not been
-  // reverified or removed, so replacement loads cannot certify an incomplete snapshot.
-  private val refreshHiddenVerificationIncompletePaths = hashSetOf<String>()
+  // Hidden-folder verification failures for the current refresh, separated by scan phase so a
+  // successful discovery pass cannot clear an unverified content count.
+  private val refreshHiddenVerificationFailures = HiddenVerificationFailureTracker()
   // Completed by the first qualifying folder snapshot published at or after each waiter's minimum
   // generation, including by a replacement scan/load that superseded the awaiting refresh.
   private val folderPublicationWaiters = mutableListOf<FolderPublicationWaiter>()
@@ -501,7 +502,7 @@ class FolderListViewModel(
       refreshHiddenDiscoveryPending = false
       refreshHiddenDiscoveryResetKeys.clear()
       refreshHiddenVerificationToken = nextHiddenVerificationToken.incrementAndGet()
-      refreshHiddenVerificationIncompletePaths.clear()
+      refreshHiddenVerificationFailures.clear()
       if (publicationWaiter != null) {
         folderPublicationWaiters.add(
           FolderPublicationWaiter(loadGeneration.get() + 1, publicationWaiter),
@@ -962,45 +963,41 @@ class FolderListViewModel(
                     requireVerifiedScan =
                       effectiveForceHiddenDiscovery || effectiveForceHiddenVerification,
                     verificationToken = hiddenVerificationToken,
-                    onVerificationIncomplete = { pathKey ->
+                    onVerificationIncomplete = { pathKey, phase ->
                       synchronized(publicationLock) {
                         if (
                           trackRefreshHiddenVerification &&
                             refreshGeneration == loadRefreshGeneration
                         ) {
-                          refreshHiddenVerificationIncompletePaths += pathKey
+                          refreshHiddenVerificationFailures.markIncomplete(pathKey, phase)
                         }
                       }
                     },
-                    onVerificationComplete = { pathKey ->
+                    onVerificationComplete = { pathKey, phase ->
                       synchronized(publicationLock) {
                         if (
                           trackRefreshHiddenVerification &&
                             refreshGeneration == loadRefreshGeneration
                         ) {
-                          refreshHiddenVerificationIncompletePaths.remove(pathKey)
+                          refreshHiddenVerificationFailures.markComplete(pathKey, phase)
                         }
                       }
                     },
-                    onVerificationCleared = { pathKey ->
+                    onVerificationCleared = { pathKey, phase ->
                       synchronized(publicationLock) {
                         if (
                           trackRefreshHiddenVerification &&
                             refreshGeneration == loadRefreshGeneration
                         ) {
-                          refreshHiddenVerificationIncompletePaths.removeAll { failedPath ->
-                            failedPath == pathKey || failedPath.startsWith("$pathKey/")
-                          }
+                          refreshHiddenVerificationFailures.clearSubtree(pathKey, phase)
                         }
                       }
                     },
-                    isVerificationIncomplete = { pathKey ->
+                    isVerificationIncomplete = { pathKey, phase ->
                       synchronized(publicationLock) {
                         trackRefreshHiddenVerification &&
                           refreshGeneration == loadRefreshGeneration &&
-                          refreshHiddenVerificationIncompletePaths.any { failedPath ->
-                            failedPath == pathKey || failedPath.startsWith("$pathKey/")
-                          }
+                          refreshHiddenVerificationFailures.isIncomplete(pathKey, phase)
                       }
                     },
                     onVerificationPaused = {
@@ -1044,7 +1041,7 @@ class FolderListViewModel(
             val snapshotVerified =
               synchronized(publicationLock) {
                 mediaStoreScan.verifiedFresh &&
-                  refreshHiddenVerificationIncompletePaths.isEmpty() &&
+                  refreshHiddenVerificationFailures.isEmpty() &&
                   !hiddenScanIncomplete
               }
             notifyFolderSnapshotPublished(generation, onPublished, snapshotVerified)

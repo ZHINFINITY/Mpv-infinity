@@ -239,10 +239,10 @@ object FolderViewScanner {
     forceVerification: Boolean = false,
     requireVerifiedScan: Boolean = false,
     verificationToken: Long = 0L,
-    onVerificationIncomplete: (String) -> Unit = {},
-    onVerificationComplete: (String) -> Unit = {},
-    onVerificationCleared: (String) -> Unit = {},
-    isVerificationIncomplete: (String) -> Boolean = { false },
+    onVerificationIncomplete: (String, HiddenVerificationPhase) -> Unit = { _, _ -> },
+    onVerificationComplete: (String, HiddenVerificationPhase) -> Unit = { _, _ -> },
+    onVerificationCleared: (String, HiddenVerificationPhase) -> Unit = { _, _ -> },
+    isVerificationIncomplete: (String, HiddenVerificationPhase) -> Boolean = { _, _ -> false },
     onVerificationPaused: () -> Unit = {},
     onDiscoveryStarted: (String) -> Unit = {},
     onDiscoveryIncomplete: () -> Unit = {},
@@ -288,9 +288,9 @@ object FolderViewScanner {
           if (rootExists && !rootIsDirectory) {
             dao.deleteRoot(scanKey, rootPath)
             removeCachedRoot(cached, rootPath)
-            onVerificationCleared(rootKey)
+            onVerificationCleared(rootKey, HiddenVerificationPhase.CONTENT)
           } else if ((!rootExists || !rootAccessible) && !confirmedMissing) {
-            onVerificationIncomplete(rootKey)
+            onVerificationIncomplete(rootKey, HiddenVerificationPhase.CONTENT)
             if (forceVerification && rootExists) {
               roots[scanEntryKey(rootPath)] = root
             }
@@ -299,7 +299,7 @@ object FolderViewScanner {
           } else {
             dao.deleteRoot(scanKey, rootPath)
             removeCachedRoot(cached, rootPath)
-            onVerificationCleared(rootKey)
+            onVerificationCleared(rootKey, HiddenVerificationPhase.CONTENT)
           }
         }
 
@@ -354,13 +354,16 @@ object FolderViewScanner {
             .asSequence()
             .filter { entry -> scanEntryKey(entry.rootPath) == rootKey }
             .filter { entry ->
-              when {
-                verificationProgress != null ->
-                  scanEntryKey(entry.path) !in verificationProgress.attemptedPaths ||
-                    (forceVerification && isVerificationIncomplete(scanEntryKey(entry.path)))
-                forceVerification -> true
-                else -> entry.lastScanned <= staleBefore
-              }
+              val entryKey = scanEntryKey(entry.path)
+              shouldVisitIndexedHiddenDirectory(
+                hasVerificationProgress = verificationProgress != null,
+                attempted = verificationProgress?.attemptedPaths?.contains(entryKey) == true,
+                forceVerification = forceVerification,
+                verificationIncomplete =
+                  verificationProgress != null &&
+                    isVerificationIncomplete(entryKey, HiddenVerificationPhase.CONTENT),
+                stale = entry.lastScanned <= staleBefore,
+              )
             }
             .forEach { entry ->
               enqueue(
@@ -413,19 +416,25 @@ object FolderViewScanner {
                     !isConfirmedMissingStorageDirectory(directory, storageVolumeRoots)
                 if (hasUnreadableAncestor(directory, rootPath) || unavailableMissingDirectory) {
                   if (requireCompleteScan) {
-                    onVerificationIncomplete(pathKey)
+                    onVerificationIncomplete(
+                      pathKey,
+                      HiddenVerificationPhase.CONTENT,
+                    )
                   }
                   markVerificationAttempt(pathKey)
                   deferIndexedDirectory(pathKey, cached, indexUpdates)
                   continue
                 }
                 deleteIndexedSubtree(dao, scanKey, path, cached, indexUpdates)
-                onVerificationCleared(pathKey)
+                onVerificationCleared(pathKey, HiddenVerificationPhase.CONTENT)
                 continue
               }
               if (!directory.canRead() || !directory.canExecute()) {
                 if (requireCompleteScan) {
-                  onVerificationIncomplete(pathKey)
+                  onVerificationIncomplete(
+                    pathKey,
+                    HiddenVerificationPhase.CONTENT,
+                  )
                 }
                 markVerificationAttempt(pathKey)
                 deferIndexedDirectory(pathKey, cached, indexUpdates)
@@ -439,17 +448,23 @@ object FolderViewScanner {
                     !isConfirmedMissingStorageDirectory(directory, storageVolumeRoots)
                   if (hasUnreadableAncestor(directory, rootPath) || unavailableMissingDirectory) {
                     if (requireCompleteScan) {
-                      onVerificationIncomplete(pathKey)
+                      onVerificationIncomplete(
+                        pathKey,
+                        HiddenVerificationPhase.CONTENT,
+                      )
                     }
                     markVerificationAttempt(pathKey)
                     deferIndexedDirectory(pathKey, cached, indexUpdates)
                     continue
                   }
                   deleteIndexedSubtree(dao, scanKey, path, cached, indexUpdates)
-                  onVerificationCleared(pathKey)
+                  onVerificationCleared(pathKey, HiddenVerificationPhase.CONTENT)
                 } else {
                   if (requireCompleteScan) {
-                    onVerificationIncomplete(pathKey)
+                    onVerificationIncomplete(
+                      pathKey,
+                      HiddenVerificationPhase.CONTENT,
+                    )
                   }
                   markVerificationAttempt(pathKey)
                   deferIndexedDirectory(pathKey, cached, indexUpdates)
@@ -461,7 +476,7 @@ object FolderViewScanner {
                 dao.deleteRoot(scanKey, work.rootPath)
                 removeCachedRoot(cached, work.rootPath)
                 removeCachedRoot(indexUpdates, work.rootPath)
-                onVerificationCleared(workRootKey)
+                onVerificationCleared(workRootKey, HiddenVerificationPhase.CONTENT)
                 continue
               }
               val snapshot =
@@ -474,7 +489,12 @@ object FolderViewScanner {
                   previous = cached[pathKey],
                   isNoMediaRoot = work.isNoMediaRoot,
                   forceVerification = requireCompleteScan,
-                  onVerificationIncomplete = onVerificationIncomplete,
+                  onVerificationIncomplete = { childKey ->
+                    onVerificationIncomplete(
+                      childKey,
+                      HiddenVerificationPhase.CONTENT,
+                    )
+                  },
                 )
               cached[pathKey] = snapshot.entity
               indexUpdates[pathKey] = snapshot.entity
@@ -495,7 +515,10 @@ object FolderViewScanner {
                       return@forEach
                     }
                     if (hasUnreadableAncestor(missingFile, rootPath) || unavailableMissingDirectory) {
-                      onVerificationIncomplete(missingChildKey)
+                      onVerificationIncomplete(
+                        missingChildKey,
+                        HiddenVerificationPhase.CONTENT,
+                      )
                       return@forEach
                     }
                   } else if (
@@ -505,7 +528,7 @@ object FolderViewScanner {
                     return@forEach
                   }
                   deleteIndexedSubtree(dao, scanKey, missingPath, cached, indexUpdates)
-                  onVerificationCleared(missingChildKey)
+                  onVerificationCleared(missingChildKey, HiddenVerificationPhase.CONTENT)
                 }
               childrenByParent[pathKey] = currentChildKeys
 
@@ -526,7 +549,7 @@ object FolderViewScanner {
               }
               // Acknowledge the parent only after newly found children are queued, so a
               // cancellation at an emit boundary leaves the parent retryable by its successor.
-              onVerificationComplete(pathKey)
+              onVerificationComplete(pathKey, HiddenVerificationPhase.CONTENT)
               markVerificationAttempt(pathKey)
 
               if (indexUpdates.size >= INDEX_WRITE_BATCH_SIZE) {
@@ -619,11 +642,11 @@ object FolderViewScanner {
     dao: DirectoryScanDao,
     forceDiscovery: Boolean,
     failOnIncomplete: Boolean,
-    onVerificationIncomplete: (String) -> Unit,
-    onVerificationComplete: (String) -> Unit,
-    onVerificationCleared: (String) -> Unit,
+    onVerificationIncomplete: (String, HiddenVerificationPhase) -> Unit,
+    onVerificationComplete: (String, HiddenVerificationPhase) -> Unit,
+    onVerificationCleared: (String, HiddenVerificationPhase) -> Unit,
     revisitIncomplete: Boolean = false,
-    isVerificationIncomplete: (String) -> Boolean = { false },
+    isVerificationIncomplete: (String, HiddenVerificationPhase) -> Boolean = { _, _ -> false },
     onDiscoveryStarted: (String) -> Unit = {},
     onDiscoveryIncomplete: () -> Unit = {},
   ): List<File> {
@@ -700,7 +723,8 @@ object FolderViewScanner {
       .asSequence()
       .filter { entry ->
         entry.lastScanned <= staleBefore ||
-          (revisitIncomplete && isVerificationIncomplete(scanEntryKey(entry.path)))
+          (revisitIncomplete &&
+            isVerificationIncomplete(scanEntryKey(entry.path), HiddenVerificationPhase.DISCOVERY))
       }
       .forEach { entry ->
         enqueue(DirectoryWork(File(entry.path), entry.rootPath, isNoMediaRoot = false, entry.lastScanned))
@@ -726,18 +750,18 @@ object FolderViewScanner {
               !isConfirmedMissingStorageDirectory(directory, storageVolumeRoots)
           if (hasUnreadableAncestor(directory, work.rootPath) || unavailableMissingDirectory) {
             if (failOnIncomplete) {
-              onVerificationIncomplete(pathKey)
+              onVerificationIncomplete(pathKey, HiddenVerificationPhase.DISCOVERY)
             }
             deferIndexedDirectory(pathKey, cached, indexUpdates)
             continue
           }
           deleteIndexedSubtree(dao, discoveryScanKey, path, cached, indexUpdates)
-          onVerificationCleared(pathKey)
+          onVerificationCleared(pathKey, HiddenVerificationPhase.DISCOVERY)
           continue
         }
         if (!directory.canRead() || !directory.canExecute()) {
           if (failOnIncomplete) {
-            onVerificationIncomplete(pathKey)
+            onVerificationIncomplete(pathKey, HiddenVerificationPhase.DISCOVERY)
           }
           deferIndexedDirectory(pathKey, cached, indexUpdates)
           continue
@@ -750,16 +774,16 @@ object FolderViewScanner {
               !isConfirmedMissingStorageDirectory(directory, storageVolumeRoots)
             if (hasUnreadableAncestor(directory, work.rootPath) || unavailableMissingDirectory) {
               if (failOnIncomplete) {
-                onVerificationIncomplete(pathKey)
+                onVerificationIncomplete(pathKey, HiddenVerificationPhase.DISCOVERY)
               }
               deferIndexedDirectory(pathKey, cached, indexUpdates)
               continue
             }
             deleteIndexedSubtree(dao, discoveryScanKey, path, cached, indexUpdates)
-            onVerificationCleared(pathKey)
+            onVerificationCleared(pathKey, HiddenVerificationPhase.DISCOVERY)
           } else {
             if (failOnIncomplete) {
-              onVerificationIncomplete(pathKey)
+              onVerificationIncomplete(pathKey, HiddenVerificationPhase.DISCOVERY)
             }
             deferIndexedDirectory(pathKey, cached, indexUpdates)
           }
@@ -783,15 +807,15 @@ object FolderViewScanner {
           indexUpdates[pathKey] = entry
         }
 
-        // The directory listed successfully; clear this path's failure. Unreadable children
-        // reported below remain incomplete until they verify or are removed.
-        onVerificationComplete(pathKey)
+        // Discovery only updates the discovery index. Preserve content-verification failures for
+        // the content scan to clear after it verifies and publishes the folder count.
+        onVerificationComplete(pathKey, HiddenVerificationPhase.DISCOVERY)
         if (isHiddenRoot) {
           found[pathKey] = directory
         } else {
           if (failOnIncomplete && hasUnreadableScannableChild(files)) {
             unreadableScannableChildren(files).forEach { child ->
-              onVerificationIncomplete(scanEntryKey(child.absolutePath))
+              onVerificationIncomplete(scanEntryKey(child.absolutePath), HiddenVerificationPhase.DISCOVERY)
             }
           }
           files
