@@ -397,7 +397,10 @@ object FolderViewScanner {
               processed++
 
               if (!directory.exists() || !directory.isDirectory) {
-                if (hasUnreadableAncestor(directory, rootPath)) {
+                val unavailableMissingDirectory =
+                  !directory.exists() &&
+                    !isConfirmedMissingStorageDirectory(directory, storageVolumeRoots)
+                if (hasUnreadableAncestor(directory, rootPath) || unavailableMissingDirectory) {
                   if (requireCompleteScan) {
                     onVerificationIncomplete()
                   }
@@ -420,7 +423,9 @@ object FolderViewScanner {
               val files = runCatching { directory.listFiles()?.toList() }.getOrNull()
               if (files == null) {
                 if (!directory.exists()) {
-                  if (hasUnreadableAncestor(directory, rootPath)) {
+                  val unavailableMissingDirectory =
+                    !isConfirmedMissingStorageDirectory(directory, storageVolumeRoots)
+                  if (hasUnreadableAncestor(directory, rootPath) || unavailableMissingDirectory) {
                     if (requireCompleteScan) {
                       onVerificationIncomplete()
                     }
@@ -467,19 +472,22 @@ object FolderViewScanner {
                 .filterNot(currentChildKeys::contains)
                 .forEach { missingChildKey ->
                   val missingPath = cached[missingChildKey]?.path ?: return@forEach
+                  val missingFile = File(missingPath)
+                  val unavailableMissingDirectory =
+                    !missingFile.exists() &&
+                      !isConfirmedMissingStorageDirectory(missingFile, storageVolumeRoots)
                   if (requireCompleteScan) {
-                    val missingFile = File(missingPath)
                     if (missingFile.exists()) {
                       return@forEach
                     }
-                    if (hasUnreadableAncestor(missingFile, rootPath)) {
+                    if (hasUnreadableAncestor(missingFile, rootPath) || unavailableMissingDirectory) {
                       onVerificationIncomplete()
                       return@forEach
                     }
-                  } else if (isUnreadableOrUnderUnreadableAncestor(File(missingPath), rootPath)) {
-                    if (requireCompleteScan) {
-                      onVerificationIncomplete()
-                    }
+                  } else if (
+                    isUnreadableOrUnderUnreadableAncestor(missingFile, rootPath) ||
+                      unavailableMissingDirectory
+                  ) {
                     return@forEach
                   }
                   deleteIndexedSubtree(dao, scanKey, missingPath, cached, indexUpdates)
@@ -602,6 +610,9 @@ object FolderViewScanner {
       dao
         .getEntries(discoveryScanKey)
         .associateByTo(mutableMapOf()) { scanEntryKey(it.path) }
+    val storageVolumeRoots by lazy(LazyThreadSafetyMode.NONE) {
+      StorageVolumeUtils.getStorageVolumeRoots(context)
+    }
     if (forceDiscovery) {
       // Revalidate completed entries from earlier scans from the search roots, but keep the
       // pending frontier so bounded passes in this refresh can continue where the previous one
@@ -685,7 +696,10 @@ object FolderViewScanner {
         processed++
 
         if (!directory.exists() || !directory.isDirectory) {
-          if (hasUnreadableAncestor(directory, work.rootPath)) {
+          val unavailableMissingDirectory =
+            !directory.exists() &&
+              !isConfirmedMissingStorageDirectory(directory, storageVolumeRoots)
+          if (hasUnreadableAncestor(directory, work.rootPath) || unavailableMissingDirectory) {
             if (failOnIncomplete) {
               onVerificationIncomplete()
             }
@@ -706,7 +720,9 @@ object FolderViewScanner {
         val files = runCatching { directory.listFiles()?.toList() }.getOrNull()
         if (files == null) {
           if (!directory.exists()) {
-            if (hasUnreadableAncestor(directory, work.rootPath)) {
+            val unavailableMissingDirectory =
+              !isConfirmedMissingStorageDirectory(directory, storageVolumeRoots)
+            if (hasUnreadableAncestor(directory, work.rootPath) || unavailableMissingDirectory) {
               if (failOnIncomplete) {
                 onVerificationIncomplete()
               }

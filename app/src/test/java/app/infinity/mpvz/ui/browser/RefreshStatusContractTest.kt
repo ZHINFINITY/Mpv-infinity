@@ -1179,7 +1179,9 @@ class RefreshStatusContractTest {
       Regex(
         """if \(files == null\) \{\s*""" +
           """if \(!directory\.exists\(\)\) \{\s*""" +
-          """if \(hasUnreadableAncestor\(directory, rootPath\)\) \{\s*""" +
+          """val unavailableMissingDirectory =\s*""" +
+          """!isConfirmedMissingStorageDirectory\(directory, storageVolumeRoots\)\s*""" +
+          """if \(hasUnreadableAncestor\(directory, rootPath\) \|\| unavailableMissingDirectory\) \{\s*""" +
           """if \(requireCompleteScan\) \{\s*""" +
           """onVerificationIncomplete\(\)\s*}\s*""" +
           """markVerificationAttempt\(pathKey\)\s*""" +
@@ -1195,6 +1197,68 @@ class RefreshStatusContractTest {
       ).containsMatchIn(scanBody),
     )
     assertFalse(scanBody.contains("directory.listFiles()?.toList() }.getOrNull() ?: continue"))
+  }
+
+  @Test
+  fun missingHiddenDirectoriesRequireMountedVolumeEvidence() {
+    val scanner = read("app/src/main/java/app/infinity/mpvz/utils/storage/FolderViewScanner.kt")
+    val scanBody =
+      scanner
+        .substringAfter("fun scanNoMediaFoldersIncrementally(")
+        .substringBefore("private fun inspectIndexedDirectory(")
+    val discoveryBody =
+      scanner
+        .substringAfter("private suspend fun discoverNoMediaRootsIncrementally(")
+        .substringBefore("private fun pendingDirectoryEntry(")
+
+    assertTrue(
+      scanBody.contains(
+        "val unavailableMissingDirectory =\n" +
+          "                    !isConfirmedMissingStorageDirectory(directory, storageVolumeRoots)",
+      ),
+    )
+    assertTrue(
+      scanBody.contains(
+        "val unavailableMissingDirectory =\n" +
+          "                  !directory.exists() &&\n" +
+          "                    !isConfirmedMissingStorageDirectory(directory, storageVolumeRoots)",
+      ),
+    )
+    assertTrue(
+      scanBody.contains(
+        "val unavailableMissingDirectory =\n" +
+          "                    !missingFile.exists() &&\n" +
+          "                      !isConfirmedMissingStorageDirectory(missingFile, storageVolumeRoots)",
+      ),
+    )
+    assertTrue(
+      Regex(
+        """if \(!directory\.exists\(\)\) \{\s*""" +
+          """val unavailableMissingDirectory =\s*""" +
+          """!isConfirmedMissingStorageDirectory\(directory, storageVolumeRoots\)\s*""" +
+          """if \(hasUnreadableAncestor\(directory, work\.rootPath\) \|\| unavailableMissingDirectory\) \{\s*""" +
+          """if \(failOnIncomplete\) \{\s*""" +
+          """onVerificationIncomplete\(\)\s*}\s*""" +
+          """deferIndexedDirectory\(pathKey, cached, indexUpdates\)\s*""" +
+          """continue\s*}\s*""" +
+          """deleteIndexedSubtree\(dao, discoveryScanKey, path, cached, indexUpdates\)""",
+      ).containsMatchIn(discoveryBody),
+    )
+    assertTrue(
+      discoveryBody.contains(
+        "val unavailableMissingDirectory =\n" +
+          "            !directory.exists() &&\n" +
+          "              !isConfirmedMissingStorageDirectory(directory, storageVolumeRoots)",
+      ),
+    )
+    assertEquals(
+      2,
+      Regex(
+        """val unavailableMissingDirectory =\s*""" +
+          """!directory\.exists\(\) &&\s*""" +
+          """!isConfirmedMissingStorageDirectory\(directory, storageVolumeRoots\)""",
+      ).findAll(scanner).count(),
+    )
   }
 
   @Test
@@ -1233,10 +1297,14 @@ class RefreshStatusContractTest {
     )
     assertTrue(
       scanBody.contains(
-        "} else if (isUnreadableOrUnderUnreadableAncestor(File(missingPath), rootPath)) {\n" +
-          "                    if (requireCompleteScan) {\n" +
+        "if (hasUnreadableAncestor(missingFile, rootPath) || unavailableMissingDirectory) {\n" +
           "                      onVerificationIncomplete()\n" +
+          "                      return@forEach\n" +
           "                    }\n" +
+          "                  } else if (\n" +
+          "                    isUnreadableOrUnderUnreadableAncestor(missingFile, rootPath) ||\n" +
+          "                      unavailableMissingDirectory\n" +
+          "                  ) {\n" +
           "                    return@forEach\n" +
           "                  }",
       ),
@@ -1244,7 +1312,10 @@ class RefreshStatusContractTest {
     assertTrue(
       Regex(
         """if \(!directory\.exists\(\) \|\| !directory\.isDirectory\) \{\s*""" +
-          """if \(hasUnreadableAncestor\(directory, rootPath\)\) \{\s*""" +
+          """val unavailableMissingDirectory =\s*""" +
+          """!directory\.exists\(\) &&\s*""" +
+          """!isConfirmedMissingStorageDirectory\(directory, storageVolumeRoots\)\s*""" +
+          """if \(hasUnreadableAncestor\(directory, rootPath\) \|\| unavailableMissingDirectory\) \{\s*""" +
           """if \(requireCompleteScan\) \{\s*""" +
           """onVerificationIncomplete\(\)\s*}\s*""" +
           """markVerificationAttempt\(pathKey\)\s*""" +
@@ -1325,16 +1396,20 @@ class RefreshStatusContractTest {
     assertTrue(scanBody.contains("forceVerification = requireCompleteScan"))
     assertTrue(
       Regex(
-        """if \(requireCompleteScan\) \{\s*""" +
-          """val missingFile = File\(missingPath\)\s*""" +
+        """val missingFile = File\(missingPath\)\s*""" +
+          """val unavailableMissingDirectory =\s*""" +
+          """!missingFile\.exists\(\) &&\s*""" +
+          """!isConfirmedMissingStorageDirectory\(missingFile, storageVolumeRoots\)\s*""" +
+          """if \(requireCompleteScan\) \{\s*""" +
           """if \(missingFile\.exists\(\)\) \{\s*""" +
           """return@forEach\s*}\s*""" +
-          """if \(hasUnreadableAncestor\(missingFile, rootPath\)\) \{\s*""" +
+          """if \(hasUnreadableAncestor\(missingFile, rootPath\) \|\| unavailableMissingDirectory\) \{\s*""" +
           """onVerificationIncomplete\(\)\s*""" +
-          """return@forEach\s*}\s*}\s*""" +
-          """else if \(isUnreadableOrUnderUnreadableAncestor\(File\(missingPath\), rootPath\)\) \{\s*""" +
-          """if \(requireCompleteScan\) \{\s*""" +
-          """onVerificationIncomplete\(\)\s*}\s*""" +
+          """return@forEach\s*}\s*""" +
+          """\} else if \(\s*""" +
+          """isUnreadableOrUnderUnreadableAncestor\(missingFile, rootPath\) \|\|\s*""" +
+          """unavailableMissingDirectory\s*""" +
+          """\) \{\s*""" +
           """return@forEach\s*}\s*""" +
           """deleteIndexedSubtree\(dao, scanKey, missingPath, cached, indexUpdates\)""",
       ).containsMatchIn(scanBody),
@@ -1342,7 +1417,10 @@ class RefreshStatusContractTest {
     assertTrue(
       Regex(
         """if \(!directory\.exists\(\) \|\| !directory\.isDirectory\) \{\s*""" +
-          """if \(hasUnreadableAncestor\(directory, rootPath\)\) \{\s*""" +
+          """val unavailableMissingDirectory =\s*""" +
+          """!directory\.exists\(\) &&\s*""" +
+          """!isConfirmedMissingStorageDirectory\(directory, storageVolumeRoots\)\s*""" +
+          """if \(hasUnreadableAncestor\(directory, rootPath\) \|\| unavailableMissingDirectory\) \{\s*""" +
           """if \(requireCompleteScan\) \{\s*""" +
           """onVerificationIncomplete\(\)\s*}\s*""" +
           """markVerificationAttempt\(pathKey\)\s*""" +
@@ -1401,7 +1479,10 @@ class RefreshStatusContractTest {
     assertTrue(
       Regex(
         """if \(!directory\.exists\(\) \|\| !directory\.isDirectory\) \{\s*""" +
-          """if \(hasUnreadableAncestor\(directory, work\.rootPath\)\) \{\s*""" +
+          """val unavailableMissingDirectory =\s*""" +
+          """!directory\.exists\(\) &&\s*""" +
+          """!isConfirmedMissingStorageDirectory\(directory, storageVolumeRoots\)\s*""" +
+          """if \(hasUnreadableAncestor\(directory, work\.rootPath\) \|\| unavailableMissingDirectory\) \{\s*""" +
           """if \(failOnIncomplete\) \{\s*""" +
           """onVerificationIncomplete\(\)\s*}\s*""" +
           """deferIndexedDirectory\(pathKey, cached, indexUpdates\)\s*""" +
