@@ -239,9 +239,11 @@ object FolderViewScanner {
     forceVerification: Boolean = false,
     requireVerifiedScan: Boolean = false,
     verificationToken: Long = 0L,
-    onVerificationIncomplete: (String, HiddenVerificationPhase) -> Unit = { _, _ -> },
+    onVerificationIncomplete: (String, String, HiddenVerificationPhase) -> Unit =
+      { _, _, _ -> },
     onVerificationComplete: (String, HiddenVerificationPhase) -> Unit = { _, _ -> },
     onVerificationCleared: (String, HiddenVerificationPhase) -> Unit = { _, _ -> },
+    onRootEvicted: (String, HiddenVerificationPhase) -> Unit = { _, _ -> },
     isVerificationIncomplete: (String, HiddenVerificationPhase) -> Boolean = { _, _ -> false },
     onVerificationPaused: () -> Unit = {},
     onDiscoveryStarted: (String) -> Unit = {},
@@ -272,6 +274,12 @@ object FolderViewScanner {
           dao
             .getEntries(scanKey)
             .associateByTo(mutableMapOf()) { scanEntryKey(it.path) }
+
+        fun ownerRootKey(
+          pathKey: String,
+          fallbackRootKey: String,
+        ): String = cached[pathKey]?.let { entry -> scanEntryKey(entry.rootPath) } ?: fallbackRootKey
+
         val knownRoots = dao.getNoMediaRoots(scanKey).map(::File)
         val roots = linkedMapOf<String, File>()
         val storageVolumeRoots by lazy(LazyThreadSafetyMode.NONE) {
@@ -288,9 +296,9 @@ object FolderViewScanner {
           if (rootExists && !rootIsDirectory) {
             dao.deleteRoot(scanKey, rootPath)
             removeCachedRoot(cached, rootPath)
-            onVerificationCleared(rootKey, HiddenVerificationPhase.CONTENT)
+            onRootEvicted(rootKey, HiddenVerificationPhase.CONTENT)
           } else if ((!rootExists || !rootAccessible) && !confirmedMissing) {
-            onVerificationIncomplete(rootKey, HiddenVerificationPhase.CONTENT)
+            onVerificationIncomplete(rootKey, rootKey, HiddenVerificationPhase.CONTENT)
             if (forceVerification && rootExists) {
               roots[scanEntryKey(rootPath)] = root
             }
@@ -299,7 +307,7 @@ object FolderViewScanner {
           } else {
             dao.deleteRoot(scanKey, rootPath)
             removeCachedRoot(cached, rootPath)
-            onVerificationCleared(rootKey, HiddenVerificationPhase.CONTENT)
+            onRootEvicted(rootKey, HiddenVerificationPhase.CONTENT)
           }
         }
 
@@ -418,6 +426,7 @@ object FolderViewScanner {
                   if (requireCompleteScan) {
                     onVerificationIncomplete(
                       pathKey,
+                      ownerRootKey(pathKey, rootKey),
                       HiddenVerificationPhase.CONTENT,
                     )
                   }
@@ -433,6 +442,7 @@ object FolderViewScanner {
                 if (requireCompleteScan) {
                   onVerificationIncomplete(
                     pathKey,
+                    ownerRootKey(pathKey, rootKey),
                     HiddenVerificationPhase.CONTENT,
                   )
                 }
@@ -450,6 +460,7 @@ object FolderViewScanner {
                     if (requireCompleteScan) {
                       onVerificationIncomplete(
                         pathKey,
+                        ownerRootKey(pathKey, rootKey),
                         HiddenVerificationPhase.CONTENT,
                       )
                     }
@@ -463,6 +474,7 @@ object FolderViewScanner {
                   if (requireCompleteScan) {
                     onVerificationIncomplete(
                       pathKey,
+                      ownerRootKey(pathKey, rootKey),
                       HiddenVerificationPhase.CONTENT,
                     )
                   }
@@ -476,7 +488,7 @@ object FolderViewScanner {
                 dao.deleteRoot(scanKey, work.rootPath)
                 removeCachedRoot(cached, work.rootPath)
                 removeCachedRoot(indexUpdates, work.rootPath)
-                onVerificationCleared(workRootKey, HiddenVerificationPhase.CONTENT)
+                onRootEvicted(workRootKey, HiddenVerificationPhase.CONTENT)
                 continue
               }
               val snapshot =
@@ -492,6 +504,7 @@ object FolderViewScanner {
                   onVerificationIncomplete = { childKey ->
                     onVerificationIncomplete(
                       childKey,
+                      ownerRootKey(childKey, rootKey),
                       HiddenVerificationPhase.CONTENT,
                     )
                   },
@@ -517,6 +530,7 @@ object FolderViewScanner {
                     if (hasUnreadableAncestor(missingFile, rootPath) || unavailableMissingDirectory) {
                       onVerificationIncomplete(
                         missingChildKey,
+                        ownerRootKey(missingChildKey, rootKey),
                         HiddenVerificationPhase.CONTENT,
                       )
                       return@forEach
@@ -642,7 +656,7 @@ object FolderViewScanner {
     dao: DirectoryScanDao,
     forceDiscovery: Boolean,
     failOnIncomplete: Boolean,
-    onVerificationIncomplete: (String, HiddenVerificationPhase) -> Unit,
+    onVerificationIncomplete: (String, String, HiddenVerificationPhase) -> Unit,
     onVerificationComplete: (String, HiddenVerificationPhase) -> Unit,
     onVerificationCleared: (String, HiddenVerificationPhase) -> Unit,
     revisitIncomplete: Boolean = false,
@@ -734,6 +748,12 @@ object FolderViewScanner {
       if (scanEntryKey(rootPath) !in cached) enqueueNewDirectory(root, rootPath)
     }
 
+    fun reportIncomplete(pathKey: String, workRootKey: String) {
+      val ownerRootKey =
+        cached[pathKey]?.let { entry -> scanEntryKey(entry.rootPath) } ?: workRootKey
+      onVerificationIncomplete(pathKey, ownerRootKey, HiddenVerificationPhase.DISCOVERY)
+    }
+
     var processed = 0
     try {
       while (queue.isNotEmpty() && processed < MAX_DISCOVERY_DIRECTORIES) {
@@ -742,6 +762,7 @@ object FolderViewScanner {
         val directory = work.file
         val path = normalizeStoragePath(directory.absolutePath) ?: continue
         val pathKey = scanEntryKey(path)
+        val workRootKey = scanEntryKey(work.rootPath)
         processed++
 
         if (!directory.exists() || !directory.isDirectory) {
@@ -750,7 +771,7 @@ object FolderViewScanner {
               !isConfirmedMissingStorageDirectory(directory, storageVolumeRoots)
           if (hasUnreadableAncestor(directory, work.rootPath) || unavailableMissingDirectory) {
             if (failOnIncomplete) {
-              onVerificationIncomplete(pathKey, HiddenVerificationPhase.DISCOVERY)
+              reportIncomplete(pathKey, workRootKey)
             }
             deferIndexedDirectory(pathKey, cached, indexUpdates)
             continue
@@ -761,7 +782,7 @@ object FolderViewScanner {
         }
         if (!directory.canRead() || !directory.canExecute()) {
           if (failOnIncomplete) {
-            onVerificationIncomplete(pathKey, HiddenVerificationPhase.DISCOVERY)
+            reportIncomplete(pathKey, workRootKey)
           }
           deferIndexedDirectory(pathKey, cached, indexUpdates)
           continue
@@ -774,7 +795,7 @@ object FolderViewScanner {
               !isConfirmedMissingStorageDirectory(directory, storageVolumeRoots)
             if (hasUnreadableAncestor(directory, work.rootPath) || unavailableMissingDirectory) {
               if (failOnIncomplete) {
-                onVerificationIncomplete(pathKey, HiddenVerificationPhase.DISCOVERY)
+                reportIncomplete(pathKey, workRootKey)
               }
               deferIndexedDirectory(pathKey, cached, indexUpdates)
               continue
@@ -783,7 +804,7 @@ object FolderViewScanner {
             onVerificationCleared(pathKey, HiddenVerificationPhase.DISCOVERY)
           } else {
             if (failOnIncomplete) {
-              onVerificationIncomplete(pathKey, HiddenVerificationPhase.DISCOVERY)
+              reportIncomplete(pathKey, workRootKey)
             }
             deferIndexedDirectory(pathKey, cached, indexUpdates)
           }
@@ -815,7 +836,7 @@ object FolderViewScanner {
         } else {
           if (failOnIncomplete && hasUnreadableScannableChild(files)) {
             unreadableScannableChildren(files).forEach { child ->
-              onVerificationIncomplete(scanEntryKey(child.absolutePath), HiddenVerificationPhase.DISCOVERY)
+              reportIncomplete(scanEntryKey(child.absolutePath), workRootKey)
             }
           }
           files

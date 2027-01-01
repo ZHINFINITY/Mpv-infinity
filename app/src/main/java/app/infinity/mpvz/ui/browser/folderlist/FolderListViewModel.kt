@@ -128,8 +128,9 @@ class FolderListViewModel(
   // progress, so bounded passes continue without revalidating rows an earlier refresh covered and
   // without relying on persisted timestamps.
   private var refreshHiddenVerificationToken = 0L
-  // Hidden-folder verification failures for the current refresh, separated by scan phase so a
-  // successful discovery pass cannot clear an unverified content count.
+  // Hidden-folder verification failures for the current refresh, separated by scan phase and
+  // owning root so replacement loads cannot certify incomplete content counts or clear unrelated
+  // nested roots.
   private val refreshHiddenVerificationFailures = HiddenVerificationFailureTracker()
   // Completed by the first qualifying folder snapshot published at or after each waiter's minimum
   // generation, including by a replacement scan/load that superseded the awaiting refresh.
@@ -963,13 +964,17 @@ class FolderListViewModel(
                     requireVerifiedScan =
                       effectiveForceHiddenDiscovery || effectiveForceHiddenVerification,
                     verificationToken = hiddenVerificationToken,
-                    onVerificationIncomplete = { pathKey, phase ->
+                    onVerificationIncomplete = { pathKey, rootKey, phase ->
                       synchronized(publicationLock) {
                         if (
                           trackRefreshHiddenVerification &&
                             refreshGeneration == loadRefreshGeneration
                         ) {
-                          refreshHiddenVerificationFailures.markIncomplete(pathKey, phase)
+                          refreshHiddenVerificationFailures.markIncomplete(
+                            pathKey,
+                            rootKey,
+                            phase,
+                          )
                         }
                       }
                     },
@@ -990,6 +995,16 @@ class FolderListViewModel(
                             refreshGeneration == loadRefreshGeneration
                         ) {
                           refreshHiddenVerificationFailures.clearSubtree(pathKey, phase)
+                        }
+                      }
+                    },
+                    onRootEvicted = { rootKey, phase ->
+                      synchronized(publicationLock) {
+                        if (
+                          trackRefreshHiddenVerification &&
+                            refreshGeneration == loadRefreshGeneration
+                        ) {
+                          refreshHiddenVerificationFailures.evictRoot(rootKey, phase)
                         }
                       }
                     },

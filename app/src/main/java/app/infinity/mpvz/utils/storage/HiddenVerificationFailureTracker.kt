@@ -28,15 +28,16 @@ enum class HiddenVerificationPhase {
 /**
  * Tracks failed hidden-folder verification paths for the current refresh.
  *
- * Each failure records the phase that observed it, so a successful discovery pass cannot clear an
- * unverified content count. Callers serialize access.
+ * Each failure records the phase that observed it and the root whose indexed rows own it, so a
+ * successful discovery pass cannot clear an unverified content count, and evicting one root index
+ * cannot clear failures of independently indexed nested roots. Callers serialize access.
  */
 internal class HiddenVerificationFailureTracker {
-  private val contentFailures = hashSetOf<String>()
-  private val discoveryFailures = hashSetOf<String>()
+  private val contentFailures = hashMapOf<String, String>()
+  private val discoveryFailures = hashMapOf<String, String>()
 
-  fun markIncomplete(pathKey: String, phase: HiddenVerificationPhase) {
-    failuresByPhase(phase).add(pathKey)
+  fun markIncomplete(pathKey: String, rootKey: String, phase: HiddenVerificationPhase) {
+    failuresByPhase(phase)[pathKey] = rootKey
   }
 
   fun markComplete(pathKey: String, phase: HiddenVerificationPhase) {
@@ -44,13 +45,17 @@ internal class HiddenVerificationFailureTracker {
   }
 
   fun clearSubtree(pathKey: String, phase: HiddenVerificationPhase) {
-    failuresByPhase(phase).removeAll { failedPath ->
+    failuresByPhase(phase).keys.removeAll { failedPath ->
       failedPath == pathKey || failedPath.startsWith("$pathKey/")
     }
   }
 
+  fun evictRoot(rootKey: String, phase: HiddenVerificationPhase) {
+    failuresByPhase(phase).entries.removeAll { (_, ownerRootKey) -> ownerRootKey == rootKey }
+  }
+
   fun isIncomplete(pathKey: String, phase: HiddenVerificationPhase): Boolean =
-    failuresByPhase(phase).any { failedPath ->
+    failuresByPhase(phase).keys.any { failedPath ->
       failedPath == pathKey || failedPath.startsWith("$pathKey/")
     }
 
@@ -61,7 +66,7 @@ internal class HiddenVerificationFailureTracker {
     discoveryFailures.clear()
   }
 
-  private fun failuresByPhase(phase: HiddenVerificationPhase): MutableSet<String> =
+  private fun failuresByPhase(phase: HiddenVerificationPhase): MutableMap<String, String> =
     when (phase) {
       HiddenVerificationPhase.CONTENT -> contentFailures
       HiddenVerificationPhase.DISCOVERY -> discoveryFailures

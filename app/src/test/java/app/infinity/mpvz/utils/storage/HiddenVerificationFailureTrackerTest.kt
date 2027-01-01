@@ -16,8 +16,8 @@ class HiddenVerificationFailureTrackerTest {
   fun discoveryCompletionPreservesFailedContentVerificationUntilContentCompletes() {
     val tracker = HiddenVerificationFailureTracker()
     val root = "/storage/emulated/0/Shows/.hidden"
-    tracker.markIncomplete(root, HiddenVerificationPhase.CONTENT)
-    tracker.markIncomplete(root, HiddenVerificationPhase.DISCOVERY)
+    tracker.markIncomplete(root, root, HiddenVerificationPhase.CONTENT)
+    tracker.markIncomplete(root, root, HiddenVerificationPhase.DISCOVERY)
 
     tracker.markComplete(root, HiddenVerificationPhase.DISCOVERY)
 
@@ -76,8 +76,8 @@ class HiddenVerificationFailureTrackerTest {
   fun recoveredDiscoveryWithPriorContentFailureStillRequiresContentVerification() {
     val tracker = HiddenVerificationFailureTracker()
     val root = "/storage/emulated/0/Shows/.hidden"
-    tracker.markIncomplete(root, HiddenVerificationPhase.CONTENT)
-    tracker.markIncomplete(root, HiddenVerificationPhase.DISCOVERY)
+    tracker.markIncomplete(root, root, HiddenVerificationPhase.CONTENT)
+    tracker.markIncomplete(root, root, HiddenVerificationPhase.DISCOVERY)
 
     tracker.markComplete(root, HiddenVerificationPhase.DISCOVERY)
 
@@ -102,7 +102,7 @@ class HiddenVerificationFailureTrackerTest {
   fun recoveredDiscoveryWithoutPriorContentFailureNeedsNoForcedContentRevisit() {
     val tracker = HiddenVerificationFailureTracker()
     val root = "/storage/emulated/0/Shows/.hidden"
-    tracker.markIncomplete(root, HiddenVerificationPhase.DISCOVERY)
+    tracker.markIncomplete(root, root, HiddenVerificationPhase.DISCOVERY)
 
     tracker.markComplete(root, HiddenVerificationPhase.DISCOVERY)
 
@@ -120,11 +120,36 @@ class HiddenVerificationFailureTrackerTest {
   }
 
   @Test
+  fun rootEvictionClearsOnlyFailuresOwnedByEvictedRoot() {
+    val tracker = HiddenVerificationFailureTracker()
+    val parent = "/storage/emulated/0/Shows"
+    val parentChild = "$parent/Season 1"
+    val nested = "$parent/Anime/.hidden"
+    tracker.markIncomplete(parent, parent, HiddenVerificationPhase.CONTENT)
+    tracker.markIncomplete(parentChild, parent, HiddenVerificationPhase.CONTENT)
+    tracker.markIncomplete(nested, nested, HiddenVerificationPhase.CONTENT)
+    tracker.markIncomplete(nested, nested, HiddenVerificationPhase.DISCOVERY)
+
+    tracker.evictRoot(parent, HiddenVerificationPhase.CONTENT)
+
+    assertFalse(tracker.isIncomplete(parentChild, HiddenVerificationPhase.CONTENT))
+    assertTrue(tracker.isIncomplete(nested, HiddenVerificationPhase.CONTENT))
+    assertTrue(tracker.isIncomplete(nested, HiddenVerificationPhase.DISCOVERY))
+
+    tracker.clearSubtree(parent, HiddenVerificationPhase.CONTENT)
+    assertFalse(tracker.isIncomplete(nested, HiddenVerificationPhase.CONTENT))
+    assertTrue(tracker.isIncomplete(nested, HiddenVerificationPhase.DISCOVERY))
+
+    tracker.clearSubtree(nested, HiddenVerificationPhase.DISCOVERY)
+    assertTrue(tracker.isEmpty())
+  }
+
+  @Test
   fun discoveryDeletionDoesNotClearContentFailuresForRowsStillIndexed() {
     val tracker = HiddenVerificationFailureTracker()
     val path = "/storage/emulated/0/Shows/.hidden/Episode"
-    tracker.markIncomplete(path, HiddenVerificationPhase.CONTENT)
-    tracker.markIncomplete(path, HiddenVerificationPhase.DISCOVERY)
+    tracker.markIncomplete(path, "/storage/emulated/0/Shows/.hidden", HiddenVerificationPhase.CONTENT)
+    tracker.markIncomplete(path, "/storage/emulated/0/Shows/.hidden", HiddenVerificationPhase.DISCOVERY)
 
     tracker.clearSubtree(path, HiddenVerificationPhase.DISCOVERY)
 
