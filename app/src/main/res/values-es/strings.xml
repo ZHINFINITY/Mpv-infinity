@@ -134,7 +134,7 @@
   <string name="pref_tree_flatten_depth_summary">Se omiten %1$s por paso de navegación en carpetas con un solo elemento hijo</string>
   <string name="ytdl_audio_quality_title">Calidad de audio de yt-dlp</string>
   <string name="player_video_quality">Calidad de vídeo</string>
-  <string name="player_video_quality_summary">Elige una calidad disponible para esta transmisión.</string>
+  <string name="player_video_quality_summary">Elige una calidad de emisión.</string>
   <string name="player_video_quality_button">Calidad de vídeo</string>
   <string name="ytdl_audio_quality_reload_summary">Se usa para el siguiente enlace o cuando se vuelve a cargar el enlace actual.</string>
   <string name="toast_playback_load_failed">No se pudo cargar este enlace</string>
@@ -368,7 +368,7 @@ Siguiente: NEXT</string>
   <string name="pref_audio_summary">Idiomas preferidos, canales de audio y corrección de tono</string>
   <string name="pref_audio_orientation_title">Orientación del reproductor de audio</string>
   <string name="pref_audio_pitch_correction_title">Activar corrección de tono del audio</string>
-  <string name="pref_audio_pitch_correction_summary">Evita que el audio suene más agudo a velocidades altas y más grave a velocidades bajas</string>
+  <string name="pref_audio_pitch_correction_summary">Mantiene el tono normal a otras velocidades.</string>
   <string name="pref_audio_volume_normalization_title">Normalización de volumen</string>
   <string name="pref_audio_volume_normalization_summary">Ajustar automáticamente el volumen para mantener niveles de sonoridad uniformes</string>
   <string name="pref_audio_drc_title">Compresión de rango dinámico (DRC)</string>
@@ -543,9 +543,9 @@ Siguiente: NEXT</string>
   <string name="player_sheets_sub_override_ass">Modificar subtítulos ASS/SSA</string>
   <string name="player_sheets_sub_override_ass_subtitle">Forzar la modificación del formato de subtítulos ASS/SSA</string>
   <string name="player_sheets_sub_scale_by_window">Escalar según la ventana</string>
-  <string name="player_sheets_sub_scale_by_window_summary">Escala el tamaño de los subtítulos con la ventana y los coloca dentro de los márgenes seguros del vídeo</string>
+  <string name="player_sheets_sub_scale_by_window_summary">Escala los subtítulos con la ventana.</string>
   <string name="player_sheets_sub_blend_with_video">Mezclar subtítulos con el vídeo</string>
-  <string name="player_sheets_sub_blend_with_video_summary">Cuando el modo ambiente esté activo, dibujar los subtítulos con el vídeo en lugar de sobre el área ambiente</string>
+  <string name="player_sheets_sub_blend_with_video_summary">Dibuja los subtítulos con el vídeo en modo ambiental.</string>
   <string name="player_sheets_sub_scale">Escala</string>
   <string name="player_sheets_sub_position">Posición</string>
   <string name="player_sheets_sub_typography_card_title">Tipografía</string>
@@ -586,6 +586,8 @@ Siguiente: NEXT</string>
   <string name="player_sheets_speed_slider_label">Velocidad</string>
   <string name="player_sheets_speed_make_default">Establecer como velocidad predeterminada</string>
   <string name="player_sheets_decoder_formatted" formatted="false">%s (%s)</string>
+
+  <string name="decoder_native_engine_active">Motor de reproducción nativo activo</string>
   <string name="numeric_chooser_value_too_big">Valor demasiado grande</string>
   <string name="numeric_chooser_value_too_small">Valor demasiado pequeño</string>
   <string name="player_sheets_more_title">Más</string>
@@ -667,7 +669,8 @@ Siguiente: NEXT</string>
 
   <string name="download_fonts">Descargar fuentes</string>
   <string name="download_fonts_summary">Explora y descarga fuentes de Google Fonts</string>
-  <string name="download_fonts_failed">Error al descargar fuentes, comprueba tu conexión</string>  <string name="clear_font_directory">Borrar directorio de fuentes</string>
+  <string name="download_fonts_failed">Error al descargar fuentes, comprueba tu conexión</string>
+  <string name="clear_font_directory">Borrar directorio de fuentes</string>
   <string name="reset_to_default_font">Restablecer fuente predeterminada</string>
   <string name="set_as_default">Establecer como predeterminado</string>
   <string name="notification_channel_name">Reproducción multimedia</string>
@@ -1568,7 +1571,7 @@ Reinicia la aplicación para que se apliquen todos los cambios.</string>
   <string name="ui_update_core">Actualizar núcleo</string>
   <string name="ui_aspect_ratio">Relación de aspecto</string>
   <string name="ui_auto_crop_black_bars">Recortar barras negras automáticamente</string>
-  <string name="ui_auto_crop_black_bars_summary">Analiza varios fotogramas en segundo plano y recorta las barras negras integradas que persisten.</string>
+  <string name="ui_auto_crop_black_bars_summary">Recorta automáticamente las barras negras codificadas.</string>
   <string name="ui_auto_crop_black_bars_analyzing">Analizando fotogramas…</string>
   <string name="ui_auto_crop_black_bars_applied">Se eliminaron las barras negras de este vídeo.</string>
   <string name="ui_auto_crop_black_bars_none">No se detectaron barras negras persistentes.</string>
@@ -2541,9 +2544,9 @@ Reinicia la aplicación para que se apliquen todos los cambios.</string>
 <string name="home_empty_audio_message">Añade archivos de audio a tu dispositivo para verlos aquí</string>
 <string name="home_empty_video_message">Añade archivos de vídeo a tu dispositivo para verlos aquí</string>
   <string name="dynamic_crop">Recorte dinámico</string>
-  <string name="dynamic_crop_info">Usa la orientación horizontal. El zoom se mantiene en escenas oscuras y puede tardar un poco en cambiar tras un corte. Si al inicio no se pueden leer los fotogramas, el vídeo comienza ajustado a la pantalla.</string>
-  <string name="dynamic_crop_config">La geometría de la imagen se configura en mpv.conf.</string>
-  <string name="static_crop_mpv_only">El recorte fijo solo está disponible en MPV. En Native, usa el recorte dinámico.</string>
+  <string name="dynamic_crop_info">Úsalo en horizontal. Mantiene el zoom en escenas oscuras.</string>
+  <string name="dynamic_crop_config">Se define en mpv.conf.</string>
+  <string name="static_crop_mpv_only">Solo MPV. Native usa recorte dinámico.</string>
   <string name="btn_label_jump_to_time">Saltar a tiempo</string>
   <string name="player_jump_to_time_hint">Escribe horas, minutos y segundos. Los dígitos se llenan desde la derecha.</string>
   <string name="player_jump_to_time_out_of_range">Este tiempo está después del final del video.</string>

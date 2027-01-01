@@ -134,7 +134,7 @@
   <string name="pref_tree_flatten_depth_summary">%1$s skipped per வழிசெலுத்தல் step க்காக single-child கோப்புறைகள்</string>
   <string name="ytdl_audio_quality_title">yt-dlp ஆடியோ தரம்</string>
   <string name="player_video_quality">வீடியோ தரம்</string>
-  <string name="player_video_quality_summary">தேர்வு செய் ஒரு கிடைக்கிறது தரம் க்காக இந்த ஸ்ட்ரீம்.</string>
+  <string name="player_video_quality_summary">ஸ்ட்ரீம் தரத்தைத் தேர்ந்தெடுக்கவும்.</string>
   <string name="player_video_quality_button">வீடியோ தரம்</string>
   <string name="ytdl_audio_quality_reload_summary">பயன்படுத்தப்பட்டது க்காக அடுத்த இணைப்பு அல்லது எப்போது தற்போதைய இணைப்பு ஆகும் reloaded.</string>
   <string name="toast_playback_load_failed">முடியவில்லை இல்லை ஏற்று இந்த இணைப்பு</string>
@@ -360,7 +360,7 @@
   <string name="pref_audio_summary">சுற்றுப்புற பயன்முறை, காட்சி அமைப்பு பாணி, ஆடியோ channels, pitch correction</string>
   <string name="pref_audio_orientation_title">ஆடியோ பிளேயர் orientation</string>
   <string name="pref_audio_pitch_correction_title">இயக்கு ஆடியோ pitch correction</string>
-  <string name="pref_audio_pitch_correction_summary">Prevents ஆடியோ இருந்து becoming உயர்-pitched இல் faster speeds மற்றும் குறைந்த-pitched இல் slower speeds</string>
+  <string name="pref_audio_pitch_correction_summary">மற்ற வேகங்களில் ஒலிச் சுருதியை இயல்பாக வைக்கும்.</string>
   <string name="pref_audio_volume_normalization_title">ஒலி அளவு normalization</string>
   <string name="pref_audio_volume_normalization_summary">தானாக adjust ஆடியோ ஒலி அளவு க்கு maintain consistent loudness levels</string>
   <string name="pref_audio_drc_title">இயங்கும் வரம்பு compression (DRC)</string>
@@ -535,9 +535,9 @@
   <string name="player_sheets_sub_override_ass">மாற்றீடு ASS/SSA வசன வரிகள்</string>
   <string name="player_sheets_sub_override_ass_subtitle">Force மாற்றீடு ASS/SSA வசன வரி formatting</string>
   <string name="player_sheets_sub_scale_by_window">Scale மூலம் window</string>
-  <string name="player_sheets_sub_scale_by_window_summary">Scale வசன வரி அளவு உடன் window; வைத்திரு வசன வரிகள் inside வீடியோ\'s பாதுகாப்பான-area margins</string>
+  <string name="player_sheets_sub_scale_by_window_summary">சாளரத்துடன் வசன அளவை மாற்றும்.</string>
   <string name="player_sheets_sub_blend_with_video">Blend வசன வரிகள் உடன் வீடியோ</string>
-  <string name="player_sheets_sub_blend_with_video_summary">எப்போது சுற்றுப்புற பயன்முறை ஆகும் இயக்கம், draw வசன வரிகள் உடன் வீடியோ பதிலாக இன் over சுற்றுப்புற area</string>
+  <string name="player_sheets_sub_blend_with_video_summary">சூழல் பயன்முறையில் வசனங்களைக் காணொளியுடன் வரையும்.</string>
   <string name="player_sheets_sub_scale">விருப்பம்: Scale</string>
   <string name="player_sheets_sub_position">நிலை</string>
   <string name="player_sheets_sub_typography_card_title">விருப்பம்: Typography</string>
@@ -578,6 +578,8 @@
   <string name="player_sheets_speed_slider_label">வேகம்</string>
   <string name="player_sheets_speed_make_default">Make இயல்புநிலை வேகம்</string>
   <string name="player_sheets_decoder_formatted" formatted="false">%s (%s)</string>
+
+  <string name="decoder_native_engine_active">சொந்த இயக்ககம் செயலில் உள்ளது</string>
   <string name="numeric_chooser_value_too_big">மதிப்பு too big</string>
   <string name="numeric_chooser_value_too_small">மதிப்பு too small</string>
   <string name="player_sheets_more_title">மேலும்</string>
@@ -659,7 +661,8 @@
 
   <string name="download_fonts">எழுத்துருக்களைப் பதிவிறக்கு</string>
   <string name="download_fonts_summary">Google Fonts இல் உள்ள எழுத்துருக்களை உலாவி பதிவிறக்கவும்</string>
-  <string name="download_fonts_failed">எழுத்துருப் பதிவிறக்கம் தோல்வியுற்றது, இணைப்பைச் சரிபார்க்கவும்</string>  <string name="clear_font_directory">அழி எழுத்துரு directory</string>
+  <string name="download_fonts_failed">எழுத்துருப் பதிவிறக்கம் தோல்வியுற்றது, இணைப்பைச் சரிபார்க்கவும்</string>
+  <string name="clear_font_directory">அழி எழுத்துரு directory</string>
   <string name="reset_to_default_font">மீட்டமை க்கு இயல்புநிலை எழுத்துரு</string>
   <string name="set_as_default">Set ஆக இயல்புநிலை</string>
   <string name="notification_channel_name">ஊடகம் இயக்கம்</string>
@@ -1556,7 +1559,7 @@
   <string name="ui_update_core">புதுப்பி Core</string>
   <string name="ui_aspect_ratio">அகலவிகிதம்</string>
   <string name="ui_auto_crop_black_bars">தானியங்கு வெட்டு black bars</string>
-  <string name="ui_auto_crop_black_bars_summary">Sample several frames இல் பின்னணி மற்றும் வெட்டு persistent encoded black bars.</string>
+  <string name="ui_auto_crop_black_bars_summary">குறியாக்கப்பட்ட கருப்புப் பட்டைகளைத் தானாக வெட்டும்.</string>
   <string name="ui_auto_crop_black_bars_analyzing">விருப்பம்: Analyzing frames…</string>
   <string name="ui_auto_crop_black_bars_applied">Black bars removed க்காக இந்த வீடியோ.</string>
   <string name="ui_auto_crop_black_bars_none">persistent black bars detected இல்லை.</string>
@@ -2526,9 +2529,9 @@
 <string name="home_empty_audio_message">இங்கே காண உங்கள் சாதனத்தில் சில ஒலி கோப்புகளைச் சேர்க்கவும்</string>
 <string name="home_empty_video_message">இங்கே காண உங்கள் சாதனத்தில் சில வீடியோ கோப்புகளைச் சேர்க்கவும்</string>
   <string name="dynamic_crop">தானியங்கு செதுக்கல்</string>
-  <string name="dynamic_crop_info">கிடைமட்டமாகப் பார்க்கவும். இருண்ட காட்சிகளில் பெரிதாக்கம் மாறாது. காட்சி மாறும்போது சிறிது தாமதம் ஏற்படலாம். தொடக்கத்தில் படச்சட்டங்கள் கிடைக்காவிட்டால், முழுக் காணொளியும் திரைக்குள் பொருந்தும் வகையில் இயக்கம் தொடங்கும்.</string>
-  <string name="dynamic_crop_config">காணொளியின் அளவு, விகிதம் அல்லது நிலை mpv.conf இல் அமைக்கப்பட்டுள்ளது.</string>
-  <string name="static_crop_mpv_only">நிலையான செதுக்கல் MPV இல் மட்டுமே கிடைக்கும். Native இல் தானியங்கு செதுக்கலைப் பயன்படுத்தவும்.</string>
+  <string name="dynamic_crop_info">கிடைமட்டமாகப் பயன்படுத்தவும். இருண்ட காட்சிகளில் பெரிதாக்கத்தை வைத்திருக்கும்.</string>
+  <string name="dynamic_crop_config">mpv.conf இல் அமைக்கவும்.</string>
+  <string name="static_crop_mpv_only">MPV மட்டும். Native தானியங்கு செதுக்கலைப் பயன்படுத்துகிறது.</string>
   <string name="btn_label_jump_to_time">நேரத்திற்குச் செல்</string>
   <string name="player_jump_to_time_hint">மணி, நிமிடம், வினாடிகளை உள்ளிடவும். இலக்கங்கள் வலப்புறமாக நிரம்பும்.</string>
   <string name="player_jump_to_time_out_of_range">இந்த நேரம் வீடியோவின் முடிவைத் தாண்டியது.</string>

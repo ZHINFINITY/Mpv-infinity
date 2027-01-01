@@ -134,7 +134,7 @@
   <string name="pref_tree_flatten_depth_summary">%1$s bị bỏ qua mỗi bước điều hướng cho các thư mục con duy nhất</string>
   <string name="ytdl_audio_quality_title">chất lượng âm thanh yt-dlp</string>
   <string name="player_video_quality">Chất lượng Video</string>
-  <string name="player_video_quality_summary">Chọn chất lượng có sẵn cho luồng này.</string>
+  <string name="player_video_quality_summary">Chọn chất lượng luồng.</string>
   <string name="player_video_quality_button">Chất lượng video</string>
   <string name="ytdl_audio_quality_reload_summary">Được sử dụng cho liên kết tiếp theo hoặc khi liên kết hiện tại được tải lại.</string>
   <string name="toast_playback_load_failed">Không thể tải liên kết này</string>
@@ -360,7 +360,7 @@
   <string name="pref_audio_summary">Chế độ môi trường xung quanh, kiểu trình hiển thị, kênh âm thanh, hiệu chỉnh cao độ</string>
   <string name="pref_audio_orientation_title">Định hướng trình phát âm thanh</string>
   <string name="pref_audio_pitch_correction_title">Bật tính năng sửa cao độ âm thanh</string>
-  <string name="pref_audio_pitch_correction_summary">Ngăn âm thanh trở nên cao ở tốc độ nhanh hơn và thấp ở tốc độ chậm hơn</string>
+  <string name="pref_audio_pitch_correction_summary">Giữ cao độ âm thanh bình thường ở tốc độ khác.</string>
   <string name="pref_audio_volume_normalization_title">Chuẩn hóa âm lượng</string>
   <string name="pref_audio_volume_normalization_summary">Tự động điều chỉnh âm lượng để duy trì mức âm lượng ổn định</string>
   <string name="pref_audio_drc_title">Nén phạm vi động (DRC)</string>
@@ -535,9 +535,9 @@
   <string name="player_sheets_sub_override_ass">Ghi đè phụ đề ASS/SSA</string>
   <string name="player_sheets_sub_override_ass_subtitle">Buộc ghi đè định dạng phụ đề ASS/SSA</string>
   <string name="player_sheets_sub_scale_by_window">Chia tỷ lệ theo cửa sổ</string>
-  <string name="player_sheets_sub_scale_by_window_summary">Chia tỷ lệ kích thước phụ đề theo cửa sổ; giữ phụ đề bên trong lề vùng an toàn của video</string>
+  <string name="player_sheets_sub_scale_by_window_summary">Co giãn phụ đề theo cửa sổ.</string>
   <string name="player_sheets_sub_blend_with_video">Trộn phụ đề với video</string>
-  <string name="player_sheets_sub_blend_with_video_summary">Khi bật chế độ môi trường xung quanh, hãy vẽ phụ đề bằng video thay vì trên vùng môi trường xung quanh</string>
+  <string name="player_sheets_sub_blend_with_video_summary">Vẽ phụ đề cùng video ở chế độ nền.</string>
   <string name="player_sheets_sub_scale">Tỉ lệ</string>
   <string name="player_sheets_sub_position">Chức vụ</string>
   <string name="player_sheets_sub_typography_card_title">kiểu chữ</string>
@@ -578,6 +578,8 @@
   <string name="player_sheets_speed_slider_label">Tốc độ</string>
   <string name="player_sheets_speed_make_default">Đặt tốc độ mặc định</string>
   <string name="player_sheets_decoder_formatted" formatted="false">%s (%s)</string>
+
+  <string name="decoder_native_engine_active">Động cơ phát gốc đang hoạt động</string>
   <string name="numeric_chooser_value_too_big">Giá trị quá lớn</string>
   <string name="numeric_chooser_value_too_small">Giá trị quá nhỏ</string>
   <string name="player_sheets_more_title">Hơn</string>
@@ -659,7 +661,8 @@
 
   <string name="download_fonts">Tải phông chữ</string>
   <string name="download_fonts_summary">Duyệt và tải phông chữ từ Google Fonts</string>
-  <string name="download_fonts_failed">Tải phông chữ thất bại, kiểm tra kết nối của bạn</string>  <string name="clear_font_directory">Xóa thư mục phông chữ</string>
+  <string name="download_fonts_failed">Tải phông chữ thất bại, kiểm tra kết nối của bạn</string>
+  <string name="clear_font_directory">Xóa thư mục phông chữ</string>
   <string name="reset_to_default_font">Đặt lại về phông chữ mặc định</string>
   <string name="set_as_default">Đặt làm mặc định</string>
   <string name="notification_channel_name">Phát lại phương tiện</string>
@@ -1556,7 +1559,7 @@
   <string name="ui_update_core">Cập nhật lõi</string>
   <string name="ui_aspect_ratio">Tỷ lệ khung hình</string>
   <string name="ui_auto_crop_black_bars">Tự động cắt thanh màu đen</string>
-  <string name="ui_auto_crop_black_bars_summary">Lấy mẫu một số khung hình ở chế độ nền và cắt các thanh màu đen được mã hóa liên tục.</string>
+  <string name="ui_auto_crop_black_bars_summary">Tự động cắt các thanh đen đã mã hóa.</string>
   <string name="ui_auto_crop_black_bars_analyzing">Phân tích khung hình…</string>
   <string name="ui_auto_crop_black_bars_applied">Đã xóa thanh màu đen cho video này.</string>
   <string name="ui_auto_crop_black_bars_none">Không phát hiện thấy thanh màu đen dai dẳng nào.</string>
@@ -2526,9 +2529,9 @@
 <string name="home_empty_audio_message">Thêm tệp âm thanh vào thiết bị để xem tại đây</string>
 <string name="home_empty_video_message">Thêm tệp video vào thiết bị để xem tại đây</string>
   <string name="dynamic_crop">Cắt khung hình động</string>
-  <string name="dynamic_crop_info">Dùng chế độ ngang. Mức thu phóng được giữ nguyên trong cảnh tối và có thể thay đổi hơi chậm khi chuyển cảnh. Nếu không đọc được các khung hình đầu tiên, video sẽ bắt đầu phát với hình ảnh vừa màn hình.</string>
-  <string name="dynamic_crop_config">Kích thước, tỷ lệ hoặc vị trí hình ảnh được đặt trong mpv.conf.</string>
-  <string name="static_crop_mpv_only">Chỉ MPV hỗ trợ cắt cố định. Hãy dùng tính năng cắt động trong Native.</string>
+  <string name="dynamic_crop_info">Dùng ở chế độ ngang. Giữ mức thu phóng trong cảnh tối.</string>
+  <string name="dynamic_crop_config">Đặt trong mpv.conf.</string>
+  <string name="static_crop_mpv_only">Chỉ MPV. Native dùng cắt động.</string>
   <string name="btn_label_jump_to_time">Chuyển đến thời gian</string>
   <string name="player_jump_to_time_hint">Nhập giờ, phút và giây. Chữ số được điền từ bên phải.</string>
   <string name="player_jump_to_time_out_of_range">Thời gian này vượt quá cuối video.</string>

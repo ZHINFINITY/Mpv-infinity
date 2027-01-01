@@ -134,7 +134,7 @@
   <string name="pref_tree_flatten_depth_summary">%1$sدر هر مرحله ناوبری برای پوشه های تک فرزندی</string>
   <string name="ytdl_audio_quality_title">کیفیت صدا Yt-dlp</string>
   <string name="player_video_quality">کیفیت ویدیو</string>
-  <string name="player_video_quality_summary">کیفیت موجود را برای این جریان انتخاب کنید.</string>
+  <string name="player_video_quality_summary">کیفیت پخش را انتخاب کنید.</string>
   <string name="player_video_quality_button">کیفیت ویدیو</string>
   <string name="ytdl_audio_quality_reload_summary">برای لینک بعدی یا زمانی که لینک فعلی بارگیری می شود، استفاده می شود.</string>
   <string name="toast_playback_load_failed">نمی تواند این لینک را بارگیری کند</string>
@@ -360,7 +360,7 @@
   <string name="pref_audio_summary">حالت محیطی، سبک تجسم کننده، کانال های صوتی، اصلاح زمین</string>
   <string name="pref_audio_orientation_title">Audio Player جهت گیری</string>
   <string name="pref_audio_pitch_correction_title">امکان اصلاح صدا</string>
-  <string name="pref_audio_pitch_correction_summary">جلوگیری از صدا از تبدیل شدن به بالا در سرعت های سریع تر و کم سن در سرعت های آهسته تر</string>
+  <string name="pref_audio_pitch_correction_summary">زیر و بم صدا را در سرعت‌های دیگر عادی نگه می‌دارد.</string>
   <string name="pref_audio_volume_normalization_title">عادی سازی حجم</string>
   <string name="pref_audio_volume_normalization_summary">به طور خودکار تنظیم حجم صدا برای حفظ سطح صدای ثابت</string>
   <string name="pref_audio_drc_title">فشرده سازی محدوده دینامیکی (DRC)</string>
@@ -535,9 +535,9 @@
   <string name="player_sheets_sub_override_ass">زیرنویس ASS / SSA</string>
   <string name="player_sheets_sub_override_ass_subtitle">دانلود زیرنویس فارسی فیلم ASS / SSA Subtitle</string>
   <string name="player_sheets_sub_scale_by_window">مقیاس توسط پنجره</string>
-  <string name="player_sheets_sub_scale_by_window_summary">اندازه زیرنویس مقیاس با پنجره؛ نگه داشتن زیرنویس در داخل حاشیه امن-area ویدیو</string>
+  <string name="player_sheets_sub_scale_by_window_summary">اندازه زیرنویس را با پنجره تغییر می‌دهد.</string>
   <string name="player_sheets_sub_blend_with_video">عنوان های ترکیبی با ویدیو</string>
-  <string name="player_sheets_sub_blend_with_video_summary">هنگامی که حالت محیطی در آن قرار دارد، به جای بیش از منطقه محیط، زیرنویس را با ویدیو بکشید.</string>
+  <string name="player_sheets_sub_blend_with_video_summary">در حالت محیطی زیرنویس را همراه ویدیو رسم می‌کند.</string>
   <string name="player_sheets_sub_scale">مقیاس</string>
   <string name="player_sheets_sub_position">موقعیت مکانی</string>
   <string name="player_sheets_sub_typography_card_title">تایپوگرافی</string>
@@ -578,6 +578,8 @@
   <string name="player_sheets_speed_slider_label">سرعت سرعت سرعت</string>
   <string name="player_sheets_speed_make_default">سرعت پیش فرض</string>
   <string name="player_sheets_decoder_formatted" formatted="false">%s()%s))</string>
+
+  <string name="decoder_native_engine_active">موتور پخش بومی فعال است</string>
   <string name="numeric_chooser_value_too_big">ارزش خیلی بزرگ</string>
   <string name="numeric_chooser_value_too_small">ارزش بسیار کوچک</string>
   <string name="player_sheets_more_title">بیشتر بیشتر بیشتر</string>
@@ -659,7 +661,8 @@
 
   <string name="download_fonts">دانلود فونت‌ها</string>
   <string name="download_fonts_summary">مرور و دانلود فونت‌ها از Google Fonts</string>
-  <string name="download_fonts_failed">دانلود فونت ناموفق بود، اتصال خود را بررسی کنید</string>  <string name="clear_font_directory">فهرست فونت های واضح</string>
+  <string name="download_fonts_failed">دانلود فونت ناموفق بود، اتصال خود را بررسی کنید</string>
+  <string name="clear_font_directory">فهرست فونت های واضح</string>
   <string name="reset_to_default_font">تنظیم مجدد فونت های پیش فرض</string>
   <string name="set_as_default">تنظیم به صورت پیش فرض</string>
   <string name="notification_channel_name">بازی Media Playback</string>
@@ -1556,7 +1559,7 @@
   <string name="ui_update_core">Update Core</string>
   <string name="ui_aspect_ratio">نسبت ابعاد</string>
   <string name="ui_auto_crop_black_bars">ماشین های سیاه</string>
-  <string name="ui_auto_crop_black_bars_summary">چندین فریم را در پس زمینه و محصول دائمی میله های سیاه کدگذاری کنید.</string>
+  <string name="ui_auto_crop_black_bars_summary">نوارهای سیاه کدشده را به‌طور خودکار برش می‌دهد.</string>
   <string name="ui_auto_crop_black_bars_analyzing">تحلیل فریم ها ...</string>
   <string name="ui_auto_crop_black_bars_applied">میله های سیاه برای این ویدیو حذف شدند.</string>
   <string name="ui_auto_crop_black_bars_none">هیچ میله های سیاه دائمی شناسایی نشد.</string>
@@ -2526,9 +2529,9 @@
 <string name="home_empty_audio_message">چند فایل صوتی به دستگاه خود اضافه کنید تا اینجا نمایش داده شوند</string>
 <string name="home_empty_video_message">چند فایل ویدیویی به دستگاه خود اضافه کنید تا اینجا نمایش داده شوند</string>
   <string name="dynamic_crop">برش پویا</string>
-  <string name="dynamic_crop_info">از حالت افقی استفاده کنید. در صحنه‌های تاریک بزرگ‌نمایی حفظ می‌شود و هنگام تغییر صحنه ممکن است کمی تأخیر داشته باشد. اگر فریم‌های آغازین در دسترس نباشند، پخش با نمایش کامل تصویر شروع می‌شود.</string>
-  <string name="dynamic_crop_config">اندازه، نسبت ابعاد یا موقعیت تصویر در mpv.conf تنظیم شده است.</string>
-  <string name="static_crop_mpv_only">برش ثابت فقط در MPV در دسترس است. در Native از برش پویا استفاده کنید.</string>
+  <string name="dynamic_crop_info">در حالت افقی استفاده کنید. بزرگ‌نمایی را در صحنه‌های تاریک حفظ می‌کند.</string>
+  <string name="dynamic_crop_config">در mpv.conf تنظیم می‌شود.</string>
+  <string name="static_crop_mpv_only">فقط MPV. Native از برش پویا استفاده می‌کند.</string>
   <string name="btn_label_jump_to_time">پرش به زمان</string>
   <string name="player_jump_to_time_hint">ساعت، دقیقه و ثانیه را وارد کنید. رقم‌ها از راست پر می‌شوند.</string>
   <string name="player_jump_to_time_out_of_range">این زمان بعد از پایان ویدیو است.</string>
