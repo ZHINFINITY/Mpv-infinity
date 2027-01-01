@@ -96,9 +96,13 @@ data class PlaylistAddVideosScreen(
         factory = PlaylistDetailViewModel.factory(application, playlistId),
       )
 
-    // Folder list step (mirrors FolderListScreen's browsing + sort)
+    // Folder list step (mirrors FolderListScreen's browsing + sort). Audio playlists use the
+    // audio folder source so "Add Songs" does not list video-only folders.
     val folderListViewModel: FolderListViewModel =
-      viewModel(factory = FolderListViewModel.factory(application))
+      viewModel(
+        key = "PlaylistAddVideosFolders_${if (isAudio) "audio" else "video"}",
+        factory = FolderListViewModel.factory(application, audioOnly = isAudio),
+      )
     val videoFolders by folderListViewModel.videoFolders.collectAsState()
     val folderSortType by browserPreferences.folderSortType.collectAsState()
     val folderSortOrder by browserPreferences.folderSortOrder.collectAsState()
