@@ -134,7 +134,7 @@
   <string name="pref_tree_flatten_depth_summary">सिंगल-चाइल्ड फोल्डर्स के लिए हर नेविगेशन स्टेप में %1$s छोड़े गए</string>
   <string name="ytdl_audio_quality_title">yt-dlp ऑडियो क्वालिटी</string>
   <string name="player_video_quality">वीडियो गुणवत्ता</string>
-  <string name="player_video_quality_summary">इस स्ट्रीम के लिए उपलब्ध गुणवत्ता चुनें।</string>
+  <string name="player_video_quality_summary">स्ट्रीम की गुणवत्ता चुनें।</string>
   <string name="player_video_quality_button">वीडियो गुणवत्ता</string>
   <string name="ytdl_audio_quality_reload_summary">अगले लिंक के लिए या मौजूदा लिंक रीलोड होने पर इस्तेमाल होता है।</string>
   <string name="toast_playback_load_failed">यह लिंक लोड नहीं हो सका</string>
@@ -360,7 +360,7 @@
   <string name="pref_audio_summary">पसंदीदा भाषाएं, ऑडियो चैनल, पिच करेक्शन</string>
   <string name="pref_audio_orientation_title">ऑडियो प्लेयर ओरिएंटेशन</string>
   <string name="pref_audio_pitch_correction_title">ऑडियो पिच करेक्शन सक्षम करें</string>
-  <string name="pref_audio_pitch_correction_summary">तेज स्पीड पर ऑडियो को पतला और धीमी स्पीड पर भारी होने से रोकता है</string>
+  <string name="pref_audio_pitch_correction_summary">अन्य गति पर ऑडियो की पिच सामान्य रखता है।</string>
   <string name="pref_audio_volume_normalization_title">वॉल्यूम नॉर्मलाइज़ेशन</string>
   <string name="pref_audio_volume_normalization_summary">लाउडनेस को एक जैसा बनाए रखने के लिए ऑडियो वॉल्यूम अपने आप एडजस्ट करें</string>
   <string name="pref_audio_drc_title">डायनामिक रेंज कम्प्रेशन (DRC)</string>
@@ -535,9 +535,9 @@
   <string name="player_sheets_sub_override_ass">ASS/SSA सबटाइटल ओवरराइड करें</string>
   <string name="player_sheets_sub_override_ass_subtitle">ASS/SSA सबटाइटल फॉर्मेटिंग को जबरदस्ती ओवरराइड करें</string>
   <string name="player_sheets_sub_scale_by_window">विंडो के हिसाब से स्केल करें</string>
-  <string name="player_sheets_sub_scale_by_window_summary">विंडो के साइज़ के साथ सबटाइटल का साइज़ बदलें और उन्हें वीडियो के सुरक्षित मार्जिन (safe-area) में रखें</string>
+  <string name="player_sheets_sub_scale_by_window_summary">विंडो के साथ सबटाइटल का आकार बदलता है।</string>
   <string name="player_sheets_sub_blend_with_video">सबटाइटल को वीडियो के साथ ब्लेंड करें</string>
-  <string name="player_sheets_sub_blend_with_video_summary">एम्बिएंट मोड ऑन होने पर, एम्बिएंट एरिया की बजाय सबटाइटल को वीडियो के साथ बनाएं</string>
+  <string name="player_sheets_sub_blend_with_video_summary">एम्बिएंट मोड में सबटाइटल को वीडियो के साथ दिखाता है।</string>
   <string name="player_sheets_sub_scale">स्केल</string>
   <string name="player_sheets_sub_position">पोजीशन</string>
   <string name="player_sheets_sub_typography_card_title">टाइपोग्राफी</string>
@@ -578,6 +578,8 @@
   <string name="player_sheets_speed_slider_label">स्पीड</string>
   <string name="player_sheets_speed_make_default">डिफ़ॉल्ट स्पीड बनाएं</string>
   <string name="player_sheets_decoder_formatted" formatted="false">%s (%s)</string>
+
+  <string name="decoder_native_engine_active">नेटिव प्लेबैक इंजन सक्रिय है</string>
   <string name="numeric_chooser_value_too_big">वैल्यू बहुत बड़ी है</string>
   <string name="numeric_chooser_value_too_small">वैल्यू बहुत छोटी है</string>
   <string name="player_sheets_more_title">और</string>
@@ -659,7 +661,8 @@
 
   <string name="download_fonts">फ़ॉन्ट डाउनलोड करें</string>
   <string name="download_fonts_summary">Google Fonts से फ़ॉन्ट ब्राउज़ और डाउनलोड करें</string>
-  <string name="download_fonts_failed">फ़ॉन्ट डाउनलोड विफल, अपना कनेक्शन जाँचें</string>  <string name="clear_font_directory">फॉन्ट फोल्डर साफ करें</string>
+  <string name="download_fonts_failed">फ़ॉन्ट डाउनलोड विफल, अपना कनेक्शन जाँचें</string>
+  <string name="clear_font_directory">फॉन्ट फोल्डर साफ करें</string>
   <string name="reset_to_default_font">डिफ़ॉल्ट फॉन्ट पर रीसेट करें</string>
   <string name="set_as_default">डिफ़ॉल्ट के रूप में सेट करें</string>
   <string name="notification_channel_name">मीडिया प्लेबैक</string>
@@ -1554,7 +1557,7 @@
   <string name="ui_update_core">कोर अपडेट करें</string>
   <string name="ui_aspect_ratio">आस्पेक्ट रेशियो</string>
   <string name="ui_auto_crop_black_bars">काली पट्टियाँ अपने आप काटें</string>
-  <string name="ui_auto_crop_black_bars_summary">बैकग्राउंड में कई फ़्रेम का नमूना लेकर वीडियो में स्थायी रूप से जुड़ी काली पट्टियाँ काटता है।</string>
+  <string name="ui_auto_crop_black_bars_summary">एन्कोडेड काली पट्टियाँ अपने आप क्रॉप करता है।</string>
   <string name="ui_auto_crop_black_bars_analyzing">वीडियो फ़्रेम का विश्लेषण हो रहा है…</string>
   <string name="ui_auto_crop_black_bars_applied">इस वीडियो से काली पट्टियाँ हटा दी गई हैं।</string>
   <string name="ui_auto_crop_black_bars_none">कोई स्थायी काली पट्टी नहीं मिली।</string>
@@ -2526,9 +2529,9 @@
 <string name="home_empty_audio_message">यहाँ देखने के लिए अपने डिवाइस में कुछ ऑडियो फ़ाइलें जोड़ें</string>
 <string name="home_empty_video_message">यहाँ देखने के लिए अपने डिवाइस में कुछ वीडियो फ़ाइलें जोड़ें</string>
   <string name="dynamic_crop">डायनैमिक क्रॉप</string>
-  <string name="dynamic_crop_info">लैंडस्केप मोड में देखें। अँधेरे दृश्यों में ज़ूम बना रहता है। दृश्य बदलने पर थोड़ी देर लग सकती है। अगर शुरुआती फ़्रेम उपलब्ध नहीं हैं, तो वीडियो स्क्रीन में फ़िट होकर शुरू होता है।</string>
-  <string name="dynamic_crop_config">वीडियो का आकार, अनुपात या स्थिति mpv.conf में सेट है।</string>
-  <string name="static_crop_mpv_only">स्थिर क्रॉप केवल MPV में उपलब्ध है। Native में डायनैमिक क्रॉप इस्तेमाल करें।</string>
+  <string name="dynamic_crop_info">लैंडस्केप में उपयोग करें। अँधेरे दृश्यों में ज़ूम बनाए रखता है।</string>
+  <string name="dynamic_crop_config">mpv.conf द्वारा नियंत्रित।</string>
+  <string name="static_crop_mpv_only">केवल MPV। Native डायनैमिक क्रॉप का उपयोग करता है।</string>
   <string name="btn_label_jump_to_time">समय पर जाएँ</string>
   <string name="player_jump_to_time_hint">घंटे, मिनट और सेकंड लिखें। अंक दाईं ओर से भरते हैं।</string>
   <string name="player_jump_to_time_out_of_range">यह समय वीडियो के अंत के बाद है।</string>

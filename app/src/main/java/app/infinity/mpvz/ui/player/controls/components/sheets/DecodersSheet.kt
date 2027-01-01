@@ -6,21 +6,28 @@
 
 package app.infinity.mpvz.ui.player.controls.components.sheets
 
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.ScrollableTabRow
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.ScrollableTabRow
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
 import android.widget.Toast
 import app.infinity.mpvz.BuildConfig
 import app.infinity.mpvz.R
@@ -30,6 +37,7 @@ import app.infinity.mpvz.ui.player.DecoderUiPolicy
 import app.infinity.mpvz.ui.player.PlaybackEngineMode
 import app.infinity.mpvz.ui.player.PlaybackSession
 import app.infinity.mpvz.ui.player.RendererBackendPolicy
+import app.infinity.mpvz.ui.theme.spacing
 
 @Composable
 fun DecodersSheet(
@@ -72,18 +80,17 @@ fun DecodersSheet(
       LazyColumn {
         if (activeEngine == PlaybackEngineMode.NATIVE) {
           item(key = "native-active") {
-            AudioTrackRow(
-              title = "Native playback engine active",
+            DecoderOptionRow(
+              title = stringResource(R.string.decoder_native_engine_active),
               isSelected = true,
               onClick = {},
             )
           }
         } else {
           items(Decoder.entries.minusElement(Decoder.Auto), key = { it.name }) { decoder ->
-            AudioTrackRow(
+            DecoderOptionRow(
               title = stringResource(R.string.player_sheets_decoder_formatted, decoder.title, decoder.value),
               isSelected = selectedDecoder == decoder,
-              enabled = true,
               onClick = {
                 if (decoder == Decoder.HWPlus && !directMediaCodecAllowed) {
                   val messageRes =
@@ -106,6 +113,36 @@ fun DecodersSheet(
         }
       }
     }
+  }
+}
+
+/** One rounded box per option, matching the chapter and track lists. */
+@Composable
+private fun DecoderOptionRow(
+  title: String,
+  isSelected: Boolean,
+  onClick: () -> Unit,
+  modifier: Modifier = Modifier,
+  enabled: Boolean = true,
+) {
+  Row(
+    modifier =
+      modifier
+        .padding(vertical = 3.dp)
+        .playerSheetSettingRow(active = isSelected, enabled = enabled, onClick = onClick),
+    verticalAlignment = Alignment.CenterVertically,
+    horizontalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.smaller),
+  ) {
+    RadioButton(
+      selected = isSelected,
+      onClick = onClick,
+      enabled = enabled,
+    )
+    Text(
+      text = title,
+      fontWeight = if (isSelected) FontWeight.ExtraBold else FontWeight.Normal,
+      fontStyle = if (isSelected) FontStyle.Italic else FontStyle.Normal,
+    )
   }
 }
 

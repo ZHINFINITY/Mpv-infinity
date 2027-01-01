@@ -134,7 +134,7 @@
   <string name="pref_tree_flatten_depth_summary">%1$s dilewati per langkah navigasi untuk folder anak tunggal</string>
   <string name="ytdl_audio_quality_title">kualitas audio yt-dlp</string>
   <string name="player_video_quality">Kualitas Video</string>
-  <string name="player_video_quality_summary">Pilih kualitas yang tersedia untuk streaming ini.</string>
+  <string name="player_video_quality_summary">Pilih kualitas streaming.</string>
   <string name="player_video_quality_button">Kualitas video</string>
   <string name="ytdl_audio_quality_reload_summary">Digunakan untuk tautan berikutnya atau ketika tautan saat ini dimuat ulang.</string>
   <string name="toast_playback_load_failed">Tidak dapat memuat tautan ini</string>
@@ -360,7 +360,7 @@
   <string name="pref_audio_summary">Mode ambient, gaya visualisator, saluran audio, koreksi nada</string>
   <string name="pref_audio_orientation_title">Orientasi pemutar audio</string>
   <string name="pref_audio_pitch_correction_title">Aktifkan koreksi nada audio</string>
-  <string name="pref_audio_pitch_correction_summary">Mencegah audio menjadi bernada tinggi pada kecepatan lebih cepat dan bernada rendah pada kecepatan lebih lambat</string>
+  <string name="pref_audio_pitch_correction_summary">Menjaga nada audio normal pada kecepatan lain.</string>
   <string name="pref_audio_volume_normalization_title">Normalisasi volume</string>
   <string name="pref_audio_volume_normalization_summary">Sesuaikan volume audio secara otomatis untuk mempertahankan tingkat kenyaringan yang konsisten</string>
   <string name="pref_audio_drc_title">Kompresi rentang dinamis (DRC)</string>
@@ -535,9 +535,9 @@
   <string name="player_sheets_sub_override_ass">Ganti subtitle ASS/SSA</string>
   <string name="player_sheets_sub_override_ass_subtitle">Ganti paksa format subtitle ASS/SSA</string>
   <string name="player_sheets_sub_scale_by_window">Skala berdasarkan jendela</string>
-  <string name="player_sheets_sub_scale_by_window_summary">Skala ukuran subtitle dengan jendela; simpan subtitle di dalam margin area aman video</string>
+  <string name="player_sheets_sub_scale_by_window_summary">Menyesuaikan ukuran subtitle dengan jendela.</string>
   <string name="player_sheets_sub_blend_with_video">Padukan subtitle dengan video</string>
-  <string name="player_sheets_sub_blend_with_video_summary">Saat mode ambien aktif, gambarkan subtitle dengan video, bukan di area sekitar</string>
+  <string name="player_sheets_sub_blend_with_video_summary">Menggambar subtitle bersama video dalam mode ambien.</string>
   <string name="player_sheets_sub_scale">Skala</string>
   <string name="player_sheets_sub_position">Posisi</string>
   <string name="player_sheets_sub_typography_card_title">Tipografi</string>
@@ -578,6 +578,8 @@
   <string name="player_sheets_speed_slider_label">Kecepatan</string>
   <string name="player_sheets_speed_make_default">Jadikan kecepatan default</string>
   <string name="player_sheets_decoder_formatted" formatted="false">%s (%s)</string>
+
+  <string name="decoder_native_engine_active">Mesin pemutaran native aktif</string>
   <string name="numeric_chooser_value_too_big">Nilainya terlalu besar</string>
   <string name="numeric_chooser_value_too_small">Nilainya terlalu kecil</string>
   <string name="player_sheets_more_title">Lagi</string>
@@ -659,7 +661,8 @@
 
   <string name="download_fonts">Unduh font</string>
   <string name="download_fonts_summary">Jelajahi dan unduh font dari Google Fonts</string>
-  <string name="download_fonts_failed">Unduhan font gagal, periksa koneksi Anda</string>  <string name="clear_font_directory">Hapus direktori font</string>
+  <string name="download_fonts_failed">Unduhan font gagal, periksa koneksi Anda</string>
+  <string name="clear_font_directory">Hapus direktori font</string>
   <string name="reset_to_default_font">Setel ulang ke font default</string>
   <string name="set_as_default">Tetapkan sebagai default</string>
   <string name="notification_channel_name">Pemutaran Media</string>
@@ -1556,7 +1559,7 @@
   <string name="ui_update_core">Perbarui Inti</string>
   <string name="ui_aspect_ratio">Rasio Aspek</string>
   <string name="ui_auto_crop_black_bars">Pangkas bilah hitam secara otomatis</string>
-  <string name="ui_auto_crop_black_bars_summary">Cicipi beberapa bingkai di latar belakang dan pangkas bilah hitam berkode yang persisten.</string>
+  <string name="ui_auto_crop_black_bars_summary">Pangkas batang hitam terkode secara otomatis.</string>
   <string name="ui_auto_crop_black_bars_analyzing">Menganalisis bingkai…</string>
   <string name="ui_auto_crop_black_bars_applied">Bilah hitam dihapus untuk video ini.</string>
   <string name="ui_auto_crop_black_bars_none">Tidak ada bilah hitam persisten yang terdeteksi.</string>
@@ -2526,9 +2529,9 @@
 <string name="home_empty_audio_message">Tambahkan beberapa file audio ke perangkat Anda agar tampil di sini</string>
 <string name="home_empty_video_message">Tambahkan beberapa file video ke perangkat Anda agar tampil di sini</string>
   <string name="dynamic_crop">Pemangkasan dinamis</string>
-  <string name="dynamic_crop_info">Gunakan mode lanskap. Zoom tetap stabil pada adegan gelap dan mungkin sedikit terlambat saat adegan berganti. Jika bingkai awal tidak dapat dibaca, pemutaran dimulai dengan video disesuaikan ke layar.</string>
-  <string name="dynamic_crop_config">Ukuran, rasio, atau posisi video diatur di mpv.conf.</string>
-  <string name="static_crop_mpv_only">Pemangkasan tetap hanya tersedia di MPV. Gunakan pemangkasan dinamis di Native.</string>
+  <string name="dynamic_crop_info">Gunakan dalam mode lanskap. Menjaga zoom pada adegan gelap.</string>
+  <string name="dynamic_crop_config">Dikendalikan oleh mpv.conf.</string>
+  <string name="static_crop_mpv_only">Hanya MPV. Native memakai pemangkasan dinamis.</string>
   <string name="btn_label_jump_to_time">Lompat ke waktu</string>
   <string name="player_jump_to_time_hint">Ketik jam, menit, dan detik. Angka terisi dari kanan.</string>
   <string name="player_jump_to_time_out_of_range">Waktu ini melewati akhir video.</string>

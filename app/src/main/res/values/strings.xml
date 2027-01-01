@@ -143,7 +143,7 @@
   <string name="pref_tree_flatten_depth_summary">%1$s skipped per navigation step for single-child folders</string>
   <string name="ytdl_audio_quality_title">yt-dlp audio quality</string>
   <string name="player_video_quality">Video Quality</string>
-  <string name="player_video_quality_summary">Choose an available quality for this stream.</string>
+  <string name="player_video_quality_summary">Choose a stream quality.</string>
   <string name="player_video_quality_button">Video quality</string>
   <string name="ytdl_audio_quality_reload_summary">Used for the next link or when the current link is reloaded.</string>
   <string name="toast_playback_load_failed">Could not load this link</string>
@@ -381,7 +381,7 @@
   <string name="pref_audio_summary">Ambient mode, visualizer style, audio channels, pitch correction</string>
   <string name="pref_audio_orientation_title">Audio player orientation</string>
   <string name="pref_audio_pitch_correction_title">Enable audio pitch correction</string>
-  <string name="pref_audio_pitch_correction_summary">Prevents the audio from becoming high-pitched at faster speeds and low-pitched at slower speeds</string>
+  <string name="pref_audio_pitch_correction_summary">Keeps audio pitch normal at other speeds.</string>
   <string name="pref_audio_volume_normalization_title">Volume normalization</string>
   <string name="pref_audio_volume_normalization_summary">Automatically adjust audio volume to maintain consistent loudness levels</string>
   <string name="pref_audio_drc_title">Dynamic range compression (DRC)</string>
@@ -558,9 +558,9 @@
   <string name="player_sheets_sub_override_ass">Override ASS/SSA subtitles</string>
   <string name="player_sheets_sub_override_ass_subtitle">Force override ASS/SSA subtitle formatting</string>
   <string name="player_sheets_sub_scale_by_window">Scale by window</string>
-  <string name="player_sheets_sub_scale_by_window_summary">Scale subtitle size with the window; keep subtitles inside the video\'s safe-area margins</string>
+  <string name="player_sheets_sub_scale_by_window_summary">Scales subtitles with the window.</string>
   <string name="player_sheets_sub_blend_with_video">Blend subtitles with video</string>
-  <string name="player_sheets_sub_blend_with_video_summary">When ambient mode is on, draw subtitles with the video instead of over the ambient area</string>
+  <string name="player_sheets_sub_blend_with_video_summary">Draws subtitles with the video in ambient mode.</string>
   <string name="player_sheets_sub_scale">Scale</string>
   <string name="player_sheets_sub_position">Position</string>
   <string name="player_sheets_sub_typography_card_title">Typography</string>
@@ -601,6 +601,7 @@
   <string name="player_sheets_speed_slider_label">Speed</string>
   <string name="player_sheets_speed_make_default">Make default speed</string>
   <string name="player_sheets_decoder_formatted" formatted="false">%s (%s)</string>
+  <string name="decoder_native_engine_active">Native playback engine active</string>
   <string name="numeric_chooser_value_too_big">Value too big</string>
   <string name="numeric_chooser_value_too_small">Value too small</string>
   <string name="player_sheets_more_title">More</string>
@@ -1657,7 +1658,7 @@
   <string name="ui_update_core">Update Core</string>
   <string name="ui_aspect_ratio">Aspect Ratio</string>
   <string name="ui_auto_crop_black_bars">Auto crop black bars</string>
-  <string name="ui_auto_crop_black_bars_summary">Sample several frames in the background and crop persistent encoded black bars.</string>
+  <string name="ui_auto_crop_black_bars_summary">Crops encoded black bars automatically.</string>
   <string name="ui_auto_crop_black_bars_analyzing">Analyzing frames…</string>
   <string name="ui_auto_crop_black_bars_applied">Black bars removed for this video.</string>
   <string name="ui_auto_crop_black_bars_none">No persistent black bars detected.</string>
@@ -2635,9 +2636,9 @@
 <string name="home_empty_audio_message">Add some audio files to your device to see them here</string>
 <string name="home_empty_video_message">Add some video files to your device to see them here</string>
   <string name="dynamic_crop">Dynamic crop</string>
-  <string name="dynamic_crop_info">Use landscape mode. Keeps the last confirmed zoom on dark scenes. Changes may lag a cut. If frames are unavailable, the player starts in Fit.</string>
-  <string name="dynamic_crop_config">Video geometry is controlled by mpv.conf.</string>
-  <string name="static_crop_mpv_only">Fixed crop is MPV only. Use dynamic crop on Native.</string>
+  <string name="dynamic_crop_info">Use in landscape. Keeps zoom on dark scenes.</string>
+  <string name="dynamic_crop_config">Controlled by mpv.conf.</string>
+  <string name="static_crop_mpv_only">MPV only. Native uses dynamic crop.</string>
   <string name="btn_label_jump_to_time">Jump to time</string>
   <string name="player_jump_to_time_hint">Type hours, minutes and seconds. Digits fill from the right.</string>
   <string name="player_jump_to_time_out_of_range">This time is past the end of the video.</string>

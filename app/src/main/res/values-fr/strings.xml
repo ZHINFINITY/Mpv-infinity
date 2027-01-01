@@ -134,7 +134,7 @@
   <string name="pref_tree_flatten_depth_summary">%1$s ignoré(s) par étape de navigation pour les dossiers à enfant unique</string>
   <string name="ytdl_audio_quality_title">Qualité audio yt-dlp</string>
   <string name="player_video_quality">Qualité vidéo</string>
-  <string name="player_video_quality_summary">Choisissez une qualité disponible pour ce flux.</string>
+  <string name="player_video_quality_summary">Choisissez une qualité de flux.</string>
   <string name="player_video_quality_button">Qualité vidéo</string>
   <string name="ytdl_audio_quality_reload_summary">Utilisé pour le lien suivant ou lorsque le lien actuel est rechargé.</string>
   <string name="toast_playback_load_failed">Impossible de charger ce lien</string>
@@ -368,7 +368,7 @@ Suivant : NEXT</string>
   <string name="pref_audio_summary">Langues préférées, canaux audio et correction de hauteur</string>
   <string name="pref_audio_orientation_title">Orientation du lecteur audio</string>
   <string name="pref_audio_pitch_correction_title">Activer la correction de hauteur audio</string>
-  <string name="pref_audio_pitch_correction_summary">Empêche le son de devenir aigu à vitesse élevée et grave à vitesse réduite</string>
+  <string name="pref_audio_pitch_correction_summary">Garde la hauteur du son normale aux autres vitesses.</string>
   <string name="pref_audio_volume_normalization_title">Normalisation du volume</string>
   <string name="pref_audio_volume_normalization_summary">Ajuster automatiquement le volume pour conserver un niveau sonore constant</string>
   <string name="pref_audio_drc_title">Compression de la plage dynamique (DRC)</string>
@@ -543,9 +543,9 @@ Suivant : NEXT</string>
   <string name="player_sheets_sub_override_ass">Remplacer les sous-titres ASS/SSA</string>
   <string name="player_sheets_sub_override_ass_subtitle">Forcer le remplacement de la mise en forme ASS/SSA</string>
   <string name="player_sheets_sub_scale_by_window">Mise à l’échelle selon la fenêtre</string>
-  <string name="player_sheets_sub_scale_by_window_summary">Redimensionne la taille des sous-titres avec la fenêtre et les place dans les marges de sécurité de la vidéo</string>
+  <string name="player_sheets_sub_scale_by_window_summary">Met les sous-titres à l’échelle de la fenêtre.</string>
   <string name="player_sheets_sub_blend_with_video">Fusionner les sous-titres avec la vidéo</string>
-  <string name="player_sheets_sub_blend_with_video_summary">Lorsque le mode ambiant est activé, dessiner les sous-titres avec la vidéo plutôt que sur la zone ambiante</string>
+  <string name="player_sheets_sub_blend_with_video_summary">Dessine les sous-titres avec la vidéo en mode ambiant.</string>
   <string name="player_sheets_sub_scale">Échelle</string>
   <string name="player_sheets_sub_position">Position</string>
   <string name="player_sheets_sub_typography_card_title">Typographie</string>
@@ -586,6 +586,8 @@ Suivant : NEXT</string>
   <string name="player_sheets_speed_slider_label">Vitesse</string>
   <string name="player_sheets_speed_make_default">Définir comme vitesse par défaut</string>
   <string name="player_sheets_decoder_formatted" formatted="false">%s (%s)</string>
+
+  <string name="decoder_native_engine_active">Moteur de lecture natif actif</string>
   <string name="numeric_chooser_value_too_big">Valeur trop grande</string>
   <string name="numeric_chooser_value_too_small">Valeur trop petite</string>
   <string name="player_sheets_more_title">Plus</string>
@@ -667,7 +669,8 @@ Suivant : NEXT</string>
 
   <string name="download_fonts">Télécharger des polices</string>
   <string name="download_fonts_summary">Parcourir et télécharger les polices de Google Fonts</string>
-  <string name="download_fonts_failed">Échec du téléchargement des polices, vérifiez votre connexion</string>  <string name="clear_font_directory">Effacer le répertoire des polices</string>
+  <string name="download_fonts_failed">Échec du téléchargement des polices, vérifiez votre connexion</string>
+  <string name="clear_font_directory">Effacer le répertoire des polices</string>
   <string name="reset_to_default_font">Rétablir la police par défaut</string>
   <string name="set_as_default">Définir par défaut</string>
   <string name="notification_channel_name">Lecture multimédia</string>
@@ -1568,7 +1571,7 @@ Veuillez redémarrer l’application pour appliquer toutes les modifications.</s
   <string name="ui_update_core">Mettre à jour le noyau</string>
   <string name="ui_aspect_ratio">Format d’image</string>
   <string name="ui_auto_crop_black_bars">Rogner automatiquement les bandes noires</string>
-  <string name="ui_auto_crop_black_bars_summary">Analyse plusieurs images en arrière-plan et rogne les bandes noires intégrées persistantes.</string>
+  <string name="ui_auto_crop_black_bars_summary">Recadre automatiquement les bandes noires encodées.</string>
   <string name="ui_auto_crop_black_bars_analyzing">Analyse des images…</string>
   <string name="ui_auto_crop_black_bars_applied">Bandes noires supprimées pour cette vidéo.</string>
   <string name="ui_auto_crop_black_bars_none">Aucune bande noire persistante détectée.</string>
@@ -2541,9 +2544,9 @@ Veuillez redémarrer l’application pour appliquer toutes les modifications.</s
 <string name="home_empty_audio_message">Ajoutez des fichiers audio à votre appareil pour les voir ici</string>
 <string name="home_empty_video_message">Ajoutez des fichiers vidéo à votre appareil pour les voir ici</string>
   <string name="dynamic_crop">Recadrage dynamique</string>
-  <string name="dynamic_crop_info">Utilisez le mode paysage. Le zoom reste stable dans les scènes sombres et peut changer avec un léger retard après une coupe. Si les premières images sont inaccessibles, la lecture démarre avec la vidéo ajustée à l’écran.</string>
-  <string name="dynamic_crop_config">La géométrie de l’image est définie dans mpv.conf.</string>
-  <string name="static_crop_mpv_only">Le recadrage fixe est réservé à MPV. Utilisez le recadrage dynamique avec Native.</string>
+  <string name="dynamic_crop_info">À utiliser en mode paysage. Garde le zoom dans les scènes sombres.</string>
+  <string name="dynamic_crop_config">Contrôlé par mpv.conf.</string>
+  <string name="static_crop_mpv_only">MPV seulement. Native utilise le recadrage dynamique.</string>
   <string name="btn_label_jump_to_time">Aller à un moment</string>
   <string name="player_jump_to_time_hint">Saisissez heures, minutes et secondes. Les chiffres se remplissent par la droite.</string>
   <string name="player_jump_to_time_out_of_range">Ce moment est après la fin de la vidéo.</string>

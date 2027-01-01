@@ -134,7 +134,7 @@
   <string name="pref_tree_flatten_depth_summary">子が1つだけのフォルダーでは、ナビゲーションごとに%1$sを省略します</string>
   <string name="ytdl_audio_quality_title">yt-dlpの音声品質</string>
   <string name="player_video_quality">動画品質</string>
-  <string name="player_video_quality_summary">このストリームで利用可能な品質を選択します。</string>
+  <string name="player_video_quality_summary">ストリームの画質を選びます。</string>
   <string name="player_video_quality_button">動画品質</string>
   <string name="ytdl_audio_quality_reload_summary">次のリンク、または現在のリンクを再読み込みしたときに使用されます。</string>
   <string name="toast_playback_load_failed">このリンクを読み込めませんでした</string>
@@ -368,7 +368,7 @@
   <string name="pref_audio_summary">優先言語、音声チャンネル、ピッチ補正</string>
   <string name="pref_audio_orientation_title">オーディオプレーヤーの向き</string>
   <string name="pref_audio_pitch_correction_title">音声ピッチ補正を有効にする</string>
-  <string name="pref_audio_pitch_correction_summary">高速再生時に音が高く、低速再生時に低くなるのを防ぎます</string>
+  <string name="pref_audio_pitch_correction_summary">速度を変えても音程を一定に保ちます。</string>
   <string name="pref_audio_volume_normalization_title">音量の正規化</string>
   <string name="pref_audio_volume_normalization_summary">一定の音量を保つように音量を自動調整します</string>
   <string name="pref_audio_drc_title">ダイナミックレンジ压縮 (DRC)</string>
@@ -543,9 +543,9 @@
   <string name="player_sheets_sub_override_ass">ASS/SSA字幕を上書き</string>
   <string name="player_sheets_sub_override_ass_subtitle">ASS/SSA字幕の書式を強制的に上書きします</string>
   <string name="player_sheets_sub_scale_by_window">ウィンドウに合わせて拡大縮小</string>
-  <string name="player_sheets_sub_scale_by_window_summary">ウィンドウサイズに合わせて字幕のサイズを拡大縮小し、動画のセーフエリア（余白）内に配置します</string>
+  <string name="player_sheets_sub_scale_by_window_summary">ウィンドウに合わせて字幕の大きさを変えます。</string>
   <string name="player_sheets_sub_blend_with_video">字幕を動画と合成</string>
-  <string name="player_sheets_sub_blend_with_video_summary">アンビエントモード時、字幕をアンビエント領域の上ではなく動画と一緒に描画します</string>
+  <string name="player_sheets_sub_blend_with_video_summary">アンビエントモードでは字幕を映像と一緒に描画します。</string>
   <string name="player_sheets_sub_scale">倍率</string>
   <string name="player_sheets_sub_position">位置</string>
   <string name="player_sheets_sub_typography_card_title">書体</string>
@@ -586,6 +586,8 @@
   <string name="player_sheets_speed_slider_label">速度</string>
   <string name="player_sheets_speed_make_default">デフォルト速度に設定</string>
   <string name="player_sheets_decoder_formatted" formatted="false">%s（%s）</string>
+
+  <string name="decoder_native_engine_active">ネイティブ再生エンジンが有効</string>
   <string name="numeric_chooser_value_too_big">値が大きすぎます</string>
   <string name="numeric_chooser_value_too_small">値が小さすぎます</string>
   <string name="player_sheets_more_title">その他</string>
@@ -667,7 +669,8 @@
 
   <string name="download_fonts">フォントをダウンロード</string>
   <string name="download_fonts_summary">Google Fonts のフォントを閲覧・ダウンロード</string>
-  <string name="download_fonts_failed">フォントのダウンロードに失敗しました。接続を確認してください</string>  <string name="clear_font_directory">フォントディレクトリを消去</string>
+  <string name="download_fonts_failed">フォントのダウンロードに失敗しました。接続を確認してください</string>
+  <string name="clear_font_directory">フォントディレクトリを消去</string>
   <string name="reset_to_default_font">デフォルトフォントに戻す</string>
   <string name="set_as_default">デフォルトに設定</string>
   <string name="notification_channel_name">メディア再生</string>
@@ -1568,7 +1571,7 @@
   <string name="ui_update_core">コアを更新</string>
   <string name="ui_aspect_ratio">アスペクト比</string>
   <string name="ui_auto_crop_black_bars">黒帯を自動クロップ</string>
-  <string name="ui_auto_crop_black_bars_summary">バックグラウンドで複数のフレームを解析し、映像に常時含まれる黒帯をクロップします。</string>
+  <string name="ui_auto_crop_black_bars_summary">エンコードされた黒帯を自動で切り取ります。</string>
   <string name="ui_auto_crop_black_bars_analyzing">映像フレームを解析中…</string>
   <string name="ui_auto_crop_black_bars_applied">この動画の黒帯を除去しました。</string>
   <string name="ui_auto_crop_black_bars_none">常時表示される黒帯は検出されませんでした。</string>
@@ -2541,9 +2544,9 @@
 <string name="home_empty_audio_message">音声ファイルをデバイスに追加するとここに表示されます</string>
 <string name="home_empty_video_message">動画ファイルをデバイスに追加するとここに表示されます</string>
   <string name="dynamic_crop">動的クロップ</string>
-  <string name="dynamic_crop_info">横向きで使用してください。暗いシーンでは倍率を維持します。場面の切り替わりで反映が遅れることがあります。開始時にフレームを取得できない場合は、映像全体が画面に収まる状態で再生を開始します。</string>
-  <string name="dynamic_crop_config">映像のサイズ、縦横比、位置のいずれかが mpv.conf で設定されています。</string>
-  <string name="static_crop_mpv_only">固定クロップは MPV 専用です。Native では動的クロップを使用してください。</string>
+  <string name="dynamic_crop_info">横向きで使用。暗いシーンでも倍率を維持します。</string>
+  <string name="dynamic_crop_config">mpv.conf で制御されます。</string>
+  <string name="static_crop_mpv_only">MPV のみ。Native は動的クロップを使用します。</string>
   <string name="btn_label_jump_to_time">時刻へジャンプ</string>
   <string name="player_jump_to_time_hint">時・分・秒を入力します。数字は右から入ります。</string>
   <string name="player_jump_to_time_out_of_range">この時刻は動画の終わりを過ぎています。</string>
