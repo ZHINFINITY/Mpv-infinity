@@ -30,8 +30,14 @@ import app.infinity.mpvz.utils.storage.StorageVolumeUtils
 import app.infinity.mpvz.utils.storage.TreeViewScanner
 import app.infinity.mpvz.utils.storage.VideoScanUtils
 import app.infinity.mpvz.utils.storage.mediaPathKey
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
@@ -54,6 +60,7 @@ import kotlin.math.pow
  */
 object MediaFileRepository : KoinComponent {
   private const val TAG = "MediaFileRepository"
+  private const val METADATA_PROBE_PARALLELISM = 4
   private val foldersPreferences: FoldersPreferences by inject()
   private val appearancePreferences: AppearancePreferences by inject()
   private val browserPreferences: BrowserPreferences by inject()
@@ -418,15 +425,31 @@ object MediaFileRepository : KoinComponent {
     files: List<File>,
   ): List<Video> =
     withContext(Dispatchers.IO) {
-      files.mapNotNull { file ->
-        try {
-          val folderPath = file.parent ?: ""
-          val folderName = file.parentFile?.name ?: ""
-          createVideoFromFile(context, file, folderPath, folderName)
-        } catch (e: Exception) {
-          Log.w(TAG, "Error creating video from file: ${file.absolutePath}", e)
-          null
-        }
+      if (files.isEmpty()) return@withContext emptyList()
+      // Each file opens MediaInfo on its own. Probe a few at a time so opening a folder or
+      // playlist with many entries does not wait for a full sequential pass, while still
+      // keeping storage and native decoder load bounded.
+      val permits = Semaphore(permits = METADATA_PROBE_PARALLELISM)
+      coroutineScope {
+        files
+          .map { file ->
+            async {
+              permits.withPermit {
+                try {
+                  val folderPath = file.parent ?: ""
+                  val folderName = file.parentFile?.name ?: ""
+                  createVideoFromFile(context, file, folderPath, folderName)
+                } catch (cancelled: CancellationException) {
+                  throw cancelled
+                } catch (e: Exception) {
+                  Log.w(TAG, "Error creating video from file: ${file.absolutePath}", e)
+                  null
+                }
+              }
+            }
+          }
+          .awaitAll()
+          .filterNotNull()
       }
     }
 
