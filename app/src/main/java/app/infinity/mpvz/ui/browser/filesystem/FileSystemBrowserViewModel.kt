@@ -18,6 +18,7 @@ import app.infinity.mpvz.domain.browser.PathComponent
 import app.infinity.mpvz.domain.media.model.Video
 import app.infinity.mpvz.domain.playbackstate.repository.PlaybackStateRepository
 import app.infinity.mpvz.preferences.BrowserPreferences
+import app.infinity.mpvz.preferences.FoldersPreferences
 import app.infinity.mpvz.repository.MediaFileRepository
 import app.infinity.mpvz.ui.browser.base.BaseBrowserViewModel
 import app.infinity.mpvz.ui.browser.folderlist.FolderWatchedOverrides
@@ -85,6 +86,7 @@ class FileSystemBrowserViewModel(
   KoinComponent {
   private val playbackStateRepository: PlaybackStateRepository by inject()
   private val browserPreferences: BrowserPreferences by inject()
+  private val foldersPreferences: FoldersPreferences by inject()
   private val appearancePreferences: app.infinity.mpvz.preferences.AppearancePreferences by inject()
 
   // Special marker for "show storage volumes" mode
@@ -266,6 +268,19 @@ class FileSystemBrowserViewModel(
         .changes()
         .drop(1)
         .collectLatest { loadCurrentDirectory() }
+    }
+
+    // Ignored folders apply to the tree view too, so reload when either blacklist changes.
+    viewModelScope.launch(Dispatchers.IO) {
+      combine(
+        foldersPreferences.blacklistedFolders.changes(),
+        foldersPreferences.blacklistedAudioFolders.changes(),
+      ) { _, _ -> Unit }
+        .drop(1)
+        .collectLatest {
+          MediaFileRepository.invalidateTreeCache()
+          loadCurrentDirectory()
+        }
     }
   }
 
