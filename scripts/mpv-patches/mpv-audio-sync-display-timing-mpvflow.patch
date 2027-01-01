@@ -169,7 +169,7 @@ index 02af637..c00caed 100644
          submitted = pl_sw && pl_swapchain_submit_frame(pl_sw);
          stats_time_end(p->stats, "present-submit");
 diff --git a/video/out/vulkan/context.c b/video/out/vulkan/context.c
-index 9469fc4..7a3294b 100644
+index 9469fc4..1452f7c 100644
 --- a/video/out/vulkan/context.c
 +++ b/video/out/vulkan/context.c
 @@ -17,9 +17,13 @@
@@ -186,7 +186,7 @@ index 9469fc4..7a3294b 100644
  #include "video/out/placebo/ra_pl.h"
  #include "video/out/placebo/utils.h"
  
-@@ -210,6 +214,61 @@ void ra_vk_ctx_uninit(struct ra_ctx *ctx)
+@@ -210,6 +214,93 @@ void ra_vk_ctx_uninit(struct ra_ctx *ctx)
      TA_FREEP(&ctx->swapchain);
  }
  
@@ -203,6 +203,38 @@ index 9469fc4..7a3294b 100644
 +{
 +    if (!present_time_ns || info->swapchainCount != 1)
 +        return real_present(queue, info);
++
++    // libplacebo may already attach VkPresentTimesInfoGOOGLE for its
++    // presentation feedback. Reuse that entry so the pNext chain has one
++    // timing struct and libplacebo's presentID stays intact.
++    const VkBaseInStructure *prev = NULL;
++    for (const VkBaseInStructure *node = info->pNext; node;
++         node = node->pNext) {
++        if (node->sType == VK_STRUCTURE_TYPE_PRESENT_TIMES_INFO_GOOGLE) {
++            const VkPresentTimesInfoGOOGLE *existing =
++                (const VkPresentTimesInfoGOOGLE *)node;
++            if (existing->swapchainCount == 1 && existing->pTimes) {
++                VkPresentTimeGOOGLE time = existing->pTimes[0];
++                time.desiredPresentTime = present_time_ns;
++                VkPresentTimesInfoGOOGLE times = *existing;
++                times.pTimes = &time;
++                if (!prev) {
++                    VkPresentInfoKHR timed = *info;
++                    timed.pNext = &times;
++                    return real_present(queue, &timed);
++                }
++                // The existing struct sits inside the caller's chain. Link
++                // our updated copy for this call, then restore the original.
++                VkBaseOutStructure *link = (VkBaseOutStructure *)prev;
++                VkBaseOutStructure *old_next = link->pNext;
++                link->pNext = (VkBaseOutStructure *)&times;
++                VkResult result = real_present(queue, info);
++                link->pNext = old_next;
++                return result;
++            }
++        }
++        prev = node;
++    }
 +
 +    VkPresentTimeGOOGLE time = {
 +        .presentID = ++present_id,
@@ -248,7 +280,7 @@ index 9469fc4..7a3294b 100644
  bool mppl_create_vulkan(struct mpvk_ctx *vk, struct vulkan_opts *opts,
                          const struct mppl_vulkan_params *params)
  {
-@@ -247,6 +306,7 @@ bool mppl_create_vulkan(struct mpvk_ctx *vk, struct vulkan_opts *opts,
+@@ -247,6 +338,7 @@ bool mppl_create_vulkan(struct mpvk_ctx *vk, struct vulkan_opts *opts,
          VK_KHR_WORKGROUP_MEMORY_EXPLICIT_LAYOUT_EXTENSION_NAME,
          VK_KHR_ZERO_INITIALIZE_WORKGROUP_MEMORY_EXTENSION_NAME,
          VK_NV_OPTICAL_FLOW_EXTENSION_NAME,
@@ -256,7 +288,7 @@ index 9469fc4..7a3294b 100644
          /*
           * Extensions below this point are newer than our minimum required Vulkan
           * headers and so we only activate them if the build time headers contain
-@@ -513,9 +573,10 @@ bool mppl_create_vulkan(struct mpvk_ctx *vk, struct vulkan_opts *opts,
+@@ -513,9 +605,10 @@ bool mppl_create_vulkan(struct mpvk_ctx *vk, struct vulkan_opts *opts,
      VkQueueFlags extra_queues = VK_QUEUE_VIDEO_DECODE_BIT_KHR |
                                  VK_QUEUE_OPTICAL_FLOW_BIT_NV;
  
@@ -268,7 +300,7 @@ index 9469fc4..7a3294b 100644
          .surface = params->surface,
          .device = params->device,
          .allow_software = params->allow_software,
-@@ -738,13 +799,27 @@ static bool start_frame(struct ra_swapchain *sw, struct ra_fbo *out_fbo)
+@@ -738,13 +831,27 @@ static bool start_frame(struct ra_swapchain *sw, struct ra_fbo *out_fbo)
      return true;
  }
  
@@ -297,7 +329,7 @@ index 9469fc4..7a3294b 100644
  }
  
  static void swap_buffers(struct ra_swapchain *sw)
-@@ -816,6 +891,7 @@ static const struct ra_swapchain_fns vulkan_swapchain = {
+@@ -816,6 +923,7 @@ static const struct ra_swapchain_fns vulkan_swapchain = {
      .target_ref_luma = target_ref_luma,
      .start_frame   = start_frame,
      .submit_frame  = submit_frame,
