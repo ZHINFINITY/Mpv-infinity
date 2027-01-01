@@ -134,7 +134,7 @@
   <string name="pref_tree_flatten_depth_summary">%1$s pro Navigationsschritt bei Ordnern mit nur einem Unterordner übersprungen</string>
   <string name="ytdl_audio_quality_title">yt-dlp-Audioqualität</string>
   <string name="player_video_quality">Videoqualität</string>
-  <string name="player_video_quality_summary">Wähle eine verfügbare Qualität für diesen Stream.</string>
+  <string name="player_video_quality_summary">Stream-Qualität wählen.</string>
   <string name="player_video_quality_button">Videoqualität</string>
   <string name="ytdl_audio_quality_reload_summary">Wird für den nächsten Link oder beim erneuten Laden des aktuellen Links verwendet.</string>
   <string name="toast_playback_load_failed">Dieser Link konnte nicht geladen werden</string>
@@ -368,7 +368,7 @@ Weiter: NEXT</string>
   <string name="pref_audio_summary">Bevorzugte Sprachen, Audiokanäle und Tonhöhenkorrektur</string>
   <string name="pref_audio_orientation_title">Audioplayer-Ausrichtung</string>
   <string name="pref_audio_pitch_correction_title">Tonhöhenkorrektur aktivieren</string>
-  <string name="pref_audio_pitch_correction_summary">Verhindert hohe Tonlagen bei schneller und tiefe Tonlagen bei langsamer Wiedergabe</string>
+  <string name="pref_audio_pitch_correction_summary">Hält die Tonhöhe bei anderen Geschwindigkeiten normal.</string>
   <string name="pref_audio_volume_normalization_title">Lautstärkenormalisierung</string>
   <string name="pref_audio_volume_normalization_summary">Lautstärke automatisch anpassen, um eine gleichmäßige Lautheit beizubehalten</string>
   <string name="pref_audio_drc_title">Dynamikbereich-Kompression (DRC)</string>
@@ -543,9 +543,9 @@ Weiter: NEXT</string>
   <string name="player_sheets_sub_override_ass">ASS/SSA-Untertitel überschreiben</string>
   <string name="player_sheets_sub_override_ass_subtitle">Formatierung von ASS/SSA-Untertiteln zwangsweise überschreiben</string>
   <string name="player_sheets_sub_scale_by_window">An Fenster skalieren</string>
-  <string name="player_sheets_sub_scale_by_window_summary">Skaliert die Untertitelgröße mit dem Fenster und platziert sie in den sicheren Rändern des Videos</string>
+  <string name="player_sheets_sub_scale_by_window_summary">Skaliert Untertitel mit dem Fenster.</string>
   <string name="player_sheets_sub_blend_with_video">Untertitel mit Video mischen</string>
-  <string name="player_sheets_sub_blend_with_video_summary">Bei aktiviertem Umgebungsmodus Untertitel zusammen mit dem Video statt über dem Umgebungsbereich zeichnen</string>
+  <string name="player_sheets_sub_blend_with_video_summary">Zeichnet Untertitel mit dem Video im Ambient-Modus.</string>
   <string name="player_sheets_sub_scale">Skalierung</string>
   <string name="player_sheets_sub_position">Position</string>
   <string name="player_sheets_sub_typography_card_title">Typografie</string>
@@ -586,6 +586,8 @@ Weiter: NEXT</string>
   <string name="player_sheets_speed_slider_label">Geschwindigkeit</string>
   <string name="player_sheets_speed_make_default">Als Standardgeschwindigkeit festlegen</string>
   <string name="player_sheets_decoder_formatted" formatted="false">%s (%s)</string>
+
+  <string name="decoder_native_engine_active">Nativer Wiedergabe-Modus aktiv</string>
   <string name="numeric_chooser_value_too_big">Wert zu groß</string>
   <string name="numeric_chooser_value_too_small">Wert zu klein</string>
   <string name="player_sheets_more_title">Mehr</string>
@@ -667,7 +669,8 @@ Weiter: NEXT</string>
 
   <string name="download_fonts">Schriftarten herunterladen</string>
   <string name="download_fonts_summary">Schriftarten aus Google Fonts durchsuchen und herunterladen</string>
-  <string name="download_fonts_failed">Schriftart-Download fehlgeschlagen, bitte Verbindung prüfen</string>  <string name="clear_font_directory">Schriftartenverzeichnis leeren</string>
+  <string name="download_fonts_failed">Schriftart-Download fehlgeschlagen, bitte Verbindung prüfen</string>
+  <string name="clear_font_directory">Schriftartenverzeichnis leeren</string>
   <string name="reset_to_default_font">Auf Standardschrift zurücksetzen</string>
   <string name="set_as_default">Als Standard festlegen</string>
   <string name="notification_channel_name">Medienwiedergabe</string>
@@ -1156,7 +1159,7 @@ Bitte starten Sie die App neu, damit alle Änderungen wirksam werden.</string>
   <string name="hdr_mode_bt2020_description">BT.2020-/BT.1886-Konvertierung mit hdr-toys-Farbraumabbildung</string>
   <string name="hdr_mode_linear">Lineares HDR</string>
   <string name="hdr_mode_linear_short">Linear</string>
-  <string name="hdr_mode_linear_description">mpv-native HDR output without shaders</string>
+  <string name="hdr_mode_linear_description">MPV-natives HDR ohne Shader</string>
   <string name="hdr_mode_output_diagnostic">HDR – Ausgabe im Modus %1$s</string>
   <string name="pref_section_support">Support</string>
   <string name="pref_section_updates">Updates</string>
@@ -1568,7 +1571,7 @@ Bitte starten Sie die App neu, damit alle Änderungen wirksam werden.</string>
   <string name="ui_update_core">Core aktualisieren</string>
   <string name="ui_aspect_ratio">Seitenverhältnis</string>
   <string name="ui_auto_crop_black_bars">Schwarze Balken automatisch entfernen</string>
-  <string name="ui_auto_crop_black_bars_summary">Analysiert mehrere Einzelbilder im Hintergrund und entfernt dauerhaft eingebettete schwarze Balken.</string>
+  <string name="ui_auto_crop_black_bars_summary">Schneidet kodierte schwarze Balken automatisch zu.</string>
   <string name="ui_auto_crop_black_bars_analyzing">Videobilder werden analysiert…</string>
   <string name="ui_auto_crop_black_bars_applied">Schwarze Balken wurden für dieses Video entfernt.</string>
   <string name="ui_auto_crop_black_bars_none">Keine dauerhaften schwarzen Balken erkannt.</string>
@@ -2541,9 +2544,9 @@ Bitte starten Sie die App neu, damit alle Änderungen wirksam werden.</string>
 <string name="home_empty_audio_message">Füge deinem Gerät Audiodateien hinzu, um sie hier zu sehen</string>
 <string name="home_empty_video_message">Füge deinem Gerät Videodateien hinzu, um sie hier zu sehen</string>
   <string name="dynamic_crop">Dynamischer Zuschnitt</string>
-  <string name="dynamic_crop_info">Im Querformat verwenden. In dunklen Szenen bleibt der Zoom erhalten. Bei Schnitten kann er sich leicht verzögert ändern. Sind anfangs keine Bilder verfügbar, startet die Wiedergabe mit eingepasstem Bild.</string>
-  <string name="dynamic_crop_config">Die Bildgeometrie wird über mpv.conf gesteuert.</string>
-  <string name="static_crop_mpv_only">Fester Zuschnitt ist nur in MPV verfügbar. Verwende in Native den dynamischen Zuschnitt.</string>
+  <string name="dynamic_crop_info">Im Querformat nutzen. Hält den Zoom in dunklen Szenen.</string>
+  <string name="dynamic_crop_config">Wird von mpv.conf gesteuert.</string>
+  <string name="static_crop_mpv_only">Nur MPV. Native nutzt dynamischen Zuschnitt.</string>
   <string name="btn_label_jump_to_time">Zu Zeit springen</string>
   <string name="player_jump_to_time_hint">Stunden, Minuten und Sekunden eingeben. Ziffern füllen von rechts.</string>
   <string name="player_jump_to_time_out_of_range">Diese Zeit liegt nach dem Ende des Videos.</string>
@@ -2557,4 +2560,8 @@ Bitte starten Sie die App neu, damit alle Änderungen wirksam werden.</string>
   <string name="pref_decoder_image_display_duration_title">Image display duration</string>
   <string name="pref_decoder_image_display_duration_summary">How long to keep an image open (inf = never auto-close)</string>
   <string name="ui_deleted_partial">Deleted %1$d, failed %2$d</string>
+  <string name="pref_decoder_boost_sdr_to_hdr_title">SDR auf HDR anheben</string>
+  <string name="pref_decoder_boost_sdr_to_hdr_summary">SDR-Inhalte per inverser Tonwertabbildung in HDR umwandeln, wenn Passthrough verwendet wird.</string>
+  <string name="pref_folders_blacklist_conflict_title">Unterordner ebenfalls ausblenden?</string>
+  <string name="pref_folders_blacklist_conflict_message">%1$d ausgewählte Ordner enthalten Unterordner, die du nicht ausgewählt hast. Durch das Blockieren werden diese Unterordner ebenfalls ausgeblendet.</string>
 </resources>

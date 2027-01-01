@@ -157,7 +157,9 @@ patch_profile() {
   local dir="$1"
   cp "$ROOT/scripts/mpv-patches/mpv-speed-audio-history.patch" \
     "$dir/buildscripts/patches/mpv-speed-audio-history.patch"
-  if [[ -f "$dir/.mpv-lgpl-profile-patched" ]]; then
+  cp "$ROOT/scripts/mpv-patches/mpv-audio-sync-display-timing.patch" \
+    "$dir/buildscripts/patches/mpv-audio-sync-display-timing.patch"
+  if [[ -f "$dir/.mpv-lgpl-profile-patched-v2" ]]; then
     echo "Reusing verified LGPL profile patches in $dir."
     return 0
   fi
@@ -213,7 +215,8 @@ new_mpv = (
     f'\tgit -C deps/mpv fetch --depth 1 origin {mpv_revision}\n'
     '\tgit -C deps/mpv checkout --detach FETCH_HEAD\n'
     '\tgit -C deps/mpv apply ../../patches/mpv_video_shaders.patch\n'
-    '\tgit -C deps/mpv apply ../../patches/mpv-speed-audio-history.patch\n'
+    '\tgit -C deps/mpv apply ../../patches/mpv-speed-audio-history.patch\n' \
+    '\tgit -C deps/mpv apply ../../patches/mpv-audio-sync-display-timing.patch\n'
 )
 ci = replace_once(ci_path, ci, old_mpv, new_mpv)
 old_ci_arches = (
@@ -346,7 +349,7 @@ DATE=unknown
 versions_path.write_text(versions)
 print("Pinned source dependencies; disabled FFmpeg GPL/nonfree and MPV GPL, Rubber Band, and DVDnav features.")
 PY
-  touch "$dir/.mpv-lgpl-profile-patched"
+  touch "$dir/.mpv-lgpl-profile-patched-v2"
 }
 
 build_profile() {

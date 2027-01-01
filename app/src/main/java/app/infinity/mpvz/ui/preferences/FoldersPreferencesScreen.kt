@@ -65,9 +65,11 @@ import androidx.compose.material3.AssistChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.RadioButton
 import app.infinity.mpvz.preferences.BlacklistScope
+import app.infinity.mpvz.preferences.FolderBlacklistMatcher
 import app.infinity.mpvz.preferences.FoldersPreferences
 import app.infinity.mpvz.preferences.preference.collectAsState
 import app.infinity.mpvz.presentation.Screen
+import app.infinity.mpvz.presentation.components.ConfirmDialog
 import app.infinity.mpvz.ui.browser.components.BrowserTopBar
 import app.infinity.mpvz.ui.browser.selection.SelectionState
 import app.infinity.mpvz.ui.browser.states.EmptyState
@@ -300,7 +302,8 @@ object FoldersPreferencesScreen : Screen {
     if (showAddDialog) {
       AddFolderDialog(
         folders = availableFolders,
-        blacklistedFolders = allBlacklistedFolders.toSet(),
+        blacklistedVideoFolders = blacklistedVideoFolders,
+        blacklistedAudioFolders = blacklistedAudioFolders,
         isLoading = isLoading,
         onDismiss = { showAddDialog = false },
         onAddFolders = { folderPaths, scope ->
@@ -574,7 +577,8 @@ private fun BlacklistedFolderItem(
 @Composable
 private fun AddFolderDialog(
   folders: List<VideoFolder>,
-  blacklistedFolders: Set<String>,
+  blacklistedVideoFolders: Set<String>,
+  blacklistedAudioFolders: Set<String>,
   isLoading: Boolean,
   onDismiss: () -> Unit,
   onAddFolders: (Set<String>, BlacklistScope) -> Unit,
@@ -582,10 +586,27 @@ private fun AddFolderDialog(
   var selectionState by remember { mutableStateOf(SelectionState<String>()) }
   var showDropdown by remember { mutableStateOf(false) }
   var selectedScope by remember { mutableStateOf(BlacklistScope.BOTH) }
+  var pendingConflict by remember { mutableStateOf<Set<String>?>(null) }
+  var pendingConflictCount by remember { mutableStateOf(0) }
 
   val availableFolders =
-    remember(folders, blacklistedFolders) {
-      folders.filter { it.path !in blacklistedFolders }
+    remember(folders, blacklistedVideoFolders, blacklistedAudioFolders) {
+      folders.filter { folder ->
+        val normalizedFolderPath = folder.path.replace('\\', '/').trimEnd('/')
+        // Video exclusion is recursive (prefix), audio exclusion is exact (containing folder).
+        // A folder is unavailable only when it is excluded for both scopes; otherwise it can
+        // still receive an explicit exclusion for the missing scope.
+        val videoExcluded =
+          app.infinity.mpvz.preferences.FolderBlacklistMatcher.isBlacklisted(
+            normalizedFolderPath,
+            blacklistedVideoFolders,
+          )
+        val audioExcluded =
+          blacklistedAudioFolders.any { ignoredPath ->
+            normalizedFolderPath.equals(ignoredPath.replace('\\', '/').trimEnd('/'), ignoreCase = true)
+          }
+        !(videoExcluded && audioExcluded)
+      }
     }
   val availableFolderPaths = remember(availableFolders) { availableFolders.map { it.path } }
 
@@ -718,7 +739,27 @@ private fun AddFolderDialog(
     confirmButton = {
       TextButton(
         onClick = {
-          onAddFolders(selectionState.selectedIds, selectedScope)
+          // For recursive video scopes, avoid blacklisting an ancestor whose descendant is being
+          // kept, otherwise recursive hiding would hide the kept child folder. Audio exclusions
+          // are exact per containing folder, so do not suppress for AUDIO_ONLY.
+          val toBlacklist =
+            if (selectedScope == BlacklistScope.AUDIO_ONLY) {
+              selectionState.selectedIds.toSet()
+            } else {
+              FolderBlacklistMatcher.resolveVideoBlacklistPaths(
+                selectionState.selectedIds,
+                availableFolders.map { it.path },
+              )
+            }
+          val dropped = selectionState.selectedIds - toBlacklist
+          if (dropped.isNotEmpty()) {
+            // Confirm before saving a selection that would recursively hide kept descendants.
+            pendingConflict = selectionState.selectedIds.toSet()
+            pendingConflictCount = dropped.size
+            return@TextButton
+          }
+          if (toBlacklist.isEmpty()) return@TextButton
+          onAddFolders(toBlacklist, selectedScope)
           onDismiss()
         },
         enabled = selectionState.isInSelectionMode && !isLoading,
@@ -727,6 +768,20 @@ private fun AddFolderDialog(
     dismissButton = {
       TextButton(onClick = onDismiss) { Text(stringResource(R.string.generic_cancel)) }
     },)
+
+  if (pendingConflict != null) {
+    ConfirmDialog(
+      title = stringResource(R.string.pref_folders_blacklist_conflict_title),
+      subtitle = stringResource(R.string.pref_folders_blacklist_conflict_message, pendingConflictCount),
+      onConfirm = {
+        onAddFolders(pendingConflict!!, selectedScope)
+        pendingConflict = null
+        pendingConflictCount = 0
+        onDismiss()
+      },
+      onCancel = { pendingConflict = null; pendingConflictCount = 0 },
+    )
+  }
 }
 
 @Composable

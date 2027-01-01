@@ -134,7 +134,7 @@
   <string name="pref_tree_flatten_depth_summary">%1$s skipped per nawigacja step dla single-child foldery</string>
   <string name="ytdl_audio_quality_title">yt-dlp audio jakość</string>
   <string name="player_video_quality">Film Jakość</string>
-  <string name="player_video_quality_summary">Wybierz dostępny jakość dla ten strumień.</string>
+  <string name="player_video_quality_summary">Wybierz jakość strumienia.</string>
   <string name="player_video_quality_button">Film jakość</string>
   <string name="ytdl_audio_quality_reload_summary">Używane dla ten następny łącze lub gdy ten bieżący łącze jest reloaded.</string>
   <string name="toast_playback_load_failed">Could nie wczytaj ten łącze</string>
@@ -360,7 +360,7 @@
   <string name="pref_audio_summary">Ambient tryb, wizualizator styl, Kanały audio, pitch correction</string>
   <string name="pref_audio_orientation_title">Audio odtwarzacz orientation</string>
   <string name="pref_audio_pitch_correction_title">Włącz audio pitch correction</string>
-  <string name="pref_audio_pitch_correction_summary">Prevents ten audio z becoming high-pitched at faster speeds i low-pitched at slower speeds</string>
+  <string name="pref_audio_pitch_correction_summary">Utrzymuje normalną wysokość dźwięku przy innej prędkości.</string>
   <string name="pref_audio_volume_normalization_title">Głośność normalization</string>
   <string name="pref_audio_volume_normalization_summary">Automatycznie adjust audio głośność do maintain consistent loudness levels</string>
   <string name="pref_audio_drc_title">Kompresja zakresu dynamiki (DRC)</string>
@@ -535,9 +535,9 @@
   <string name="player_sheets_sub_override_ass">Zastąp ASS/SSA napisy</string>
   <string name="player_sheets_sub_override_ass_subtitle">Force zastąp ASS/SSA napis formatting</string>
   <string name="player_sheets_sub_scale_by_window">Scale przez window</string>
-  <string name="player_sheets_sub_scale_by_window_summary">Scale napis rozmiar z ten window; zachowaj napisy w ten video\'s safe-area margins</string>
+  <string name="player_sheets_sub_scale_by_window_summary">Skaluje napisy wraz z oknem.</string>
   <string name="player_sheets_sub_blend_with_video">Blend napisy z film</string>
-  <string name="player_sheets_sub_blend_with_video_summary">Gdy ambient tryb jest Włączone, draw napisy z ten film zamiast — over ten ambient area</string>
+  <string name="player_sheets_sub_blend_with_video_summary">Rysuje napisy razem z obrazem w trybie otoczenia.</string>
   <string name="player_sheets_sub_scale">Skala</string>
   <string name="player_sheets_sub_position">Pozycja</string>
   <string name="player_sheets_sub_typography_card_title">Typografia</string>
@@ -578,6 +578,8 @@
   <string name="player_sheets_speed_slider_label">Prędkość</string>
   <string name="player_sheets_speed_make_default">Make Domyślne prędkość</string>
   <string name="player_sheets_decoder_formatted" formatted="false">%s (%s)</string>
+
+  <string name="decoder_native_engine_active">Natywny silnik odtwarzania jest aktywny</string>
   <string name="numeric_chooser_value_too_big">Wartość za duża</string>
   <string name="numeric_chooser_value_too_small">Wartość za mała</string>
   <string name="player_sheets_more_title">Więcej</string>
@@ -661,7 +663,8 @@
 
   <string name="download_fonts">Pobierz czcionki</string>
   <string name="download_fonts_summary">Przeglądaj i pobieraj czcionki z Google Fonts</string>
-  <string name="download_fonts_failed">Nie udało się pobrać czcionek, sprawdź połączenie</string>  <string name="clear_font_directory">Wyczyść czcionka directory</string>
+  <string name="download_fonts_failed">Nie udało się pobrać czcionek, sprawdź połączenie</string>
+  <string name="clear_font_directory">Wyczyść czcionka directory</string>
   <string name="reset_to_default_font">Resetuj do Domyślne czcionka</string>
   <string name="set_as_default">Set jako Domyślne</string>
   <string name="notification_channel_name">Multimedia Odtwarzanie</string>
@@ -1568,7 +1571,7 @@
   <string name="ui_update_core">Zaktualizuj rdzeń</string>
   <string name="ui_aspect_ratio">Proporcje obrazu</string>
   <string name="ui_auto_crop_black_bars">Automatycznie przytnij czarne pasy</string>
-  <string name="ui_auto_crop_black_bars_summary">Sample several klatki w ten tło i przytnij trwałe encoded czarne pasy.</string>
+  <string name="ui_auto_crop_black_bars_summary">Automatycznie przycina zakodowane czarne pasy.</string>
   <string name="ui_auto_crop_black_bars_analyzing">Analyzing klatki…</string>
   <string name="ui_auto_crop_black_bars_applied">Czarne pasy usuniędo z tego filmu.</string>
   <string name="ui_auto_crop_black_bars_none">Nie wykryto trwałych czarnych pasów.</string>
@@ -2540,9 +2543,9 @@
 <string name="home_empty_audio_message">Dodaj pliki audio na urządzenie, aby zobaczyć je tutaj</string>
 <string name="home_empty_video_message">Dodaj pliki wideo na urządzenie, aby zobaczyć je tutaj</string>
   <string name="dynamic_crop">Dynamiczne kadrowanie</string>
-  <string name="dynamic_crop_info">Używaj w poziomie. W ciemnych scenach powiększenie pozostaje bez zmian. Po cięciu może zmienić się z opóźnieniem. Jeśli pierwsze klatki są niedostępne, odtwarzanie rozpocznie się z obrazem dopasowanym do ekranu.</string>
-  <string name="dynamic_crop_config">Geometrię obrazu określa plik mpv.conf.</string>
-  <string name="static_crop_mpv_only">Stałe kadrowanie jest dostępne tylko w MPV. W trybie Native użyj kadrowania dynamicznego.</string>
+  <string name="dynamic_crop_info">Używaj w poziomie. Zachowuje powiększenie w ciemnych scenach.</string>
+  <string name="dynamic_crop_config">Kontrolowane przez mpv.conf.</string>
+  <string name="static_crop_mpv_only">Tylko MPV. Native używa dynamicznego kadrowania.</string>
   <string name="btn_label_jump_to_time">Przejdź do czasu</string>
   <string name="player_jump_to_time_hint">Wpisz godziny, minuty i sekundy. Cyfry wypełniają od prawej.</string>
   <string name="player_jump_to_time_out_of_range">Ten czas jest poza końcem filmu.</string>
@@ -2556,4 +2559,8 @@
   <string name="pref_decoder_image_display_duration_title">Image display duration</string>
   <string name="pref_decoder_image_display_duration_summary">How long to keep an image open (inf = never auto-close)</string>
   <string name="ui_deleted_partial">Deleted %1$d, failed %2$d</string>
+  <string name="pref_decoder_boost_sdr_to_hdr_title">Podnieś SDR do HDR</string>
+  <string name="pref_decoder_boost_sdr_to_hdr_summary">Odwrotne mapowanie tonów treści SDR do HDR przy użyciu przekazywania bezpośredniego.</string>
+  <string name="pref_folders_blacklist_conflict_title">Ukryć także podfoldery?</string>
+  <string name="pref_folders_blacklist_conflict_message">Wybrane foldery (%1$d) zawierają podfoldery, których nie wybrano. Zablokowanie ukryje także te podfoldery.</string>
 </resources>

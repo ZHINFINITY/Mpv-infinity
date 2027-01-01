@@ -134,7 +134,7 @@
   <string name="pref_tree_flatten_depth_summary">对于仅有一个子项的文件夹，每次导航跳过 %1$s</string>
   <string name="ytdl_audio_quality_title">yt-dlp 音频质量</string>
   <string name="player_video_quality">视频质量</string>
-  <string name="player_video_quality_summary">选择此流可用的视频质量。</string>
+  <string name="player_video_quality_summary">选择串流画质。</string>
   <string name="player_video_quality_button">视频质量</string>
   <string name="ytdl_audio_quality_reload_summary">用于下一个链接，或重新加载当前链接时使用。</string>
   <string name="toast_playback_load_failed">无法加载此链接</string>
@@ -368,7 +368,7 @@
   <string name="pref_audio_summary">首选语言、音频声道、音调校正</string>
   <string name="pref_audio_orientation_title">音频播放器方向</string>
   <string name="pref_audio_pitch_correction_title">启用音频音调校正</string>
-  <string name="pref_audio_pitch_correction_summary">防止快速播放时音调变高、慢速播放时音调变低</string>
+  <string name="pref_audio_pitch_correction_summary">其他速度下保持音调正常。</string>
   <string name="pref_audio_volume_normalization_title">音量标准化</string>
   <string name="pref_audio_volume_normalization_summary">自动调整音量以保持一致的响度</string>
   <string name="pref_audio_drc_title">动态范围压缩 (DRC)</string>
@@ -543,9 +543,9 @@
   <string name="player_sheets_sub_override_ass">覆盖 ASS/SSA 字幕</string>
   <string name="player_sheets_sub_override_ass_subtitle">强制覆盖 ASS/SSA 字幕格式</string>
   <string name="player_sheets_sub_scale_by_window">按窗口缩放</string>
-  <string name="player_sheets_sub_scale_by_window_summary">随窗口缩放字幕大小，并将其置于视频的安全边距内</string>
+  <string name="player_sheets_sub_scale_by_window_summary">字幕大小随窗口缩放。</string>
   <string name="player_sheets_sub_blend_with_video">将字幕与视频混合</string>
-  <string name="player_sheets_sub_blend_with_video_summary">环境模式开启时，将字幕绘制在视频中，而不是环境区域上方</string>
+  <string name="player_sheets_sub_blend_with_video_summary">环境模式下字幕与视频一起绘制。</string>
   <string name="player_sheets_sub_scale">缩放</string>
   <string name="player_sheets_sub_position">位置</string>
   <string name="player_sheets_sub_typography_card_title">排版</string>
@@ -586,6 +586,8 @@
   <string name="player_sheets_speed_slider_label">速度</string>
   <string name="player_sheets_speed_make_default">设为默认速度</string>
   <string name="player_sheets_decoder_formatted" formatted="false">%s（%s）</string>
+
+  <string name="decoder_native_engine_active">原生播放引擎已启用</string>
   <string name="numeric_chooser_value_too_big">数值过大</string>
   <string name="numeric_chooser_value_too_small">数值过小</string>
   <string name="player_sheets_more_title">更多</string>
@@ -667,7 +669,8 @@
 
   <string name="download_fonts">下载字体</string>
   <string name="download_fonts_summary">浏览并下载 Google Fonts 字体</string>
-  <string name="download_fonts_failed">字体下载失败，请检查网络连接</string>  <string name="clear_font_directory">清除字体目录</string>
+  <string name="download_fonts_failed">字体下载失败，请检查网络连接</string>
+  <string name="clear_font_directory">清除字体目录</string>
   <string name="reset_to_default_font">恢复默认字体</string>
   <string name="set_as_default">设为默认</string>
   <string name="notification_channel_name">媒体播放</string>
@@ -1156,7 +1159,7 @@
   <string name="hdr_mode_bt2020_description">使用 hdr-toys 色域映射进行 BT.2020 / BT.1886 转换</string>
   <string name="hdr_mode_linear">线性 HDR</string>
   <string name="hdr_mode_linear_short">线性</string>
-  <string name="hdr_mode_linear_description">mpv-native HDR output without shaders</string>
+  <string name="hdr_mode_linear_description">无着色器的 mpv 原生 HDR 输出</string>
   <string name="hdr_mode_output_diagnostic">HDR - %1$s 模式输出</string>
   <string name="pref_section_support">支持</string>
   <string name="pref_section_updates">更新</string>
@@ -1568,7 +1571,7 @@
   <string name="ui_update_core">更新核心</string>
   <string name="ui_aspect_ratio">宽高比</string>
   <string name="ui_auto_crop_black_bars">自动去除黑边</string>
-  <string name="ui_auto_crop_black_bars_summary">后台抽取多帧，自动裁掉视频文件中持续存在的黑边。</string>
+  <string name="ui_auto_crop_black_bars_summary">自动裁剪编码黑边。</string>
   <string name="ui_auto_crop_black_bars_analyzing">正在分析视频帧…</string>
   <string name="ui_auto_crop_black_bars_applied">已去除当前视频的黑边。</string>
   <string name="ui_auto_crop_black_bars_none">未检测到持续存在的黑边。</string>
@@ -2541,9 +2544,9 @@
 <string name="home_empty_audio_message">向设备添加一些音频文件即可在这里查看</string>
 <string name="home_empty_video_message">向设备添加一些视频文件即可在这里查看</string>
   <string name="dynamic_crop">动态裁剪</string>
-  <string name="dynamic_crop_info">请横屏观看。暗场景中会保持当前缩放比例，镜头切换时可能稍有延迟。如果开始时无法读取视频帧，播放器会先按屏幕大小完整显示画面。</string>
-  <string name="dynamic_crop_config">画面尺寸、比例或位置由 mpv.conf 控制。</string>
-  <string name="static_crop_mpv_only">固定裁剪仅适用于 MPV。使用 Native 时请启用动态裁剪。</string>
+  <string name="dynamic_crop_info">横屏使用。暗场景中保持缩放。</string>
+  <string name="dynamic_crop_config">由 mpv.conf 控制。</string>
+  <string name="static_crop_mpv_only">仅限 MPV。Native 使用动态裁剪。</string>
   <string name="btn_label_jump_to_time">跳转到时间</string>
   <string name="player_jump_to_time_hint">输入时、分、秒。数字从右侧开始填入。</string>
   <string name="player_jump_to_time_out_of_range">此时间超过了视频结尾。</string>
@@ -2557,4 +2560,8 @@
   <string name="pref_decoder_image_display_duration_title">Image display duration</string>
   <string name="pref_decoder_image_display_duration_summary">How long to keep an image open (inf = never auto-close)</string>
   <string name="ui_deleted_partial">Deleted %1$d, failed %2$d</string>
+  <string name="pref_decoder_boost_sdr_to_hdr_title">将 SDR 提升为 HDR</string>
+  <string name="pref_decoder_boost_sdr_to_hdr_summary">使用直通时，通过反向色调映射将 SDR 内容转换为 HDR。</string>
+  <string name="pref_folders_blacklist_conflict_title">同时隐藏子文件夹？</string>
+  <string name="pref_folders_blacklist_conflict_message">所选 %1$d 个文件夹包含未选择的子文件夹。加入黑名单后，这些子文件夹也会被隐藏。</string>
 </resources>

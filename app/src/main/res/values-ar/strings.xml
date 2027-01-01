@@ -134,7 +134,7 @@
   <string name="pref_tree_flatten_depth_summary">تم تخطي %1$s في كل خطوة تنقل للمجلدات ذات العنصر الوحيد</string>
   <string name="ytdl_audio_quality_title">جودة صوت yt-dlp</string>
   <string name="player_video_quality">جودة الفيديو</string>
-  <string name="player_video_quality_summary">اختر جودة متاحة لهذا البث.</string>
+  <string name="player_video_quality_summary">اختر جودة البث.</string>
   <string name="player_video_quality_button">جودة الفيديو</string>
   <string name="ytdl_audio_quality_reload_summary">يُستخدم للرابط التالي أو عند إعادة تحميل الرابط الحالي.</string>
   <string name="toast_playback_load_failed">تعذر تحميل هذا الرابط</string>
@@ -368,7 +368,7 @@
   <string name="pref_audio_summary">اللغات المفضلة وقنوات الصوت وتصحيح النغمة</string>
   <string name="pref_audio_orientation_title">اتجاه مشغل الصوت</string>
   <string name="pref_audio_pitch_correction_title">تفعيل تصحيح نغمة الصوت</string>
-  <string name="pref_audio_pitch_correction_summary">يمنع ارتفاع نغمة الصوت عند السرعات العالية وانخفاضها عند السرعات البطيئة</string>
+  <string name="pref_audio_pitch_correction_summary">يحافظ على طبقة الصوت الطبيعية عند سرعات أخرى.</string>
   <string name="pref_audio_volume_normalization_title">توحيد مستوى الصوت</string>
   <string name="pref_audio_volume_normalization_summary">ضبط مستوى الصوت تلقائيًا للحفاظ على مستوى علو ثابت</string>
   <string name="pref_audio_drc_title">ضغط المدى الديناميكي (DRC)</string>
@@ -543,9 +543,9 @@
   <string name="player_sheets_sub_override_ass">تجاوز ترجمة ASS/SSA</string>
   <string name="player_sheets_sub_override_ass_subtitle">فرض تجاوز تنسيق ترجمة ASS/SSA</string>
   <string name="player_sheets_sub_scale_by_window">التحجيم حسب النافذة</string>
-  <string name="player_sheets_sub_scale_by_window_summary">يحجّم حجم الترجمة مع حجم النافذة ويضعها داخل الهوامش الآمنة للفيديو</string>
+  <string name="player_sheets_sub_scale_by_window_summary">يغيّر حجم الترجمة مع النافذة.</string>
   <string name="player_sheets_sub_blend_with_video">دمج الترجمة مع الفيديو</string>
-  <string name="player_sheets_sub_blend_with_video_summary">عند تفعيل الوضع المحيطي، ارسم الترجمة مع الفيديو بدلًا من فوق المنطقة المحيطية</string>
+  <string name="player_sheets_sub_blend_with_video_summary">يرسم الترجمة مع الفيديو في الوضع المحيطي.</string>
   <string name="player_sheets_sub_scale">التحجيم</string>
   <string name="player_sheets_sub_position">الموضع</string>
   <string name="player_sheets_sub_typography_card_title">الطباعة</string>
@@ -586,6 +586,8 @@
   <string name="player_sheets_speed_slider_label">السرعة</string>
   <string name="player_sheets_speed_make_default">جعلها السرعة الافتراضية</string>
   <string name="player_sheets_decoder_formatted" formatted="false">%s (%s)</string>
+
+  <string name="decoder_native_engine_active">محرك التشغيل الأصلي نشط</string>
   <string name="numeric_chooser_value_too_big">القيمة كبيرة جدًا</string>
   <string name="numeric_chooser_value_too_small">القيمة صغيرة جدًا</string>
   <string name="player_sheets_more_title">المزيد</string>
@@ -667,7 +669,8 @@
 
   <string name="download_fonts">تنزيل الخطوط</string>
   <string name="download_fonts_summary">استعرض ونزّل الخطوط من خطوط Google</string>
-  <string name="download_fonts_failed">فشل تنزيل الخطوط، تحقق من اتصالك</string>  <string name="clear_font_directory">مسح مجلد الخطوط</string>
+  <string name="download_fonts_failed">فشل تنزيل الخطوط، تحقق من اتصالك</string>
+  <string name="clear_font_directory">مسح مجلد الخطوط</string>
   <string name="reset_to_default_font">إعادة الضبط إلى الخط الافتراضي</string>
   <string name="set_as_default">تعيين كافتراضي</string>
   <string name="notification_channel_name">تشغيل الوسائط</string>
@@ -1156,7 +1159,7 @@
   <string name="hdr_mode_bt2020_description">تحويل BT.2020 / BT.1886 باستخدام تعيين نطاق الألوان من hdr-toys</string>
   <string name="hdr_mode_linear">HDR خطي</string>
   <string name="hdr_mode_linear_short">خطي</string>
-  <string name="hdr_mode_linear_description">mpv-native HDR output without shaders</string>
+  <string name="hdr_mode_linear_description">إخراج HDR أصلي من mpv بدون تظليل</string>
   <string name="hdr_mode_output_diagnostic">HDR - إخراج وضع %1$s</string>
   <string name="pref_section_support">الدعم</string>
   <string name="pref_section_updates">التحديثات</string>
@@ -1568,7 +1571,7 @@
   <string name="ui_update_core">تحديث النواة</string>
   <string name="ui_aspect_ratio">نسبة العرض إلى الارتفاع</string>
   <string name="ui_auto_crop_black_bars">قص الحواف السوداء تلقائيًا</string>
-  <string name="ui_auto_crop_black_bars_summary">أخذ عينات من عدة إطارات في الخلفية وقص الحواف السوداء الثابتة المضمّنة في الفيديو.</string>
+  <string name="ui_auto_crop_black_bars_summary">يقص الأشرطة السوداء المرمّزة تلقائيًا.</string>
   <string name="ui_auto_crop_black_bars_analyzing">جارٍ تحليل إطارات الفيديو…</string>
   <string name="ui_auto_crop_black_bars_applied">تمت إزالة الحواف السوداء من هذا الفيديو.</string>
   <string name="ui_auto_crop_black_bars_none">لم يتم اكتشاف حواف سوداء ثابتة.</string>
@@ -2545,9 +2548,9 @@
 <string name="home_empty_audio_message">أضِف بعض ملفات الصوت إلى جهازك لتظهر هنا</string>
 <string name="home_empty_video_message">أضِف بعض ملفات الفيديو إلى جهازك لتظهر هنا</string>
   <string name="dynamic_crop">القص الديناميكي</string>
-  <string name="dynamic_crop_info">استخدم الوضع الأفقي. يبقى التكبير ثابتًا في المشاهد المظلمة وقد يتأخر قليلًا عند انتقال المشاهد. إذا تعذّرت قراءة الإطارات الأولى، يبدأ العرض بحجم يناسب الشاشة.</string>
-  <string name="dynamic_crop_config">يتحكم ملف mpv.conf في أبعاد الصورة أو موضعها.</string>
-  <string name="static_crop_mpv_only">القص الثابت متاح في MPV فقط. استخدم القص الديناميكي في Native.</string>
+  <string name="dynamic_crop_info">استخدمه في الوضع الأفقي. يحافظ على التكبير في المشاهد المظلمة.</string>
+  <string name="dynamic_crop_config">يتحكم ملف mpv.conf في أبعاد الصورة.</string>
+  <string name="static_crop_mpv_only">لـ MPV فقط. يستخدم Native القص الديناميكي.</string>
   <string name="btn_label_jump_to_time">الانتقال إلى الوقت</string>
   <string name="player_jump_to_time_hint">اكتب الساعات والدقائق والثواني. تُملأ الأرقام من اليمين.</string>
   <string name="player_jump_to_time_out_of_range">هذا الوقت بعد نهاية الفيديو.</string>
@@ -2561,4 +2564,8 @@
   <string name="pref_decoder_image_display_duration_title">Image display duration</string>
   <string name="pref_decoder_image_display_duration_summary">How long to keep an image open (inf = never auto-close)</string>
   <string name="ui_deleted_partial">Deleted %1$d, failed %2$d</string>
+  <string name="pref_decoder_boost_sdr_to_hdr_title">تعزيز SDR إلى HDR</string>
+  <string name="pref_decoder_boost_sdr_to_hdr_summary">تحويل محتوى SDR إلى HDR بالخرائط النغمية العكسية عند استخدام التمرير المباشر.</string>
+  <string name="pref_folders_blacklist_conflict_title">إخفاء المجلدات الفرعية أيضًا؟</string>
+  <string name="pref_folders_blacklist_conflict_message">تحتوي %1$d من المجلدات المحددة على مجلدات فرعية لم تحددها. سيؤدي الحظر إلى إخفاء تلك المجلدات الفرعية أيضًا.</string>
 </resources>

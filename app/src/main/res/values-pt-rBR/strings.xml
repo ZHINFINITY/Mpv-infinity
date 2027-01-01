@@ -134,7 +134,7 @@
   <string name="pref_tree_flatten_depth_summary">%1$s ignorado(s) por etapa de navegação em pastas com um único item filho</string>
   <string name="ytdl_audio_quality_title">Qualidade de áudio do yt-dlp</string>
   <string name="player_video_quality">Qualidade do vídeo</string>
-  <string name="player_video_quality_summary">Escolha uma qualidade disponível para esta transmissão.</string>
+  <string name="player_video_quality_summary">Escolha a qualidade da transmissão.</string>
   <string name="player_video_quality_button">Qualidade do vídeo</string>
   <string name="ytdl_audio_quality_reload_summary">Usado para o próximo link ou quando o link atual for recarregado.</string>
   <string name="toast_playback_load_failed">Não foi possível carregar este link</string>
@@ -368,7 +368,7 @@ Próximo: NEXT</string>
   <string name="pref_audio_summary">Idiomas preferidos, canais de áudio e correção de tom</string>
   <string name="pref_audio_orientation_title">Orientação do player de áudio</string>
   <string name="pref_audio_pitch_correction_title">Ativar correção de tom do áudio</string>
-  <string name="pref_audio_pitch_correction_summary">Evita que o áudio fique agudo em velocidades maiores e grave em velocidades menores</string>
+  <string name="pref_audio_pitch_correction_summary">Mantém o tom do áudio normal em outras velocidades.</string>
   <string name="pref_audio_volume_normalization_title">Normalização de volume</string>
   <string name="pref_audio_volume_normalization_summary">Ajustar automaticamente o volume para manter níveis de sonoridade consistentes</string>
   <string name="pref_audio_drc_title">Compressão de faixa dinâmica (DRC)</string>
@@ -543,9 +543,9 @@ Próximo: NEXT</string>
   <string name="player_sheets_sub_override_ass">Substituir legendas ASS/SSA</string>
   <string name="player_sheets_sub_override_ass_subtitle">Forçar substituição da formatação de legendas ASS/SSA</string>
   <string name="player_sheets_sub_scale_by_window">Dimensionar pela janela</string>
-  <string name="player_sheets_sub_scale_by_window_summary">Dimensiona o tamanho da legenda com a janela e as posiciona nas margens seguras do vídeo</string>
+  <string name="player_sheets_sub_scale_by_window_summary">Ajusta as legendas ao tamanho da janela.</string>
   <string name="player_sheets_sub_blend_with_video">Misturar legendas com o vídeo</string>
-  <string name="player_sheets_sub_blend_with_video_summary">Quando o modo ambiente estiver ativado, desenhar as legendas junto ao vídeo em vez de sobre a área ambiente</string>
+  <string name="player_sheets_sub_blend_with_video_summary">Desenha as legendas com o vídeo no modo ambiente.</string>
   <string name="player_sheets_sub_scale">Escala</string>
   <string name="player_sheets_sub_position">Posição</string>
   <string name="player_sheets_sub_typography_card_title">Tipografia</string>
@@ -586,6 +586,8 @@ Próximo: NEXT</string>
   <string name="player_sheets_speed_slider_label">Velocidade</string>
   <string name="player_sheets_speed_make_default">Definir como velocidade padrão</string>
   <string name="player_sheets_decoder_formatted" formatted="false">%s (%s)</string>
+
+  <string name="decoder_native_engine_active">Motor de reprodução nativo ativo</string>
   <string name="numeric_chooser_value_too_big">Valor grande demais</string>
   <string name="numeric_chooser_value_too_small">Valor pequeno demais</string>
   <string name="player_sheets_more_title">Mais</string>
@@ -667,7 +669,8 @@ Próximo: NEXT</string>
 
   <string name="download_fonts">Baixar fontes</string>
   <string name="download_fonts_summary">Navegue e baixe fontes do Google Fonts</string>
-  <string name="download_fonts_failed">Falha ao baixar fontes, verifique sua conexão</string>  <string name="clear_font_directory">Limpar diretório de fontes</string>
+  <string name="download_fonts_failed">Falha ao baixar fontes, verifique sua conexão</string>
+  <string name="clear_font_directory">Limpar diretório de fontes</string>
   <string name="reset_to_default_font">Restaurar fonte padrão</string>
   <string name="set_as_default">Definir como padrão</string>
   <string name="notification_channel_name">Reprodução de mídia</string>
@@ -1156,7 +1159,7 @@ Reinicie o aplicativo para que todas as alterações entrem em vigor.</string>
   <string name="hdr_mode_bt2020_description">Conversão BT.2020 / BT.1886 usando mapeamento de gama do hdr-toys</string>
   <string name="hdr_mode_linear">HDR linear</string>
   <string name="hdr_mode_linear_short">Linear</string>
-  <string name="hdr_mode_linear_description">mpv-native HDR output without shaders</string>
+  <string name="hdr_mode_linear_description">Saída HDR nativa do mpv sem shaders</string>
   <string name="hdr_mode_output_diagnostic">HDR - Saída do modo %1$s</string>
   <string name="pref_section_support">Suporte</string>
   <string name="pref_section_updates">Atualizações</string>
@@ -1568,7 +1571,7 @@ Reinicie o aplicativo para que todas as alterações entrem em vigor.</string>
   <string name="ui_update_core">Atualizar núcleo</string>
   <string name="ui_aspect_ratio">Proporção da tela</string>
   <string name="ui_auto_crop_black_bars">Recortar barras pretas automaticamente</string>
-  <string name="ui_auto_crop_black_bars_summary">Analisa vários quadros em segundo plano e recorta barras pretas persistentes incorporadas ao vídeo.</string>
+  <string name="ui_auto_crop_black_bars_summary">Corta automaticamente as barras pretas codificadas.</string>
   <string name="ui_auto_crop_black_bars_analyzing">Analisando quadros do vídeo…</string>
   <string name="ui_auto_crop_black_bars_applied">As barras pretas foram removidas deste vídeo.</string>
   <string name="ui_auto_crop_black_bars_none">Nenhuma barra preta persistente detectada.</string>
@@ -2541,9 +2544,9 @@ Reinicie o aplicativo para que todas as alterações entrem em vigor.</string>
 <string name="home_empty_audio_message">Adicione arquivos de áudio ao seu dispositivo para vê-los aqui</string>
 <string name="home_empty_video_message">Adicione arquivos de vídeo ao seu dispositivo para vê-los aqui</string>
   <string name="dynamic_crop">Corte dinâmico</string>
-  <string name="dynamic_crop_info">Use o modo paisagem. O zoom é mantido em cenas escuras e pode demorar um pouco para mudar após um corte. Se os primeiros quadros estiverem inacessíveis, a reprodução começará com o vídeo ajustado à tela.</string>
-  <string name="dynamic_crop_config">A geometria da imagem é definida em mpv.conf.</string>
-  <string name="static_crop_mpv_only">O corte fixo só está disponível no MPV. No Native, use o corte dinâmico.</string>
+  <string name="dynamic_crop_info">Use na horizontal. Mantém o zoom em cenas escuras.</string>
+  <string name="dynamic_crop_config">Controlado por mpv.conf.</string>
+  <string name="static_crop_mpv_only">Somente MPV. Native usa corte dinâmico.</string>
   <string name="btn_label_jump_to_time">Ir para o tempo</string>
   <string name="player_jump_to_time_hint">Digite horas, minutos e segundos. Os dígitos preenchem da direita.</string>
   <string name="player_jump_to_time_out_of_range">Este tempo está depois do fim do vídeo.</string>
@@ -2557,4 +2560,8 @@ Reinicie o aplicativo para que todas as alterações entrem em vigor.</string>
   <string name="pref_decoder_image_display_duration_title">Image display duration</string>
   <string name="pref_decoder_image_display_duration_summary">How long to keep an image open (inf = never auto-close)</string>
   <string name="ui_deleted_partial">Deleted %1$d, failed %2$d</string>
+  <string name="pref_decoder_boost_sdr_to_hdr_title">Melhorar SDR para HDR</string>
+  <string name="pref_decoder_boost_sdr_to_hdr_summary">Mapear inversamente o tom do conteúdo SDR para HDR ao usar a transferência direta.</string>
+  <string name="pref_folders_blacklist_conflict_title">Ocultar também as subpastas?</string>
+  <string name="pref_folders_blacklist_conflict_message">As %1$d pastas selecionadas contêm subpastas que você não selecionou. Ao bloquear, essas subpastas também serão ocultadas.</string>
 </resources>

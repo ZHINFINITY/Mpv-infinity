@@ -134,7 +134,7 @@
   <string name="pref_tree_flatten_depth_summary">Пропущено %1$s за шаг навигации для папок с единственным дочерним элементом</string>
   <string name="ytdl_audio_quality_title">Качество аудио yt-dlp</string>
   <string name="player_video_quality">Качество видео</string>
-  <string name="player_video_quality_summary">Выберите доступное качество для этого потока.</string>
+  <string name="player_video_quality_summary">Выберите качество потока.</string>
   <string name="player_video_quality_button">Качество видео</string>
   <string name="ytdl_audio_quality_reload_summary">Используется для следующей ссылки или после перезагрузки текущей.</string>
   <string name="toast_playback_load_failed">Не удалось загрузить эту ссылку</string>
@@ -368,7 +368,7 @@
   <string name="pref_audio_summary">Предпочитаемые языки, аудиоканалы и коррекция высоты тона</string>
   <string name="pref_audio_orientation_title">Ориентация аудиоплеера</string>
   <string name="pref_audio_pitch_correction_title">Включить коррекцию высоты тона</string>
-  <string name="pref_audio_pitch_correction_summary">Не позволяет звуку становиться выше при ускорении и ниже при замедлении</string>
+  <string name="pref_audio_pitch_correction_summary">Сохраняет обычную высоту звука на других скоростях.</string>
   <string name="pref_audio_volume_normalization_title">Нормализация громкости</string>
   <string name="pref_audio_volume_normalization_summary">Автоматически регулировать громкость для поддержания равномерного уровня</string>
   <string name="pref_audio_drc_title">Сжатие динамического диапазона (DRC)</string>
@@ -543,9 +543,9 @@
   <string name="player_sheets_sub_override_ass">Переопределять субтитры ASS/SSA</string>
   <string name="player_sheets_sub_override_ass_subtitle">Принудительно переопределять форматирование субтитров ASS/SSA</string>
   <string name="player_sheets_sub_scale_by_window">Масштабировать по окну</string>
-  <string name="player_sheets_sub_scale_by_window_summary">Масштабировать размер субтитров по размеру окна и размещать их в защитных полях видео</string>
+  <string name="player_sheets_sub_scale_by_window_summary">Масштабирует субтитры вместе с окном.</string>
   <string name="player_sheets_sub_blend_with_video">Смешивать субтитры с видео</string>
-  <string name="player_sheets_sub_blend_with_video_summary">Когда включён фоновый режим, рисовать субтитры вместе с видео, а не поверх фоновой области</string>
+  <string name="player_sheets_sub_blend_with_video_summary">Рисует субтитры вместе с видео в режиме подсветки.</string>
   <string name="player_sheets_sub_scale">Масштаб</string>
   <string name="player_sheets_sub_position">Положение</string>
   <string name="player_sheets_sub_typography_card_title">Типографика</string>
@@ -586,6 +586,8 @@
   <string name="player_sheets_speed_slider_label">Скорость</string>
   <string name="player_sheets_speed_make_default">Сделать скоростью по умолчанию</string>
   <string name="player_sheets_decoder_formatted" formatted="false">%s (%s)</string>
+
+  <string name="decoder_native_engine_active">Нативный движок воспроизведения активен</string>
   <string name="numeric_chooser_value_too_big">Значение слишком большое</string>
   <string name="numeric_chooser_value_too_small">Значение слишком маленькое</string>
   <string name="player_sheets_more_title">Ещё</string>
@@ -667,7 +669,8 @@
 
   <string name="download_fonts">Скачать шрифты</string>
   <string name="download_fonts_summary">Просмотр и загрузка шрифтов из Google Fonts</string>
-  <string name="download_fonts_failed">Не удалось скачать шрифты, проверьте подключение</string>  <string name="clear_font_directory">Очистить каталог шрифтов</string>
+  <string name="download_fonts_failed">Не удалось скачать шрифты, проверьте подключение</string>
+  <string name="clear_font_directory">Очистить каталог шрифтов</string>
   <string name="reset_to_default_font">Восстановить шрифт по умолчанию</string>
   <string name="set_as_default">Установить по умолчанию</string>
   <string name="notification_channel_name">Воспроизведение мультимедиа</string>
@@ -1156,7 +1159,7 @@
   <string name="hdr_mode_bt2020_description">Преобразование BT.2020 / BT.1886 с отображением гаммы hdr-toys</string>
   <string name="hdr_mode_linear">Линейный HDR</string>
   <string name="hdr_mode_linear_short">Линейный</string>
-  <string name="hdr_mode_linear_description">mpv-native HDR output without shaders</string>
+  <string name="hdr_mode_linear_description">Собственный HDR-вывод mpv без шейдеров</string>
   <string name="hdr_mode_output_diagnostic">HDR — вывод в режиме %1$s</string>
   <string name="pref_section_support">Поддержка</string>
   <string name="pref_section_updates">Обновления</string>
@@ -1568,7 +1571,7 @@
   <string name="ui_update_core">Обновить ядро</string>
   <string name="ui_aspect_ratio">Соотношение сторон</string>
   <string name="ui_auto_crop_black_bars">Автоматически обрезать чёрные полосы</string>
-  <string name="ui_auto_crop_black_bars_summary">Анализирует несколько кадров в фоновом режиме и обрезает постоянные чёрные полосы, встроенные в видео.</string>
+  <string name="ui_auto_crop_black_bars_summary">Автоматически обрезает зашитые чёрные полосы.</string>
   <string name="ui_auto_crop_black_bars_analyzing">Анализ кадров видео…</string>
   <string name="ui_auto_crop_black_bars_applied">Чёрные полосы удалены для этого видео.</string>
   <string name="ui_auto_crop_black_bars_none">Постоянные чёрные полосы не обнаружены.</string>
@@ -2543,9 +2546,9 @@
 <string name="home_empty_audio_message">Добавьте аудиофайлы на устройство, чтобы увидеть их здесь</string>
 <string name="home_empty_video_message">Добавьте видеофайлы на устройство, чтобы увидеть их здесь</string>
   <string name="dynamic_crop">Динамическая обрезка</string>
-  <string name="dynamic_crop_info">Смотрите горизонтально. В тёмных сценах масштаб сохраняется. На склейках возможна задержка. Если первые кадры недоступны, в начале воспроизведения видео вписывается в экран.</string>
-  <string name="dynamic_crop_config">Размер, пропорции или положение видео заданы в mpv.conf.</string>
-  <string name="static_crop_mpv_only">Постоянная обрезка доступна только в MPV. Для Native включите динамическую.</string>
+  <string name="dynamic_crop_info">Используйте в горизонтальном режиме. Сохраняет масштаб в тёмных сценах.</string>
+  <string name="dynamic_crop_config">Управляется через mpv.conf.</string>
+  <string name="static_crop_mpv_only">Только MPV. Native использует динамическую обрезку.</string>
   <string name="btn_label_jump_to_time">Перейти ко времени</string>
   <string name="player_jump_to_time_hint">Введите часы, минуты и секунды. Цифры заполняются справа.</string>
   <string name="player_jump_to_time_out_of_range">Это время за концом видео.</string>
@@ -2559,4 +2562,8 @@
   <string name="pref_decoder_image_display_duration_title">Image display duration</string>
   <string name="pref_decoder_image_display_duration_summary">How long to keep an image open (inf = never auto-close)</string>
   <string name="ui_deleted_partial">Deleted %1$d, failed %2$d</string>
+  <string name="pref_decoder_boost_sdr_to_hdr_title">Улучшить SDR до HDR</string>
+  <string name="pref_decoder_boost_sdr_to_hdr_summary">Обратное тональное отображение содержимого SDR в HDR при использовании сквозной передачи.</string>
+  <string name="pref_folders_blacklist_conflict_title">Скрывать подпапки тоже?</string>
+  <string name="pref_folders_blacklist_conflict_message">Выбранные папки (%1$d) содержат подпапки, которые вы не выбирали. При блокировке эти подпапки тоже будут скрыты.</string>
 </resources>
