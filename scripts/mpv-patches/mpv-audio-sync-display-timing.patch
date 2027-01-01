@@ -1,5 +1,5 @@
 diff --git a/video/out/gpu/context.h b/video/out/gpu/context.h
-index 68a3621c0f..3b50efeb7d 100644
+index 68a3621..3b50efe 100644
 --- a/video/out/gpu/context.h
 +++ b/video/out/gpu/context.h
 @@ -20,6 +20,9 @@ struct ra_ctx_opts {
@@ -24,10 +24,10 @@ index 68a3621c0f..3b50efeb7d 100644
      // params.swapchain_depth, or until the next vblank (for vsynced contexts)
      void (*swap_buffers)(struct ra_swapchain *sw);
 diff --git a/video/out/opengl/context_android.c b/video/out/opengl/context_android.c
-index 0a12cf8add..2017528bf0 100644
+index 0a12cf8..539b5c9 100644
 --- a/video/out/opengl/context_android.c
 +++ b/video/out/opengl/context_android.c
-@@ -15,24 +15,41 @@
+@@ -15,24 +15,45 @@
   * License along with mpv.  If not, see <http://www.gnu.org/licenses/>.
   */
  
@@ -58,18 +58,22 @@ index 0a12cf8add..2017528bf0 100644
  {
      struct priv *p = ctx->priv;
 +    // Tell the compositor when this frame is due, converted from mpv's clock
-+    // to CLOCK_MONOTONIC.
-+    if (p->presentation_time && ctx->target_pts_ns) {
-+        struct timespec ts;
-+        clock_gettime(CLOCK_MONOTONIC, &ts);
-+        int64_t now = ts.tv_sec * INT64_C(1000000000) + ts.tv_nsec;
-+        p->presentation_time(p->egl_display, p->egl_surface,
-+                             now + ctx->target_pts_ns - mp_time_ns());
++    // to CLOCK_MONOTONIC. Set an immediate timestamp for unscheduled frames so
++    // a redraw does not inherit a later timestamp from a previous frame.
++    if (p->presentation_time) {
++        EGLnsecsANDROID timestamp = 0;
++        if (ctx->target_pts_ns) {
++            struct timespec ts;
++            clock_gettime(CLOCK_MONOTONIC, &ts);
++            int64_t now = ts.tv_sec * INT64_C(1000000000) + ts.tv_nsec;
++            timestamp = now + ctx->target_pts_ns - mp_time_ns();
++        }
++        p->presentation_time(p->egl_display, p->egl_surface, timestamp);
 +    }
      eglSwapBuffers(p->egl_display, p->egl_surface);
  }
  
-@@ -88,6 +105,13 @@ static bool android_init(struct ra_ctx *ctx)
+@@ -88,6 +109,13 @@ static bool android_init(struct ra_ctx *ctx)
          goto fail;
      }
  
@@ -84,7 +88,7 @@ index 0a12cf8add..2017528bf0 100644
  
      struct ra_ctx_params params = {
 diff --git a/video/out/vo_gpu.c b/video/out/vo_gpu.c
-index 8436833e7a..ffe6adea17 100644
+index 8436833..39a7db9 100644
 --- a/video/out/vo_gpu.c
 +++ b/video/out/vo_gpu.c
 @@ -73,6 +73,8 @@ static void resize(struct vo *vo)
@@ -96,7 +100,18 @@ index 8436833e7a..ffe6adea17 100644
      struct ra_swapchain *sw = p->ctx->swapchain;
  
      struct ra_fbo fbo;
-@@ -317,6 +319,11 @@ static int preinit(struct vo *vo)
+@@ -207,6 +209,10 @@ static int control(struct vo *vo, uint32_t request, void *data)
+         struct ra_ctx_opts *ctx_opts = mp_get_config_group(vo, vo->global, &ra_ctx_conf);
+         update_ra_ctx_options(vo, ctx_opts);
+         gl_video_configure_queue(p->renderer, vo);
++        if (p->ctx->can_schedule)
++            vo_set_queue_params(vo, MP_TIME_MS_TO_NS(40),
++                                vo_get_num_req_frames(vo),
++                                vo_get_num_frame_refs(vo));
+         get_and_update_icc_profile(p);
+         if (p->ctx->fns->update_render_opts)
+             p->ctx->fns->update_render_opts(p->ctx);
+@@ -317,6 +323,11 @@ static int preinit(struct vo *vo)
  
      gl_video_init_hwdecs(p->renderer, p->ctx, vo->hwdec_devs, false);
  
@@ -108,17 +123,8 @@ index 8436833e7a..ffe6adea17 100644
      return 0;
  
  err_out:
-@@ -208,3 +208,7 @@ static bool control(struct vo *vo, uint32_t request, void *data)
-         update_ra_ctx_options(vo, ctx_opts);
-         gl_video_configure_queue(p->renderer, vo);
-+        if (p->ctx->can_schedule)
-+            vo_set_queue_params(vo, MP_TIME_MS_TO_NS(40),
-+                                vo_get_num_req_frames(vo),
-+                                vo_get_num_frame_refs(vo));
-         get_and_update_icc_profile(p);
-
 diff --git a/video/out/vo_gpu_next.c b/video/out/vo_gpu_next.c
-index ee75146de9..275a66536c 100644
+index ee75146..275a665 100644
 --- a/video/out/vo_gpu_next.c
 +++ b/video/out/vo_gpu_next.c
 @@ -1351,6 +1351,8 @@ static bool draw_frame(struct vo *vo, struct vo_frame *frame)
@@ -151,7 +157,7 @@ index ee75146de9..275a66536c 100644
      pars->params.deband_params = opts->deband ? &pars->deband_params : NULL;
      pars->deband_params.iterations = opts->deband_opts->iterations;
 diff --git a/video/out/vulkan/context.c b/video/out/vulkan/context.c
-index 5eaea94759..372b46464d 100644
+index 5eaea94..372b464 100644
 --- a/video/out/vulkan/context.c
 +++ b/video/out/vulkan/context.c
 @@ -17,9 +17,13 @@
@@ -295,7 +301,7 @@ index 5eaea94759..372b46464d 100644
      .get_vsync     = get_vsync,
  };
 diff --git a/video/out/vulkan/context_android.c b/video/out/vulkan/context_android.c
-index 512830db9f..f45e35011c 100644
+index 512830d..f45e350 100644
 --- a/video/out/vulkan/context_android.c
 +++ b/video/out/vulkan/context_android.c
 @@ -15,6 +15,8 @@

@@ -20,7 +20,10 @@ from patch_paired_color_mask import (
 )
 from patch_subtitle_soft_reinit import apply_patch as apply_subtitle_soft_reinit_patch
 from patch_audio_speed_history import apply_patch as apply_audio_speed_history_patch
-from patch_audio_sync_display_timing import apply_patch as apply_audio_sync_display_timing_patch
+from patch_audio_sync_display_timing import (
+    MPVFLOW_PATCH as MPVFLOW_DISPLAY_TIMING_PATCH,
+    apply_patch as apply_audio_sync_display_timing_patch,
+)
 
 ROOT = SCRIPT_DIR.parent
 VENDOR = ROOT / "app/src/main/cpp/mpvflow"
@@ -516,7 +519,9 @@ def main() -> None:
     )
 
     try:
-        audio_sync_display_timing_applied = apply_audio_sync_display_timing_patch(mpv_dir)
+        audio_sync_display_timing_applied = apply_audio_sync_display_timing_patch(
+            mpv_dir, MPVFLOW_DISPLAY_TIMING_PATCH
+        )
     except (OSError, ValueError) as exc:
         raise SystemExit(
             f"Mpv-infinity audio sync display timing patch failed: {exc}"
