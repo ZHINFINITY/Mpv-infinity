@@ -8,6 +8,7 @@
 package app.infinity.mpvz.ui.browser.folderlist
 
 import android.app.Application
+import android.os.Build
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
@@ -24,9 +25,14 @@ import app.infinity.mpvz.utils.media.MediaLibraryEvents
 import app.infinity.mpvz.utils.media.MediaScanUtils
 import app.infinity.mpvz.utils.media.MetadataRetrieval
 import app.infinity.mpvz.utils.media.PlaybackStateEvents
+import app.infinity.mpvz.utils.media.collectLegacyMediaScanPaths
 import app.infinity.mpvz.utils.permission.PermissionUtils.StorageOps
+import app.infinity.mpvz.utils.storage.FileFilterUtils
+import app.infinity.mpvz.utils.storage.FileTypeUtils
 import app.infinity.mpvz.utils.storage.FolderViewScanner
 import app.infinity.mpvz.utils.storage.HiddenVerificationFailureTracker
+import app.infinity.mpvz.utils.storage.MediaScanOptions
+import app.infinity.mpvz.utils.storage.NoMediaPathFilter
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -44,6 +50,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
+import java.io.File
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicLong
 
@@ -590,10 +597,11 @@ class FolderListViewModel(
   private suspend fun triggerMediaScanAndAwait(): Boolean {
     try {
       val externalStorage = android.os.Environment.getExternalStorageDirectory()
+      val targetPaths = resolveFolderScanPaths(externalStorage)
       val completed =
         MediaScanUtils.scanPathsAndAwait(
           getApplication(),
-          listOf(externalStorage.absolutePath),
+          targetPaths,
         )
       if (!completed) {
         Log.w(TAG, "Media scan timed out; reloading folder list with current MediaStore state")
@@ -605,6 +613,33 @@ class FolderListViewModel(
       Log.e(TAG, "Failed to trigger media scan", error)
       return false
     }
+  }
+
+  /**
+   * On API 29 and newer, scanning the storage root lets MediaStore index files in nested folders.
+   * Pre-Q MediaScanner treats a directory as one file, so enumerate the supported media paths
+   * instead; otherwise externally added videos in subfolders are not indexed before publishing.
+   */
+  private fun resolveFolderScanPaths(root: File): List<String> {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+      return listOf(root.absolutePath)
+    }
+    val options =
+      MediaScanOptions(
+        includeNoMediaFolders = foldersPreferences.includeNoMediaFolders.get(),
+        hiddenFolderMarkerNames = foldersPreferences.hiddenFolderMarkerNames.get(),
+        includeAudio = audioOnly || browserPreferences.includeAudioBrowser.get(),
+        minimumAudioDurationSeconds = browserPreferences.minimumAudioDurationSeconds.get(),
+      )
+    val noMediaPathFilter = NoMediaPathFilter(options)
+    return collectLegacyMediaScanPaths(
+      root = root,
+      isSupportedMediaFile = { file -> FileTypeUtils.isSupportedMediaFile(file, options) },
+      shouldSkipFolder = { directory ->
+        FileFilterUtils.shouldSkipFolder(directory, options, noMediaPathFilter)
+      },
+      shouldSkipFile = { file -> FileFilterUtils.shouldSkipFile(file, options, noMediaPathFilter) },
+    )
   }
 
   /**

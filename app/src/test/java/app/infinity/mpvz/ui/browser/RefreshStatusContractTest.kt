@@ -2087,6 +2087,27 @@ class RefreshStatusContractTest {
   }
 
   @Test
+  fun folderLegacyRefreshSubmitsNestedMediaPathsBeforeQ() {
+    val viewModel = read("app/src/main/java/app/infinity/mpvz/ui/browser/folderlist/FolderListViewModel.kt")
+    val scanBody =
+      viewModel
+        .substringAfter("private suspend fun triggerMediaScanAndAwait(): Boolean")
+        .substringBefore("  /**\n   * Recalculate new video counts")
+    val resolveBody =
+      viewModel
+        .substringAfter("private fun resolveFolderScanPaths(root: File): List<String>")
+        .substringBefore("  /**\n   * Recalculate new video counts")
+
+    assertTrue(scanBody.contains("val targetPaths = resolveFolderScanPaths(externalStorage)"))
+    assertTrue(scanBody.contains("targetPaths,"))
+    assertFalse(scanBody.contains("listOf(externalStorage.absolutePath)"))
+    assertTrue(resolveBody.contains("if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q)"))
+    assertTrue(resolveBody.contains("return listOf(root.absolutePath)"))
+    assertTrue(resolveBody.contains("collectLegacyMediaScanPaths("))
+    assertTrue(resolveBody.contains("FileTypeUtils.isSupportedMediaFile(file, options)"))
+  }
+
+  @Test
   fun mediaScanCompletionAndDeletesReloadObservers() {
     val scanUtils = read("app/src/main/java/app/infinity/mpvz/utils/media/MediaScanUtils.kt")
     val folderScreen = read("app/src/main/java/app/infinity/mpvz/ui/browser/folderlist/FolderListScreen.kt")
