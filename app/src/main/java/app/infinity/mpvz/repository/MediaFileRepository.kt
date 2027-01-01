@@ -20,6 +20,7 @@ import app.infinity.mpvz.domain.media.model.VideoFolder
 import app.infinity.mpvz.domain.playbackstate.repository.PlaybackStateRepository
 import app.infinity.mpvz.preferences.AppearancePreferences
 import app.infinity.mpvz.preferences.BrowserPreferences
+import app.infinity.mpvz.preferences.FolderBlacklistMatcher
 import app.infinity.mpvz.preferences.FoldersPreferences
 import app.infinity.mpvz.utils.media.MediaInfoOps
 import app.infinity.mpvz.utils.media.VideoResolutionFormatter
@@ -624,6 +625,14 @@ object MediaFileRepository : KoinComponent {
 
         val items = mutableListOf<FileSystemItem>()
 
+        // Tree browsing must follow the same folder blacklist as the album view: an ignored
+        // folder and everything below it stay hidden, and its contents are not listed.
+        val blacklistedVideoFolders = foldersPreferences.blacklistedFolders.get()
+        val blacklistedAudioFolders = foldersPreferences.blacklistedAudioFolders.get()
+        if (FolderBlacklistMatcher.isBlacklisted(path, blacklistedVideoFolders)) {
+          return@withContext Result.success(emptyList())
+        }
+
         val scanOptions = currentScanOptions()
         val folders =
           if (useFastCount) {
@@ -635,6 +644,8 @@ object MediaFileRepository : KoinComponent {
               showNewLabels = showNewLabels,
               thresholdDays = thresholdDays,
               maxAutoFlattenLevels = browserPreferences.treeFlattenDepth.get().maxLevels,
+              blacklistedVideoFolders = blacklistedVideoFolders,
+              blacklistedAudioFolders = blacklistedAudioFolders,
             )
           } else {
             // Preserve recursive counts/flattening for callers that request the complete tree.
@@ -652,36 +663,49 @@ object MediaFileRepository : KoinComponent {
                 showNewLabels = showNewLabels,
                 thresholdDays = thresholdDays,
                 maxAutoFlattenLevels = browserPreferences.treeFlattenDepth.get().maxLevels,
+                blacklistedVideoFolders = blacklistedVideoFolders,
+                blacklistedAudioFolders = blacklistedAudioFolders,
               )
             }
           }
-        folders.forEach { folderData ->
-          items.add(
-            FileSystemItem.Folder(
-              name = folderData.name,
-              path = folderData.path,
-              lastModified = File(folderData.path).lastModified(),
-              videoCount = folderData.videoCount,
-              totalSize = folderData.totalSize,
-              totalDuration = folderData.totalDuration,
-              hasSubfolders = folderData.hasSubfolders,
-              newCount = folderData.newCount,
-            ),
-          )
-        }
+        folders
+          .filterNot { folderData ->
+            FolderBlacklistMatcher.isBlacklisted(folderData.path, blacklistedVideoFolders)
+          }
+          .forEach { folderData ->
+            items.add(
+              FileSystemItem.Folder(
+                name = folderData.name,
+                path = folderData.path,
+                lastModified = File(folderData.path).lastModified(),
+                videoCount = folderData.videoCount,
+                totalSize = folderData.totalSize,
+                totalDuration = folderData.totalDuration,
+                hasSubfolders = folderData.hasSubfolders,
+                newCount = folderData.newCount,
+              ),
+            )
+          }
 
         // Get videos in current directory
         val videos = VideoScanUtils.getVideosInFolder(context, path, scanOptions, forceFileSystemCheck)
-        videos.forEach { video ->
-          items.add(
-            FileSystemItem.VideoFile(
-              name = video.displayName,
-              path = video.path,
-              lastModified = File(video.path).lastModified(),
-              video = video,
-            ),
-          )
-        }
+        videos
+          .filterNot { video ->
+            val parentPath = File(video.path).parent ?: path
+            FolderBlacklistMatcher.isBlacklisted(parentPath, blacklistedVideoFolders) ||
+              (video.isAudio &&
+                FolderBlacklistMatcher.isExactFolderBlacklisted(parentPath, blacklistedAudioFolders))
+          }
+          .forEach { video ->
+            items.add(
+              FileSystemItem.VideoFile(
+                name = video.displayName,
+                path = video.path,
+                lastModified = File(video.path).lastModified(),
+                video = video,
+              ),
+            )
+          }
 
         Result.success(items)
       } catch (e: SecurityException) {

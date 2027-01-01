@@ -18,6 +18,8 @@ import app.infinity.mpvz.domain.browser.PathComponent
 import app.infinity.mpvz.domain.media.model.Video
 import app.infinity.mpvz.domain.playbackstate.repository.PlaybackStateRepository
 import app.infinity.mpvz.preferences.BrowserPreferences
+import app.infinity.mpvz.preferences.FolderBlacklistMatcher
+import app.infinity.mpvz.preferences.FoldersPreferences
 import app.infinity.mpvz.repository.MediaFileRepository
 import app.infinity.mpvz.ui.browser.base.BaseBrowserViewModel
 import app.infinity.mpvz.ui.browser.folderlist.FolderWatchedOverrides
@@ -85,6 +87,7 @@ class FileSystemBrowserViewModel(
   KoinComponent {
   private val playbackStateRepository: PlaybackStateRepository by inject()
   private val browserPreferences: BrowserPreferences by inject()
+  private val foldersPreferences: FoldersPreferences by inject()
   private val appearancePreferences: app.infinity.mpvz.preferences.AppearancePreferences by inject()
 
   // Special marker for "show storage volumes" mode
@@ -266,6 +269,19 @@ class FileSystemBrowserViewModel(
         .changes()
         .drop(1)
         .collectLatest { loadCurrentDirectory() }
+    }
+
+    // Ignored folders apply to the tree view too, so reload when either blacklist changes.
+    viewModelScope.launch(Dispatchers.IO) {
+      combine(
+        foldersPreferences.blacklistedFolders.changes(),
+        foldersPreferences.blacklistedAudioFolders.changes(),
+      ) { _, _ -> Unit }
+        .drop(1)
+        .collectLatest {
+          MediaFileRepository.invalidateTreeCache()
+          loadCurrentDirectory()
+        }
     }
   }
 
@@ -595,7 +611,11 @@ class FileSystemBrowserViewModel(
         // Similar to Fossify's StoragePickerDialog logic
         if (path == STORAGE_ROOTS_MARKER) {
           Log.d(TAG, "Loading storage roots")
-          val roots = MediaFileRepository.getStorageRoots(getApplication(), forceFileSystemCheck)
+          val blacklistedFolders = foldersPreferences.blacklistedFolders.get()
+          val roots =
+            MediaFileRepository
+              .getStorageRoots(getApplication(), forceFileSystemCheck)
+              .filterNot { FolderBlacklistMatcher.isBlacklisted(it.path, blacklistedFolders) }
           currentCoroutineContext().ensureActive()
           if (_currentPath.value != path) return@launch
           _breadcrumbs.value = emptyList()
@@ -619,8 +639,26 @@ class FileSystemBrowserViewModel(
           // Get hidden files preference
           // Scan directory - equivalent to Fossify's getRegularItemsOf()
           // Always show only videos (showAllFileTypes = false)
-          val directoryScan =
+          // A ZIP browser path has to be checked against the folder that contains the archive.
+          // Without this, an ignored directory could still open its archives and append ZIP rows.
+          val containingFolderPath =
             if (ZipArchiveMedia.isBrowserPath(path)) {
+              ZipArchiveMedia.parseBrowserPath(path)?.archivePath?.let { archivePath ->
+                File(archivePath).parent
+              }
+            } else {
+              path
+            }
+          val directoryBlacklisted =
+            containingFolderPath != null &&
+              FolderBlacklistMatcher.isBlacklisted(
+                containingFolderPath,
+                foldersPreferences.blacklistedFolders.get(),
+              )
+          val directoryScan =
+            if (directoryBlacklisted) {
+              Result.success(emptyList())
+            } else if (ZipArchiveMedia.isBrowserPath(path)) {
               // A ZIP opens as a folder of its own entries instead of being added to playlists.
               ZipArchiveMedia.scan(getApplication(), path, includeAudio = false)
             } else {
@@ -697,7 +735,7 @@ class FileSystemBrowserViewModel(
               // Load playback info and NEW-state data for videos in the current tree view.
               applyPlaybackState(enrichedItems)
 
-              if (ZipArchiveMedia.isBrowserPath(path)) {
+              if (!directoryBlacklisted && ZipArchiveMedia.isBrowserPath(path)) {
                 // Cached entries already carry duration from scan(); the rest are probed here so the
                 // folder opens instantly and fills its durations in a moment later.
                 loadZipEntryMetadata(path)
