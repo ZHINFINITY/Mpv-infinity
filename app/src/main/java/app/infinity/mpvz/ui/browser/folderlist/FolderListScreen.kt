@@ -66,7 +66,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -210,13 +210,13 @@ object FolderListScreen : Screen {
     val liquidGlass by appearancePreferences.liquidGlassSurfaces.collectAsState()
 
     // State collection
-    val videoFolders by viewModel.videoFolders.collectAsState()
-    val foldersWithNewCount by viewModel.foldersWithNewCount.collectAsState()
-    val recentlyPlayedFilePath by viewModel.recentlyPlayedFilePath.collectAsState()
-    val isLoading by viewModel.isLoading.collectAsState()
-    val scanStatus by viewModel.scanStatus.collectAsState()
-    val hasCompletedInitialLoad by viewModel.hasCompletedInitialLoad.collectAsState()
-    val foldersWereDeleted by viewModel.foldersWereDeleted.collectAsState()
+    val videoFolders by viewModel.videoFolders.collectAsStateWithLifecycle()
+    val foldersWithNewCount by viewModel.foldersWithNewCount.collectAsStateWithLifecycle()
+    val recentlyPlayedFilePath by viewModel.recentlyPlayedFilePath.collectAsStateWithLifecycle()
+    val isLoading by viewModel.isLoading.collectAsStateWithLifecycle()
+    val scanStatus by viewModel.scanStatus.collectAsStateWithLifecycle()
+    val hasCompletedInitialLoad by viewModel.hasCompletedInitialLoad.collectAsStateWithLifecycle()
+    val foldersWereDeleted by viewModel.foldersWereDeleted.collectAsStateWithLifecycle()
 
     if (!rootPath.isNullOrBlank()) {
       val selectedRoot = videoFolders.firstOrNull { it.path.equals(rootPath, ignoreCase = true) }
@@ -277,14 +277,14 @@ object FolderListScreen : Screen {
     var renameDialogOpen by rememberSaveable { mutableStateOf(false) }
     var searchRenameDialogOpen by rememberSaveable { mutableStateOf(false) }
     val searchAddToPlaylistDialogOpen = rememberSaveable { mutableStateOf(false) }
-    val operationProgress by CopyPasteOps.operationProgress.collectAsState()
+    val operationProgress by CopyPasteOps.operationProgress.collectAsStateWithLifecycle()
 
     // Move-to-Secure-Folder state (moves every video inside the selected folders)
     val secureFolderRepository = koinInject<app.infinity.mpvz.database.repository.SecureFolderRepository>()
     val secureFolderPreferences = koinInject<app.infinity.mpvz.preferences.SecureFolderPreferences>()
     val moveToSecureConfirmOpen = rememberSaveable { mutableStateOf(false) }
     val moveToSecureProgressOpen = rememberSaveable { mutableStateOf(false) }
-    val secureFolderProgress by secureFolderRepository.progress.collectAsState()
+    val secureFolderProgress by secureFolderRepository.progress.collectAsStateWithLifecycle()
 
     // Search state
     var internalSearchQuery by rememberSaveable { mutableStateOf("") }

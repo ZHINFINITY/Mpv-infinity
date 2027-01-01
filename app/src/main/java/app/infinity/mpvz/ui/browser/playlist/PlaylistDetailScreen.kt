@@ -55,7 +55,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -165,14 +165,14 @@ data class PlaylistDetailScreen(
           ),
       )
 
-    val playlist by viewModel.playlist.collectAsState()
-    val videoItems by viewModel.videoItems.collectAsState()
-    val categories by viewModel.categories.collectAsState()
+    val playlist by viewModel.playlist.collectAsStateWithLifecycle()
+    val videoItems by viewModel.videoItems.collectAsStateWithLifecycle()
+    val categories by viewModel.categories.collectAsStateWithLifecycle()
     val videos = remember(videoItems) { videoItems.map { it.video } }
     val isRadioM3uPlaylist = playlist?.let {
       it.isM3uPlaylist && app.infinity.mpvz.utils.media.RadioM3uPlaylistPolicy.isStoredRadioName(it.name)
     } == true
-    val isLoading by viewModel.isLoading.collectAsState()
+    val isLoading by viewModel.isLoading.collectAsStateWithLifecycle()
 
     // A ZIP playlist is a folder, not a flat list: it opens on the archive root so the archive's
     // own directories show, the same way the file browser and mpvRx present one.

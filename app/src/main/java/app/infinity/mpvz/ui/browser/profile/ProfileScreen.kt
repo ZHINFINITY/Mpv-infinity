@@ -73,7 +73,6 @@ import androidx.compose.material3.Text
 import app.infinity.mpvz.presentation.components.AppDialogTextButton as TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -275,7 +274,7 @@ object ProfileScreen : Screen {
     val recentItems by recentsViewModel.recentItems.collectAsStateWithLifecycle()
     val playlists by playlistViewModel.playlistsWithCount.collectAsStateWithLifecycle()
     val snapshotLibrary by snapshotViewModel.library.collectAsStateWithLifecycle()
-    val snapshotThumbnails by snapshotViewModel.thumbnailCache.collectAsState()
+    val snapshotThumbnails by snapshotViewModel.thumbnailCache.collectAsStateWithLifecycle()
 
     val recentShelf = remember(recentItems) { recentItems.take(SHELF_LIMIT) }
     val recentVideos =

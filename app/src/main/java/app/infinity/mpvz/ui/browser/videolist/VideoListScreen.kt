@@ -48,7 +48,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -166,13 +166,13 @@ data class VideoListScreen(
         key = "VideoListViewModel_${bucketId}_${isAudio}",
         factory = VideoListViewModel.factory(context.applicationContext as android.app.Application, bucketId, isAudio),
       )
-    val videos by viewModel.videos.collectAsState()
-    val videosWithPlaybackInfo by viewModel.videosWithPlaybackInfo.collectAsState()
-    val isLoading by viewModel.isLoading.collectAsState()
-    val recentlyPlayedFilePath by viewModel.recentlyPlayedFilePath.collectAsState()
-    val lastPlayedInFolderPath by viewModel.lastPlayedInFolderPath.collectAsState()
+    val videos by viewModel.videos.collectAsStateWithLifecycle()
+    val videosWithPlaybackInfo by viewModel.videosWithPlaybackInfo.collectAsStateWithLifecycle()
+    val isLoading by viewModel.isLoading.collectAsStateWithLifecycle()
+    val recentlyPlayedFilePath by viewModel.recentlyPlayedFilePath.collectAsStateWithLifecycle()
+    val lastPlayedInFolderPath by viewModel.lastPlayedInFolderPath.collectAsStateWithLifecycle()
     val playlistMode by playerPreferences.playlistMode.collectAsState()
-    val videosWereDeletedOrMoved by viewModel.videosWereDeletedOrMoved.collectAsState()
+    val videosWereDeletedOrMoved by viewModel.videosWereDeletedOrMoved.collectAsStateWithLifecycle()
 
     // Sorting
     val videoSortType by browserPreferences.videoSortType.collectAsState()
@@ -244,7 +244,7 @@ data class VideoListScreen(
     val folderPickerOpen = rememberSaveable { mutableStateOf(false) }
     val operationType = remember { mutableStateOf<CopyPasteOps.OperationType?>(null) }
     val progressDialogOpen = rememberSaveable { mutableStateOf(false) }
-    val operationProgress by CopyPasteOps.operationProgress.collectAsState()
+    val operationProgress by CopyPasteOps.operationProgress.collectAsStateWithLifecycle()
     val treePickerLauncher =
       rememberLauncherForActivityResult(OpenDocumentTreeContract()) { uri ->
         if (uri == null) {
@@ -292,7 +292,7 @@ data class VideoListScreen(
     val secureFolderPreferences = koinInject<SecureFolderPreferences>()
     val moveToSecureConfirmOpen = rememberSaveable { mutableStateOf(false) }
     val moveToSecureProgressOpen = rememberSaveable { mutableStateOf(false) }
-    val secureFolderProgress by secureFolderRepository.progress.collectAsState()
+    val secureFolderProgress by secureFolderRepository.progress.collectAsStateWithLifecycle()
 
     fun moveSelectedToSecureFolder() {
       val selectedVideos = selectionManager.getSelectedItems()
