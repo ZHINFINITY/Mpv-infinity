@@ -35,9 +35,18 @@ internal object FolderBlacklistMatcher {
     mediaFilePath: String,
     blacklistedPaths: Set<String>,
   ): Boolean {
-    val containingFolder = normalize(File(mediaFilePath).parent ?: return false)
+    val containingFolder = File(mediaFilePath).parent ?: return false
+    return isExactFolderBlacklisted(containingFolder, blacklistedPaths)
+  }
+
+  /** Matches a folder only when it equals a blacklist entry, without recursive hiding. */
+  fun isExactFolderBlacklisted(
+    folderPath: String,
+    blacklistedPaths: Set<String>,
+  ): Boolean {
+    val normalizedFolderPath = normalize(folderPath)
     return blacklistedPaths.any { blacklistedPath ->
-      containingFolder.equals(normalize(blacklistedPath), ignoreCase = true)
+      normalizedFolderPath.equals(normalize(blacklistedPath), ignoreCase = true)
     }
   }
 
@@ -62,8 +71,10 @@ internal object FolderBlacklistMatcher {
     val suppressed =
       selectedPaths.filter { path ->
         val normalizedPath = normalize(path)
+        // The root "/" must match every descendant; "$normalizedPath/" would be "//".
+        val prefix = if (normalizedPath == "/") "/" else "$normalizedPath/"
         unselectedKnown.none { other ->
-          other.startsWith("$normalizedPath/", ignoreCase = true)
+          other.startsWith(prefix, ignoreCase = true)
         }
       }.toSet()
     // Do not fall back to the original selection: a fully suppressed selection means every

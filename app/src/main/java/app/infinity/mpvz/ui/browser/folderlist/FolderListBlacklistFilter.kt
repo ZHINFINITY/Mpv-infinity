@@ -25,7 +25,7 @@ internal object FolderListBlacklistFilter {
         (rootPath.isNullOrBlank() || folder.path.equals(rootPath, ignoreCase = true) ||
           folder.path.startsWith(rootPath.trimEnd('/') + "/", ignoreCase = true)) &&
           if (audioOnly) {
-            blacklist.none { it.trimEnd('/').equals(folder.path.trimEnd('/'), ignoreCase = true) }
+            !FolderBlacklistMatcher.isExactFolderBlacklisted(folder.path, blacklist)
           } else {
             !FolderBlacklistMatcher.isBlacklisted(folder.path, blacklist)
           }
