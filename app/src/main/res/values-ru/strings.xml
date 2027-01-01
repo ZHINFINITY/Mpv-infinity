@@ -1156,7 +1156,7 @@
   <string name="hdr_mode_bt2020_description">Преобразование BT.2020 / BT.1886 с отображением гаммы hdr-toys</string>
   <string name="hdr_mode_linear">Линейный HDR</string>
   <string name="hdr_mode_linear_short">Линейный</string>
-  <string name="hdr_mode_linear_description">mpv-native HDR output without shaders</string>
+  <string name="hdr_mode_linear_description">Собственный HDR-вывод mpv без шейдеров</string>
   <string name="hdr_mode_output_diagnostic">HDR — вывод в режиме %1$s</string>
   <string name="pref_section_support">Поддержка</string>
   <string name="pref_section_updates">Обновления</string>
@@ -2559,4 +2559,8 @@
   <string name="pref_decoder_image_display_duration_title">Image display duration</string>
   <string name="pref_decoder_image_display_duration_summary">How long to keep an image open (inf = never auto-close)</string>
   <string name="ui_deleted_partial">Deleted %1$d, failed %2$d</string>
+  <string name="pref_decoder_boost_sdr_to_hdr_title">Улучшить SDR до HDR</string>
+  <string name="pref_decoder_boost_sdr_to_hdr_summary">Обратное тональное отображение содержимого SDR в HDR при использовании сквозной передачи.</string>
+  <string name="pref_folders_blacklist_conflict_title">Скрывать подпапки тоже?</string>
+  <string name="pref_folders_blacklist_conflict_message">Выбранные папки (%1$d) содержат подпапки, которые вы не выбирали. При блокировке эти подпапки тоже будут скрыты.</string>
 </resources>

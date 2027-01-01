@@ -1144,7 +1144,7 @@
   <string name="hdr_mode_bt2020_description">hdr-toys गैमट मैपिंग का इस्तेमाल करके BT.2020 / BT.1886 कन्वर्शन</string>
   <string name="hdr_mode_linear">लीनियर HDR</string>
   <string name="hdr_mode_linear_short">लीनियर</string>
-  <string name="hdr_mode_linear_description">mpv-native HDR output without shaders</string>
+  <string name="hdr_mode_linear_description">शेडर के बिना mpv-मूल HDR आउटपुट</string>
   <string name="hdr_mode_output_diagnostic">HDR - %1$s मोड आउटपुट</string>
   <string name="pref_section_support">सपोर्ट</string>
   <string name="pref_section_updates">अपडेट</string>
@@ -2542,4 +2542,8 @@
   <string name="pref_decoder_image_display_duration_title">Image display duration</string>
   <string name="pref_decoder_image_display_duration_summary">How long to keep an image open (inf = never auto-close)</string>
   <string name="ui_deleted_partial">Deleted %1$d, failed %2$d</string>
+  <string name="pref_decoder_boost_sdr_to_hdr_title">SDR को HDR में बढ़ाएँ</string>
+  <string name="pref_decoder_boost_sdr_to_hdr_summary">Passthrough उपयोग करते समय SDR सामग्री को उल्टे टोन मैपिंग से HDR में बदलें।</string>
+  <string name="pref_folders_blacklist_conflict_title">सबफ़ोल्डर भी छिपाएँ?</string>
+  <string name="pref_folders_blacklist_conflict_message">चयनित %1$d फ़ोल्डरों में ऐसे सबफ़ोल्डर हैं जिन्हें आपने नहीं चुना। ब्लैकलिस्ट करने पर ये सबफ़ोल्डर भी छिप जाएँगे।</string>
 </resources>

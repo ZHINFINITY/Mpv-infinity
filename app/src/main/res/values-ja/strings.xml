@@ -1156,7 +1156,7 @@
   <string name="hdr_mode_bt2020_description">hdr-toysの色域マッピングを使用したBT.2020 / BT.1886変換</string>
   <string name="hdr_mode_linear">リニアHDR</string>
   <string name="hdr_mode_linear_short">リニア</string>
-  <string name="hdr_mode_linear_description">mpv-native HDR output without shaders</string>
+  <string name="hdr_mode_linear_description">シェーダーなしの mpv ネイティブ HDR 出力</string>
   <string name="hdr_mode_output_diagnostic">HDR - %1$sモード出力</string>
   <string name="pref_section_support">サポート</string>
   <string name="pref_section_updates">アップデート</string>
@@ -2557,4 +2557,8 @@
   <string name="pref_decoder_image_display_duration_title">Image display duration</string>
   <string name="pref_decoder_image_display_duration_summary">How long to keep an image open (inf = never auto-close)</string>
   <string name="ui_deleted_partial">Deleted %1$d, failed %2$d</string>
+  <string name="pref_decoder_boost_sdr_to_hdr_title">SDR を HDR に向上</string>
+  <string name="pref_decoder_boost_sdr_to_hdr_summary">パススルー使用時、逆トーンマッピングで SDR コンテンツを HDR に変換します。</string>
+  <string name="pref_folders_blacklist_conflict_title">サブフォルダーも非表示にしますか？</string>
+  <string name="pref_folders_blacklist_conflict_message">選択した %1$d 個のフォルダーに、選択していないサブフォルダーが含まれています。ブロックすると、そのサブフォルダーも非表示になります。</string>
 </resources>

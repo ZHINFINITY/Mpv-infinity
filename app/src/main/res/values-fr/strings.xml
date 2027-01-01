@@ -1156,7 +1156,7 @@ Veuillez redémarrer l’application pour appliquer toutes les modifications.</s
   <string name="hdr_mode_bt2020_description">Conversion BT.2020 / BT.1886 avec le gamut mapping de hdr-toys</string>
   <string name="hdr_mode_linear">HDR linéaire</string>
   <string name="hdr_mode_linear_short">Linéaire</string>
-  <string name="hdr_mode_linear_description">mpv-native HDR output without shaders</string>
+  <string name="hdr_mode_linear_description">Sortie HDR native de mpv sans shaders</string>
   <string name="hdr_mode_output_diagnostic">HDR - Sortie du mode %1$s</string>
   <string name="pref_section_support">Assistance</string>
   <string name="pref_section_updates">Mises à jour</string>
@@ -2557,4 +2557,8 @@ Veuillez redémarrer l’application pour appliquer toutes les modifications.</s
   <string name="pref_decoder_image_display_duration_title">Image display duration</string>
   <string name="pref_decoder_image_display_duration_summary">How long to keep an image open (inf = never auto-close)</string>
   <string name="ui_deleted_partial">Deleted %1$d, failed %2$d</string>
+  <string name="pref_decoder_boost_sdr_to_hdr_title">Convertir SDR en HDR</string>
+  <string name="pref_decoder_boost_sdr_to_hdr_summary">Convertir le contenu SDR en HDR par mappage tonal inverse lors de l’utilisation de la transmission directe.</string>
+  <string name="pref_folders_blacklist_conflict_title">Masquer aussi les sous-dossiers ?</string>
+  <string name="pref_folders_blacklist_conflict_message">Les %1$d dossiers sélectionnés contiennent des sous-dossiers que vous n’avez pas sélectionnés. Le blocage les masquera aussi.</string>
 </resources>

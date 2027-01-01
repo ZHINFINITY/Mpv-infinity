@@ -1156,7 +1156,7 @@ Reinicia la aplicación para que se apliquen todos los cambios.</string>
   <string name="hdr_mode_bt2020_description">Conversión BT.2020 / BT.1886 mediante el mapeo de gama de hdr-toys</string>
   <string name="hdr_mode_linear">HDR lineal</string>
   <string name="hdr_mode_linear_short">Lineal</string>
-  <string name="hdr_mode_linear_description">mpv-native HDR output without shaders</string>
+  <string name="hdr_mode_linear_description">Salida HDR nativa de mpv sin sombreadores</string>
   <string name="hdr_mode_output_diagnostic">HDR - Salida del modo %1$s</string>
   <string name="pref_section_support">Soporte</string>
   <string name="pref_section_updates">Actualizaciones</string>
@@ -2557,4 +2557,8 @@ Reinicia la aplicación para que se apliquen todos los cambios.</string>
   <string name="pref_decoder_image_display_duration_title">Image display duration</string>
   <string name="pref_decoder_image_display_duration_summary">How long to keep an image open (inf = never auto-close)</string>
   <string name="ui_deleted_partial">Deleted %1$d, failed %2$d</string>
+  <string name="pref_decoder_boost_sdr_to_hdr_title">Mejorar SDR a HDR</string>
+  <string name="pref_decoder_boost_sdr_to_hdr_summary">Asignar inversamente el tono del contenido SDR a HDR al usar el paso directo.</string>
+  <string name="pref_folders_blacklist_conflict_title">¿Ocultar también las subcarpetas?</string>
+  <string name="pref_folders_blacklist_conflict_message">Las %1$d carpetas seleccionadas contienen subcarpetas que no seleccionaste. Al bloquearlas, también se ocultarán esas subcarpetas.</string>
 </resources>

@@ -24,6 +24,22 @@ RENAMED_TITLES = {
         'zh-rCN': '特效',
     },
 }
+# The HDR Linear description changed meaning when the hdr-toys shader chain was
+# replaced by mpv-native output, so the old translations were retranslated and are
+# pinned here instead of being compared against the pre-change baseline.
+RETRANSLATED_VALUES = {
+    'hdr_mode_linear_description': {
+        'ar': 'إخراج HDR أصلي من mpv بدون تظليل',
+        'de': 'MPV-natives HDR ohne Shader',
+        'es': 'Salida HDR nativa de mpv sin sombreadores',
+        'fr': 'Sortie HDR native de mpv sans shaders',
+        'hi': 'शेडर के बिना mpv-मूल HDR आउटपुट',
+        'ja': 'シェーダーなしの mpv ネイティブ HDR 出力',
+        'pt-rBR': 'Saída HDR nativa do mpv sem shaders',
+        'ru': 'Собственный HDR-вывод mpv без шейдеров',
+        'zh-rCN': '无着色器的 mpv 原生 HDR 输出',
+    },
+}
 LOCALES = ['ar', 'de', 'es', 'fr', 'hi', 'ja', 'pt-rBR', 'ru', 'zh-rCN']
 SORT_SHEET_DIR = REPO / 'app/src/main/java/app/infinity/mpvz/ui/browser/dialogs'
 # The sort / view sheet carries its labels as source strings; SortSheetLabels.kt turns them into
@@ -82,6 +98,8 @@ def main():
             if completed:
                 if name in RENAMED_TITLES:
                     assert got[name].text == RENAMED_TITLES[name][code], f'{code}: renamed title drifted: {name}'
+                elif name in RETRANSLATED_VALUES:
+                    assert got[name].text == RETRANSLATED_VALUES[name][code], f'{code}: retranslated value drifted: {name}'
                 else:
                     assert signature(element) == signature(got[name]), f'{code}: completed value changed: {name}'
                 preserved += 1
