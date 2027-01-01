@@ -470,6 +470,105 @@ def reset_motion_queue_on_video_reconfig(video_source: str) -> tuple[str, bool]:
     return video_source.replace(config_anchor, config_anchor + reset_block, 1), True
 
 
+def improve_stats_lua_sync_readout(stats_lua: str) -> tuple[str, bool]:
+    """Make the default stats page spell out sync, resample and refresh drift."""
+    marker = "-- MPV_INFINITY_CLEAR_SYNC_STATS"
+    display_sync_anchor = '''local function append_display_sync(s)
+    if not mp.get_property_bool("display-sync-active", false) then
+        return
+    end
+
+    local vspeed = append_property(s, "video-speed-correction", {prefix="DS:"})
+    if vspeed then
+        append_property(s, "audio-speed-correction",
+                        {prefix="/", nl="", indent=" ", prefix_sep=" ", no_prefix_markup=true})
+    else
+        append_property(s, "audio-speed-correction",
+                        {prefix="DS:" .. o.prefix_sep .. " - / ", prefix_sep=""})
+    end
+
+    append_property(s, "mistimed-frame-count", {prefix="Mistimed:", nl="",
+                                                indent=o.prefix_sep .. o.prefix_sep})
+    append_property(s, "vo-delayed-frame-count", {prefix="Delayed:", nl="",
+                                                  indent=o.prefix_sep .. o.prefix_sep})
+
+    local vr = append_property(s, "vsync-ratio", {prefix="VSync Ratio:"})
+    append_property(s, "vsync-jitter", {prefix="VSync Jitter:",
+                        nl=vr and "" or o.nl,
+                        indent=vr and o.prefix_sep .. o.prefix_sep})
+end
+'''
+    display_sync_replacement = f'''{marker}
+local function append_display_sync(s)
+    if not mp.get_property_bool("display-sync-active", false) then
+        return
+    end
+
+    append_property(s, "video-sync", {{prefix="Video sync:"}})
+    local vspeed = mp.get_property_number("video-speed-correction")
+    if vspeed then
+        append(s, format("%+.3f%%", (vspeed - 1) * 100), {{prefix="Video speed:"}})
+    end
+    local aspeed = mp.get_property_number("audio-speed-correction")
+    if aspeed then
+        local text = format("%+.3f%%", (aspeed - 1) * 100)
+        local rate = (mp.get_property_native("audio-params") or {{}})["samplerate"]
+        if rate and rate > 0 then
+            text = text .. format(" (%d Hz out)", math.floor(rate * aspeed + 0.5))
+        end
+        append(s, text, {{prefix="Audio resample:"}})
+    end
+
+    local specified = mp.get_property_number("display-fps")
+    local estimated = mp.get_property_number("estimated-display-fps")
+    if specified and estimated and specified > 0 and estimated > 0 then
+        local mismatch = (estimated / specified - 1) * 100
+        if math.abs(mismatch) >= 0.25 then
+            append(s, format("%+.2f%% (%.0f Hz set, %.3f Hz measured)",
+                             mismatch, specified, estimated),
+                   {{prefix="Refresh mismatch:"}})
+        end
+    end
+
+    append_property(s, "mistimed-frame-count", {{prefix="Mistimed:", nl="",
+                                                indent=o.prefix_sep .. o.prefix_sep}})
+    append_property(s, "vo-delayed-frame-count", {{prefix="Delayed:", nl="",
+                                                  indent=o.prefix_sep .. o.prefix_sep}})
+
+    local vr = append_property(s, "vsync-ratio", {{prefix="VSync Ratio:"}})
+    append_property(s, "vsync-jitter", {{prefix="VSync Jitter:",
+                        nl=vr and "" or o.nl,
+                        indent=vr and o.prefix_sep .. o.prefix_sep}})
+end
+'''
+    av_anchor = '''    local av = append_sync(s, "avsync", {prefix="A-V:"})
+'''
+    av_replacement = '''    local av_mean = sync_mean_dev("avsync")
+    local av_attr = {prefix="A-V sync:"}
+    if av_mean and math.abs(av_mean) > 0.05 then
+        av_attr.suffix = " (out of sync)"
+    end
+    local av = append_sync(s, "avsync", av_attr)
+'''
+
+    if marker in stats_lua:
+        if (display_sync_replacement in stats_lua and av_replacement in stats_lua
+                and 'mp.get_property_native("motion-interpolation-info")' in stats_lua):
+            return stats_lua, False
+        raise SystemExit("Pinned MPV stats sync readout patch is incomplete")
+    if stats_lua.count(display_sync_anchor) != 1:
+        raise SystemExit(
+            "Pinned MPV stats display-sync block changed; refusing an unverified stats readout patch"
+        )
+    if stats_lua.count(av_anchor) != 1:
+        raise SystemExit(
+            "Pinned MPV stats A-V line changed; refusing an unverified stats readout patch"
+        )
+    patched = stats_lua.replace(display_sync_anchor, display_sync_replacement, 1)
+    patched = patched.replace(av_anchor, av_replacement, 1)
+    return patched, True
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--mpv-dir", required=True, type=Path)
@@ -592,6 +691,15 @@ def main() -> None:
     )
     meson = meson_path.read_text(encoding="utf-8")
     stats_lua = stats_lua_path.read_text(encoding="utf-8")
+    try:
+        stats_lua, stats_sync_readout_applied = improve_stats_lua_sync_readout(stats_lua)
+    except SystemExit as exc:
+        raise SystemExit(f"Mpv-infinity stats sync readout patch failed: {exc}") from exc
+    print(
+        "Applied clear A-V, resample and refresh stats readout"
+        if stats_sync_readout_applied
+        else "Clear A-V, resample and refresh stats readout already present"
+    )
     command = command_path.read_text(encoding="utf-8")
     vo = vo_path.read_text(encoding="utf-8")
     vo_common = vo_common_path.read_text(encoding="utf-8")
@@ -695,6 +803,7 @@ def main() -> None:
     placebo_vulkan_header = placebo_vulkan_header_path.read_text(encoding="utf-8")
     placebo_stubs = placebo_stubs_path.read_text(encoding="utf-8")
 
+    stats_lua_path.write_text(stats_lua, encoding="utf-8")
     vo_path.write_text(vo, encoding="utf-8")
     vo_common_path.write_text(vo_common, encoding="utf-8")
     video_path.write_text(video, encoding="utf-8")
