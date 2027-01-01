@@ -611,7 +611,11 @@ class FileSystemBrowserViewModel(
         // Similar to Fossify's StoragePickerDialog logic
         if (path == STORAGE_ROOTS_MARKER) {
           Log.d(TAG, "Loading storage roots")
-          val roots = MediaFileRepository.getStorageRoots(getApplication(), forceFileSystemCheck)
+          val blacklistedFolders = foldersPreferences.blacklistedFolders.get()
+          val roots =
+            MediaFileRepository
+              .getStorageRoots(getApplication(), forceFileSystemCheck)
+              .filterNot { FolderBlacklistMatcher.isBlacklisted(it.path, blacklistedFolders) }
           currentCoroutineContext().ensureActive()
           if (_currentPath.value != path) return@launch
           _breadcrumbs.value = emptyList()
