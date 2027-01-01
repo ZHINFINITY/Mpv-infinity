@@ -69,3 +69,33 @@ Landroidx/media3/exoplayer/ExoPlayerImpl;
 HSPLandroidx/media3/exoplayer/ExoPlayerImpl;->**(**)**
 Landroidx/media3/exoplayer/ExoPlayerImplInternal;
 HSPLandroidx/media3/exoplayer/ExoPlayerImplInternal;->**(**)**
+Landroidx/media3/exoplayer/video/**;
+HSPLandroidx/media3/exoplayer/video/**;->**(**)**
+Landroidx/media3/common/**;
+HSPLandroidx/media3/common/**;->**(**)**
+
+# Activity, lifecycle and ViewModel startup before first composition
+Landroidx/activity/ComponentActivity;
+HSPLandroidx/activity/ComponentActivity;->**(**)**
+Landroidx/core/app/ComponentActivity;
+HSPLandroidx/core/app/ComponentActivity;->**(**)**
+Landroidx/lifecycle/ViewModelProvider;
+HSPLandroidx/lifecycle/ViewModelProvider;->**(**)**
+Landroidx/lifecycle/LifecycleRegistry;
+HSPLandroidx/lifecycle/LifecycleRegistry;->**(**)**
+Landroidx/lifecycle/compose/**;
+HSPLandroidx/lifecycle/compose/**;->**(**)**
+Landroidx/navigation3/**;
+HSPLandroidx/navigation3/**;->**(**)**
+
+# Compose Material3 components used on every browser, list and player screen
+Landroidx/compose/material3/**;
+HSPLandroidx/compose/material3/**;->**(**)**
+
+# Storage, preferences, database and coroutine plumbing on library open and refresh
+Landroidx/room/**;
+HSPLandroidx/room/**;->**(**)**
+Landroidx/datastore/**;
+HSPLandroidx/datastore/**;->**(**)**
+Lkotlinx/coroutines/**;
+HSPLkotlinx/coroutines/**;->**(**)**
