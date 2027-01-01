@@ -731,7 +731,7 @@ class FileSystemBrowserViewModel(
               // Load playback info and NEW-state data for videos in the current tree view.
               applyPlaybackState(enrichedItems)
 
-              if (ZipArchiveMedia.isBrowserPath(path)) {
+              if (!directoryBlacklisted && ZipArchiveMedia.isBrowserPath(path)) {
                 // Cached entries already carry duration from scan(); the rest are probed here so the
                 // folder opens instantly and fills its durations in a moment later.
                 loadZipEntryMetadata(path)
