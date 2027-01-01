@@ -544,12 +544,12 @@ end
 '''
     av_anchor = '''    local av = append_sync(s, "avsync", {prefix="A-V:"})
 '''
-    av_replacement = '''    local av_mean = sync_mean_dev("avsync")
-    local av_attr = {prefix="A-V sync:"}
-    if av_mean and math.abs(av_mean) > 0.05 then
-        av_attr.suffix = " (out of sync)"
+    av_replacement = '''    local av = append_sync(s, "avsync", {prefix="A-V sync:"})
+    local av_mean = sync_mean_dev("avsync")
+    if av and av_mean and math.abs(av_mean) > 0.05 then
+        append(s, " (out of sync)", {nl="", indent="", prefix="", prefix_sep="",
+                                     no_prefix_markup=true})
     end
-    local av = append_sync(s, "avsync", av_attr)
 '''
 
     if marker in stats_lua:
