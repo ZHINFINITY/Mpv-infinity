@@ -2530,7 +2530,7 @@
 <string name="home_empty_video_message">यहाँ देखने के लिए अपने डिवाइस में कुछ वीडियो फ़ाइलें जोड़ें</string>
   <string name="dynamic_crop">डायनैमिक क्रॉप</string>
   <string name="dynamic_crop_info">लैंडस्केप में उपयोग करें। अँधेरे दृश्यों में ज़ूम बनाए रखता है।</string>
-  <string name="dynamic_crop_config">mpv.conf में सेट करें।</string>
+  <string name="dynamic_crop_config">mpv.conf द्वारा नियंत्रित।</string>
   <string name="static_crop_mpv_only">केवल MPV। Native डायनैमिक क्रॉप का उपयोग करता है।</string>
   <string name="btn_label_jump_to_time">समय पर जाएँ</string>
   <string name="player_jump_to_time_hint">घंटे, मिनट और सेकंड लिखें। अंक दाईं ओर से भरते हैं।</string>

@@ -2545,7 +2545,7 @@ Reinicie o aplicativo para que todas as alterações entrem em vigor.</string>
 <string name="home_empty_video_message">Adicione arquivos de vídeo ao seu dispositivo para vê-los aqui</string>
   <string name="dynamic_crop">Corte dinâmico</string>
   <string name="dynamic_crop_info">Use na horizontal. Mantém o zoom em cenas escuras.</string>
-  <string name="dynamic_crop_config">Definido em mpv.conf.</string>
+  <string name="dynamic_crop_config">Controlado por mpv.conf.</string>
   <string name="static_crop_mpv_only">Somente MPV. Native usa corte dinâmico.</string>
   <string name="btn_label_jump_to_time">Ir para o tempo</string>
   <string name="player_jump_to_time_hint">Digite horas, minutos e segundos. Os dígitos preenchem da direita.</string>

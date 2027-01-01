@@ -2545,7 +2545,7 @@
 <string name="home_empty_video_message">向设备添加一些视频文件即可在这里查看</string>
   <string name="dynamic_crop">动态裁剪</string>
   <string name="dynamic_crop_info">横屏使用。暗场景中保持缩放。</string>
-  <string name="dynamic_crop_config">在 mpv.conf 中设置。</string>
+  <string name="dynamic_crop_config">由 mpv.conf 控制。</string>
   <string name="static_crop_mpv_only">仅限 MPV。Native 使用动态裁剪。</string>
   <string name="btn_label_jump_to_time">跳转到时间</string>
   <string name="player_jump_to_time_hint">输入时、分、秒。数字从右侧开始填入。</string>

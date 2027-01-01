@@ -2545,7 +2545,7 @@ Bitte starten Sie die App neu, damit alle Änderungen wirksam werden.</string>
 <string name="home_empty_video_message">Füge deinem Gerät Videodateien hinzu, um sie hier zu sehen</string>
   <string name="dynamic_crop">Dynamischer Zuschnitt</string>
   <string name="dynamic_crop_info">Im Querformat nutzen. Hält den Zoom in dunklen Szenen.</string>
-  <string name="dynamic_crop_config">Wird in mpv.conf festgelegt.</string>
+  <string name="dynamic_crop_config">Wird von mpv.conf gesteuert.</string>
   <string name="static_crop_mpv_only">Nur MPV. Native nutzt dynamischen Zuschnitt.</string>
   <string name="btn_label_jump_to_time">Zu Zeit springen</string>
   <string name="player_jump_to_time_hint">Stunden, Minuten und Sekunden eingeben. Ziffern füllen von rechts.</string>

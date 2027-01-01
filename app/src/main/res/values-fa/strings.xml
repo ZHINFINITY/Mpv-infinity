@@ -2530,7 +2530,7 @@
 <string name="home_empty_video_message">چند فایل ویدیویی به دستگاه خود اضافه کنید تا اینجا نمایش داده شوند</string>
   <string name="dynamic_crop">برش پویا</string>
   <string name="dynamic_crop_info">در حالت افقی استفاده کنید. بزرگ‌نمایی را در صحنه‌های تاریک حفظ می‌کند.</string>
-  <string name="dynamic_crop_config">در mpv.conf تنظیم می‌شود.</string>
+  <string name="dynamic_crop_config">توسط mpv.conf کنترل می‌شود.</string>
   <string name="static_crop_mpv_only">فقط MPV. Native از برش پویا استفاده می‌کند.</string>
   <string name="btn_label_jump_to_time">پرش به زمان</string>
   <string name="player_jump_to_time_hint">ساعت، دقیقه و ثانیه را وارد کنید. رقم‌ها از راست پر می‌شوند.</string>

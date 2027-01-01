@@ -2545,7 +2545,7 @@ Veuillez redémarrer l’application pour appliquer toutes les modifications.</s
 <string name="home_empty_video_message">Ajoutez des fichiers vidéo à votre appareil pour les voir ici</string>
   <string name="dynamic_crop">Recadrage dynamique</string>
   <string name="dynamic_crop_info">À utiliser en mode paysage. Garde le zoom dans les scènes sombres.</string>
-  <string name="dynamic_crop_config">Défini dans mpv.conf.</string>
+  <string name="dynamic_crop_config">Contrôlé par mpv.conf.</string>
   <string name="static_crop_mpv_only">MPV seulement. Native utilise le recadrage dynamique.</string>
   <string name="btn_label_jump_to_time">Aller à un moment</string>
   <string name="player_jump_to_time_hint">Saisissez heures, minutes et secondes. Les chiffres se remplissent par la droite.</string>

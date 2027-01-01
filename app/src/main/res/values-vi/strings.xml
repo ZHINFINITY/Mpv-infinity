@@ -537,7 +537,7 @@
   <string name="player_sheets_sub_scale_by_window">Chia tỷ lệ theo cửa sổ</string>
   <string name="player_sheets_sub_scale_by_window_summary">Co giãn phụ đề theo cửa sổ.</string>
   <string name="player_sheets_sub_blend_with_video">Trộn phụ đề với video</string>
-  <string name="player_sheets_sub_blend_with_video_summary">Vẽ phụ đề cùng video ở chế độ nền.</string>
+  <string name="player_sheets_sub_blend_with_video_summary">Vẽ phụ đề cùng video ở chế độ môi trường xung quanh.</string>
   <string name="player_sheets_sub_scale">Tỉ lệ</string>
   <string name="player_sheets_sub_position">Chức vụ</string>
   <string name="player_sheets_sub_typography_card_title">kiểu chữ</string>
@@ -2530,7 +2530,7 @@
 <string name="home_empty_video_message">Thêm tệp video vào thiết bị để xem tại đây</string>
   <string name="dynamic_crop">Cắt khung hình động</string>
   <string name="dynamic_crop_info">Dùng ở chế độ ngang. Giữ mức thu phóng trong cảnh tối.</string>
-  <string name="dynamic_crop_config">Đặt trong mpv.conf.</string>
+  <string name="dynamic_crop_config">Được điều khiển bởi mpv.conf.</string>
   <string name="static_crop_mpv_only">Chỉ MPV. Native dùng cắt động.</string>
   <string name="btn_label_jump_to_time">Chuyển đến thời gian</string>
   <string name="player_jump_to_time_hint">Nhập giờ, phút và giây. Chữ số được điền từ bên phải.</string>

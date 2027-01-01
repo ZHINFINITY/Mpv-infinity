@@ -2530,7 +2530,7 @@
 <string name="home_empty_video_message">Tambahkan beberapa file video ke perangkat Anda agar tampil di sini</string>
   <string name="dynamic_crop">Pemangkasan dinamis</string>
   <string name="dynamic_crop_info">Gunakan dalam mode lanskap. Menjaga zoom pada adegan gelap.</string>
-  <string name="dynamic_crop_config">Atur di mpv.conf.</string>
+  <string name="dynamic_crop_config">Dikendalikan oleh mpv.conf.</string>
   <string name="static_crop_mpv_only">Hanya MPV. Native memakai pemangkasan dinamis.</string>
   <string name="btn_label_jump_to_time">Lompat ke waktu</string>
   <string name="player_jump_to_time_hint">Ketik jam, menit, dan detik. Angka terisi dari kanan.</string>

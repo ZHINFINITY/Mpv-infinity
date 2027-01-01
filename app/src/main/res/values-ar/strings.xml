@@ -1571,7 +1571,7 @@
   <string name="ui_update_core">تحديث النواة</string>
   <string name="ui_aspect_ratio">نسبة العرض إلى الارتفاع</string>
   <string name="ui_auto_crop_black_bars">قص الحواف السوداء تلقائيًا</string>
-  <string name="ui_auto_crop_black_bars_summary">يقص أشرطة السوداء المرمّزة تلقائيًا.</string>
+  <string name="ui_auto_crop_black_bars_summary">يقص الأشرطة السوداء المرمّزة تلقائيًا.</string>
   <string name="ui_auto_crop_black_bars_analyzing">جارٍ تحليل إطارات الفيديو…</string>
   <string name="ui_auto_crop_black_bars_applied">تمت إزالة الحواف السوداء من هذا الفيديو.</string>
   <string name="ui_auto_crop_black_bars_none">لم يتم اكتشاف حواف سوداء ثابتة.</string>
@@ -2549,7 +2549,7 @@
 <string name="home_empty_video_message">أضِف بعض ملفات الفيديو إلى جهازك لتظهر هنا</string>
   <string name="dynamic_crop">القص الديناميكي</string>
   <string name="dynamic_crop_info">استخدمه في الوضع الأفقي. يحافظ على التكبير في المشاهد المظلمة.</string>
-  <string name="dynamic_crop_config">يُضبط في mpv.conf.</string>
+  <string name="dynamic_crop_config">يتحكم ملف mpv.conf في أبعاد الصورة.</string>
   <string name="static_crop_mpv_only">لـ MPV فقط. يستخدم Native القص الديناميكي.</string>
   <string name="btn_label_jump_to_time">الانتقال إلى الوقت</string>
   <string name="player_jump_to_time_hint">اكتب الساعات والدقائق والثواني. تُملأ الأرقام من اليمين.</string>

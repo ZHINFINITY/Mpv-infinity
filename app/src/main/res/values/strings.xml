@@ -2637,7 +2637,7 @@
 <string name="home_empty_video_message">Add some video files to your device to see them here</string>
   <string name="dynamic_crop">Dynamic crop</string>
   <string name="dynamic_crop_info">Use in landscape. Keeps zoom on dark scenes.</string>
-  <string name="dynamic_crop_config">Set in mpv.conf.</string>
+  <string name="dynamic_crop_config">Controlled by mpv.conf.</string>
   <string name="static_crop_mpv_only">MPV only. Native uses dynamic crop.</string>
   <string name="btn_label_jump_to_time">Jump to time</string>
   <string name="player_jump_to_time_hint">Type hours, minutes and seconds. Digits fill from the right.</string>

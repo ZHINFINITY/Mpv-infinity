@@ -2545,7 +2545,7 @@
 <string name="home_empty_video_message">動画ファイルをデバイスに追加するとここに表示されます</string>
   <string name="dynamic_crop">動的クロップ</string>
   <string name="dynamic_crop_info">横向きで使用。暗いシーンでも倍率を維持します。</string>
-  <string name="dynamic_crop_config">mpv.conf で設定します。</string>
+  <string name="dynamic_crop_config">mpv.conf で制御されます。</string>
   <string name="static_crop_mpv_only">MPV のみ。Native は動的クロップを使用します。</string>
   <string name="btn_label_jump_to_time">時刻へジャンプ</string>
   <string name="player_jump_to_time_hint">時・分・秒を入力します。数字は右から入ります。</string>

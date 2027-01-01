@@ -6,7 +6,6 @@
 
 package app.infinity.mpvz.ui.player.controls.components.sheets
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -130,8 +129,7 @@ private fun DecoderOptionRow(
     modifier =
       modifier
         .padding(vertical = 3.dp)
-        .playerSheetSettingRow(active = isSelected)
-        .clickable(enabled = enabled, onClick = onClick),
+        .playerSheetSettingRow(active = isSelected, enabled = enabled, onClick = onClick),
     verticalAlignment = Alignment.CenterVertically,
     horizontalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.smaller),
   ) {

@@ -2547,7 +2547,7 @@
 <string name="home_empty_video_message">Добавьте видеофайлы на устройство, чтобы увидеть их здесь</string>
   <string name="dynamic_crop">Динамическая обрезка</string>
   <string name="dynamic_crop_info">Используйте в горизонтальном режиме. Сохраняет масштаб в тёмных сценах.</string>
-  <string name="dynamic_crop_config">Задаётся в mpv.conf.</string>
+  <string name="dynamic_crop_config">Управляется через mpv.conf.</string>
   <string name="static_crop_mpv_only">Только MPV. Native использует динамическую обрезку.</string>
   <string name="btn_label_jump_to_time">Перейти ко времени</string>
   <string name="player_jump_to_time_hint">Введите часы, минуты и секунды. Цифры заполняются справа.</string>

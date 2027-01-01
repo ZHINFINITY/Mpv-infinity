@@ -2544,7 +2544,7 @@
 <string name="home_empty_video_message">Dodaj pliki wideo na urządzenie, aby zobaczyć je tutaj</string>
   <string name="dynamic_crop">Dynamiczne kadrowanie</string>
   <string name="dynamic_crop_info">Używaj w poziomie. Zachowuje powiększenie w ciemnych scenach.</string>
-  <string name="dynamic_crop_config">Ustawiane w mpv.conf.</string>
+  <string name="dynamic_crop_config">Kontrolowane przez mpv.conf.</string>
   <string name="static_crop_mpv_only">Tylko MPV. Native używa dynamicznego kadrowania.</string>
   <string name="btn_label_jump_to_time">Przejdź do czasu</string>
   <string name="player_jump_to_time_hint">Wpisz godziny, minuty i sekundy. Cyfry wypełniają od prawej.</string>
