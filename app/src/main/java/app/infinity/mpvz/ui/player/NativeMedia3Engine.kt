@@ -814,8 +814,11 @@ class NativeMedia3Engine internal constructor(
         return
       }
       if (pending != null) {
+        externalAudioUris = externalAudioUris.filter { it != pending }
         pendingExternalAudioUri = null
         pendingExternalAudioMediaItemUri = null
+        pendingExternalAudioPositionMs = 0L
+        pendingExternalAudioPlayWhenReady = false
       }
       val itemToken = playbackErrorTokenFor(eventTime) ?: run {
         // An initial error can arrive with an unusable EventTime. Only recover the current
@@ -885,6 +888,9 @@ class NativeMedia3Engine internal constructor(
     override fun onPlaybackStateChanged(playbackState: Int) {
       if (pendingExternalAudioUri != null && playbackState == Player.STATE_READY && player.playerError == null) {
         pendingExternalAudioUri = null
+        pendingExternalAudioMediaItemUri = null
+        pendingExternalAudioPositionMs = 0L
+        pendingExternalAudioPlayWhenReady = false
       }
       if (playbackState == Player.STATE_READY) {
         hasEstablishedPlaybackPosition = true
@@ -1590,6 +1596,19 @@ class NativeMedia3Engine internal constructor(
     }
     val normalizedUri = normalizeSourceUri(uri)
     if (externalAudioUris.any { it == normalizedUri }) return true
+    // Reject a second addition while a previous one is still loading; otherwise onPlayerError
+    // could remove the wrong file and leave the failed source registered for repeated failure.
+    val currentUri = current.localConfiguration?.uri
+    if (pendingExternalAudioUri != null && pendingExternalAudioMediaItemUri == currentUri) {
+      throw IllegalStateException("Another audio file is still loading")
+    }
+    if (pendingExternalAudioUri != null) {
+      externalAudioUris = externalAudioUris.filter { it != pendingExternalAudioUri }
+      pendingExternalAudioUri = null
+      pendingExternalAudioMediaItemUri = null
+      pendingExternalAudioPositionMs = 0L
+      pendingExternalAudioPlayWhenReady = false
+    }
     val previousAudioSelection = captureTrackSelection(C.TRACK_TYPE_AUDIO)
     val wasPlaying = player.playWhenReady
     val positionMs = player.currentPosition.coerceAtLeast(0L)
@@ -1623,8 +1642,8 @@ class NativeMedia3Engine internal constructor(
   private fun buildPlaybackMediaSource(mediaItem: MediaItem): MediaSource {
     val mediaUri = mediaItem.localConfiguration?.uri?.toString().orEmpty()
     val primaryFactory =
-      if (shouldBypassNativeReadCache(mediaUri)) localMediaSourceFactory
-      else (mediaSourceFactoryForTesting ?: mediaSourceFactory)
+      mediaSourceFactoryForTesting
+        ?: if (shouldBypassNativeReadCache(mediaUri)) localMediaSourceFactory else mediaSourceFactory
     val primary = primaryFactory.createMediaSource(mediaItem)
     if (externalAudioUris.isEmpty()) return primary
     val externalAudioSources = externalAudioUris.map { uri ->

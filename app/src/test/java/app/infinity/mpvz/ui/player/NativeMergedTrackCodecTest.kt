@@ -46,4 +46,11 @@ class NativeMergedTrackCodecTest {
     assertEquals(1, NativeMergedTrackCodec.externalAudioIndex("2:0", 2))
     assertNull(NativeMergedTrackCodec.externalAudioIndex("3:0", 2))
   }
+
+  @Test
+  fun nestedMergePrefixesKeepOutermostSourceIndexAndEmbeddedTrackId() {
+    val parsed = NativeMergedTrackCodec.parseFormatId("0:0:2")
+    assertEquals(0, parsed.sourceIndex)
+    assertEquals("2", parsed.unmergedId)
+  }
 }
