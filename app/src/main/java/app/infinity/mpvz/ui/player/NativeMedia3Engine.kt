@@ -886,11 +886,51 @@ class NativeMedia3Engine internal constructor(
       }
     }
     override fun onPlaybackStateChanged(playbackState: Int) {
-      if (pendingExternalAudioUri != null && playbackState == Player.STATE_READY && player.playerError == null) {
-        pendingExternalAudioUri = null
-        pendingExternalAudioMediaItemUri = null
-        pendingExternalAudioPositionMs = 0L
-        pendingExternalAudioPlayWhenReady = false
+      val pending = pendingExternalAudioUri
+      if (pending != null && playbackState == Player.STATE_READY && player.playerError == null) {
+        val pendingIndex = externalAudioUris.indexOf(pending)
+        val hasPendingAudioTrack =
+          pendingIndex >= 0 &&
+            player.currentTracks.groups.any { group ->
+              group.type == C.TRACK_TYPE_AUDIO &&
+                (0 until group.length).any { index ->
+                  NativeMergedTrackCodec.externalAudioIndex(
+                    group.getTrackFormat(index).id,
+                    externalAudioUris.size,
+                  ) == pendingIndex
+                }
+            }
+        if (hasPendingAudioTrack) {
+          pendingExternalAudioUri = null
+          pendingExternalAudioMediaItemUri = null
+          pendingExternalAudioPositionMs = 0L
+          pendingExternalAudioPlayWhenReady = false
+        } else {
+          // The picked file prepared but exposes no audio track; remove it and restore playback.
+          pendingExternalAudioUri = null
+          pendingExternalAudioMediaItemUri = null
+          val savedPositionMs = pendingExternalAudioPositionMs
+          val savedPlayWhenReady = pendingExternalAudioPlayWhenReady
+          pendingExternalAudioPositionMs = 0L
+          pendingExternalAudioPlayWhenReady = false
+          externalAudioUris = externalAudioUris.filter { it != pending }
+          sdrEffectsInitAttempted = false
+          sdrEffectsInitAttemptedItemKey = null
+          val current = player.currentMediaItem
+          if (current?.localConfiguration != null) {
+            val tagged = tagMediaItemForNextPlayback(current)
+            player.setMediaSource(
+              buildPlaybackMediaSource(tagged),
+              savedPositionMs.coerceAtLeast(0L),
+            )
+            player.prepare()
+            player.playWhenReady = savedPlayWhenReady
+            publishSnapshot()
+          }
+          onExternalAudioFailed?.invoke(pending)
+          Log.w(logTag, "External audio source exposed no audio track; removed $pending")
+          return
+        }
       }
       if (playbackState == Player.STATE_READY) {
         hasEstablishedPlaybackPosition = true
@@ -1609,6 +1649,10 @@ class NativeMedia3Engine internal constructor(
       pendingExternalAudioPositionMs = 0L
       pendingExternalAudioPlayWhenReady = false
     }
+    // Validate the picked source before changing engine state, so an unsupported file leaves
+    // playback untouched. Reuse the built source below to avoid constructing it twice.
+    val externalAudioSource =
+      localMediaSourceFactory.createMediaSource(MediaItem.Builder().setUri(normalizedUri).build())
     val previousAudioSelection = captureTrackSelection(C.TRACK_TYPE_AUDIO)
     val wasPlaying = player.playWhenReady
     val positionMs = player.currentPosition.coerceAtLeast(0L)
@@ -1620,7 +1664,10 @@ class NativeMedia3Engine internal constructor(
     sdrEffectsInitAttempted = false
     sdrEffectsInitAttemptedItemKey = null
     val taggedUpdated = tagMediaItemForNextPlayback(current)
-    player.setMediaSource(buildPlaybackMediaSource(taggedUpdated), positionMs)
+    player.setMediaSource(
+      buildPlaybackMediaSource(taggedUpdated, externalAudioSource),
+      positionMs,
+    )
     if (previousAudioSelection != null) {
       desiredAudioSelection = PlaybackStatePersistence.decodeSelection(previousAudioSelection)
       audioSelectionRestored = false
@@ -1639,18 +1686,24 @@ class NativeMedia3Engine internal constructor(
     }
 
   @androidx.annotation.OptIn(UnstableApi::class)
-  private fun buildPlaybackMediaSource(mediaItem: MediaItem): MediaSource {
+  private fun buildPlaybackMediaSource(
+    mediaItem: MediaItem,
+    prebuiltExternalSource: MediaSource? = null,
+  ): MediaSource {
     val mediaUri = mediaItem.localConfiguration?.uri?.toString().orEmpty()
     val primaryFactory =
       mediaSourceFactoryForTesting
         ?: if (shouldBypassNativeReadCache(mediaUri)) localMediaSourceFactory else mediaSourceFactory
     val primary = primaryFactory.createMediaSource(mediaItem)
     if (externalAudioUris.isEmpty()) return primary
-    val externalAudioSources = externalAudioUris.map { uri ->
-      FilteringMediaSource(
-        localMediaSourceFactory.createMediaSource(MediaItem.Builder().setUri(uri).build()),
-        C.TRACK_TYPE_AUDIO,
-      )
+    val externalAudioSources = externalAudioUris.mapIndexed { index, uri ->
+      val source =
+        if (prebuiltExternalSource != null && index == externalAudioUris.lastIndex) {
+          prebuiltExternalSource
+        } else {
+          localMediaSourceFactory.createMediaSource(MediaItem.Builder().setUri(uri).build())
+        }
+      FilteringMediaSource(source, C.TRACK_TYPE_AUDIO)
     }
     val mergedSources = (listOf(primary) + externalAudioSources).toTypedArray()
     return MergingMediaSource(true, false, *mergedSources)
