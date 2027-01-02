@@ -130,7 +130,8 @@ internal fun getSubtitleHitboxBounds(
   val subScale = runtimeSubScale(lane)
   val fontSize = runtimeFontSize()
   val scaleMultiplier = subScale.coerceIn(0.4f, 3.0f)
-  val subText = PlaybackSession.getPropertyStringNow(if (isSecondary) "secondary-sub-text" else "sub-text") ?: ""
+  val subTextProperty = if (isSecondary) "secondary-sub-text" else "sub-text"
+  val subText = PlaybackSession.getPropertyStringNow(subTextProperty) ?: ""
   val estimatedSubtitleHeight =
     estimateSubtitleHeightPx(screenWidth, screenHeight, fontSize, scaleMultiplier, subText, runtimeMarginX())
 
