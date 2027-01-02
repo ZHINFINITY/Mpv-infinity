@@ -1889,6 +1889,8 @@ class PlayerActivity :
   private fun maybeCompleteStartMinimizedAudio() {
     if (!pendingStartMinimizedAudio || isFinishing || isDestroyed) return
     pendingStartMinimizedAudio = false
+    minimizedVisibilityRecoveryJob?.cancel()
+    minimizedVisibilityRecoveryJob = null
     startedMinimizedAudio = true
     audioMinimizePresentationCompleted = true
     when (startBackgroundPlayback(allowUserPrompt = false)) {
@@ -1931,6 +1933,8 @@ class PlayerActivity :
         overridePendingTransition(0, 0)
       }
     } else {
+      minimizedVisibilityRecoveryJob?.cancel()
+      minimizedVisibilityRecoveryJob = null
       startedMinimizedAudio = false
       window.decorView.alpha = 1f
       if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
@@ -1946,6 +1950,18 @@ class PlayerActivity :
     }
   }
 
+  private fun scheduleStartMinimizedVisibilityRecovery() {
+    minimizedVisibilityRecoveryJob?.cancel()
+    minimizedVisibilityRecoveryJob =
+      lifecycleScope.launch {
+        kotlinx.coroutines.delay(5_000L)
+        if (pendingStartMinimizedAudio && !isFinishing && !isDestroyed) {
+          minimizedVisibilityRecoveryJob = null
+          applyStartMinimizedWindowVisibility(false)
+        }
+      }
+  }
+
   override fun onCreate(savedInstanceState: Bundle?) {
     val startupTiming = StartupTiming("PlayerActivity")
     startupPhaseTiming = startupTiming
@@ -1955,12 +1971,7 @@ class PlayerActivity :
     updatePendingStartMinimized(intent)
     if (pendingStartMinimizedAudio) {
       applyStartMinimizedWindowVisibility(true)
-      lifecycleScope.launch {
-        kotlinx.coroutines.delay(5_000L)
-        if (pendingStartMinimizedAudio && !isFinishing && !isDestroyed) {
-          applyStartMinimizedWindowVisibility(false)
-        }
-      }
+      scheduleStartMinimizedVisibilityRecovery()
     } else if (intent?.getBooleanExtra("open_from_mini_player", false) != true) {
       applyStartMinimizedWindowVisibility(false)
     }
@@ -3281,13 +3292,21 @@ class PlayerActivity :
           largeSurfaceVisible = glassDrawerVisible || sheet != Sheets.None || panel != Panels.None,
         ) {
           Box(modifier = Modifier.fillMaxSize()) {
-            PlayerControls(
-              viewModel = viewModel,
-              onBackPress = ::handleBackPress,
-              onSelectEngine = ::selectEngineForCurrentVideo,
-              onGlassVisibilityChange = { glassDrawerVisible = it },
-              modifier = Modifier,
-            )
+            val playerMotionPolicy =
+              app.infinity.mpvz.ui.theme.LocalMotionPolicy.current.copy(
+                reduceMotion = app.infinity.mpvz.ui.theme.AppMotion.playerReducedMotion(),
+              )
+            androidx.compose.runtime.CompositionLocalProvider(
+              app.infinity.mpvz.ui.theme.LocalMotionPolicy provides playerMotionPolicy,
+            ) {
+              PlayerControls(
+                viewModel = viewModel,
+                onBackPress = ::handleBackPress,
+                onSelectEngine = ::selectEngineForCurrentVideo,
+                onGlassVisibilityChange = { glassDrawerVisible = it },
+                modifier = Modifier,
+              )
+            }
           }
         }
       }
@@ -4463,6 +4482,7 @@ class PlayerActivity :
    * mini-to-full expansion. Only set when the translucent window was actually granted.
    */
   private var pendingStartMinimizedAudio: Boolean = false
+  private var minimizedVisibilityRecoveryJob: Job? = null
   private var startedMinimizedAudio: Boolean = false
   val audioOpenFromMiniRequest = androidx.compose.runtime.mutableIntStateOf(0)
   private var audioWindowBackground: android.graphics.drawable.Drawable? = null
@@ -9549,6 +9569,9 @@ class PlayerActivity :
     miniPlayerHandoffRequested = false
     updatePendingStartMinimized(intent)
     applyStartMinimizedWindowVisibility(pendingStartMinimizedAudio)
+    if (pendingStartMinimizedAudio) {
+      scheduleStartMinimizedVisibilityRecovery()
+    }
     requestAudioOpenFromMini(intent)
     m3uPreflightJob?.cancel()
     preflightM3uParse = null
@@ -10225,6 +10248,10 @@ class PlayerActivity :
           Log.e(TAG, "Failed to load media URL", error)
           withContext(Dispatchers.Main) {
             if (!isCurrentMediaRequest(requestGeneration)) return@withContext
+            if (pendingStartMinimizedAudio) {
+              pendingStartMinimizedAudio = false
+              applyStartMinimizedWindowVisibility(false)
+            }
             viewModel.onVideoLoadCompleted()
             val message =
               if (isTorrentRequest && error is TorrentStreamException) {
@@ -10646,6 +10673,10 @@ class PlayerActivity :
     error: String?,
   ) {
     if (!isCurrentMediaRequest(request.requestGeneration)) return
+    if (pendingStartMinimizedAudio) {
+      pendingStartMinimizedAudio = false
+      applyStartMinimizedWindowVisibility(false)
+    }
     playbackLoadWatchdogJob?.cancel()
     playbackLoadWatchdogJob = null
     pendingMediaLoadRecovery = null
