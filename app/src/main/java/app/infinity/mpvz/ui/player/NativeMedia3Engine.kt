@@ -622,6 +622,7 @@ class NativeMedia3Engine internal constructor(
   }
   internal var onEnded: ((NativePlaybackErrorToken) -> Unit)? = null
   internal var onPlaybackError: ((PlaybackException, NativePlaybackErrorToken) -> Unit)? = null
+  internal var onExternalAudioFailed: ((Uri) -> Unit)? = null
   private var endedUri: Uri? = null
   private var metadataChapters: List<NativeChapter> = emptyList()
   @Volatile private var scannedChapters: List<NativeChapter> = emptyList()
@@ -808,6 +809,7 @@ class NativeMedia3Engine internal constructor(
           player.playWhenReady = rollbackPlayWhenReady
           publishSnapshot()
         }
+        onExternalAudioFailed?.invoke(pending)
         Log.w(logTag, "External audio source failed to load; removed $pending", error)
         return
       }

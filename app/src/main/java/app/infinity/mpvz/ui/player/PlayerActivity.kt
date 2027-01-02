@@ -294,6 +294,12 @@ class PlayerActivity :
           handleNativePlaybackError(error)
         }
       }
+      engine.onExternalAudioFailed = { _ ->
+        runOnUiThread {
+          if (isFinishing || isDestroyed) return@runOnUiThread
+          viewModel.showToast("Failed to load audio file")
+        }
+      }
     }
   }
   private var nativeEngineAttached = false
