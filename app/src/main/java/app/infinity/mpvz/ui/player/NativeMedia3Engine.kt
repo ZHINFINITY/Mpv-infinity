@@ -909,6 +909,9 @@ class NativeMedia3Engine internal constructor(
           // The picked file prepared but exposes no audio track; remove it and restore playback.
           pendingExternalAudioUri = null
           pendingExternalAudioMediaItemUri = null
+          // Capture the current audio selection before removing the last external source, so a
+          // non-default track (for example Japanese) stays selected after the rebuild.
+          val previousAudioSelection = captureTrackSelection(C.TRACK_TYPE_AUDIO)
           // Capture the current playback intent and position at rollback time, so a pause or
           // seek made while the file was loading is not undone by reverting to the add-time values.
           val rollbackPlayWhenReady = player.playWhenReady
@@ -918,6 +921,10 @@ class NativeMedia3Engine internal constructor(
           externalAudioUris = externalAudioUris.filter { it != pending }
           sdrEffectsInitAttempted = false
           sdrEffectsInitAttemptedItemKey = null
+          if (previousAudioSelection != null) {
+            desiredAudioSelection = PlaybackStatePersistence.decodeSelection(previousAudioSelection)
+            audioSelectionRestored = false
+          }
           val current = player.currentMediaItem
           if (current?.localConfiguration != null) {
             val tagged = tagMediaItemForNextPlayback(current)
