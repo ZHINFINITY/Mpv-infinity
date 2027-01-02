@@ -133,9 +133,11 @@ internal object MusicPlaybackLauncher {
       putExtra("launch_source", launchSource)
       putExtra("media_library_audio", true)
       putExtra("is_audio", true)
+      putExtra(PlayerActivity.EXTRA_START_MINIMIZED, true)
       putExtra("title", selectedSong.title)
     }
-    context.startActivity(intent)
+    val options = android.app.ActivityOptions.makeCustomAnimation(context, 0, 0).toBundle()
+    context.startActivity(intent, options)
   }
 
   private val AUDIOBOOK_EXTENSIONS = setOf("aa", "aax", "aaxc", "m4b")

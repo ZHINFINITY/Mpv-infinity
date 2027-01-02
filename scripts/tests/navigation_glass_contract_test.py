@@ -57,7 +57,7 @@ class NavigationGlassContracts(unittest.TestCase):
         self.assertIn("navContentScene.isRecording = false", host)
         self.assertIn("canDrawRecordedScene", renderer)
         activity = (JAVA / "ui/player/PlayerActivity.kt").read_text()
-        self.assertIn("MpvInfinityTheme(showCustomThemeBackdrop = false)", activity)
+        self.assertIn("MpvInfinityTheme(showCustomThemeBackdrop = false, forceDarkTheme = !isAudioThemeUi)", activity)
         for forbidden in ("PixelCopy.request", "Bitmap.createBitmap", "toImageBitmap", "delay(", "while ("):
             self.assertNotIn(forbidden, renderer)
 

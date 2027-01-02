@@ -12,6 +12,7 @@ import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
+import java.lang.ref.WeakReference
 import java.util.concurrent.CopyOnWriteArrayList
 
 /**
@@ -29,18 +30,25 @@ import java.util.concurrent.CopyOnWriteArrayList
  */
 @OptIn(UnstableApi::class)
 object AudioOutputRouter {
-  private val players = CopyOnWriteArrayList<ExoPlayer>()
+  private val players = CopyOnWriteArrayList<WeakReference<ExoPlayer>>()
 
   @Volatile private var preferredDevice: AudioDeviceInfo? = null
 
+  private fun prune() {
+    players.removeAll { it.get() == null }
+  }
+
   /** Remembers a newly built player so later picks reach it, and re-applies the current pick. */
   fun attach(player: ExoPlayer) {
-    players += player
+    prune()
+    if (players.none { it.get() === player }) {
+      players += WeakReference(player)
+    }
     preferredDevice?.let { device -> runCatching { player.setPreferredAudioDevice(device) } }
   }
 
   fun detach(player: ExoPlayer) {
-    players -= player
+    players.removeAll { val p = it.get(); p == null || p === player }
   }
 
   fun selectedDevice(): AudioDeviceInfo? = preferredDevice
@@ -48,7 +56,8 @@ object AudioOutputRouter {
   /** Applies a user pick to every live music player and remembers it for later sessions. */
   fun select(device: AudioDeviceInfo) {
     preferredDevice = device
-    players.forEach { player -> runCatching { player.setPreferredAudioDevice(device) } }
+    prune()
+    players.forEach { ref -> ref.get()?.let { player -> runCatching { player.setPreferredAudioDevice(device) } } }
     MpvAudioRoute.select(device)
   }
 
