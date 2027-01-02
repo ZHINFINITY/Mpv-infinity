@@ -1578,7 +1578,7 @@ class NativeMedia3Engine internal constructor(
   private fun buildPlaybackMediaSource(mediaItem: MediaItem): MediaSource {
     val mediaUri = mediaItem.localConfiguration?.uri?.toString().orEmpty()
     val primaryFactory =
-      if (shouldBypassNativeReadCache(mediaUri)) localMediaSourceFactory else mediaSourceFactory
+      if (shouldBypassNativeReadCache(mediaUri)) localMediaSourceFactory else player.mediaSourceFactory
     val primary = primaryFactory.createMediaSource(mediaItem)
     if (externalAudioUris.isEmpty()) return primary
     val externalAudioSources = externalAudioUris.map { uri ->

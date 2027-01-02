@@ -47,9 +47,9 @@ def main() -> None:
     require(native, "suspend fun applyInterpolationRuntime", "suspend Native runtime API")
     require(native, "internal suspend fun restartCurrentItemForInterpolation", "Native controlled reload API")
     require(native, "val taggedItem = tagMediaItemForNextPlayback(item)", "same Native MediaItem tagged for event identity")
-    require(native, "player.setMediaItem(taggedItem, state.positionMs)", "same playback position preserved")
+    require(native, "player.setMediaSource(buildPlaybackMediaSource(taggedItem), state.positionMs)", "same playback position preserved")
     restart = native.split("internal suspend fun restartCurrentItemForInterpolation", 1)[1].split("suspend fun applyInterpolationRuntime", 1)[0]
-    post_replacement = restart.split("player.setMediaItem(taggedItem, state.positionMs)", 1)[1]
+    post_replacement = restart.split("player.setMediaSource(buildPlaybackMediaSource(taggedItem), state.positionMs)", 1)[1]
     require(post_replacement, "player.currentMediaItem != taggedItem", "tagged MediaItem identity used for restart guards")
     if re.search(r"player\.currentMediaItem\s*!=\s*item\b", post_replacement):
         raise SystemExit("restart guard must not compare a tagged current item to the original untagged MediaItem")
