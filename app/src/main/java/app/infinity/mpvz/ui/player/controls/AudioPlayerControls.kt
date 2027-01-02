@@ -2671,12 +2671,16 @@ fun AudioPlayerControls(
               },
               modifier = Modifier.size(48.dp),
             ) {
+              val prefReduceMotion by playerPreferences.reduceMotion.collectAsState()
+              val favReduceMotion =
+                app.infinity.mpvz.ui.theme.LocalMotionPolicy.current.reduceMotion || prefReduceMotion
               app.infinity.mpvz.ui.icons.AnimatedFavoriteIcon(
                 isFavorite = isCurrentTrackFavorite,
                 contentDescription = if (isCurrentTrackFavorite) "Remove from Favorites" else "Add to Favorites",
                 activeTint = if (isDarkPlayerSurface) Color.White else MaterialTheme.colorScheme.primary,
                 inactiveTint = MaterialTheme.colorScheme.onSurface,
                 size = 30.dp,
+                reduceMotion = favReduceMotion,
               )
             }
 

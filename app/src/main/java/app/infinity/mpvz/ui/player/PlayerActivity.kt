@@ -1897,7 +1897,10 @@ class PlayerActivity :
         pendingBackNavigationBackgroundTransition = true
         completePendingBackgroundHandoff()
       }
-      else -> Unit
+      else -> {
+        audioMinimizePresentationCompleted = false
+        applyStartMinimizedWindowVisibility(false)
+      }
     }
   }
 
@@ -1952,6 +1955,13 @@ class PlayerActivity :
     updatePendingStartMinimized(intent)
     if (pendingStartMinimizedAudio) {
       applyStartMinimizedWindowVisibility(true)
+      lifecycleScope.launch {
+        kotlinx.coroutines.delay(5_000L)
+        if (pendingStartMinimizedAudio && !isFinishing && !isDestroyed) {
+          pendingStartMinimizedAudio = false
+          applyStartMinimizedWindowVisibility(false)
+        }
+      }
     } else if (intent?.getBooleanExtra("open_from_mini_player", false) != true) {
       applyStartMinimizedWindowVisibility(false)
     }
@@ -11555,8 +11565,7 @@ class PlayerActivity :
     val phase = PlaybackSession.state.value.phase
     val mpvSessionReady = !isNativeEngineActive() &&
       (phase == PlaybackPhase.READY || phase == PlaybackPhase.BACKGROUND)
-    val audioQueued = isCurrentPlaybackAudio() && PlaybackSession.queue.value.currentItem != null
-    return isReady || mpvSessionReady || audioQueued || nativeEngineOrNull()?.snapshot?.value?.isReady == true
+    return isReady || mpvSessionReady || nativeEngineOrNull()?.snapshot?.value?.isReady == true
   }
 
   private fun startBackgroundPlaybackInternal(bindToActivity: Boolean): Boolean {

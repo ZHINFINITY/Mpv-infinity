@@ -134,8 +134,8 @@ fun AnimatedFavoriteIcon(
   inactiveTint: Color,
   size: Dp = 30.dp,
   modifier: Modifier = Modifier,
+  reduceMotion: Boolean = LocalMotionPolicy.current.reduceMotion,
 ) {
-  val reduceMotion = LocalMotionPolicy.current.reduceMotion
   var previousFavorite by remember { mutableStateOf(isFavorite) }
   val scaleAnim = remember { Animatable(1f) }
   val tiltAnim = remember { Animatable(0f) }
