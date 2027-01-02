@@ -28,6 +28,9 @@ data class NativeMediaControlState(
   val speed: Float = 1.0f,
   val hasNext: Boolean = false,
   val hasPrevious: Boolean = false,
+  val hasVideo: Boolean = false,
+  val videoWidth: Int = 0,
+  val videoHeight: Int = 0,
 )
 
 /**
@@ -47,6 +50,10 @@ interface NativeMediaControlController {
   fun skipToQueueItem(index: Int): Boolean
   fun stopAndClose()
   fun setVolumeScale(scale: Float)
+  fun attachMiniPlayerSurface(surface: android.view.Surface) {}
+  fun detachMiniPlayerSurface(surface: android.view.Surface) {}
+  fun attachMiniPlayerTextureView(textureView: android.view.TextureView) {}
+  fun detachMiniPlayerTextureView(textureView: android.view.TextureView) {}
 }
 
 /**
