@@ -103,7 +103,7 @@ class NativeInterpolationRestartPolicyTest {
       .substringBefore("fun setVideoAspect")
 
     assertTrue(reload.contains("val taggedItem = tagMediaItemForNextPlayback(item)"))
-    assertTrue(reload.contains("player.setMediaItem(taggedItem, state.positionMs)"))
+    assertTrue(reload.contains("player.setMediaSource(buildPlaybackMediaSource(taggedItem), state.positionMs)"))
     assertTrue(reload.contains("player.trackSelectionParameters = trackSelectionParameters"))
     assertTrue(reload.contains("player.playbackParameters = playbackParameters"))
     assertTrue(reload.contains("player.volume = volume"))

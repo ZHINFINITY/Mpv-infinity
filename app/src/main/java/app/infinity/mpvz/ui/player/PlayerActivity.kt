@@ -294,6 +294,12 @@ class PlayerActivity :
           handleNativePlaybackError(error)
         }
       }
+      engine.onExternalAudioFailed = { _ ->
+        runOnUiThread {
+          if (isFinishing || isDestroyed) return@runOnUiThread
+          viewModel.showToast("Failed to load audio file")
+        }
+      }
     }
   }
   private var nativeEngineAttached = false
@@ -1421,6 +1427,9 @@ class PlayerActivity :
 
   override fun nativeAddSubtitle(uri: Uri, select: Boolean): Boolean =
     nativeEngineOrNull()?.addExternalSubtitle(uri, select) == true
+
+  override fun nativeAddAudio(uri: Uri): Boolean =
+    nativeEngineOrNull()?.addExternalAudio(uri) == true
 
   override fun nativeSetDynamicCrop(enabled: Boolean) {
     nativeEngineOrNull()?.setDynamicCrop(enabled)

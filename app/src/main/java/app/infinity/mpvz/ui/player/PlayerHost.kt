@@ -148,4 +148,6 @@ interface PlayerHost {
   fun nativeDisableSubtitles() {}
 
   fun nativeAddSubtitle(uri: android.net.Uri, select: Boolean): Boolean = false
+
+  fun nativeAddAudio(uri: android.net.Uri): Boolean = false
 }
