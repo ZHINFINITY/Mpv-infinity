@@ -47,8 +47,8 @@ assert "override fun onPlayerError(eventTime: AnalyticsListener.EventTime, error
 assert "callback(error, itemToken)" in analytics_error
 assert "override fun onPlayerError(error: PlaybackException)" not in ENGINE
 
-assert ENGINE.count("tagMediaItemForNextPlayback(") == 7
-assert ENGINE.count("player.setMediaSource(") == 6
+assert ENGINE.count("tagMediaItemForNextPlayback(") == 8
+assert ENGINE.count("player.setMediaSource(") == 7
 
 stop = ENGINE.split("fun stop()", 1)[1].split("fun release()", 1)[0]
 assert stop.index("invalidatePlaybackMediaItemToken()") < stop.index("player.stop()")
