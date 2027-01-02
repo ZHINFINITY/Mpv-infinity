@@ -14,6 +14,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -40,6 +41,7 @@ import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -52,16 +54,22 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.infinity.mpvz.R
@@ -86,6 +94,7 @@ import app.infinity.mpvz.ui.player.SubtitleLane
 import app.infinity.mpvz.ui.player.calculateSecondarySubtitlePosition
 import app.infinity.mpvz.ui.player.getSubtitleHitboxBounds
 import app.infinity.mpvz.ui.player.getSubtitleHorizontalHitboxBounds
+import app.infinity.mpvz.ui.player.getSubtitleOutlineBounds
 import app.infinity.mpvz.ui.player.getTrackSelectionId
 import app.infinity.mpvz.ui.player.isWithinSubtitleTouchBounds
 import app.infinity.mpvz.ui.player.resolveSubtitleLaneForTouch
@@ -185,10 +194,9 @@ fun GestureHandler(
       return PlaybackSession.getPropertyIntNow("sub-pos") ?: subtitlesPreferences.subPos.get()
     }
     if (lane == SubtitleLane.Secondary && !viewModel.isNativeEngineActive()) {
-      val primaryPosition = PlaybackSession.getPropertyIntNow("sub-pos") ?: subtitlesPreferences.subPos.get()
       return PlaybackSession.getPropertyIntNow("secondary-sub-pos")
         ?: subtitlesPreferences.secondarySubPos.get().takeIf { it in 0..150 }
-        ?: calculateSecondarySubtitlePosition(primaryPosition, width, height)
+        ?: calculateSecondarySubtitlePosition(width, height)
     }
     return if (viewModel.isNativeEngineActive()) subtitlesPreferences.subPos.get()
     else PlaybackSession.getPropertyIntNow("sub-pos") ?: subtitlesPreferences.subPos.get()
@@ -296,6 +304,8 @@ fun GestureHandler(
   var gestureClaimedForPointer by remember { mutableStateOf(false) }
   var speedHoldPending by remember { mutableStateOf(false) }
   var suppressHorizontalSeekForPointer by remember { mutableStateOf(false) }
+  val subtitleOutlineState = remember { mutableStateOf<SubtitleOutlineState?>(null) }
+  val viewportSizeState = remember { mutableStateOf(IntSize.Zero) }
 
   fun beginGesture(
     pointerId: Long,
@@ -433,6 +443,7 @@ fun GestureHandler(
     modifier =
       modifier
         .fillMaxSize()
+        .onSizeChanged { viewportSizeState.value = it }
         .pointerInput(areControlsLocked, doubleTapSeekAreaWidth, gesturePreferences, isVerticalGestureActive) {
           // Isolated double-tap detection that doesn't interfere with other gestures
           if (isVerticalGestureActive) return@pointerInput
@@ -654,26 +665,16 @@ fun GestureHandler(
             val isVerticalGestureDeadZone =
               startPosition.y <= topGestureDeadZonePx ||
                 startPosition.y >= size.height - bottomGestureDeadZonePx
-            val directSubtitleLane =
-              if (isVerticalGestureDeadZone) null
-              else subtitleLaneAtPoint(startPosition.x, startPosition.y, size.width.toFloat(), size.height.toFloat())
-            val hasActiveSubtitle =
-              getTrackSelectionId("sid") > 0 ||
-                getTrackSelectionId("secondary-sid") > 0
-            val isLegacyCenterSubtitleTouch =
-              startPosition.x in (size.width / 3f)..(size.width * 2f / 3f)
-            val legacyCenterSubtitleLane =
-              if (!viewModel.isNativeEngineActive() && getTrackSelectionId("sid") <= 0 && getTrackSelectionId("secondary-sid") > 0) {
-                SubtitleLane.Secondary
-              } else {
-                SubtitleLane.Primary
-              }
             val subtitleGestureLane =
-              directSubtitleLane
-                ?: if (hasActiveSubtitle && isLegacyCenterSubtitleTouch) legacyCenterSubtitleLane else null
+              if (isVerticalGestureDeadZone) {
+                null
+              } else {
+                // Only a touch on the subtitle itself moves it. A long press in the centre or at
+                // the sides, away from the text, keeps the hold-to-2x speed gesture working.
+                subtitleLaneAtPoint(startPosition.x, startPosition.y, size.width.toFloat(), size.height.toFloat())
+              }
             val isCenterSubtitleTouch =
               centerVerticalSubtitlePositionGesture &&
-                !isVerticalGestureDeadZone &&
                 subtitleGestureLane != null
             val activeEnginePlaying = if (viewModel.isNativeEngineActive()) viewModel.isNativePlaying() else paused == false
             speedHoldPending = activeEnginePlaying && multipleSpeedGesture > 0f && !isCenterSubtitleTouch
@@ -734,6 +735,8 @@ fun GestureHandler(
                       originalSubtitlePosition =
                         getSubtitlePosition(subtitleGestureLane ?: SubtitleLane.Primary, size.width.toFloat(), size.height.toFloat())
                       lastSubtitlePosition = originalSubtitlePosition
+                      subtitleOutlineState.value =
+                        SubtitleOutlineState(subtitleGestureLane ?: SubtitleLane.Primary, originalSubtitlePosition)
                       viewModel.playerUpdate.update {
                         PlayerUpdates.ShowText(
                           context.getString(
@@ -987,6 +990,8 @@ fun GestureHandler(
                           if (newSubtitlePosition != lastSubtitlePosition) {
                             viewModel.changeSubtitlePositionTo(newSubtitlePosition, subtitleGestureLane ?: SubtitleLane.Primary)
                             lastSubtitlePosition = newSubtitlePosition
+                            subtitleOutlineState.value =
+                              SubtitleOutlineState(subtitleGestureLane ?: SubtitleLane.Primary, newSubtitlePosition)
                           }
 
                           change.consume()
@@ -1149,6 +1154,7 @@ fun GestureHandler(
 
               if (isSubtitleHoldActive) {
                 isSubtitleHoldActive = false
+                subtitleOutlineState.value = null
                 viewModel.playerUpdate.update { PlayerUpdates.None }
               }
 
@@ -1538,7 +1544,53 @@ fun GestureHandler(
             }
           }
         },
-  )
+  ) {
+    SubtitleRepositionOutline(
+      outlineState = subtitleOutlineState,
+      viewportSizeState = viewportSizeState,
+      anchorY = { lane, position, width, height -> getSubtitleScreenY(position, width, height, lane) },
+    )
+  }
+}
+
+private data class SubtitleOutlineState(
+  val lane: SubtitleLane,
+  val position: Int,
+)
+
+@Composable
+private fun SubtitleRepositionOutline(
+  outlineState: State<SubtitleOutlineState?>,
+  viewportSizeState: State<IntSize>,
+  anchorY: (SubtitleLane, Int, Float, Float) -> Float,
+) {
+  val outline = outlineState.value
+  val viewport = viewportSizeState.value
+  if (outline == null || viewport.width <= 0 || viewport.height <= 0) return
+  val width = viewport.width.toFloat()
+  val height = viewport.height.toFloat()
+  Canvas(modifier = Modifier.fillMaxSize()) {
+    val anchor = anchorY(outline.lane, outline.position, width, height)
+    val bounds = getSubtitleOutlineBounds(width, height, outline.lane, anchor)
+    val topLeft = Offset(bounds.left, bounds.top)
+    val size = Size(bounds.right - bounds.left, bounds.bottom - bounds.top)
+    if (size.width <= 0f || size.height <= 0f) return@Canvas
+    val cornerRadius = CornerRadius(12.dp.toPx())
+    drawRoundRect(
+      color = Color.Black.copy(alpha = 0.75f),
+      topLeft = topLeft,
+      size = size,
+      cornerRadius = cornerRadius,
+      style = Stroke(width = 4.dp.toPx()),
+    )
+    drawRoundRect(
+      color = Color.White,
+      topLeft = topLeft,
+      size = size,
+      cornerRadius = cornerRadius,
+      style = Stroke(width = 2.dp.toPx()),
+    )
+  }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)

@@ -122,6 +122,12 @@ class SubtitlePositioningPolicyTest {
   }
 
   @Test
+  fun secondarySubtitleDefaultsToTheTopOfTheScreen() {
+    assertEquals(10, calculateSecondarySubtitlePosition(1080f, 2400f))
+    assertEquals(15, calculateSecondarySubtitlePosition(2400f, 1080f))
+  }
+
+  @Test
   fun secondaryPositionUsesManualOverrideOrAutomaticLayout() {
     assertEquals(74, resolveSecondarySubtitlePosition(74, -1))
     assertEquals(92, resolveSecondarySubtitlePosition(74, 92))

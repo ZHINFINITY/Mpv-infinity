@@ -1545,7 +1545,7 @@ class MPVView(
     val subPos = clampSubtitlePosition(subtitlesPreferences.subPos.get())
     val w = width.takeIf { it > 0 }?.toFloat() ?: context.resources.displayMetrics.widthPixels.toFloat()
     val h = height.takeIf { it > 0 }?.toFloat() ?: context.resources.displayMetrics.heightPixels.toFloat()
-    val automaticSecondarySubPos = calculateSecondarySubtitlePosition(subPos, w, h)
+    val automaticSecondarySubPos = calculateSecondarySubtitlePosition(w, h)
     val secondarySubPos =
       resolveSecondarySubtitlePosition(automaticSecondarySubPos, subtitlesPreferences.secondarySubPos.get())
     val subScale = subtitlesPreferences.subScale.get()

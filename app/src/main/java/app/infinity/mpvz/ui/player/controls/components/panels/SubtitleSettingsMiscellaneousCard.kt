@@ -167,7 +167,7 @@ fun SubtitlesMiscellaneousCard(
           } else {
             preferences.secondarySubScale.get().takeIf { it > 0f } ?: preferences.subScale.get()
           }
-        val automaticSecondaryPosition = calculateSecondarySubtitlePosition(preferences.subPos.get())
+        val automaticSecondaryPosition = calculateSecondarySubtitlePosition()
         val positionFallback =
           if (isPrimaryLane) {
             preferences.subPos.get()
