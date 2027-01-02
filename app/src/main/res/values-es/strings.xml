@@ -288,7 +288,7 @@
   <string name="pref_gesture_use_single_tap_for_center_title">Usar un toque para el gesto central</string>
   <string name="pref_gesture_use_single_tap_for_center_summary">Usar un solo toque en el centro para los gestos (como reproducir/pausar) en lugar de un doble toque.</string>
   <string name="pref_gesture_center_vertical_subtitle_position_title">Mantener y arrastrar mueve los subtítulos</string>
-  <string name="pref_gesture_center_vertical_subtitle_position_summary">Mantén pulsado en el centro y arrastra hacia arriba o abajo para mover la posición de los subtítulos</string>
+  <string name="pref_gesture_center_vertical_subtitle_position_summary">Mantén pulsado un subtítulo y arrastra hacia arriba o abajo para moverlo. Mantén pulsado en otro lugar para usar la velocidad rápida, si está activada</string>
   <string name="pref_gesture_view_title">Vista</string>
   <string name="pref_gesture_double_tap_custom_info">Puedes asignar acciones personalizadas a estos gestos en input.conf mediante los siguientes códigos de tecla:
 

@@ -288,7 +288,7 @@
   <string name="pref_gesture_use_single_tap_for_center_title">பயன்படுத்து single தட்டவும் க்காக மையம் gesture</string>
   <string name="pref_gesture_use_single_tap_for_center_summary">பயன்படுத்து ஒரு single தட்டவும் இல் மையம் க்காக சைகைகள் (like இயக்கு/இடைநிறுத்து) பதிலாக இன் ஒரு double தட்டவும்.</string>
   <string name="pref_gesture_center_vertical_subtitle_position_title">Hold மற்றும் drag moves வசன வரிகள்</string>
-  <string name="pref_gesture_center_vertical_subtitle_position_summary">Hold இல் மையம், then drag up அல்லது down க்கு move வசன வரி நிலை</string>
+  <string name="pref_gesture_center_vertical_subtitle_position_summary">வசன வரியை அழுத்திப் பிடித்து, அதை நகர்த்த மேலே அல்லது கீழே இழுக்கவும். வேகத்தைப் பிடிக்க வேறு இடத்தில் அழுத்திப் பிடிக்கவும், இயக்கப்பட்டிருந்தால்</string>
   <string name="pref_gesture_view_title">விருப்பம்: View</string>
   <string name="pref_gesture_double_tap_custom_info">நீங்கள் முடியும் bind தனிப்பயன் actions க்கு these சைகைகள் இல் input.உள்ளமைவு பயன்படுத்தி following விசை codes:\n\nஇடது: MBTN_இடது_DBL\nCenter: MBTN_MID_DBL\nவலது: MBTN_வலது_DBL</string>
   <string name="pref_gesture_media_title">ஊடகம் கட்டுப்பாடுகள்</string>

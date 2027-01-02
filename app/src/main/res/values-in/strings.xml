@@ -288,7 +288,7 @@
   <string name="pref_gesture_use_single_tap_for_center_title">Gunakan satu ketukan untuk gerakan tengah</string>
   <string name="pref_gesture_use_single_tap_for_center_summary">Gunakan satu ketukan di tengah untuk gerakan (seperti putar/jeda) alih-alih ketuk dua kali.</string>
   <string name="pref_gesture_center_vertical_subtitle_position_title">Tahan dan seret gerakan subtitle</string>
-  <string name="pref_gesture_center_vertical_subtitle_position_summary">Tahan di tengah, lalu tarik ke atas atau ke bawah untuk memindahkan posisi subtitle</string>
+  <string name="pref_gesture_center_vertical_subtitle_position_summary">Tahan pada subtitle, lalu tarik ke atas atau ke bawah untuk memindahkannya. Tahan di tempat lain untuk menahan kecepatan, jika diaktifkan</string>
   <string name="pref_gesture_view_title">Melihat</string>
   <string name="pref_gesture_double_tap_custom_info">Anda dapat mengikat tindakan khusus ke isyarat ini di input.conf menggunakan kode kunci berikut:\n\nKiri: MBTN_LEFT_DBL\nPusat: MBTN_MID_DBL\nKanan: MBTN_RIGHT_DBL</string>
   <string name="pref_gesture_media_title">Kontrol media</string>

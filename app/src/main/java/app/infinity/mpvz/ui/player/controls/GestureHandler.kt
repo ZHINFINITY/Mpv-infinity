@@ -157,12 +157,25 @@ fun GestureHandler(
     height: Float,
     lane: SubtitleLane = SubtitleLane.Primary,
   ): Float {
+    // Native rendering translates the whole subtitle view from its bottom edge by
+    // (subPos - 100) / 100 * height * 0.5, so the visible text bottom is at
+    // height * (0.5 + subPos / 200). The translated overlay keeps its own layout.
+    if (viewModel.isNativeEngineActive() && !translationOverlayActive) {
+      return (height * (0.5f + subPos / 200f)).coerceIn(0f, height)
+    }
     val activeSid = getTrackSelectionId(if (lane == SubtitleLane.Secondary) "secondary-sid" else "sid")
     val activeSubTrack = subtitleTracks.find { it.id == activeSid }
     val isActiveSubAss =
       activeSubTrack?.codec?.contains("ass", ignoreCase = true) == true ||
         activeSubTrack?.codec?.contains("ssa", ignoreCase = true) == true
-    val overrideAss = subtitlesPreferences.overrideAssSubs.get()
+    // The secondary lane always forces its ASS override, so an ASS track on that lane is rendered
+    // with window margins even when the primary override switch is off.
+    val overrideAss =
+      if (lane == SubtitleLane.Secondary && !translationOverlayActive) {
+        true
+      } else {
+        subtitlesPreferences.overrideAssSubs.get()
+      }
     val subUseMargins = subUseMarginsState != "no"
     val renderInVideoFrame = (isActiveSubAss && !overrideAss) || !subUseMargins
 

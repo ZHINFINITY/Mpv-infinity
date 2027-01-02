@@ -288,7 +288,7 @@
   <string name="pref_gesture_use_single_tap_for_center_title">Używaj single tap dla center gest</string>
   <string name="pref_gesture_use_single_tap_for_center_summary">Używaj single tap w ten center dla gesty (like Odtwórz/Wstrzymaj) zamiast — double tap.</string>
   <string name="pref_gesture_center_vertical_subtitle_position_title">Hold i drag moves napisy</string>
-  <string name="pref_gesture_center_vertical_subtitle_position_summary">Hold w ten center, then drag up lub down do przenieś napis pozycja</string>
+  <string name="pref_gesture_center_vertical_subtitle_position_summary">Przytrzymaj napisy, a następnie przeciągnij w górę lub w dół, aby je przenieść. Przytrzymaj w innym miejscu, aby zatrzymać prędkość, jeśli włączone</string>
   <string name="pref_gesture_view_title">Widok</string>
   <string name="pref_gesture_double_tap_custom_info">Ty można bind Niestandardowe akcje do te gesty w input.conf używanie ten following klucz codes:\n\nLeft: MBTN_LEFT_DBL\nCenter: MBTN_MID_DBL\nRight: MBTN_RIGHT_DBL</string>
   <string name="pref_gesture_media_title">Multimedia elementy sterujące</string>

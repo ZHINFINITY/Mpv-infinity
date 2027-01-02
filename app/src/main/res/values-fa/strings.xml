@@ -288,7 +288,7 @@
   <string name="pref_gesture_use_single_tap_for_center_title">استفاده از یک ضربه برای حرکت مرکز</string>
   <string name="pref_gesture_use_single_tap_for_center_summary">از یک ضربه در مرکز برای حرکات (مانند بازی / یائسگی) به جای یک ضربه دوگانه استفاده کنید.</string>
   <string name="pref_gesture_center_vertical_subtitle_position_title">نگه داشتن و کشیدن زیر عنوان</string>
-  <string name="pref_gesture_center_vertical_subtitle_position_summary">در مرکز نگه دارید، سپس بلند یا پایین بکشید تا موقعیت زیر عنوان را حرکت دهید</string>
+  <string name="pref_gesture_center_vertical_subtitle_position_summary">زیرنویس را نگه دارید، سپس برای جابه‌جایی آن به بالا یا پایین بکشید. برای نگه داشتن سرعت، در جای دیگری نگه دارید، اگر فعال باشد</string>
   <string name="pref_gesture_view_title">View View</string>
   <string name="pref_gesture_double_tap_custom_info">شما می توانید اقدامات سفارشی را به این حرکات در ورودی متصل کنید. conf با استفاده از کدهای کلیدی زیر: \n\n Left: MBTN LEFT DBL\nCenter: MBTN MID BL\nRight: MBTN Right DBL</string>
   <string name="pref_gesture_media_title">کنترل رسانه ها</string>

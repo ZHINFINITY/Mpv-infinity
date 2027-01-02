@@ -288,7 +288,7 @@
   <string name="pref_gesture_use_single_tap_for_center_title">中央ジェスチャーにシングルタップを使用</string>
   <string name="pref_gesture_use_single_tap_for_center_summary">中央のジェスチャー（再生/一時停止など）にダブルタップではなくシングルタップを使用します。</string>
   <string name="pref_gesture_center_vertical_subtitle_position_title">長押ししてドラッグすると字幕を移動</string>
-  <string name="pref_gesture_center_vertical_subtitle_position_summary">中央を長押ししてから上下にドラッグし、字幕位置を移動します</string>
+  <string name="pref_gesture_center_vertical_subtitle_position_summary">字幕を長押しして上下にドラッグすると移動します。それ以外の場所を長押しすると速度保持になります（有効時）</string>
   <string name="pref_gesture_view_title">表示</string>
   <string name="pref_gesture_double_tap_custom_info">input.confで次のキーコードを使用して、これらのジェスチャーにカスタム操作を割り当てられます：
 

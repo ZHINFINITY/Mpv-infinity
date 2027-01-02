@@ -288,7 +288,7 @@
   <string name="pref_gesture_use_single_tap_for_center_title">استخدام نقرة واحدة لإيماءة الوسط</string>
   <string name="pref_gesture_use_single_tap_for_center_summary">استخدام نقرة واحدة في الوسط للإيماءات (مثل التشغيل/الإيقاف المؤقت) بدلًا من النقر المزدوج.</string>
   <string name="pref_gesture_center_vertical_subtitle_position_title">الضغط والسحب يحرّك الترجمة</string>
-  <string name="pref_gesture_center_vertical_subtitle_position_summary">اضغط مطولًا في الوسط ثم اسحب لأعلى أو لأسفل لتحريك موضع الترجمة</string>
+  <string name="pref_gesture_center_vertical_subtitle_position_summary">اضغط مطولًا على الترجمة ثم اسحب لأعلى أو لأسفل لتحريكها. اضغط مطولًا في مكان آخر لتثبيت السرعة، إذا كان مفعّلًا</string>
   <string name="pref_gesture_view_title">عرض</string>
   <string name="pref_gesture_double_tap_custom_info">يمكنك ربط إجراءات مخصصة بهذه الإيماءات في input.conf باستخدام رموز المفاتيح التالية:
 
