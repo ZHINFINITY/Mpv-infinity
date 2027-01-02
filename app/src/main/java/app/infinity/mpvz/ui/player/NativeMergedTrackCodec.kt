@@ -24,9 +24,17 @@ object NativeMergedTrackCodec {
     if (formatId.isNullOrEmpty()) return NativeMergedFormatIdentity(null, formatId)
     val match = mergedPrefix.matchEntire(formatId)
       ?: return NativeMergedFormatIdentity(null, formatId)
+    val sourceIndex = match.groupValues[1].toIntOrNull()
+    var unmergedId = match.groupValues[2]
+    // Media3 can nest MergingMediaSource prefixes; strip every numeric merge prefix while
+    // keeping only the outermost source index.
+    while (true) {
+      val nested = mergedPrefix.matchEntire(unmergedId) ?: break
+      unmergedId = nested.groupValues[2]
+    }
     return NativeMergedFormatIdentity(
-      sourceIndex = match.groupValues[1].toIntOrNull(),
-      unmergedId = match.groupValues[2],
+      sourceIndex = sourceIndex,
+      unmergedId = unmergedId,
     )
   }
 

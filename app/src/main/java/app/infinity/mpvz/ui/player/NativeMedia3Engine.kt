@@ -437,6 +437,9 @@ class NativeMedia3Engine internal constructor(
   private var libassRendererSize: Pair<Int, Int>? = null
   private val externalAssEnabled = mutableMapOf<String, Boolean>()
   private var externalAudioUris: List<Uri> = emptyList()
+  private var pendingExternalAudioUri: Uri? = null
+  private var pendingExternalAudioPositionMs: Long = 0L
+  private var pendingExternalAudioPlayWhenReady: Boolean = false
   private var subtitleScale = 1f
   private var subtitlePosition = 100
   private var subtitleFontSize = 55
@@ -786,6 +789,23 @@ class NativeMedia3Engine internal constructor(
     }
 
     override fun onPlayerError(eventTime: AnalyticsListener.EventTime, error: PlaybackException) {
+      val pending = pendingExternalAudioUri
+      if (pending != null) {
+        pendingExternalAudioUri = null
+        externalAudioUris = externalAudioUris.filter { it != pending }
+        sdrEffectsInitAttempted = false
+        sdrEffectsInitAttemptedItemKey = null
+        val current = player.currentMediaItem
+        if (current?.localConfiguration != null) {
+          val tagged = tagMediaItemForNextPlayback(current)
+          player.setMediaSource(buildPlaybackMediaSource(tagged), pendingExternalAudioPositionMs)
+          player.prepare()
+          player.playWhenReady = pendingExternalAudioPlayWhenReady
+          publishSnapshot()
+        }
+        Log.w(logTag, "External audio source failed to load; removed $pending", error)
+        return
+      }
       val itemToken = playbackErrorTokenFor(eventTime) ?: run {
         // An initial error can arrive with an unusable EventTime. Only recover the current
         // MediaItem token when Media3 identifies this exact exception as the player's current
@@ -852,6 +872,9 @@ class NativeMedia3Engine internal constructor(
       }
     }
     override fun onPlaybackStateChanged(playbackState: Int) {
+      if (pendingExternalAudioUri != null && playbackState == Player.STATE_READY && player.playerError == null) {
+        pendingExternalAudioUri = null
+      }
       if (playbackState == Player.STATE_READY) {
         hasEstablishedPlaybackPosition = true
         localBufferingStartedAtMs = null
@@ -1548,11 +1571,16 @@ class NativeMedia3Engine internal constructor(
   fun addExternalAudio(uri: Uri): Boolean {
     val current = player.currentMediaItem ?: return false
     if (current.localConfiguration == null) return false
+    // MergingMediaSource requires matching period counts, so only single-period items can merge.
+    if (player.currentTimeline.periodCount != 1) return false
     val normalizedUri = normalizeSourceUri(uri)
     if (externalAudioUris.any { it == normalizedUri }) return true
     val previousAudioSelection = captureTrackSelection(C.TRACK_TYPE_AUDIO)
-    val wasPlaying = player.isPlaying
+    val wasPlaying = player.playWhenReady
     val positionMs = player.currentPosition.coerceAtLeast(0L)
+    pendingExternalAudioUri = normalizedUri
+    pendingExternalAudioPositionMs = positionMs
+    pendingExternalAudioPlayWhenReady = wasPlaying
     externalAudioUris = externalAudioUris + normalizedUri
     sdrEffectsInitAttempted = false
     sdrEffectsInitAttemptedItemKey = null
