@@ -438,6 +438,7 @@ class NativeMedia3Engine internal constructor(
   private val externalAssEnabled = mutableMapOf<String, Boolean>()
   private var externalAudioUris: List<Uri> = emptyList()
   private var pendingExternalAudioUri: Uri? = null
+  private var pendingExternalAudioMediaItemUri: Uri? = null
   private var pendingExternalAudioPositionMs: Long = 0L
   private var pendingExternalAudioPlayWhenReady: Boolean = false
   private var subtitleScale = 1f
@@ -790,21 +791,29 @@ class NativeMedia3Engine internal constructor(
 
     override fun onPlayerError(eventTime: AnalyticsListener.EventTime, error: PlaybackException) {
       val pending = pendingExternalAudioUri
-      if (pending != null) {
+      val pendingItemUri = pendingExternalAudioMediaItemUri
+      if (pending != null && player.currentMediaItem?.localConfiguration?.uri == pendingItemUri) {
         pendingExternalAudioUri = null
+        pendingExternalAudioMediaItemUri = null
         externalAudioUris = externalAudioUris.filter { it != pending }
         sdrEffectsInitAttempted = false
         sdrEffectsInitAttemptedItemKey = null
         val current = player.currentMediaItem
         if (current?.localConfiguration != null) {
+          val rollbackPlayWhenReady = player.playWhenReady
+          val rollbackPositionMs = player.currentPosition.coerceAtLeast(0L)
           val tagged = tagMediaItemForNextPlayback(current)
-          player.setMediaSource(buildPlaybackMediaSource(tagged), pendingExternalAudioPositionMs)
+          player.setMediaSource(buildPlaybackMediaSource(tagged), rollbackPositionMs)
           player.prepare()
-          player.playWhenReady = pendingExternalAudioPlayWhenReady
+          player.playWhenReady = rollbackPlayWhenReady
           publishSnapshot()
         }
         Log.w(logTag, "External audio source failed to load; removed $pending", error)
         return
+      }
+      if (pending != null) {
+        pendingExternalAudioUri = null
+        pendingExternalAudioMediaItemUri = null
       }
       val itemToken = playbackErrorTokenFor(eventTime) ?: run {
         // An initial error can arrive with an unusable EventTime. Only recover the current
@@ -1579,6 +1588,7 @@ class NativeMedia3Engine internal constructor(
     val wasPlaying = player.playWhenReady
     val positionMs = player.currentPosition.coerceAtLeast(0L)
     pendingExternalAudioUri = normalizedUri
+    pendingExternalAudioMediaItemUri = current.localConfiguration?.uri
     pendingExternalAudioPositionMs = positionMs
     pendingExternalAudioPlayWhenReady = wasPlaying
     externalAudioUris = externalAudioUris + normalizedUri
@@ -2102,6 +2112,8 @@ class NativeMedia3Engine internal constructor(
     setSubtitlePresentationVisible(true)
     pendingExternalSelectionId = null
     externalAudioUris = emptyList()
+    pendingExternalAudioUri = null
+    pendingExternalAudioMediaItemUri = null
     selectedNativeSubtitleSelection = null
     desiredAudioSelection = null
     desiredSubtitleSelection = null
@@ -2677,6 +2689,8 @@ class NativeMedia3Engine internal constructor(
     audioSelectionRestored = false
     subtitleSelectionRestored = false
     externalAssEnabled.clear()
+    pendingExternalAudioUri = null
+    pendingExternalAudioMediaItemUri = null
     libassRenderer?.let { renderer ->
       renderer.getTrackIds().keys.toList().forEach { renderer.removeTrack(it) }
     }
