@@ -1583,7 +1583,11 @@ class NativeMedia3Engine internal constructor(
     val current = player.currentMediaItem ?: return false
     if (current.localConfiguration == null) return false
     // MergingMediaSource requires matching period counts, so only single-period items can merge.
-    if (player.currentTimeline.periodCount != 1) return false
+    if (player.currentTimeline.periodCount != 1) {
+      throw IllegalStateException(
+        "External audio cannot be added to multi-period media",
+      )
+    }
     val normalizedUri = normalizeSourceUri(uri)
     if (externalAudioUris.any { it == normalizedUri }) return true
     val previousAudioSelection = captureTrackSelection(C.TRACK_TYPE_AUDIO)
