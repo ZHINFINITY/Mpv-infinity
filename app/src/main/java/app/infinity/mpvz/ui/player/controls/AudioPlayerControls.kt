@@ -1524,8 +1524,17 @@ fun AudioPlayerControls(
 
         // Keep the extracted colors visibly present over the surface while retaining enough
         // transparency for foreground controls and artwork to remain readable.
-        val topColor = applyMusicAmbientTweaks(Color(if (base != 0) base else accent)).copy(alpha = 0.62f)
-        val bottomColor = applyMusicAmbientTweaks(Color(if (accent != 0) accent else base)).copy(alpha = 0.46f)
+        fun neutralizeYellowCast(c: Color): Color {
+          val hsv = FloatArray(3)
+          android.graphics.Color.colorToHSV(c.copy(alpha = 1f).toArgb(), hsv)
+          if (hsv[0] in 34f..78f) {
+            hsv[1] = (hsv[1] * 0.35f).coerceAtMost(0.28f)
+            hsv[2] = (hsv[2] * 0.72f).coerceAtMost(0.65f)
+          }
+          return Color(android.graphics.Color.HSVToColor(hsv)).copy(alpha = c.alpha)
+        }
+        val topColor = neutralizeYellowCast(applyMusicAmbientTweaks(Color(if (base != 0) base else accent))).copy(alpha = 0.34f)
+        val bottomColor = neutralizeYellowCast(applyMusicAmbientTweaks(Color(if (accent != 0) accent else base))).copy(alpha = 0.22f)
         Pair(topColor, bottomColor)
       }.onSuccess { colors ->
         value = colors
@@ -1559,7 +1568,8 @@ fun AudioPlayerControls(
       !showInPlaceLyrics &&
       !isStandbyActive &&
       (albumArtBitmap != null || MusicArtworkPolicy.isRemoteArtworkUrl(currentArtworkUri) || currentAudioPresentation?.motionArtwork != null)
-  val immersiveHeaderContentColor = Color.White
+  val isDarkPlayerSurface = MaterialTheme.colorScheme.background.luminance() < 0.5f
+  val immersiveHeaderContentColor = if (isDarkPlayerSurface) Color.White else MaterialTheme.colorScheme.onSurface
   val standbyVisualizerBoundary = isStandbyActive && isPortrait && showVisualizer
   val visualizerUsesFullTopAndSides = edgeToEdgeVisualizer || standbyVisualizerBoundary
   val controlsSidePadding = if (edgeToEdgeVisualizer) 16.dp else 0.dp
@@ -1586,6 +1596,16 @@ fun AudioPlayerControls(
   // Mornye-style handoff state: programmatic runs (minimize button, open from the mini
   // player) ease over 300/400 ms; finger releases keep the linear mapping and settle fast.
   var settleProgrammatic by remember { mutableStateOf(false) }
+  BackHandler(enabled = !isStandbyActive && !isLyricsFullscreen && inAppSheet == null) {
+    if (settleTarget == null) {
+      settleStart = miniGesture.progress.coerceIn(0f, 1f)
+      settleProgrammatic = true
+      settleTarget = 1f
+      settleGeneration++
+    } else {
+      currentOnBackPress()
+    }
+  }
   var transitionTranslucent by remember { mutableStateOf(false) }
   var lastDragDownward by remember { mutableStateOf(false) }
   // Finger velocity at release (px/s, down positive); the settle spring starts from it.
@@ -1925,14 +1945,24 @@ fun AudioPlayerControls(
         val protectedHeight = topInset + 54.dp
         val vignetteHeight = protectedHeight + if (isPortrait) 112.dp else 72.dp
         val fadeStart = protectedHeight / vignetteHeight
-        val shadeColor = Color.Black
-        val vignette = remember(fadeStart) {
-          Brush.verticalGradient(
-            0f to shadeColor.copy(alpha = 0.78f),
-            fadeStart to shadeColor.copy(alpha = 0.68f),
-            (fadeStart + (1f - fadeStart) * 0.5f) to shadeColor.copy(alpha = 0.24f),
-            1f to shadeColor.copy(alpha = 0f),
-          )
+        val isDarkHeaderBackdrop = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+        val shadeColor = if (isDarkHeaderBackdrop) Color.Black else MaterialTheme.colorScheme.surface
+        val vignette = remember(fadeStart, isDarkHeaderBackdrop, shadeColor) {
+          if (isDarkHeaderBackdrop) {
+            Brush.verticalGradient(
+              0f to shadeColor.copy(alpha = 0.88f),
+              fadeStart to shadeColor.copy(alpha = 0.72f),
+              (fadeStart + (1f - fadeStart) * 0.5f) to shadeColor.copy(alpha = 0.28f),
+              1f to shadeColor.copy(alpha = 0f),
+            )
+          } else {
+            Brush.verticalGradient(
+              0f to shadeColor.copy(alpha = 0.90f),
+              fadeStart to shadeColor.copy(alpha = 0.68f),
+              (fadeStart + (1f - fadeStart) * 0.5f) to shadeColor.copy(alpha = 0.26f),
+              1f to shadeColor.copy(alpha = 0f),
+            )
+          }
         }
         Box(Modifier.fillMaxWidth().height(vignetteHeight).background(vignette))
       }
@@ -2086,12 +2116,32 @@ fun AudioPlayerControls(
       if (collapsedAudioBadgeLabel.isNotBlank()) {
         // mpvrx-style: the ∞ mark only appears when the file is actually lossless;
         // lossy songs show just the codec/label chip.
+        val badgeFill = if (liquidGlassSurfaces) {
+          MaterialTheme.colorScheme.primary.copy(alpha = if (isDarkPlayerSurface) 0.22f else 0.14f)
+        } else {
+          MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.6f)
+        }
+        val badgeBorder = if (liquidGlassSurfaces) {
+          BorderStroke(
+            0.85.dp,
+            Brush.verticalGradient(
+              listOf(
+                Color.White.copy(alpha = if (isDarkPlayerSurface) 0.34f else 0.65f),
+                MaterialTheme.colorScheme.primary.copy(alpha = if (isDarkPlayerSurface) 0.28f else 0.24f),
+              ),
+            ),
+          )
+        } else {
+          BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+        }
         Surface(
-          shape = RoundedCornerShape(6.dp),
-          color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.6f),
-          border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
+          shape = RoundedCornerShape(8.dp),
+          color = badgeFill,
+          border = badgeBorder,
           modifier =
-            Modifier.clickable(
+            Modifier
+              .playerGlassPane(enabled = liquidGlassSurfaces, cornerRadius = 8.dp)
+              .clickable(
               interactionSource = remember { MutableInteractionSource() },
               indication = null,
             ) {
@@ -2102,11 +2152,12 @@ fun AudioPlayerControls(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
           ) {
+            val badgeContentColor = if (isDarkPlayerSurface) Color.White else MaterialTheme.colorScheme.onSurface
             if (isHiRes || isLosslessCodecOrExt) {
               Text(
                 text = "∞",
                 style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                color = badgeContentColor,
                 modifier = Modifier.padding(end = 4.dp),
               )
             }
@@ -2123,7 +2174,7 @@ fun AudioPlayerControls(
                   fontSize = 8.5.sp,
                   letterSpacing = 0.8.sp,
                 ),
-              color = MaterialTheme.colorScheme.onSecondaryContainer,
+              color = badgeContentColor,
             )
           }
         }
@@ -2620,11 +2671,12 @@ fun AudioPlayerControls(
               },
               modifier = Modifier.size(48.dp),
             ) {
-              Icon(
-                imageVector = if (isCurrentTrackFavorite) Icons.RoundedFilled.Favorite else Icons.RoundedFilled.FavoriteBorder,
+              app.infinity.mpvz.ui.icons.AnimatedFavoriteIcon(
+                isFavorite = isCurrentTrackFavorite,
                 contentDescription = if (isCurrentTrackFavorite) "Remove from Favorites" else "Add to Favorites",
-                tint = if (isCurrentTrackFavorite) Color.White else MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.size(30.dp),
+                activeTint = if (isDarkPlayerSurface) Color.White else MaterialTheme.colorScheme.primary,
+                inactiveTint = MaterialTheme.colorScheme.onSurface,
+                size = 30.dp,
               )
             }
 
@@ -2805,7 +2857,7 @@ fun AudioPlayerControls(
             imageVector = Icons.RoundedFilled.SkipPrevious,
             contentDescription = if (isAudiobook) stringResource(R.string.audiobook_previous_chapter) else null,
             tint =
-              MaterialTheme.colorScheme.onSecondaryContainer.copy(
+              (if (isDarkPlayerSurface) Color.White else MaterialTheme.colorScheme.onSurface).copy(
                 alpha = if (isAudiobook || playlistModeEnabled) 1f else 0.38f,
               ),
             modifier = Modifier.size(sideIconSize),
@@ -2833,7 +2885,7 @@ fun AudioPlayerControls(
           AnimatedIcon(
             imageVector = if (isPlaying) Icons.RoundedFilled.Pause else Icons.RoundedFilled.PlayArrow,
             contentDescription = stringResource(if (isPlaying) R.string.audiobook_pause else R.string.ui_play),
-            tint = MaterialTheme.colorScheme.onPrimary,
+            tint = if (liquidGlassSurfaces) LocalContentColor.current else MaterialTheme.colorScheme.onPrimary,
             modifier = Modifier.size(if (isPortrait || isTablet) 34.dp else 28.dp),
           )
         }
@@ -2855,7 +2907,7 @@ fun AudioPlayerControls(
             imageVector = Icons.RoundedFilled.SkipNext,
             contentDescription = if (isAudiobook) stringResource(R.string.audiobook_next_chapter) else null,
             tint =
-              MaterialTheme.colorScheme.onSecondaryContainer.copy(
+              (if (isDarkPlayerSurface) Color.White else MaterialTheme.colorScheme.onSurface).copy(
                 alpha = if (isAudiobook || playlistModeEnabled) 1f else 0.38f,
               ),
             modifier = Modifier.size(sideIconSize),
@@ -2884,7 +2936,7 @@ fun AudioPlayerControls(
           Icon(
             imageVector = Icons.RoundedFilled.SkipPrevious,
             contentDescription = if (isAudiobook) stringResource(R.string.audiobook_previous_chapter) else null,
-            tint = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = if (isAudiobook || playlistModeEnabled) 1f else 0.38f),
+            tint = (if (isDarkPlayerSurface) Color.White else MaterialTheme.colorScheme.onSurface).copy(alpha = if (isAudiobook || playlistModeEnabled) 1f else 0.38f),
             modifier = Modifier.size(sideIconSize),
           )
         }
@@ -2907,7 +2959,7 @@ fun AudioPlayerControls(
           AnimatedIcon(
             imageVector = if (isPlaying) Icons.RoundedFilled.Pause else Icons.RoundedFilled.PlayArrow,
             contentDescription = stringResource(if (isPlaying) R.string.audiobook_pause else R.string.ui_play),
-            tint = MaterialTheme.colorScheme.onPrimary,
+            tint = if (liquidGlassSurfaces) LocalContentColor.current else MaterialTheme.colorScheme.onPrimary,
             modifier = Modifier.size(28.dp),
           )
         }
@@ -2928,7 +2980,7 @@ fun AudioPlayerControls(
           Icon(
             imageVector = Icons.RoundedFilled.SkipNext,
             contentDescription = if (isAudiobook) stringResource(R.string.audiobook_next_chapter) else null,
-            tint = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = if (isAudiobook || playlistModeEnabled) 1f else 0.38f),
+            tint = (if (isDarkPlayerSurface) Color.White else MaterialTheme.colorScheme.onSurface).copy(alpha = if (isAudiobook || playlistModeEnabled) 1f else 0.38f),
             modifier = Modifier.size(sideIconSize),
           )
         }
@@ -3004,6 +3056,10 @@ fun AudioPlayerControls(
               tint =
                 when {
                   audioFiltersConfigOwned -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.38f)
+                  liquidGlassSurfaces && equalizerState.isEnabled ->
+                    if (isDarkPlayerSurface) Color.White else MaterialTheme.colorScheme.primary
+                  liquidGlassSurfaces ->
+                    if (isDarkPlayerSurface) Color.White.copy(alpha = 0.90f) else MaterialTheme.colorScheme.onSurface
                   equalizerState.isEnabled -> MaterialTheme.colorScheme.onPrimaryContainer
                   else -> MaterialTheme.colorScheme.onSecondaryContainer
                 },
@@ -3055,7 +3111,7 @@ fun AudioPlayerControls(
               onLongClick = { onOpenSheet(Sheets.VisualizerStyle) },
             ) { tint ->
               AnimatedIcon(
-                imageVector = if (showVisualizer) Icons.RoundedFilled.AutoAwesome else Icons.RoundedFilled.Audiotrack,
+                imageVector = Icons.RoundedFilled.AutoAwesome,
                 contentDescription = null,
                 tint = tint,
                 modifier = Modifier.size(iconSize),
@@ -3087,9 +3143,9 @@ fun AudioPlayerControls(
                 Icons.RoundedFilled.QueueMusic,
                 contentDescription = if (isAudiobook) stringResource(R.string.audiobook_chapters) else "Playlist",
                 tint = if (isQueueActive) {
-                  MaterialTheme.colorScheme.onPrimaryContainer
+                  if (isDarkPlayerSurface) Color.White else MaterialTheme.colorScheme.primary
                 } else {
-                  MaterialTheme.colorScheme.onSecondaryContainer
+                  if (isDarkPlayerSurface) Color.White else MaterialTheme.colorScheme.onSurface
                 },
                 modifier = Modifier.size(endIconSize),
               )
@@ -3728,6 +3784,25 @@ private fun ReactiveIconButton(
   val haptic = LocalHapticFeedback.current
   val appearance = koinInject<AppearancePreferences>()
   val liquidGlassSurfaces by appearance.liquidGlassSurfaces.collectAsState()
+  val isDarkGlass = MaterialTheme.colorScheme.background.luminance() < 0.5f
+  val accentTint = app.infinity.mpvz.ui.theme.CleanFrostedGlassPolicy.vibrantAccent(MaterialTheme.colorScheme.primary, isDarkGlass)
+  val lightGlassModifier = if (liquidGlassSurfaces) {
+    Modifier
+      .clip(CircleShape)
+      .background(accentTint.copy(alpha = if (isDarkGlass) 0.28f else 0.24f), CircleShape)
+      .border(
+        0.95.dp,
+        Brush.verticalGradient(
+          listOf(
+            Color.White.copy(alpha = if (isDarkGlass) 0.44f else 0.78f),
+            accentTint.copy(alpha = if (isDarkGlass) 0.36f else 0.38f),
+          ),
+        ),
+        CircleShape,
+      )
+  } else {
+    Modifier.playerGlassPane(enabled = false, cornerRadius = 999.dp)
+  }
   val reducedMotion = AppMotion.playerReducedMotion()
 
   val scale by animateFloatAsState(
@@ -3746,7 +3821,7 @@ private fun ReactiveIconButton(
             scaleX = scale.coerceAtMost(1f)
             scaleY = scale.coerceAtMost(1f)
           }
-          .playerGlassPane(enabled = liquidGlassSurfaces, cornerRadius = 999.dp)
+          .then(lightGlassModifier)
           .clip(CircleShape)
           .combinedClickable(
             interactionSource = interactionSource,
@@ -3782,7 +3857,7 @@ private fun ReactiveIconButton(
             scaleX = scale.coerceAtMost(1f)
             scaleY = scale.coerceAtMost(1f)
           }
-          .playerGlassPane(enabled = liquidGlassSurfaces, cornerRadius = 999.dp),
+          .then(lightGlassModifier),
     ) {
       content()
     }
@@ -3912,24 +3987,46 @@ private fun ExpressiveTransportSideButton(
     animationSpec = cornerSpec,
     label = "transportSideCorner",
   )
+  val isDarkGlass = MaterialTheme.colorScheme.background.luminance() < 0.5f
   val containerColor by animateColorAsState(
     targetValue =
-      when {
-        // A disabled button dims as a whole, not just its icon.
-        !enabled -> MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.38f)
-        active -> MaterialTheme.colorScheme.primaryContainer
-        pressed -> MaterialTheme.colorScheme.secondaryContainer
-        else -> MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.85f)
+      if (liquidGlassSurfaces) {
+        when {
+          !enabled -> MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.16f)
+          active -> MaterialTheme.colorScheme.primary.copy(alpha = if (isDarkGlass) 0.38f else 0.24f)
+          pressed -> MaterialTheme.colorScheme.secondaryContainer.copy(alpha = if (isDarkGlass) 0.44f else 0.54f)
+          else -> MaterialTheme.colorScheme.secondaryContainer.copy(alpha = if (isDarkGlass) 0.28f else 0.38f)
+        }
+      } else {
+        when {
+          // A disabled button dims as a whole, not just its icon.
+          !enabled -> MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.38f)
+          active -> MaterialTheme.colorScheme.primaryContainer
+          pressed -> MaterialTheme.colorScheme.secondaryContainer
+          else -> MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.85f)
+        }
       },
     animationSpec = if (reducedMotion) snap() else AppMotion.Effect.Color,
     label = "transportSideColor",
   )
   val shape = RoundedCornerShape(cornerRadius)
+  val glassBorder = if (liquidGlassSurfaces) {
+    BorderStroke(
+      0.85.dp,
+      Brush.verticalGradient(
+        listOf(
+          Color.White.copy(alpha = if (isDarkGlass) (if (active) 0.42f else 0.26f) else 0.72f),
+          if (isDarkGlass) Color.White.copy(alpha = 0.06f) else Color.Black.copy(alpha = 0.10f),
+        ),
+      ),
+    )
+  } else null
 
   Surface(
     onClick = onClick,
     shape = shape,
     color = containerColor,
+    border = glassBorder,
     enabled = enabled,
     interactionSource = interactionSource,
     modifier =
@@ -3972,18 +4069,48 @@ private fun ExpressivePlayPauseButton(
   )
   val shape = RoundedCornerShape(cornerRadius)
 
+  val isDarkPlayGlass = MaterialTheme.colorScheme.background.luminance() < 0.5f
+  val accentGlass = app.infinity.mpvz.ui.theme.CleanFrostedGlassPolicy.vibrantAccent(
+    MaterialTheme.colorScheme.primary,
+    isDarkPlayGlass,
+  )
+  val playContainerColor = if (playLiquidGlass) {
+    accentGlass.copy(alpha = if (isDarkPlayGlass) 0.56f else 0.46f)
+  } else {
+    MaterialTheme.colorScheme.primary
+  }
+  val playBorder = if (playLiquidGlass) {
+    BorderStroke(
+      1.dp,
+      Brush.verticalGradient(
+        listOf(
+          Color.White.copy(alpha = if (isDarkPlayGlass) 0.50f else 0.78f),
+          accentGlass.copy(alpha = if (isDarkPlayGlass) 0.38f else 0.42f),
+        ),
+      ),
+    )
+  } else null
+  val playContentTint = if (playLiquidGlass) {
+    if (isDarkPlayGlass) Color.White else MaterialTheme.colorScheme.onSurface
+  } else {
+    MaterialTheme.colorScheme.onPrimary
+  }
+
   Surface(
     onClick = onClick,
     shape = shape,
-    color = MaterialTheme.colorScheme.primary,
-    shadowElevation = 6.dp,
+    color = playContainerColor,
+    contentColor = playContentTint,
+    border = playBorder,
+    tonalElevation = 0.dp,
+    shadowElevation = if (playLiquidGlass) 0.dp else 6.dp,
     interactionSource = interactionSource,
     modifier =
       modifier
         .height(height)
         .tvFocusHighlight(shape, enabled = true, focusedScale = 1.05f)
         .appPressFeedback(interactionSource, enabled = true, pressedScale = 0.94f, reduceMotion = reducedMotion)
-        .playerGlassPane(enabled = playLiquidGlass, cornerRadius = cornerRadius),
+        .clip(shape),
   ) {
     Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
       content()
@@ -4058,12 +4185,23 @@ private fun RowScope.ExpressiveConnectedBarButton(
     animationSpec = weightSpec,
     label = "connectedWeight",
   )
+  val connGlassPrefs = koinInject<AppearancePreferences>()
+  val connLiquidGlass by connGlassPrefs.liquidGlassSurfaces.collectAsState()
+  val isDarkConnGlass = MaterialTheme.colorScheme.background.luminance() < 0.5f
   val containerColor by animateColorAsState(
     targetValue =
-      when {
-        !enabled -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.38f)
-        selected -> MaterialTheme.colorScheme.secondaryContainer
-        else -> ambientContainer
+      if (connLiquidGlass) {
+        when {
+          !enabled -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.14f)
+          selected -> MaterialTheme.colorScheme.primary.copy(alpha = if (isDarkConnGlass) 0.38f else 0.24f)
+          else -> ambientContainer.copy(alpha = if (isDarkConnGlass) 0.30f else 0.36f)
+        }
+      } else {
+        when {
+          !enabled -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.38f)
+          selected -> MaterialTheme.colorScheme.secondaryContainer
+          else -> ambientContainer
+        }
       },
     animationSpec = if (reducedMotion) androidx.compose.animation.core.snap() else AppMotion.Effect.Color,
     label = "connectedContainerColor",
@@ -4072,7 +4210,9 @@ private fun RowScope.ExpressiveConnectedBarButton(
     targetValue =
       when {
         !enabled -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.38f)
+        connLiquidGlass && selected -> if (isDarkConnGlass) Color.White else MaterialTheme.colorScheme.primary
         selected -> MaterialTheme.colorScheme.onSecondaryContainer
+        connLiquidGlass -> if (isDarkConnGlass) Color.White.copy(alpha = 0.88f) else MaterialTheme.colorScheme.onSurface
         else -> MaterialTheme.colorScheme.onSurfaceVariant
       },
     animationSpec = if (reducedMotion) androidx.compose.animation.core.snap() else AppMotion.Effect.Color,
@@ -4094,7 +4234,22 @@ private fun RowScope.ExpressiveConnectedBarButton(
         .tvFocusHighlight(shape, enabled = enabled, focusedScale = 1.06f)
         .appPressFeedback(interactionSource, enabled, pressedScale = 0.92f, reduceMotion = reducedMotion)
         .clip(shape)
+        .playerGlassPane(enabled = connLiquidGlass, cornerRadius = 14.dp)
         .background(containerColor)
+        .then(
+          if (connLiquidGlass) {
+            Modifier.border(
+              0.85.dp,
+              Brush.verticalGradient(
+                listOf(
+                  Color.White.copy(alpha = if (isDarkConnGlass) (if (selected) 0.42f else 0.24f) else 0.70f),
+                  if (isDarkConnGlass) Color.White.copy(alpha = 0.06f) else Color.Black.copy(alpha = 0.10f),
+                ),
+              ),
+              shape,
+            )
+          } else Modifier,
+        )
         .then(
           if (onLongClick != null) {
             Modifier.combinedClickable(

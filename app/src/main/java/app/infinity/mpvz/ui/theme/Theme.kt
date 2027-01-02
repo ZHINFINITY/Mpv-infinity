@@ -290,6 +290,7 @@ private fun ThemeTransitionContent(content: @Composable () -> Unit) {
 fun MpvInfinityTheme(
   transitionState: ThemeTransitionState = rememberThemeTransitionState(),
   showCustomThemeBackdrop: Boolean = true,
+  forceDarkTheme: Boolean = false,
   content: @Composable () -> Unit,
 ) {
   val preferences = koinInject<AppearancePreferences>()
@@ -351,10 +352,14 @@ fun MpvInfinityTheme(
     }
 
   val useDarkTheme =
-    when (darkMode) {
-      DarkMode.Dark -> true
-      DarkMode.Light -> false
-      DarkMode.System -> darkTheme
+    if (forceDarkTheme) {
+      true
+    } else {
+      when (darkMode) {
+        DarkMode.Dark -> true
+        DarkMode.Light -> false
+        DarkMode.System -> darkTheme
+      }
     }
 
   // A custom selection is a complete theme, not a layer on top of the
@@ -566,7 +571,7 @@ private fun resolveAppColorScheme(
 
 /** Keeps wallpaper-derived accents while replacing near-white full-screen surfaces. */
 private fun androidx.compose.material3.ColorScheme.withComfortableLightSurfaces(): androidx.compose.material3.ColorScheme {
-  val base = Color(0xFFF7F5F8)
+  val base = Color(0xFFF8F9FC)
 
   fun tint(amount: Float) =
     androidx.compose.ui.graphics

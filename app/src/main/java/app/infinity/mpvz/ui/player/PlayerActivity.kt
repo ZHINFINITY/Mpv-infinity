@@ -61,6 +61,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.constraintlayout.widget.ConstraintLayout
@@ -434,7 +435,7 @@ class PlayerActivity :
   /** Keep the paused MPV frame visible while Native prepares a decoder and attaches its surface. */
   private fun prepareNativeVideoSurfaceForHandoff() {
     if (isCurrentPlaybackAudio()) {
-      setNativeVideoSurfaceVisible(true)
+      setNativeVideoSurfaceVisible(!pendingStartMinimizedAudio && !startedMinimizedAudio)
       hideMpvSurfaceForMusic()
       return
     }
@@ -1875,12 +1876,85 @@ class PlayerActivity :
   private var mpvAssetPreparationJob: Job? = null
   private var mpvCorePreparationJob: Deferred<String?>? = null
 
+  private fun updatePendingStartMinimized(sourceIntent: Intent?) {
+    val explicitStartMinimized = sourceIntent?.getBooleanExtra(EXTRA_START_MINIMIZED, false) == true
+    val openingFromUi =
+      sourceIntent?.action == MediaPlaybackService.ACTION_OPEN_PLAYER ||
+        sourceIntent?.getStringExtra("launch_source") == "notification" ||
+        sourceIntent?.getStringExtra("launch_source") == "mini_player"
+    pendingStartMinimizedAudio =
+      explicitStartMinimized && !openingFromUi && sourceIntent != null && isKnownAudioLaunch(sourceIntent)
+  }
+
+  private fun maybeCompleteStartMinimizedAudio() {
+    if (!pendingStartMinimizedAudio || isFinishing || isDestroyed) return
+    pendingStartMinimizedAudio = false
+    startedMinimizedAudio = true
+    audioMinimizePresentationCompleted = true
+    when (startBackgroundPlayback(allowUserPrompt = false)) {
+      BackgroundPlaybackStartResult.Started -> {
+        miniPlayerHandoffRequested = true
+        pendingBackNavigationBackgroundTransition = true
+        completePendingBackgroundHandoff()
+      }
+      else -> Unit
+    }
+  }
+
+  private fun hideSurfacesForMinimizedAudioLaunch() {
+    binding.root.background = null
+    binding.player.visibility = View.GONE
+    binding.media3Player.videoSurfaceView?.visibility = View.GONE
+    binding.media3Player.visibility = View.GONE
+    binding.ambientBackground.visibility = View.GONE
+    binding.controls.visibility = View.GONE
+  }
+
+  private fun applyStartMinimizedWindowVisibility(hidden: Boolean) {
+    if (hidden) {
+      window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT))
+      window.setDimAmount(0f)
+      window.decorView.alpha = 0f
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+        runCatching { setTranslucent(true) }
+      }
+      if (playerInitializationStarted) {
+        hideSurfacesForMinimizedAudioLaunch()
+      }
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+        overrideActivityTransition(OVERRIDE_TRANSITION_OPEN, 0, 0)
+      } else {
+        @Suppress("DEPRECATION")
+        overridePendingTransition(0, 0)
+      }
+    } else {
+      startedMinimizedAudio = false
+      window.decorView.alpha = 1f
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+        runCatching { setTranslucent(false) }
+      }
+      if (playerInitializationStarted) {
+        if (!audioRootBackgroundCleared && binding.root.background == null) {
+          binding.root.setBackgroundColor(android.graphics.Color.BLACK)
+        }
+        binding.ambientBackground.visibility = View.VISIBLE
+        binding.controls.visibility = View.VISIBLE
+      }
+    }
+  }
+
   override fun onCreate(savedInstanceState: Bundle?) {
     val startupTiming = StartupTiming("PlayerActivity")
     startupPhaseTiming = startupTiming
     enableEdgeToEdge()
     super.onCreate(savedInstanceState)
     startupTiming.mark("super_onCreate")
+    updatePendingStartMinimized(intent)
+    if (pendingStartMinimizedAudio) {
+      applyStartMinimizedWindowVisibility(true)
+    } else if (intent?.getBooleanExtra("open_from_mini_player", false) != true) {
+      applyStartMinimizedWindowVisibility(false)
+    }
     activeNativeCloseActivity = WeakReference(this)
     startWatchStatsTicker()
     requestAudioOpenFromMini(intent)
@@ -2066,6 +2140,9 @@ class PlayerActivity :
     startupPhaseTiming?.mark("layout_inflate")
     applyInitialVideoOrientation(intent)
     startupPhaseTiming?.mark("initial_orientation")
+    if (pendingStartMinimizedAudio) {
+      hideSurfacesForMinimizedAudioLaunch()
+    }
     setContentView(root)
     startupPhaseTiming?.mark("set_content_view")
     val snapshotSurfaceView = binding.media3Player.videoSurfaceView as? android.view.SurfaceView
@@ -3029,6 +3106,12 @@ class PlayerActivity :
 
     isUserFinishing = true
     finish()
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+      overrideActivityTransition(OVERRIDE_TRANSITION_CLOSE, 0, 0)
+    } else {
+      @Suppress("DEPRECATION")
+      overridePendingTransition(0, 0)
+    }
   }
 
   fun selectEngineForCurrentVideo(engine: PlaybackEngineMode) {
@@ -3106,7 +3189,18 @@ class PlayerActivity :
     binding.controls.setContent {
       // The controls ComposeView sits above the native video surface. Do not draw the
       // library custom media backdrop here or it will cover the episode while audio continues.
-      MpvInfinityTheme(showCustomThemeBackdrop = false) {
+      val audioOnly by viewModel.isAudioOnly.collectAsState()
+      val isAudioThemeUi = audioOnly || isKnownAudioLaunch(intent) || isCurrentMediaKnownAudio()
+      MpvInfinityTheme(showCustomThemeBackdrop = false, forceDarkTheme = !isAudioThemeUi) {
+        val isLightSystemBars = isAudioThemeUi && androidx.compose.material3.MaterialTheme.colorScheme.background.luminance() >= 0.5f
+        androidx.compose.runtime.SideEffect {
+          if (isAudioThemeUi) {
+            runCatching {
+              windowInsetsController.isAppearanceLightStatusBars = isLightSystemBars
+              windowInsetsController.isAppearanceLightNavigationBars = isLightSystemBars
+            }
+          }
+        }
         val glass by androidx.compose.runtime.remember(appearancePreferences) {
           appearancePreferences.liquidGlassSurfaces.changes()
         }.collectAsState(initial = appearancePreferences.liquidGlassSurfaces.get())
@@ -3115,7 +3209,6 @@ class PlayerActivity :
         val panel by viewModel.panelShown.collectAsState()
         val volumeSliderShown by viewModel.isVolumeSliderShown.collectAsState()
         val brightnessSliderShown by viewModel.isBrightnessSliderShown.collectAsState()
-        val audioOnly by viewModel.isAudioOnly.collectAsState()
         val state by PlaybackSession.state.collectAsState()
         val native by nativePlaybackSnapshot.collectAsState()
         val nativeFrame by nativeFirstFrame.collectAsState()
@@ -3664,14 +3757,18 @@ class PlayerActivity :
             viewModel.showControls()
             hideMpvSurfaceForMusic()
             setOrientation()
+            if (pendingStartMinimizedAudio && hasReadyBackgroundPlaybackSession()) {
+              maybeCompleteStartMinimizedAudio()
+            }
             try {
               WindowCompat.setDecorFitsSystemWindows(window, false)
               windowInsetsController.apply {
                 systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_DEFAULT
                 show(WindowInsetsCompat.Type.statusBars())
                 show(WindowInsetsCompat.Type.navigationBars())
-                isAppearanceLightStatusBars = false
-                isAppearanceLightNavigationBars = false
+                val lightBars = useLightSystemBarsForAudio()
+                isAppearanceLightStatusBars = lightBars
+                isAppearanceLightNavigationBars = lightBars
               }
             } catch (e: Exception) {
               Log.e(TAG, "Failed to show system bars for audio playback", e)
@@ -4356,6 +4453,8 @@ class PlayerActivity :
    * Opened from the browser mini player: incremented so AudioPlayerControls can run the
    * mini-to-full expansion. Only set when the translucent window was actually granted.
    */
+  private var pendingStartMinimizedAudio: Boolean = false
+  private var startedMinimizedAudio: Boolean = false
   val audioOpenFromMiniRequest = androidx.compose.runtime.mutableIntStateOf(0)
   private var audioWindowBackground: android.graphics.drawable.Drawable? = null
   // player_layout's root paints opaque black for video. A translucent window alone does not
@@ -4785,6 +4884,15 @@ class PlayerActivity :
     binding.root.post { ViewCompat.requestApplyInsets(binding.root) }
   }
 
+  private fun useLightSystemBarsForAudio(): Boolean =
+    when (appearancePreferences.darkMode.get()) {
+      app.infinity.mpvz.ui.theme.DarkMode.Light -> true
+      app.infinity.mpvz.ui.theme.DarkMode.Dark -> false
+      app.infinity.mpvz.ui.theme.DarkMode.System ->
+        (resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) !=
+          android.content.res.Configuration.UI_MODE_NIGHT_YES
+    }
+
   private fun handleSystemBarsVisibility(insets: WindowInsetsCompat) {
     val isAudio = viewModel.isAudioOnly.value || isKnownAudioLaunch(intent) || isCurrentMediaKnownAudio()
     if (isAudio) {
@@ -4794,8 +4902,9 @@ class PlayerActivity :
           systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_DEFAULT
           show(WindowInsetsCompat.Type.statusBars())
           show(WindowInsetsCompat.Type.navigationBars())
-          isAppearanceLightStatusBars = false
-          isAppearanceLightNavigationBars = false
+          val lightBars = useLightSystemBarsForAudio()
+          isAppearanceLightStatusBars = lightBars
+          isAppearanceLightNavigationBars = lightBars
         }
       } catch (_: Exception) {
       }
@@ -4859,8 +4968,9 @@ class PlayerActivity :
           systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_DEFAULT
           show(WindowInsetsCompat.Type.statusBars())
           show(WindowInsetsCompat.Type.navigationBars())
-          isAppearanceLightStatusBars = false
-          isAppearanceLightNavigationBars = false
+          val lightBars = useLightSystemBarsForAudio()
+          isAppearanceLightStatusBars = lightBars
+          isAppearanceLightNavigationBars = lightBars
         }
       } catch (e: Exception) {
         Log.e(TAG, "Failed to show system bars for audio playback", e)
@@ -7793,6 +7903,9 @@ class PlayerActivity :
         eofAdvanceJob = null
         isAdvancingAtEof = false
         isReady = true
+        if (pendingStartMinimizedAudio) {
+          runOnUiThread { maybeCompleteStartMinimizedAudio() }
+        }
         if (playWhenFileLoaded) {
           playWhenFileLoaded = false
         }
@@ -9420,6 +9533,13 @@ class PlayerActivity :
    */
   override fun onNewIntent(intent: Intent) {
     super.onNewIntent(intent)
+    if (isFinishing || isDestroyed) return
+    backgroundHandoffJob?.cancel()
+    backgroundHandoffJob = null
+    pendingBackNavigationBackgroundTransition = false
+    miniPlayerHandoffRequested = false
+    updatePendingStartMinimized(intent)
+    applyStartMinimizedWindowVisibility(pendingStartMinimizedAudio)
     requestAudioOpenFromMini(intent)
     m3uPreflightJob?.cancel()
     preflightM3uParse = null
@@ -10730,7 +10850,7 @@ class PlayerActivity :
     if (isCurrentMediaKnownAudio() || viewModel.isAudioOnly.value) {
       val audioOrient =
         when (audioPreferences.audioOrientation.get()) {
-          AudioPlayerOrientation.Auto -> ActivityInfo.SCREEN_ORIENTATION_SENSOR
+          AudioPlayerOrientation.Auto -> ActivityInfo.SCREEN_ORIENTATION_USER
           AudioPlayerOrientation.Portrait -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
           AudioPlayerOrientation.Landscape -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
         }
@@ -11435,7 +11555,8 @@ class PlayerActivity :
     val phase = PlaybackSession.state.value.phase
     val mpvSessionReady = !isNativeEngineActive() &&
       (phase == PlaybackPhase.READY || phase == PlaybackPhase.BACKGROUND)
-    return isReady || mpvSessionReady || nativeEngineOrNull()?.snapshot?.value?.isReady == true
+    val audioQueued = isCurrentPlaybackAudio() && PlaybackSession.queue.value.currentItem != null
+    return isReady || mpvSessionReady || audioQueued || nativeEngineOrNull()?.snapshot?.value?.isReady == true
   }
 
   private fun startBackgroundPlaybackInternal(bindToActivity: Boolean): Boolean {
@@ -11696,23 +11817,42 @@ class PlayerActivity :
     isBackgroundPlaybackSessionActive = true
     pendingBackNavigationBackgroundTransition = false
     disableVideoForBackground()
+    val noAnimOptions = if (startedMinimizedAudio) {
+      android.app.ActivityOptions.makeCustomAnimation(this, 0, 0).toBundle()
+    } else {
+      null
+    }
     if (isNativeEngineActive()) {
-      // Native Media3 engine is owned by PlayerActivity; bring MainActivity to the front instead
-      // of destroying PlayerActivity so browser navigation & mini-player stay accessible while
-      // Native playback and MediaSession controls remain live.
-      if (isTaskRoot) {
-        moveTaskToBack(true)
-      } else {
-        startActivity(
-          Intent(this, app.infinity.mpvz.MainActivity::class.java).apply {
-            addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
-          },
-        )
-      }
+      MediaPlaybackService.publishNativePlaybackUpdate(buildNativeMediaControlState())
+      // Native Media3 engine is owned by PlayerActivity; always bring MainActivity to the front
+      // instead of destroying PlayerActivity or backgrounding the task so the explorer and
+      // mini-player stay accessible while Native playback and MediaSession controls remain live.
+      startActivity(
+        Intent(this, app.infinity.mpvz.MainActivity::class.java).apply {
+          addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
+        },
+        noAnimOptions,
+      )
       return
+    }
+    if (isTaskRoot) {
+      startActivity(
+        Intent(this, app.infinity.mpvz.MainActivity::class.java).apply {
+          addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
+        },
+        noAnimOptions,
+      )
     }
     isUserFinishing = true
     finish()
+    if (startedMinimizedAudio) {
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+        overrideActivityTransition(OVERRIDE_TRANSITION_CLOSE, 0, 0)
+      } else {
+        @Suppress("DEPRECATION")
+        overridePendingTransition(0, 0)
+      }
+    }
   }
 
   private fun completePendingBackgroundHandoff() {
@@ -11741,6 +11881,7 @@ class PlayerActivity :
         setActivityMediaSessionActive(true)
         if (failedBackgroundHandoff) {
           Toast.makeText(this@PlayerActivity, R.string.toast_playback_load_failed, Toast.LENGTH_LONG).show()
+          applyStartMinimizedWindowVisibility(false)
           abortLandedAudioMinimize()
         }
         endBackgroundPlayback()
@@ -13237,6 +13378,7 @@ class PlayerActivity :
     const val TAG = "Mpv∞"
 
     const val EXTRA_PREPARED_PLAYBACK_QUEUE = "prepared_playback_queue"
+    const val EXTRA_START_MINIMIZED = "start_minimized"
     const val EXTRA_PREPARED_PLAYBACK_TOKEN = "prepared_playback_token"
     const val EXTRA_VIDEO_WIDTH = "video_width"
     const val EXTRA_VIDEO_HEIGHT = "video_height"
