@@ -272,6 +272,7 @@ class NativeMedia3Engine internal constructor(
   media3FlowVisibilityResolverDebug: Boolean = false,
   media3FlowSoftBlendDebug: Boolean = false,
   private val playerFactoryForTesting: ((Context, DefaultTrackSelector) -> ExoPlayer)? = null,
+  private val mediaSourceFactoryForTesting: MediaSource.Factory? = null,
 ) {
   private val appContext = context.applicationContext
   private val logTag = "Mpv∞-Media3"
@@ -1578,7 +1579,8 @@ class NativeMedia3Engine internal constructor(
   private fun buildPlaybackMediaSource(mediaItem: MediaItem): MediaSource {
     val mediaUri = mediaItem.localConfiguration?.uri?.toString().orEmpty()
     val primaryFactory =
-      if (shouldBypassNativeReadCache(mediaUri)) localMediaSourceFactory else player.mediaSourceFactory
+      if (shouldBypassNativeReadCache(mediaUri)) localMediaSourceFactory
+      else (mediaSourceFactoryForTesting ?: mediaSourceFactory)
     val primary = primaryFactory.createMediaSource(mediaItem)
     if (externalAudioUris.isEmpty()) return primary
     val externalAudioSources = externalAudioUris.map { uri ->

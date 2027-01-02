@@ -117,6 +117,7 @@ class NativeMedia3EngineReloadBehaviorTest {
           )
           .build()
       },
+      mediaSourceFactoryForTesting = fakeSourceFactory,
     )
     val player = engine.currentPlayer as ExoPlayer
     val uri = Uri.parse("test://native/reload.mkv")
