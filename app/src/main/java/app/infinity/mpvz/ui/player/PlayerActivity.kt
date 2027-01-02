@@ -781,7 +781,7 @@ class PlayerActivity :
     nativeEngineOrNull()?.setSpeed(speed, audioPreferences.audioPitchCorrection.get())
   }
 
-  override fun nativeAudioSessionId(): Int = nativeEngineOrNull()?.audioSessionId() ?: 0
+  override fun nativeAudioSessionId(): Int = if (isNativeEngineActive()) nativeEngineOrNull()?.audioSessionId() ?: 0 else 0
 
   override fun nativeSetRepeatMode(repeatMode: RepeatMode) {
     nativeEngineOrNull()?.setRepeatMode(repeatMode)
@@ -1312,6 +1312,9 @@ class PlayerActivity :
       speed = speed,
       hasNext = hasNextQueueItem(),
       hasPrevious = hasPreviousQueueItem(),
+      hasVideo = ((snapshot?.videoWidth ?: player?.videoSize?.width ?: 0) > 0 && (snapshot?.videoHeight ?: player?.videoSize?.height ?: 0) > 0),
+      videoWidth = snapshot?.videoWidth ?: player?.videoSize?.width ?: 0,
+      videoHeight = snapshot?.videoHeight ?: player?.videoSize?.height ?: 0,
     )
   }
 
@@ -1391,6 +1394,30 @@ class PlayerActivity :
       override fun setVolumeScale(scale: Float) {
         runOnUiThread {
           nativeEngineOrNull()?.setVolumeScale(scale)
+        }
+      }
+
+      override fun attachMiniPlayerSurface(surface: android.view.Surface) {
+        runOnUiThread {
+          nativeEngineOrNull()?.attachMiniPlayerSurface(surface)
+        }
+      }
+
+      override fun detachMiniPlayerSurface(surface: android.view.Surface) {
+        runOnUiThread {
+          nativeEngineOrNull()?.detachMiniPlayerSurface(surface)
+        }
+      }
+
+      override fun attachMiniPlayerTextureView(textureView: android.view.TextureView) {
+        runOnUiThread {
+          nativeEngineOrNull()?.attachMiniPlayerTextureView(textureView)
+        }
+      }
+
+      override fun detachMiniPlayerTextureView(textureView: android.view.TextureView) {
+        runOnUiThread {
+          nativeEngineOrNull()?.detachMiniPlayerTextureView(textureView)
         }
       }
     }
@@ -5338,13 +5365,17 @@ class PlayerActivity :
           onNativeVideoSurfaceAvailable()
         }
 
-        override fun surfaceDestroyed(holder: android.view.SurfaceHolder) = Unit
+        override fun surfaceDestroyed(holder: android.view.SurfaceHolder) {
+          if (isNativeEngineActive()) nativeSurfaceLostInBackground = true
+        }
       }
     nativeVideoSurfaceCallbackView = surfaceView
     nativeVideoSurfaceCallback = callback
     surfaceView.holder.addCallback(callback)
     if (surfaceView.holder.surface.isValid) onNativeVideoSurfaceAvailable()
   }
+
+  private var nativeSurfaceLostInBackground = false
 
   private fun isNativeVideoSurfaceReady(): Boolean {
     val surfaceView = binding.media3Player.videoSurfaceView as? android.view.SurfaceView ?: return false
@@ -5358,7 +5389,12 @@ class PlayerActivity :
     val surfaceView = nativeVideoSurfaceCallbackView ?: return
     surfaceView.post {
       if (!ownsPlaybackSession() || !isNativeEngineActive() || !isNativeVideoSurfaceReady()) return@post
-      nativeEngineOrNull()?.refreshAfterConfigurationChange()
+      if (nativeSurfaceLostInBackground && !pendingRendererRebuildAfterBackground) {
+        nativeSurfaceLostInBackground = false
+        nativeEngineOrNull()?.rebindVideoSurfaceAfterBackground()
+      } else {
+        nativeEngineOrNull()?.refreshAfterConfigurationChange()
+      }
       if (!pendingRendererRebuildAfterBackground) return@post
       pendingRendererRebuildAfterBackground = false
       rebuildRendererAfterLongBackground()
@@ -6606,6 +6642,7 @@ class PlayerActivity :
     if ((!mpvInitialized && !isNativeEngineActive()) || !ownsPlaybackSession()) return
     if (!isInPictureInPictureMode && hasWindowFocus()) completePipExpansion()
     restoreForegroundVideoAndAmbientIfUnlocked()
+    if (isNativeEngineActive()) nativeEngineOrNull()?.restoreAttachedPlayerView()
     updateVolume()
     resumePlaybackAfterScreenUnlockIfNeeded()
     if (!screenUnlockPlaybackController.hasPendingResume()) wasPlayingBeforePause = false
@@ -6749,7 +6786,12 @@ class PlayerActivity :
       }
       setNativeVideoSurfaceVisible(true)
       nativeEngineOrNull()?.let { engine ->
-        engine.refreshAfterConfigurationChange()
+        if (nativeSurfaceLostInBackground && isNativeVideoSurfaceReady()) {
+          nativeSurfaceLostInBackground = false
+          engine.rebindVideoSurfaceAfterBackground()
+        } else {
+          engine.refreshAfterConfigurationChange()
+        }
         val player = engine.currentPlayer
         if (shouldAutoResumePlayback &&
           player.currentMediaItem != null &&
@@ -7637,6 +7679,22 @@ class PlayerActivity :
 
   private fun finishAtEofIfRequested() {
     isAdvancingAtEof = false
+    val inMiniOrBackground =
+      isInBackgroundPlayback ||
+        miniPlayerHandoffRequested ||
+        !lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)
+    if (inMiniOrBackground) {
+      runCatching {
+        nativeEngineOrNull()?.restoreAttachedPlayerView()
+        nativeEngineOrNull()?.stop()
+      }
+      MediaPlaybackService.setNativeRendererOwnership(false)
+      runCatching { stopService(Intent(this, MediaPlaybackService::class.java)) }
+      miniPlayerHandoffRequested = false
+      isInBackgroundPlayback = false
+      if (!isFinishing && !isDestroyed) finish()
+      return
+    }
     if (playerPreferences.closeAfterReachingEndOfVideo.get()) {
       finishAndRemoveTask()
     }

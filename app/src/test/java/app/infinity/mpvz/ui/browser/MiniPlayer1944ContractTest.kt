@@ -27,7 +27,7 @@ class MiniPlayer1944ContractTest {
     assertTrue(m.contains("R.string.mini_player_unknown_artist"))
     assertEquals(2, Regex("basicMarquee\\(initialDelayMillis = 650\\)").findAll(m).count())
     assertEquals(2, Regex("miniMarqueeFade\\(size.width, 6.dp.toPx\\(\\), 16.dp.toPx\\(\\)\\)").findAll(m).count())
-    assertEquals(5, Regex("(?m)^\\s*MiniPlayerGlassButton\\(").findAll(m).count())
+    assertEquals(8, Regex("(?m)^\\s*MiniPlayerGlassButton\\(").findAll(m).count())
     assertTrue(m.contains("shape = CircleShape"))
     assertTrue(m.contains("shadowElevation = if (pressed && glassEnabled) 4.dp.toPx() * motionAmount else 0f"))
     assertTrue(m.contains("LocalMotionPolicy.current.reduceMotion"))
@@ -37,12 +37,9 @@ class MiniPlayer1944ContractTest {
     assertTrue(m.contains("R.string.ui_play"))
     assertTrue(m.contains("R.string.ui_next"))
     assertTrue(m.contains("R.string.ui_close"))
-    // The whole audio pill is the progress bar (mpvrx): one base rect plus a fill that grows to a
-    // play head, all painted in the draw phase before the padding so it spans the full pill. The
-    // old 2dp hairline sat under an opaque background and was never visible.
-    assertTrue(m.contains("drawRect(pillBase)"))
-    assertTrue(m.contains("Brush.horizontalGradient("))
-    assertTrue(m.contains("color = pillPlayhead"))
+    assertTrue(m.contains("Icons.RoundedFilled.SkipPrevious"))
+    assertTrue(m.contains("detectHorizontalDragGestures"))
+    assertTrue(m.contains("seekToFraction("))
   }
 
   @Test fun directQuickPlayHidesButNonDirectMenusRemainWhenMiniPlayerOwnsTheBrowserLane() {

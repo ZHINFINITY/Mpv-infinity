@@ -12,6 +12,7 @@ import android.os.SystemClock
 import android.provider.OpenableColumns
 import android.util.Log
 import android.view.View
+import android.view.Surface
 import android.view.SurfaceView
 import java.io.File
 import java.util.concurrent.atomic.AtomicLong
@@ -290,6 +291,7 @@ class NativeMedia3Engine internal constructor(
   private val flowDeviceSupported =
     Media3FlowVideoSink.deviceSupportsVulkanFlow(appContext)
   private val media3FlowSink = if (flowDeviceSupported) {
+    val engineRef = java.lang.ref.WeakReference(this)
     Media3FlowVideoSink(
       appContext,
       media3FlowTargetFps,
@@ -298,8 +300,9 @@ class NativeMedia3Engine internal constructor(
       media3FlowDebugSettings.visibilityResolverEnabled,
       media3FlowDebugSettings.softBlendEnabled,
       enableMedia3Flow,
-      ::publishFlowDiagnostics,
-    )
+    ) { diagnostics ->
+      engineRef.get()?.publishFlowDiagnostics(diagnostics)
+    }
   } else {
     null
   }
@@ -404,10 +407,18 @@ class NativeMedia3Engine internal constructor(
     .setRenderersFactory(createRenderersFactory())
     .build()
 
+  @Volatile private var cachedAudioSessionId: Int = 0
+
+  @androidx.annotation.OptIn(UnstableApi::class)
+  private fun refreshCachedAudioSessionId() {
+    cachedAudioSessionId = runCatching { player.audioSessionId.takeIf { it > 0 } ?: 0 }.getOrDefault(0)
+  }
+
   init {
     // Output picks route through setPreferredAudioDevice, so this player must be registered or a
     // pick does nothing while the Media3 engine is the one playing.
     AudioOutputRouter.attach(player)
+    refreshCachedAudioSessionId()
   }
   private var attachedView: PlayerView? = null
   private var dynamicCrop = false
@@ -531,6 +542,7 @@ class NativeMedia3Engine internal constructor(
   )
   private val timelineRunnable = object : Runnable {
     override fun run() {
+      if (isReleased) return
       // Keep the subtitle clock alive while paused, buffering, and immediately
       // after a seek. MPV renders from its current clock in all of these states.
       if (player.currentMediaItem == null) return
@@ -811,6 +823,10 @@ class NativeMedia3Engine internal constructor(
   }
 
   private val listener = object : Player.Listener {
+    @androidx.annotation.OptIn(UnstableApi::class)
+    override fun onAudioSessionIdChanged(audioSessionId: Int) {
+      cachedAudioSessionId = audioSessionId.takeIf { it > 0 } ?: 0
+    }
     override fun onVideoSizeChanged(videoSize: VideoSize) {
       currentVideoSize = videoSize
       publishPlaybackSnapshot()
@@ -967,8 +983,75 @@ class NativeMedia3Engine internal constructor(
     player.addAnalyticsListener(analyticsListener)
   }
 
+  @Volatile private var isReleased: Boolean = false
+  private var miniPlayerSurface: Surface? = null
+  private var miniPlayerTextureView: android.view.TextureView? = null
+
+  fun attachMiniPlayerTextureView(textureView: android.view.TextureView) {
+    if (isReleased) return
+    miniPlayerTextureView = textureView
+    miniPlayerSurface = null
+    attachedView?.player = null
+    runCatching { player.setVideoTextureView(textureView) }
+  }
+
+  fun detachMiniPlayerTextureView(textureView: android.view.TextureView) {
+    if (miniPlayerTextureView !== textureView) return
+    miniPlayerTextureView = null
+    if (isReleased) return
+    runCatching { player.clearVideoTextureView(textureView) }
+    attachedView?.let { view ->
+      runCatching {
+        view.player = player
+        applyVideoViewport(view)
+        applyVideoScale()
+      }
+    }
+  }
+
+  fun attachMiniPlayerSurface(surface: Surface) {
+    if (isReleased || !surface.isValid) return
+    miniPlayerSurface = surface
+    attachedView?.player = null
+    runCatching { player.setVideoSurface(surface) }
+  }
+
+  fun detachMiniPlayerSurface(surface: Surface) {
+    if (miniPlayerSurface !== surface) return
+    miniPlayerSurface = null
+    if (isReleased) return
+    runCatching { player.clearVideoSurface(surface) }
+    attachedView?.let { view ->
+      runCatching {
+        view.player = player
+        applyVideoViewport(view)
+        applyVideoScale()
+      }
+    }
+  }
+
+  fun restoreAttachedPlayerView() {
+    val activeMiniSurface = miniPlayerSurface
+    val activeMiniTex = miniPlayerTextureView
+    if (activeMiniSurface == null && activeMiniTex == null) return
+    miniPlayerSurface = null
+    miniPlayerTextureView = null
+    if (isReleased) return
+    if (activeMiniSurface != null) runCatching { player.clearVideoSurface(activeMiniSurface) }
+    if (activeMiniTex != null) runCatching { player.clearVideoTextureView(activeMiniTex) }
+    attachedView?.let { view ->
+      runCatching {
+        view.player = player
+        applyVideoViewport(view)
+        applyVideoScale()
+      }
+    }
+  }
+
   fun attach(view: PlayerView) {
     surfaceCrop.detach()
+    miniPlayerSurface = null
+    miniPlayerTextureView = null
     attachedView?.player = null
     attachedView = view
     subtitleOverlay = view.rootView.findViewById(R.id.media3_subtitle_overlay)
@@ -997,8 +1080,31 @@ class NativeMedia3Engine internal constructor(
     startTimelineUpdates()
   }
 
+  /** Rebinds the live PlayerView surface after background SurfaceView destruction. */
+  fun rebindVideoSurfaceAfterBackground() {
+    val view = attachedView ?: return
+    if (isReleased) return
+    val surfaceView = view.videoSurfaceView as? SurfaceView ?: return
+    if (!surfaceView.isAttachedToWindow || !surfaceView.holder.surface.isValid) return
+    runCatching {
+      player.clearVideoSurfaceView(surfaceView)
+      player.setVideoSurfaceView(surfaceView)
+      if (view.player !== player) view.player = player
+      if (player.currentMediaItem != null &&
+        (player.playbackState == Player.STATE_READY || player.playbackState == Player.STATE_BUFFERING)
+      ) {
+        val pos = player.currentPosition.coerceAtLeast(0L)
+        player.seekTo(pos)
+      }
+      applyVideoViewport(view)
+      applyVideoScale()
+      configureSubtitleView()
+    }
+  }
+
   /** Re-measure the Media3 surface after the host activity changes orientation. */
   fun refreshAfterConfigurationChange() {
+    if (isReleased) return
     val view = attachedView ?: return
     view.post {
       if (attachedView !== view) return@post
@@ -1033,19 +1139,19 @@ class NativeMedia3Engine internal constructor(
     val requiresNativePassthrough = currentFormat?.let {
       Media3FlowVideoSink.requiresNativeHdrPassthrough(it)
     } == true
-    if (Media3FlowFormatPolicy.shouldReevaluateNativeRenderer(
-        previousInterpolationEnabled = wasEnabled,
-        interpolationEnabled = isEnabled,
-        requiresNativeHdrPassthrough = requiresNativePassthrough,
-      )
-    ) {
-      if (
+    val reevaluateRenderer = Media3FlowFormatPolicy.shouldReevaluateNativeRenderer(
+      previousInterpolationEnabled = wasEnabled,
+      interpolationEnabled = isEnabled,
+      requiresNativeHdrPassthrough = requiresNativePassthrough,
+    ) || (wasEnabled != isEnabled)
+    if (reevaluateRenderer) {
+      val releaseFlowSurface =
         NativeInterpolationRuntimePolicy.shouldReleaseFlowOutputSurfaceBeforeNativeRendererReselect(
           previousInterpolationEnabled = wasEnabled,
           interpolationEnabled = isEnabled,
           requiresNativePassthrough = requiresNativePassthrough,
-        )
-      ) {
+        ) || (wasEnabled && !isEnabled)
+      if (releaseFlowSurface) {
         // Flow's EGL window surface shares PlayerView's BufferQueue; fence its release before the
         // stock MediaCodec renderer reconnects that surface.
         if (!withContext(Dispatchers.IO) { flowSink.clearOutputSurfaceInfoAndAwait() }) {
@@ -2388,8 +2494,7 @@ class NativeMedia3Engine internal constructor(
     if (loopASeconds != null && loopBSeconds != null) loopHandler.post(loopRunnable)
   }
 
-  @androidx.annotation.OptIn(UnstableApi::class)
-  fun audioSessionId(): Int = player.audioSessionId.takeIf { it > 0 } ?: 0
+  fun audioSessionId(): Int = if (isReleased) 0 else cachedAudioSessionId
 
   fun setSpeed(speed: Float, pitchCorrection: Boolean = true) {
     // Keep Native aligned with the shared speed sheet and ViewModel, both of which support up to
@@ -2567,6 +2672,7 @@ class NativeMedia3Engine internal constructor(
       "uri=${player.currentMediaItem?.localConfiguration?.uri}"
 
   fun stop() {
+    if (isReleased) return
     cancelChapterScan()
     clearLoop()
     loopHandler.removeCallbacks(timelineRunnable)
@@ -2606,6 +2712,8 @@ class NativeMedia3Engine internal constructor(
   }
 
   fun release() {
+    isReleased = true
+    cachedAudioSessionId = 0
     cancelChapterScan()
     surfaceCrop.release()
     clearLoop()
@@ -2617,7 +2725,13 @@ class NativeMedia3Engine internal constructor(
     localStallRecoveryAttempts = 0
     localStallFallbackEmitted = false
     invalidatePlaybackMediaItemToken()
+    onEnded = null
     onPlaybackError = null
+    miniPlayerTextureView?.let { runCatching { player.clearVideoTextureView(it) } }
+    miniPlayerTextureView = null
+    miniPlayerSurface?.let { runCatching { player.clearVideoSurface(it) } }
+    miniPlayerSurface = null
+    runCatching { player.clearVideoSurface() }
     desiredAudioSelection = null
     desiredSubtitleSelection = null
     audioSelectionRestored = false
@@ -2945,7 +3059,23 @@ class NativeMedia3Engine internal constructor(
     }
 
   private fun startTimelineUpdates() {
+    if (isReleased) return
     loopHandler.removeCallbacks(timelineRunnable)
     if (player.currentMediaItem != null) loopHandler.post(timelineRunnable)
   }
 }
+
+private fun createAssExtractorsFactory(
+  defaultExtractorsFactory: androidx.media3.extractor.DefaultExtractorsFactory,
+  assSubtitleParserFactory: NativeSubtitleParserFactory,
+  assHandler: io.github.peerless2012.ass.media.AssHandler,
+): androidx.media3.extractor.ExtractorsFactory =
+  androidx.media3.extractor.ExtractorsFactory {
+    defaultExtractorsFactory.createExtractors().map { extractor ->
+      if (extractor is androidx.media3.extractor.mkv.MatroskaExtractor) {
+        io.github.peerless2012.ass.media.extractor.AssMatroskaExtractor(assSubtitleParserFactory, assHandler)
+      } else {
+        extractor
+      }
+    }.toTypedArray()
+  }

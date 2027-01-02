@@ -38,10 +38,12 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.ui.input.pointer.util.VelocityTracker
@@ -89,6 +91,8 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.CompositingStrategy
@@ -112,6 +116,14 @@ import app.infinity.mpvz.R
 import app.infinity.mpvz.domain.thumbnail.EmbeddedArtworkResolver
 import app.infinity.mpvz.domain.thumbnail.MusicArtworkPolicy
 import app.infinity.mpvz.preferences.AppearancePreferences
+import androidx.compose.ui.graphics.drawscope.clipPath
+import app.infinity.mpvz.ui.player.controls.components.drawGlassSeekbarCircleKnob
+import app.infinity.mpvz.ui.player.controls.components.drawGlassSeekbarPillKnob
+import app.infinity.mpvz.ui.player.controls.components.drawNormalSeekbarMorphKnob
+import app.infinity.mpvz.ui.player.controls.components.drawSlimGlassFunnelTip
+import app.infinity.mpvz.ui.player.controls.components.drawStandardSeekbarMorphKnob
+import app.infinity.mpvz.ui.player.controls.components.drawThickSeekbarMorphKnob
+import app.infinity.mpvz.ui.player.controls.components.drawWavySeekbarMorphKnob
 import app.infinity.mpvz.preferences.PlayerPreferences
 import app.infinity.mpvz.preferences.preference.collectAsState
 import app.infinity.mpvz.ui.browser.NavigationBarState
@@ -247,7 +259,9 @@ fun MiniPlayer(modifier: Modifier = Modifier) {
 
   val isMiniPlayerAllowed = isAudioOnlyItem || enableVideoMiniPlayer
 
-  val sessionLive = ActivityMinimizePolicy.sessionLive(currentItem != null, sessionState.phase)
+  val nativeState by MediaPlaybackService.nativePlaybackState.collectAsStateWithLifecycle()
+  val nativeLive = isServiceRunning && MediaPlaybackService.isNativeRendererOwner() && nativeState != null
+  val sessionLive = ActivityMinimizePolicy.sessionLive(currentItem != null, sessionState.phase) || nativeLive
   val isMediaActive =
     ActivityMinimizePolicy.showsMiniPlayer(isServiceRunning, activityMinimize, isAudioOnlyItem) &&
       sessionLive &&
@@ -408,25 +422,31 @@ private fun MiniPlayerContent(
   val videoWidth by PlaybackSession.propLong["video-params/w"].collectAsStateWithLifecycle()
   val videoHeight by PlaybackSession.propLong["video-params/h"].collectAsStateWithLifecycle()
 
-  val isPlaying = paused == false
-  val artist = currentItem?.artist?.takeIf { it.isNotBlank() }
+  val nativeState by MediaPlaybackService.nativePlaybackState.collectAsStateWithLifecycle()
+  val nativeActive = MediaPlaybackService.isNativeRendererOwner() && nativeState != null
+  val isPlaying = if (nativeActive) (nativeState?.isPlaying == true || (nativeState?.playWhenReady == true && nativeState?.isEnded != true)) else paused == false
+  val artist = (if (nativeActive) nativeState?.artist?.takeIf { it.isNotBlank() } else null)
+    ?: currentItem?.artist?.takeIf { it.isNotBlank() }
     ?: rawArtist?.takeIf { it.isNotBlank() }
     ?: rawAlbum?.takeIf { it.isNotBlank() }
     ?: context.getString(R.string.mini_player_unknown_artist)
-  val title =
-    queueState.currentItem?.title?.takeIf { queueState.isExplicitQueue && it.isNotBlank() }
+  val title = (if (nativeActive) nativeState?.title?.takeIf { it.isNotBlank() } else null)
+    ?: queueState.currentItem?.title?.takeIf { queueState.isExplicitQueue && it.isNotBlank() }
       ?: rawMediaTitle?.takeIf { it.isNotBlank() }
       ?: currentItem?.title?.takeIf { it.isNotBlank() }
       ?: "Media Track"
 
-  val isVideoMode = detachedPlaybackActive && hasRealVideo && !isAudioOnlyItem && enableVideoMiniPlayer
+  val hasNativeVideo = nativeActive && nativeState?.hasVideo == true
+  val isVideoMode = detachedPlaybackActive && (hasRealVideo || hasNativeVideo) && !isAudioOnlyItem && enableVideoMiniPlayer
 
   DisposableEffect(isVideoMode) {
-    if (isVideoMode) {
+    if (isVideoMode && !MediaPlaybackService.isNativeRendererOwner()) {
       PlaybackSession.setPropertyBoolean("sub-visibility", false)
     }
     onDispose {
-      PlaybackSession.setPropertyBoolean("sub-visibility", true)
+      if (!MediaPlaybackService.isNativeRendererOwner()) {
+        PlaybackSession.setPropertyBoolean("sub-visibility", true)
+      }
     }
   }
 
@@ -621,159 +641,232 @@ private fun MiniPlayerContent(
 
     if (isVideoMode) {
       // Calculate aspect ratio for video surface container
-      val aspect = videoAspectRaw?.toFloat()
-        ?: if ((videoWidth ?: 0L) > 0L && (videoHeight ?: 0L) > 0L) {
-          videoWidth!!.toFloat() / videoHeight!!.toFloat()
+      val aspect = if (hasNativeVideo && (nativeState?.videoWidth ?: 0) > 0 && (nativeState?.videoHeight ?: 0) > 0) {
+        nativeState!!.videoWidth.toFloat() / nativeState!!.videoHeight.toFloat()
+      } else {
+        videoAspectRaw?.toFloat()
+          ?: if ((videoWidth ?: 0L) > 0L && (videoHeight ?: 0L) > 0L) {
+            videoWidth!!.toFloat() / videoHeight!!.toFloat()
+          } else {
+            16f / 9f
+          }
+      }
+
+      // Keep true natural aspect ratio (including 9:16 portrait videos without squashing)
+      val safeAspect = aspect.coerceIn(0.45f, 2.39f)
+
+      val accentColor = MaterialTheme.colorScheme.primary
+      val trackBgColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.16f)
+      val durSec = if (nativeActive) (nativeState?.durationMs?.toFloat()?.div(1000f) ?: 0f) else (duration?.toFloat() ?: 0f)
+      val posSec = if (nativeActive) (nativeState?.positionMs?.toFloat()?.div(1000f) ?: 0f) else (positionState.value?.toFloat() ?: 0f)
+      val liveFraction = if (durSec > 0f) (posSec / durSec).coerceIn(0f, 1f) else 0f
+      val videoPreviewAspect = safeAspect.coerceIn(0.45f, 2.0f)
+      val videoPreviewHeight = if (videoPreviewAspect < 0.85f) 58.dp else 46.dp
+
+      fun seekVideoToFraction(targetFraction: Float) {
+        if (durSec <= 0f) return
+        val clamped = targetFraction.coerceIn(0f, 1f)
+        val targetSeconds = (clamped * durSec).toDouble()
+        if (nativeActive) {
+          MediaPlaybackService.activeNativeController()?.seekTo((targetSeconds * 1000.0).toLong())
         } else {
-          16f / 9f
+          PlaybackSession.command("seek", targetSeconds.toString(), "absolute")
         }
+      }
 
-      // Constrain aspect ratio between 0.5 (portrait) and 2.4 (ultrawide)
-      val safeAspect = aspect.coerceIn(0.5f, 2.39f)
-
-      Row(
+      Column(
         modifier = Modifier
           .fillMaxWidth()
-          .drawBehind {
-            val dur = duration?.toFloat() ?: 0f
-            val pos = positionState.value?.toFloat() ?: 0f
-            val progressFraction = if (dur > 0f) (pos / dur).coerceIn(0f, 1f) else 0f
-            val trackY = size.height - 2.dp.toPx()
-            val radius = androidx.compose.ui.geometry.CornerRadius(1.dp.toPx())
-            drawRoundRect(color = progressTrackColor, topLeft = androidx.compose.ui.geometry.Offset(0f, trackY), size = Size(size.width, 2.dp.toPx()), cornerRadius = radius)
-            if (progressFraction > 0f) {
-              drawRoundRect(color = primaryContainerColor.copy(alpha = 0.72f), topLeft = androidx.compose.ui.geometry.Offset(0f, trackY), size = Size(size.width * progressFraction, 2.dp.toPx()), cornerRadius = radius)
-            }
-          }
-          .height(76.dp)
-          .padding(4.dp),
-        verticalAlignment = Alignment.CenterVertically,
+          .padding(start = 10.dp, end = 8.dp, top = 8.dp, bottom = 6.dp),
       ) {
-        // Video MPV Surface View Container
-        Box(
-          modifier = Modifier
-            .fillMaxHeight()
-            .aspectRatio(safeAspect)
-            .clip(RoundedCornerShape(14.dp))
-            .background(Color.Black),
-          contentAlignment = Alignment.Center,
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          verticalAlignment = Alignment.CenterVertically,
         ) {
-          AndroidView(
-            modifier = Modifier.fillMaxSize(),
-            factory = { viewContext ->
-              SurfaceView(viewContext).apply {
-                // Render the video above the Compose window layers so the mini
-                // player's Surface/clip does not paint over the SurfaceView.
-                setZOrderMediaOverlay(true)
-                holder.addCallback(object : SurfaceHolder.Callback {
-                  override fun surfaceCreated(holder: SurfaceHolder) {
-                    val attached =
-                      PlaybackSession.bindSurface(
-                        surface = holder.surface,
-                        owner = this@apply,
-                        ownerIsActive = { MediaPlaybackService.isForegroundActive() },
-                      )
-                    if (attached) PlaybackSession.setPropertyBoolean("sub-visibility", false)
-                  }
-
-                  override fun surfaceChanged(
-                    holder: SurfaceHolder,
-                    format: Int,
-                    width: Int,
-                    height: Int,
-                  ) {
-                    if (holder.surface.isValid) {
-                      PlaybackSession.resizeSurface(width, height, owner = this@apply)
+          Box(
+            modifier = Modifier
+              .height(videoPreviewHeight)
+              .aspectRatio(videoPreviewAspect)
+              .clip(RoundedCornerShape(10.dp))
+              .background(Color.Black),
+            contentAlignment = Alignment.Center,
+          ) {
+            AndroidView(
+              modifier = Modifier.fillMaxSize(),
+              factory = { viewContext ->
+                SurfaceView(viewContext).apply {
+                  setZOrderMediaOverlay(true)
+                  holder.addCallback(object : SurfaceHolder.Callback {
+                    override fun surfaceCreated(holder: SurfaceHolder) {
+                      if (MediaPlaybackService.isNativeRendererOwner() || hasNativeVideo) {
+                        MediaPlaybackService.activeNativeController()?.attachMiniPlayerSurface(holder.surface)
+                        return
+                      }
+                      val attached =
+                        PlaybackSession.bindSurface(
+                          surface = holder.surface,
+                          owner = this@apply,
+                          ownerIsActive = { MediaPlaybackService.isForegroundActive() },
+                        )
+                      if (attached) PlaybackSession.setPropertyBoolean("sub-visibility", false)
                     }
-                  }
 
-                  override fun surfaceDestroyed(holder: SurfaceHolder) {
-                    if (PlaybackSession.unbindSurface(this@apply)) {
-                      PlaybackSession.setPropertyBoolean("sub-visibility", true)
+                    override fun surfaceChanged(
+                      holder: SurfaceHolder,
+                      format: Int,
+                      width: Int,
+                      height: Int,
+                    ) {
+                      if (MediaPlaybackService.isNativeRendererOwner() || hasNativeVideo) {
+                        if (holder.surface.isValid) {
+                          MediaPlaybackService.activeNativeController()?.attachMiniPlayerSurface(holder.surface)
+                        }
+                        return
+                      }
+                      if (holder.surface.isValid) {
+                        PlaybackSession.resizeSurface(width, height, owner = this@apply)
+                      }
                     }
-                  }
-                })
-              }
-            },
-          )
-        }
 
-        Spacer(modifier = Modifier.width(10.dp))
-
-        // Title and Status
-        Column(
-          modifier = Modifier.weight(1f),
-          verticalArrangement = Arrangement.Center,
-        ) {
-          key(currentItem?.stableId ?: currentItem?.originalUri) {
-            Text(
-              text = title,
-              style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
-              color = MaterialTheme.colorScheme.onSurface,
-              maxLines = 1,
-              overflow = TextOverflow.Ellipsis,
-              modifier = Modifier
-                .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
-                .drawWithContent {
-                  drawContent()
-                  drawRect(miniMarqueeFade(size.width, 6.dp.toPx(), 16.dp.toPx()), blendMode = BlendMode.DstIn)
+                    override fun surfaceDestroyed(holder: SurfaceHolder) {
+                      if (MediaPlaybackService.isNativeRendererOwner() || hasNativeVideo) {
+                        MediaPlaybackService.activeNativeController()?.detachMiniPlayerSurface(holder.surface)
+                        return
+                      }
+                      if (PlaybackSession.unbindSurface(this@apply)) {
+                        PlaybackSession.setPropertyBoolean("sub-visibility", true)
+                      }
+                    }
+                  })
                 }
-                .basicMarquee(initialDelayMillis = 650),
+              },
             )
           }
-          Text(
-            text = artist,
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1,
-          )
-        }
 
-        // Control Buttons
-        Row(
-          verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-          MiniPlayerGlassButton(
-            glassEnabled = glassEnabled,
-            opacity = glassOpacity,
-            highlight = glassHighlight,
-            onClick = {
-              context.startService(
-                Intent(context, MediaPlaybackService::class.java).setAction(
-                  MediaPlaybackService.ACTION_NOTIFICATION_PLAY_PAUSE,
-                ),
-              )
-            },
+          Spacer(modifier = Modifier.width(10.dp))
+
+          Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.Center,
           ) {
-            AnimatedContent(
-              targetState = isPlaying,
-              transitionSpec = { fadeIn() togetherWith fadeOut() },
-              label = "mini_video_play_pause",
-            ) { playing ->
-              Icon(
-                imageVector = if (playing) Icons.RoundedFilled.Pause else Icons.RoundedFilled.PlayArrow,
-                contentDescription = stringResource(if (playing) R.string.downloads_pause else R.string.ui_play),
-                tint = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.size(26.dp),
+            key(currentItem?.stableId ?: currentItem?.originalUri) {
+              Text(
+                text = title,
+                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier
+                  .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
+                  .drawWithContent {
+                    drawContent()
+                    drawRect(miniMarqueeFade(size.width, 6.dp.toPx(), 16.dp.toPx()), blendMode = BlendMode.DstIn)
+                  }
+                  .basicMarquee(initialDelayMillis = 650),
               )
             }
           }
 
-          MiniPlayerGlassButton(
-            glassEnabled = glassEnabled,
-            opacity = glassOpacity,
-            highlight = glassHighlight,
-            onClick = { dismissPlayer() },
+          Spacer(modifier = Modifier.width(4.dp))
+
+          Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
           ) {
-            Icon(
-              imageVector = Icons.RoundedFilled.Close,
-              contentDescription = stringResource(R.string.ui_close),
-              tint = MaterialTheme.colorScheme.onSurfaceVariant,
-              modifier = Modifier.size(18.dp),
-            )
+            MiniPlayerGlassButton(
+              glassEnabled = glassEnabled,
+              opacity = glassOpacity,
+              highlight = glassHighlight,
+              onClick = {
+                context.startService(
+                  Intent(context, MediaPlaybackService::class.java).setAction(
+                    MediaPlaybackService.ACTION_NOTIFICATION_PREVIOUS,
+                  ),
+                )
+              },
+            ) {
+              Icon(
+                imageVector = Icons.RoundedFilled.SkipPrevious,
+                contentDescription = stringResource(R.string.pref_gesture_media_previous),
+                tint = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.size(22.dp),
+              )
+            }
+
+            MiniPlayerGlassButton(
+              glassEnabled = glassEnabled,
+              opacity = glassOpacity,
+              highlight = glassHighlight,
+              tintColor = accentColor,
+              onClick = {
+                context.startService(
+                  Intent(context, MediaPlaybackService::class.java).setAction(
+                    MediaPlaybackService.ACTION_NOTIFICATION_PLAY_PAUSE,
+                  ),
+                )
+              },
+            ) {
+              AnimatedContent(
+                targetState = isPlaying,
+                transitionSpec = { fadeIn() togetherWith fadeOut() },
+                label = "mini_video_play_pause",
+              ) { playing ->
+                Icon(
+                  imageVector = if (playing) Icons.RoundedFilled.Pause else Icons.RoundedFilled.PlayArrow,
+                  contentDescription = stringResource(if (playing) R.string.downloads_pause else R.string.ui_play),
+                  tint = MaterialTheme.colorScheme.onSurface,
+                  modifier = Modifier.size(24.dp),
+                )
+              }
+            }
+
+            MiniPlayerGlassButton(
+              glassEnabled = glassEnabled,
+              opacity = glassOpacity,
+              highlight = glassHighlight,
+              onClick = {
+                context.startService(
+                  Intent(context, MediaPlaybackService::class.java).setAction(
+                    MediaPlaybackService.ACTION_NOTIFICATION_NEXT,
+                  ),
+                )
+              },
+            ) {
+              Icon(
+                imageVector = Icons.RoundedFilled.SkipNext,
+                contentDescription = stringResource(R.string.ui_next),
+                tint = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.size(22.dp),
+              )
+            }
+
+            MiniPlayerGlassButton(
+              glassEnabled = glassEnabled,
+              opacity = glassOpacity,
+              highlight = glassHighlight,
+              tintColor = Color(0xFFE53935),
+              onClick = { dismissPlayer() },
+            ) {
+              Icon(
+                imageVector = Icons.RoundedFilled.Close,
+                contentDescription = stringResource(R.string.ui_close),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(18.dp),
+              )
+            }
           }
         }
+
+        MiniPlayerGlassWavySeekbar(
+          liveFraction = liveFraction,
+          durSec = durSec,
+          nativeActive = nativeActive,
+          isPlaying = isPlaying,
+          accentColor = accentColor,
+          trackBgColor = trackBgColor,
+          glassEnabled = glassEnabled,
+          onSeekToFraction = { seekVideoToFraction(it) },
+        )
       }
     } else {
       // Audio Mini Player View — tinted with the album art's ambient color so the strip
@@ -790,170 +883,216 @@ private fun MiniPlayerContent(
       // to the play head underneath the controls. It is painted in the draw phase so the
       // once-a-second position ticks repaint instead of recomposing the glass.
       val pillBase =
-        miniAmbient?.copy(alpha = 0.55f)
-          ?: MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.96f)
-      val pillFillStart = MaterialTheme.colorScheme.primary.copy(alpha = 0.26f)
-      val pillFillEnd = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
-      val pillPlayhead = MaterialTheme.colorScheme.primary.copy(alpha = 0.9f)
-      Row(
+        if (glassEnabled) Color.Transparent
+        else MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.96f)
+      val accentColor = MaterialTheme.colorScheme.primary
+      val trackBgColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.16f)
+      var scrubFraction by remember { mutableStateOf<Float?>(null) }
+      val durSec = if (nativeActive) {
+        (nativeState?.durationMs?.toFloat()?.div(1000f) ?: 0f)
+      } else {
+        duration?.toFloat() ?: currentItem?.durationSeconds?.toFloat() ?: 0f
+      }
+      val posSec = if (nativeActive) {
+        (nativeState?.positionMs?.toFloat()?.div(1000f) ?: 0f)
+      } else {
+        positionState.value?.toFloat() ?: 0f
+      }
+      val liveFraction = if (durSec > 0f) (posSec / durSec).coerceIn(0f, 1f) else 0f
+      val displayFraction = scrubFraction ?: liveFraction
+
+      fun seekToFraction(targetFraction: Float) {
+        if (durSec <= 0f) return
+        val clamped = targetFraction.coerceIn(0f, 1f)
+        val targetSeconds = (clamped * durSec).toDouble()
+        if (nativeActive) {
+          MediaPlaybackService.activeNativeController()?.seekTo((targetSeconds * 1000.0).toLong())
+        } else {
+          PlaybackSession.command("seek", targetSeconds.toString(), "absolute")
+        }
+      }
+
+      Column(
         modifier = Modifier
           .fillMaxWidth()
-          .drawBehind {
-            drawRect(pillBase)
-            val dur = duration?.toFloat() ?: 0f
-            val pos = positionState.value?.toFloat() ?: 0f
-            val fraction = if (dur > 0f) (pos / dur).coerceIn(0f, 1f) else 0f
-            if (fraction > 0f) {
-              val filled = size.width * fraction
-              drawRect(
-                brush = Brush.horizontalGradient(
-                  colors = listOf(pillFillStart, pillFillEnd),
-                  startX = 0f,
-                  endX = size.width,
-                ),
-                size = Size(filled, size.height),
-              )
-              val headX = (filled - 1.dp.toPx()).coerceAtLeast(0f)
-              drawRect(
-                color = pillPlayhead,
-                topLeft = androidx.compose.ui.geometry.Offset(headX, 0f),
-                size = Size(1.5.dp.toPx(), size.height),
-              )
-            }
-          }
-          .padding(horizontal = 12.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
+          .background(pillBase)
+          .padding(start = 10.dp, end = 8.dp, top = 8.dp, bottom = 6.dp),
       ) {
-        // Music Cover Art
-        Box(
-          modifier = Modifier
-            .size(48.dp)
-            .onGloballyPositioned { coordinates ->
-              miniArtworkBounds = coordinates.miniPlayerScreenBounds(hostView)
-              publishMiniTransitionGeometry()
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          // Music Cover Art
+          Box(
+            modifier = Modifier
+              .size(44.dp)
+              .onGloballyPositioned { coordinates ->
+                miniArtworkBounds = coordinates.miniPlayerScreenBounds(hostView)
+                publishMiniTransitionGeometry()
+              }
+              .clip(RoundedCornerShape(10.dp))
+              .background(MaterialTheme.colorScheme.surfaceVariant),
+            contentAlignment = Alignment.Center,
+          ) {
+            val artworkImageBitmap = remember(coverArt?.bitmap) { coverArt?.bitmap?.asImageBitmap() }
+            val animatedDrawable = rememberMotionArtworkDrawable(coverArt?.motionArtwork)
+            if (animatedDrawable != null) {
+              MotionArtworkImage(animatedDrawable, isPlaying, modifier = Modifier.fillMaxSize())
+            } else if (artworkImageBitmap != null) {
+              Image(
+                bitmap = artworkImageBitmap,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+              )
+            } else {
+              Icon(
+                imageVector = Icons.RoundedFilled.Audiotrack,
+                contentDescription = null,
+                tint = accentColor,
+                modifier = Modifier.size(22.dp),
+              )
             }
-            .clip(RoundedCornerShape(10.dp))
-            .background(MaterialTheme.colorScheme.surfaceVariant),
-          contentAlignment = Alignment.Center,
-        ) {
-          val artworkImageBitmap = remember(coverArt?.bitmap) { coverArt?.bitmap?.asImageBitmap() }
-          val animatedDrawable = rememberMotionArtworkDrawable(coverArt?.motionArtwork)
-          if (animatedDrawable != null) {
-            MotionArtworkImage(animatedDrawable, isPlaying, modifier = Modifier.fillMaxSize())
-          } else if (artworkImageBitmap != null) {
-            Image(
-              bitmap = artworkImageBitmap,
-              contentDescription = null,
-              contentScale = ContentScale.Crop,
-              modifier = Modifier.fillMaxSize(),
-            )
-          } else {
-            Icon(
-              imageVector = Icons.RoundedFilled.Audiotrack,
-              contentDescription = null,
-              tint = MaterialTheme.colorScheme.primary,
-              modifier = Modifier.size(24.dp),
-            )
           }
-        }
 
-        Spacer(modifier = Modifier.width(12.dp))
+          Spacer(modifier = Modifier.width(10.dp))
 
-        // Title & Track Status
-        Column(
-          modifier = Modifier.weight(1f),
-          verticalArrangement = Arrangement.Center,
-        ) {
-          key(currentItem?.stableId ?: currentItem?.originalUri) {
+          // Title & Artist
+          Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.Center,
+          ) {
+            key(currentItem?.stableId ?: currentItem?.originalUri) {
+              Text(
+                text = title,
+                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier
+                  .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
+                  .drawWithContent {
+                    drawContent()
+                    drawRect(miniMarqueeFade(size.width, 6.dp.toPx(), 16.dp.toPx()), blendMode = BlendMode.DstIn)
+                  }
+                  .basicMarquee(initialDelayMillis = 650),
+              )
+            }
             Text(
-              text = title,
-              style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
-              color = MaterialTheme.colorScheme.onSurface,
+              text = artist,
+              style = MaterialTheme.typography.labelSmall,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
               maxLines = 1,
               overflow = TextOverflow.Ellipsis,
-              modifier = Modifier
-                .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
-                .drawWithContent {
-                  drawContent()
-                  drawRect(miniMarqueeFade(size.width, 6.dp.toPx(), 16.dp.toPx()), blendMode = BlendMode.DstIn)
-                }
-                .basicMarquee(initialDelayMillis = 650),
             )
           }
-          Text(
-            text = artist,
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1,
-          )
-        }
 
-        Spacer(modifier = Modifier.width(8.dp))
+          Spacer(modifier = Modifier.width(4.dp))
 
-        // Play / Pause Action Button
-        MiniPlayerGlassButton(
-          glassEnabled = glassEnabled,
-          opacity = glassOpacity,
-          highlight = glassHighlight,
-          onClick = {
-            context.startService(
-              Intent(context, MediaPlaybackService::class.java).setAction(
-                MediaPlaybackService.ACTION_NOTIFICATION_PLAY_PAUSE,
-              ),
-            )
-          },
-        ) {
-          AnimatedContent(
-            targetState = isPlaying,
-            transitionSpec = { fadeIn() togetherWith fadeOut() },
-            label = "mini_play_pause",
-          ) { playing ->
+          // Previous Track Action Button
+          MiniPlayerGlassButton(
+            glassEnabled = glassEnabled,
+            opacity = glassOpacity,
+            highlight = glassHighlight,
+            onClick = {
+              context.startService(
+                Intent(context, MediaPlaybackService::class.java).setAction(
+                  MediaPlaybackService.ACTION_NOTIFICATION_PREVIOUS,
+                ),
+              )
+            },
+          ) {
             Icon(
-              imageVector = if (playing) Icons.RoundedFilled.Pause else Icons.RoundedFilled.PlayArrow,
-              contentDescription = stringResource(if (playing) R.string.downloads_pause else R.string.ui_play),
+              imageVector = Icons.RoundedFilled.SkipPrevious,
+              contentDescription = stringResource(R.string.pref_gesture_media_previous),
               tint = MaterialTheme.colorScheme.onSurface,
-              modifier = Modifier.size(26.dp),
+              modifier = Modifier.size(22.dp),
+            )
+          }
+
+          Spacer(modifier = Modifier.width(4.dp))
+
+          // Play / Pause Action Button
+          MiniPlayerGlassButton(
+            glassEnabled = glassEnabled,
+            opacity = glassOpacity,
+            highlight = glassHighlight,
+            tintColor = accentColor,
+            onClick = {
+              context.startService(
+                Intent(context, MediaPlaybackService::class.java).setAction(
+                  MediaPlaybackService.ACTION_NOTIFICATION_PLAY_PAUSE,
+                ),
+              )
+            },
+          ) {
+            AnimatedContent(
+              targetState = isPlaying,
+              transitionSpec = { fadeIn() togetherWith fadeOut() },
+              label = "mini_play_pause",
+            ) { playing ->
+              Icon(
+                imageVector = if (playing) Icons.RoundedFilled.Pause else Icons.RoundedFilled.PlayArrow,
+                contentDescription = stringResource(if (playing) R.string.downloads_pause else R.string.ui_play),
+                tint = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.size(24.dp),
+              )
+            }
+          }
+
+          Spacer(modifier = Modifier.width(4.dp))
+
+          // Next Track Action Button
+          MiniPlayerGlassButton(
+            glassEnabled = glassEnabled,
+            opacity = glassOpacity,
+            highlight = glassHighlight,
+            onClick = {
+              context.startService(
+                Intent(context, MediaPlaybackService::class.java).setAction(
+                  MediaPlaybackService.ACTION_NOTIFICATION_NEXT,
+                ),
+              )
+            },
+          ) {
+            Icon(
+              imageVector = Icons.RoundedFilled.SkipNext,
+              contentDescription = stringResource(R.string.ui_next),
+              tint = MaterialTheme.colorScheme.onSurface,
+              modifier = Modifier.size(22.dp),
+            )
+          }
+
+          Spacer(modifier = Modifier.width(4.dp))
+
+          // Close Action Button
+          MiniPlayerGlassButton(
+            glassEnabled = glassEnabled,
+            opacity = glassOpacity,
+            highlight = glassHighlight,
+            tintColor = Color(0xFFE53935),
+            onClick = { dismissPlayer() },
+          ) {
+            Icon(
+              imageVector = Icons.RoundedFilled.Close,
+              contentDescription = stringResource(R.string.ui_close),
+              tint = MaterialTheme.colorScheme.onSurfaceVariant,
+              modifier = Modifier.size(18.dp),
             )
           }
         }
 
-        Spacer(modifier = Modifier.width(8.dp))
-        // Next Track Action Button
-        MiniPlayerGlassButton(
+        // Controllable Glass Wavy Seekbar (tap or drag horizontally to seek)
+        MiniPlayerGlassWavySeekbar(
+          liveFraction = displayFraction,
+          durSec = durSec,
+          nativeActive = nativeActive,
+          isPlaying = isPlaying,
+          accentColor = accentColor,
+          trackBgColor = trackBgColor,
           glassEnabled = glassEnabled,
-          opacity = glassOpacity,
-          highlight = glassHighlight,
-          onClick = {
-            context.startService(
-              Intent(context, MediaPlaybackService::class.java).setAction(
-                MediaPlaybackService.ACTION_NOTIFICATION_NEXT,
-              ),
-            )
-          },
-        ) {
-          Icon(
-            imageVector = Icons.RoundedFilled.SkipNext,
-            contentDescription = stringResource(R.string.ui_next),
-            tint = MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.size(24.dp),
-          )
-        }
-
-        Spacer(modifier = Modifier.width(8.dp))
-        // Close Action Button
-        MiniPlayerGlassButton(
-          glassEnabled = glassEnabled,
-          opacity = glassOpacity,
-          highlight = glassHighlight,
-          onClick = { dismissPlayer() },
-        ) {
-          Icon(
-            imageVector = Icons.RoundedFilled.Close,
-            contentDescription = stringResource(R.string.ui_close),
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.size(18.dp),
-          )
-        }
+          onSeekToFraction = { seekToFraction(it) },
+        )
       }
     }
   }
@@ -965,8 +1104,10 @@ private fun MiniPlayerGlassButton(
   opacity: Float,
   highlight: Float,
   onClick: () -> Unit,
+  tintColor: Color? = null,
   content: @Composable () -> Unit,
 ) {
+  val isDarkBtn = MaterialTheme.colorScheme.surface.luminance() < 0.5f
   val interactionSource = remember { MutableInteractionSource() }
   val pressed by interactionSource.collectIsPressedAsState()
   val motionAmount = if (app.infinity.mpvz.ui.theme.LocalMotionPolicy.current.reduceMotion) {
@@ -999,6 +1140,26 @@ private fun MiniPlayerGlassButton(
       cornerRadius = 999.dp,
       modifier = Modifier.matchParentSize(),
     )
+    if (tintColor != null) {
+      val fillBrush = Brush.verticalGradient(
+        colors = listOf(
+          tintColor.copy(alpha = if (glassEnabled) (if (isDarkBtn) 0.40f else 0.28f) else 0.22f),
+          tintColor.copy(alpha = if (glassEnabled) (if (isDarkBtn) 0.24f else 0.16f) else 0.16f),
+        ),
+      )
+      val rimBrush = Brush.verticalGradient(
+        colors = listOf(
+          Color.White.copy(alpha = if (isDarkBtn) 0.42f else 0.72f),
+          tintColor.copy(alpha = if (isDarkBtn) 0.52f else 0.40f),
+        ),
+      )
+      Box(
+        modifier = Modifier
+          .matchParentSize()
+          .background(fillBrush, CircleShape)
+          .border(0.85.dp, rimBrush, CircleShape),
+      )
+    }
     IconButton(
       onClick = onClick,
       modifier = Modifier.matchParentSize().clip(CircleShape),
@@ -1160,4 +1321,406 @@ internal fun miniMarqueeFade(width: Float, startFadePx: Float, endFadePx: Float)
   val a = (startFadePx / w).coerceIn(0f, .25f)
   val b = (1f - endFadePx / w).coerceIn(.75f, 1f)
   return Brush.horizontalGradient(0f to Color.Transparent, a to Color.White, b to Color.White, 1f to Color.Transparent, startX = 0f, endX = w)
+}
+
+@Composable
+private fun MiniPlayerGlassWavySeekbar(
+  liveFraction: Float,
+  durSec: Float,
+  nativeActive: Boolean,
+  isPlaying: Boolean,
+  accentColor: Color,
+  trackBgColor: Color,
+  glassEnabled: Boolean,
+  onSeekToFraction: (Float) -> Unit,
+) {
+  var scrubFraction by remember { mutableStateOf<Float?>(null) }
+  var pendingSeekFraction by remember { mutableStateOf<Float?>(null) }
+  LaunchedEffect(pendingSeekFraction, liveFraction) {
+    val target = pendingSeekFraction ?: return@LaunchedEffect
+    if (abs(liveFraction - target) < 0.025f) {
+      pendingSeekFraction = null
+    } else {
+      kotlinx.coroutines.delay(750L)
+      pendingSeekFraction = null
+    }
+  }
+  val displayFraction = scrubFraction ?: pendingSeekFraction ?: liveFraction
+  val appearancePreferences = koinInject<AppearancePreferences>()
+  val seekbarStyle by appearancePreferences.seekbarStyle.collectAsState()
+  var wavyPhase by remember { mutableFloatStateOf(0f) }
+  LaunchedEffect(seekbarStyle, isPlaying, scrubFraction != null) {
+    if (seekbarStyle != app.infinity.mpvz.preferences.SeekbarStyle.Wavy || !isPlaying || scrubFraction != null) {
+      return@LaunchedEffect
+    }
+    var prev = 0L
+    while (true) {
+      androidx.compose.runtime.withFrameNanos { now ->
+        if (prev != 0L) {
+          val dt = ((now - prev) / 1_000_000_000f).coerceIn(0f, 0.05f)
+          wavyPhase += dt * 4.5f
+        }
+        prev = now
+      }
+    }
+  }
+  val wavyPath = remember { androidx.compose.ui.graphics.Path() }
+  val morphAuxPath = remember { androidx.compose.ui.graphics.Path() }
+  val knobMorph by animateFloatAsState(
+    targetValue = if (scrubFraction != null) 1f else 0f,
+    animationSpec = spring(dampingRatio = 0.72f, stiffness = 420f),
+    label = "mini_seekbar_knob_morph",
+  )
+
+  Box(
+    modifier = Modifier
+      .fillMaxWidth()
+      .height(20.dp)
+      .padding(horizontal = 2.dp)
+      .pointerInput(durSec, nativeActive) {
+        awaitPointerEventScope {
+          while (true) {
+            val down = awaitFirstDown(requireUnconsumed = false)
+            if (size.width <= 0 || durSec <= 0f) continue
+            down.consume()
+            var latestFrac = (down.position.x / size.width.toFloat()).coerceIn(0f, 1f)
+            scrubFraction = latestFrac
+            var pointerId = down.id
+            while (true) {
+              val event = awaitPointerEvent()
+              val change = event.changes.firstOrNull { it.id == pointerId }
+                ?: event.changes.firstOrNull()
+                ?: break
+              pointerId = change.id
+              if (!change.pressed) {
+                change.consume()
+                pendingSeekFraction = latestFrac
+                onSeekToFraction(latestFrac)
+                scrubFraction = null
+                break
+              }
+              change.consume()
+              latestFrac = (change.position.x / size.width.toFloat()).coerceIn(0f, 1f)
+              scrubFraction = latestFrac
+            }
+          }
+        }
+      },
+    contentAlignment = Alignment.Center,
+  ) {
+    // Renders the user's selected SeekbarStyle with unified light crystal-glass knobs
+    Box(
+      modifier = Modifier
+        .matchParentSize()
+        .drawBehind {
+          val isScrubbing = scrubFraction != null
+          val centerY = size.height / 2f
+          val filledW = (size.width * displayFraction).coerceIn(0f, size.width)
+          when (seekbarStyle) {
+            app.infinity.mpvz.preferences.SeekbarStyle.Normal -> {
+              val trackH = (if (isScrubbing) 5.dp else 3.5.dp).toPx()
+              val corner = androidx.compose.ui.geometry.CornerRadius(trackH / 2f)
+              drawRoundRect(
+                color = trackBgColor,
+                topLeft = androidx.compose.ui.geometry.Offset(0f, centerY - trackH / 2f),
+                size = Size(size.width, trackH),
+                cornerRadius = corner,
+              )
+              if (filledW > 0f) {
+                drawRoundRect(
+                  color = accentColor,
+                  topLeft = androidx.compose.ui.geometry.Offset(0f, centerY - trackH / 2f),
+                  size = Size(filledW, trackH),
+                  cornerRadius = corner,
+                )
+              }
+              val thumbR = 4.5.dp.toPx()
+              val thumbX = filledW.coerceIn(thumbR, (size.width - thumbR).coerceAtLeast(thumbR))
+              drawNormalSeekbarMorphKnob(
+                center = androidx.compose.ui.geometry.Offset(thumbX, centerY),
+                baseRadius = thumbR,
+                morph = knobMorph,
+                glassEnabled = glassEnabled,
+                accentColor = accentColor,
+              )
+            }
+            app.infinity.mpvz.preferences.SeekbarStyle.Standard -> {
+              val trackH = (if (isScrubbing) 6.dp else 5.dp).toPx()
+              val radius = trackH / 2f
+              val thumbW = (if (isScrubbing) 3.dp else 3.5.dp).toPx()
+              val thumbH = 14.dp.toPx()
+              val gapHalf = (thumbW + 7.dp.toPx()) / 2f
+              val leftEnd = (filledW - gapHalf).coerceIn(0f, size.width)
+              val rightStart = (filledW + gapHalf).coerceIn(0f, size.width)
+              if (size.width > rightStart) {
+                drawRoundRect(
+                  color = trackBgColor,
+                  topLeft = androidx.compose.ui.geometry.Offset(rightStart, centerY - radius),
+                  size = Size(size.width - rightStart, trackH),
+                  cornerRadius = androidx.compose.ui.geometry.CornerRadius(radius),
+                )
+              }
+              if (leftEnd > 0f) {
+                drawRoundRect(
+                  color = accentColor,
+                  topLeft = androidx.compose.ui.geometry.Offset(0f, centerY - radius),
+                  size = Size(leftEnd, trackH),
+                  cornerRadius = androidx.compose.ui.geometry.CornerRadius(radius),
+                )
+              }
+              val thumbLeft = (filledW - thumbW / 2f).coerceIn(0f, (size.width - thumbW).coerceAtLeast(0f))
+              if (knobMorph > 0.005f) {
+                drawStandardSeekbarMorphKnob(
+                  centerX = filledW,
+                  centerY = centerY,
+                  baseWidth = thumbW,
+                  baseHeight = thumbH,
+                  morph = knobMorph,
+                  glassEnabled = glassEnabled,
+                  accentColor = accentColor,
+                )
+              } else if (glassEnabled) {
+                drawGlassSeekbarPillKnob(
+                  topLeft = androidx.compose.ui.geometry.Offset(thumbLeft, centerY - thumbH / 2f),
+                  size = Size(thumbW, thumbH),
+                  accentColor = accentColor,
+                )
+              } else {
+                drawRoundRect(
+                  color = accentColor,
+                  topLeft = androidx.compose.ui.geometry.Offset(thumbLeft, centerY - thumbH / 2f),
+                  size = Size(thumbW, thumbH),
+                  cornerRadius = androidx.compose.ui.geometry.CornerRadius(thumbW / 2f),
+                )
+              }
+            }
+            app.infinity.mpvz.preferences.SeekbarStyle.Thick -> {
+              val trackH = (if (isScrubbing) 11.dp else 9.5.dp).toPx()
+              val radius = trackH / 2f
+              val thumbW = (if (isScrubbing) 3.dp else 3.5.dp).toPx()
+              val gapHalf = (thumbW + 9.dp.toPx()) / 2f
+              val leftEnd = (filledW - gapHalf).coerceIn(0f, size.width)
+              val rightStart = (filledW + gapHalf).coerceIn(0f, size.width)
+              if (size.width > rightStart) {
+                drawRoundRect(
+                  color = trackBgColor,
+                  topLeft = androidx.compose.ui.geometry.Offset(rightStart, centerY - radius),
+                  size = Size(size.width - rightStart, trackH),
+                  cornerRadius = androidx.compose.ui.geometry.CornerRadius(radius),
+                )
+              }
+              if (leftEnd > 0f) {
+                drawRoundRect(
+                  color = accentColor,
+                  topLeft = androidx.compose.ui.geometry.Offset(0f, centerY - radius),
+                  size = Size(leftEnd, trackH),
+                  cornerRadius = androidx.compose.ui.geometry.CornerRadius(radius),
+                )
+              }
+              val thumbLeft = (filledW - thumbW / 2f).coerceIn(0f, (size.width - thumbW).coerceAtLeast(0f))
+              if (knobMorph > 0.005f) {
+                drawThickSeekbarMorphKnob(
+                  centerX = filledW,
+                  centerY = centerY,
+                  baseWidth = thumbW,
+                  baseHeight = trackH,
+                  morph = knobMorph,
+                  glassEnabled = glassEnabled,
+                  accentColor = accentColor,
+                  path = morphAuxPath,
+                )
+              } else if (glassEnabled) {
+                drawGlassSeekbarPillKnob(
+                  topLeft = androidx.compose.ui.geometry.Offset(thumbLeft, centerY - radius),
+                  size = Size(thumbW, trackH),
+                  accentColor = accentColor,
+                )
+              } else {
+                drawRoundRect(
+                  color = accentColor,
+                  topLeft = androidx.compose.ui.geometry.Offset(thumbLeft, centerY - radius),
+                  size = Size(thumbW, trackH),
+                  cornerRadius = androidx.compose.ui.geometry.CornerRadius(thumbW / 2f),
+                )
+              }
+            }
+            app.infinity.mpvz.preferences.SeekbarStyle.Slim -> {
+              val trackH = (if (isScrubbing) 9.dp else 6.dp).toPx()
+              val radius = trackH / 2f
+              if (knobMorph > 0.005f && filledW > 0f) {
+                if (filledW < size.width - 0.5f) {
+                  wavyPath.reset()
+                  wavyPath.addRoundRect(
+                    androidx.compose.ui.geometry.RoundRect(
+                      left = filledW,
+                      top = centerY - radius,
+                      right = size.width,
+                      bottom = centerY + radius,
+                      topLeftCornerRadius = androidx.compose.ui.geometry.CornerRadius.Zero,
+                      bottomLeftCornerRadius = androidx.compose.ui.geometry.CornerRadius.Zero,
+                      topRightCornerRadius = androidx.compose.ui.geometry.CornerRadius(radius),
+                      bottomRightCornerRadius = androidx.compose.ui.geometry.CornerRadius(radius),
+                    ),
+                  )
+                  drawPath(wavyPath, trackBgColor)
+                }
+              } else {
+                drawRoundRect(
+                  color = trackBgColor,
+                  topLeft = androidx.compose.ui.geometry.Offset(0f, centerY - radius),
+                  size = Size(size.width, trackH),
+                  cornerRadius = androidx.compose.ui.geometry.CornerRadius(radius),
+                )
+              }
+              if (filledW > 0f) {
+                val funnelW =
+                  if (knobMorph > 0.005f) {
+                    minOf(filledW, (18.dp.toPx() + 4.dp.toPx() * knobMorph).coerceAtLeast(trackH * 1.9f))
+                  } else {
+                    0f
+                  }
+                val solidRight = if (knobMorph > 0.005f) (filledW - funnelW).coerceAtLeast(0f) else filledW
+                if (solidRight > 0f) {
+                  val endR = if (solidRight >= size.width - 0.5f) radius else 0f
+                  wavyPath.reset()
+                  wavyPath.addRoundRect(
+                    androidx.compose.ui.geometry.RoundRect(
+                      left = 0f,
+                      top = centerY - radius,
+                      right = solidRight,
+                      bottom = centerY + radius,
+                      topLeftCornerRadius = androidx.compose.ui.geometry.CornerRadius(radius),
+                      bottomLeftCornerRadius = androidx.compose.ui.geometry.CornerRadius(radius),
+                      topRightCornerRadius = androidx.compose.ui.geometry.CornerRadius(endR),
+                      bottomRightCornerRadius = androidx.compose.ui.geometry.CornerRadius(endR),
+                    ),
+                  )
+                  drawPath(wavyPath, accentColor)
+                }
+                if (knobMorph > 0.005f) {
+                  drawSlimGlassFunnelTip(
+                    playedPx = filledW,
+                    totalWidth = size.width,
+                    centerY = centerY,
+                    height = trackH,
+                    outerRadius = radius,
+                    accentColor = accentColor,
+                    morph = knobMorph,
+                    funnelPath = wavyPath,
+                    rimPath = morphAuxPath,
+                  )
+                } else if (glassEnabled && filledW > 1f) {
+                  val fadeW = minOf(filledW, 20.dp.toPx().coerceAtLeast(trackH * 2.2f))
+                  val fadeStart = (filledW - fadeW).coerceAtLeast(0f)
+                  clipPath(wavyPath) {
+                    drawRect(
+                      brush =
+                        Brush.horizontalGradient(
+                          colorStops =
+                            arrayOf(
+                              0.00f to Color.Transparent,
+                              0.42f to Color.White.copy(alpha = 0.22f),
+                              0.78f to Color.White.copy(alpha = 0.56f),
+                              1.00f to Color.White.copy(alpha = 0.84f),
+                            ),
+                          startX = fadeStart,
+                          endX = filledW,
+                        ),
+                      topLeft = androidx.compose.ui.geometry.Offset(fadeStart, centerY - radius),
+                      size = Size(fadeW, trackH),
+                    )
+                    drawRect(
+                      brush =
+                        Brush.horizontalGradient(
+                          colorStops =
+                            arrayOf(
+                              0.00f to Color.Transparent,
+                              0.50f to Color.White.copy(alpha = 0.28f),
+                              1.00f to Color.White.copy(alpha = 0.68f),
+                            ),
+                          startX = fadeStart,
+                          endX = filledW,
+                        ),
+                      topLeft = androidx.compose.ui.geometry.Offset(fadeStart, centerY - radius),
+                      size = Size(fadeW, trackH * 0.46f),
+                    )
+                    val rimH = 1.dp.toPx().coerceAtLeast(1f)
+                    drawRect(
+                      brush =
+                        Brush.horizontalGradient(
+                          colorStops =
+                            arrayOf(
+                              0.00f to Color.Transparent,
+                              0.60f to Color.White.copy(alpha = 0.16f),
+                              1.00f to Color.White.copy(alpha = 0.42f),
+                            ),
+                          startX = fadeStart,
+                          endX = filledW,
+                        ),
+                      topLeft = androidx.compose.ui.geometry.Offset(fadeStart, centerY + radius - rimH),
+                      size = Size(fadeW, rimH),
+                    )
+                    if (filledW < size.width - 0.5f) {
+                      val edgeW = 1.2.dp.toPx().coerceAtLeast(1f)
+                      drawLine(
+                        color = Color.White.copy(alpha = 0.82f),
+                        start = androidx.compose.ui.geometry.Offset(filledW - edgeW * 0.5f, centerY - radius),
+                        end = androidx.compose.ui.geometry.Offset(filledW - edgeW * 0.5f, centerY + radius),
+                        strokeWidth = edgeW,
+                      )
+                    }
+                  }
+                }
+              }
+            }
+            app.infinity.mpvz.preferences.SeekbarStyle.Wavy -> {
+              val strokeW = 3.dp.toPx()
+              val thumbW = 3.5.dp.toPx()
+              val thumbH = 13.dp.toPx()
+              val amp = if (isPlaying && !isScrubbing) 3.dp.toPx() else 0f
+              val waveLen = 22.dp.toPx()
+              val twoPi = (2.0 * kotlin.math.PI).toFloat()
+              if (filledW < size.width) {
+                drawLine(
+                  color = trackBgColor,
+                  start = androidx.compose.ui.geometry.Offset(filledW, centerY),
+                  end = androidx.compose.ui.geometry.Offset(size.width, centerY),
+                  strokeWidth = strokeW,
+                  cap = androidx.compose.ui.graphics.StrokeCap.Round,
+                )
+              }
+              if (filledW > 0.5f) {
+                wavyPath.reset()
+                val step = 2.dp.toPx().coerceAtLeast(1f)
+                var x = 0f
+                wavyPath.moveTo(0f, centerY + amp * kotlin.math.sin((filledW / waveLen) * twoPi - wavyPhase))
+                while (x < filledW) {
+                  x = (x + step).coerceAtMost(filledW)
+                  val y = centerY + amp * kotlin.math.sin(((filledW - x) / waveLen) * twoPi - wavyPhase)
+                  wavyPath.lineTo(x, y)
+                }
+                drawPath(
+                  path = wavyPath,
+                  color = accentColor,
+                  style = androidx.compose.ui.graphics.drawscope.Stroke(
+                    width = strokeW,
+                    cap = androidx.compose.ui.graphics.StrokeCap.Round,
+                  ),
+                )
+              }
+              drawWavySeekbarMorphKnob(
+                centerX = filledW,
+                centerY = centerY,
+                baseWidth = thumbW,
+                baseHalfHeight = thumbH / 2f,
+                morph = knobMorph,
+                glassEnabled = glassEnabled,
+                accentColor = accentColor,
+                path = morphAuxPath,
+              )
+            }
+          }
+        },
+    )
+  }
 }
