@@ -1958,7 +1958,6 @@ class PlayerActivity :
       lifecycleScope.launch {
         kotlinx.coroutines.delay(5_000L)
         if (pendingStartMinimizedAudio && !isFinishing && !isDestroyed) {
-          pendingStartMinimizedAudio = false
           applyStartMinimizedWindowVisibility(false)
         }
       }
@@ -3767,7 +3766,7 @@ class PlayerActivity :
             viewModel.showControls()
             hideMpvSurfaceForMusic()
             setOrientation()
-            if (pendingStartMinimizedAudio && hasReadyBackgroundPlaybackSession()) {
+            if (pendingStartMinimizedAudio && isReady && mediaLoadJob?.isActive != true) {
               maybeCompleteStartMinimizedAudio()
             }
             try {
