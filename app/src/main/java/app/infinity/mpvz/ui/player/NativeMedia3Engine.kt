@@ -50,6 +50,9 @@ import androidx.media3.exoplayer.RenderersFactory
 import androidx.media3.extractor.metadata.Chapter
 import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.source.FilteringMediaSource
+import androidx.media3.exoplayer.source.MediaSource
+import androidx.media3.exoplayer.source.MergingMediaSource
 import androidx.media3.extractor.ExtractorsFactory
 import androidx.media3.ui.CaptionStyleCompat
 import androidx.media3.ui.AspectRatioFrameLayout
@@ -432,6 +435,7 @@ class NativeMedia3Engine internal constructor(
   @Volatile private var libassRenderer: LibassSubtitleRenderer? = null
   private var libassRendererSize: Pair<Int, Int>? = null
   private val externalAssEnabled = mutableMapOf<String, Boolean>()
+  private var externalAudioUris: List<Uri> = emptyList()
   private var subtitleScale = 1f
   private var subtitlePosition = 100
   private var subtitleFontSize = 55
@@ -1134,7 +1138,7 @@ class NativeMedia3Engine internal constructor(
       readinessListener = listener
       player.addListener(listener)
       val taggedItem = tagMediaItemForNextPlayback(item)
-      player.setMediaItem(taggedItem, state.positionMs)
+      player.setMediaSource(buildPlaybackMediaSource(taggedItem), state.positionMs)
       if (player.playbackState != Player.STATE_READY) hasLeftReadyState = true
       player.trackSelectionParameters = trackSelectionParameters
       player.playbackParameters = playbackParameters
@@ -1443,11 +1447,7 @@ class NativeMedia3Engine internal constructor(
       media3EffectsPipelineInitialized = true
     }
     val taggedItem = tagMediaItemForNextPlayback(currentItem)
-    if (shouldBypassNativeReadCache(mediaUri.toString())) {
-      player.setMediaSource(localMediaSourceFactory.createMediaSource(taggedItem), resumeMs)
-    } else {
-      player.setMediaItem(taggedItem, resumeMs)
-    }
+    player.setMediaSource(buildPlaybackMediaSource(taggedItem), resumeMs)
     player.trackSelectionParameters = trackSelectionParameters
     player.playbackParameters = playbackParameters
     player.volume = volume
@@ -1534,7 +1534,7 @@ class NativeMedia3Engine internal constructor(
     sdrEffectsInitAttempted = false
     sdrEffectsInitAttemptedItemKey = null
     val taggedUpdated = tagMediaItemForNextPlayback(updated)
-    player.setMediaItem(taggedUpdated, positionMs)
+    player.setMediaSource(buildPlaybackMediaSource(taggedUpdated), positionMs)
     player.prepare()
     player.playWhenReady = wasPlaying
     if (select) {
@@ -1542,6 +1542,53 @@ class NativeMedia3Engine internal constructor(
       loopHandler.post { applyPendingExternalSelection() }
     }
     return true
+  }
+
+  fun addExternalAudio(uri: Uri): Boolean {
+    val current = player.currentMediaItem ?: return false
+    if (current.localConfiguration == null) return false
+    val normalizedUri = normalizeSourceUri(uri)
+    if (externalAudioUris.any { it == normalizedUri }) return true
+    val previousAudioSelection = captureTrackSelection(C.TRACK_TYPE_AUDIO)
+    val wasPlaying = player.isPlaying
+    val positionMs = player.currentPosition.coerceAtLeast(0L)
+    externalAudioUris = externalAudioUris + normalizedUri
+    sdrEffectsInitAttempted = false
+    sdrEffectsInitAttemptedItemKey = null
+    val taggedUpdated = tagMediaItemForNextPlayback(current)
+    player.setMediaSource(buildPlaybackMediaSource(taggedUpdated), positionMs)
+    if (previousAudioSelection != null) {
+      desiredAudioSelection = PlaybackStatePersistence.decodeSelection(previousAudioSelection)
+      audioSelectionRestored = false
+    }
+    player.prepare()
+    player.playWhenReady = wasPlaying
+    publishSnapshot()
+    return true
+  }
+
+  private fun normalizeSourceUri(uri: Uri): Uri =
+    if (uri.scheme.isNullOrBlank() && uri.path?.startsWith("/") == true) {
+      Uri.fromFile(File(uri.path!!))
+    } else {
+      uri
+    }
+
+  @androidx.annotation.OptIn(UnstableApi::class)
+  private fun buildPlaybackMediaSource(mediaItem: MediaItem): MediaSource {
+    val mediaUri = mediaItem.localConfiguration?.uri?.toString().orEmpty()
+    val primaryFactory =
+      if (shouldBypassNativeReadCache(mediaUri)) localMediaSourceFactory else mediaSourceFactory
+    val primary = primaryFactory.createMediaSource(mediaItem)
+    if (externalAudioUris.isEmpty()) return primary
+    val externalAudioSources = externalAudioUris.map { uri ->
+      FilteringMediaSource(
+        localMediaSourceFactory.createMediaSource(MediaItem.Builder().setUri(uri).build()),
+        C.TRACK_TYPE_AUDIO,
+      )
+    }
+    val mergedSources = (listOf(primary) + externalAudioSources).toTypedArray()
+    return MergingMediaSource(true, false, *mergedSources)
   }
 
   fun toggleExternalSubtitle(uri: Uri): Boolean? {
@@ -1554,7 +1601,7 @@ class NativeMedia3Engine internal constructor(
       }
       .firstOrNull { (group, index) ->
         val format = group.getTrackFormat(index)
-        format.id == id || format.label == id
+        NativeMergedTrackCodec.parseFormatId(format.id).unmergedId == id || format.label == id
       }
       ?: return null
     if (!restoringTrackSelections) clearDesiredSelection(C.TRACK_TYPE_TEXT)
@@ -1572,7 +1619,11 @@ class NativeMedia3Engine internal constructor(
         .filter { it.type == C.TRACK_TYPE_TEXT }
         .flatMap { candidate -> (0 until candidate.length).asSequence().map { candidate to it } }
         .firstOrNull { (candidate, index) ->
-          candidate !== group && !candidate.getTrackFormat(index).id.orEmpty().startsWith("external:")
+          val format = candidate.getTrackFormat(index)
+          val unmergedId = NativeMergedTrackCodec.parseFormatId(format.id).unmergedId
+          candidate !== group &&
+            unmergedId?.startsWith("external:") != true &&
+            format.label?.startsWith("external:") != true
         }
       if (fallback != null) {
         builder.addOverride(TrackSelectionOverride(fallback.first.mediaTrackGroup, fallback.second))
@@ -1592,7 +1643,7 @@ class NativeMedia3Engine internal constructor(
       .flatMap { group -> (0 until group.length).asSequence().map { group to it } }
       .firstOrNull { (group, index) ->
         val format = group.getTrackFormat(index)
-        format.id == id || format.label == id
+        NativeMergedTrackCodec.parseFormatId(format.id).unmergedId == id || format.label == id
       }
       ?: return
     player.trackSelectionParameters = player.trackSelectionParameters
@@ -1690,7 +1741,13 @@ class NativeMedia3Engine internal constructor(
   }
 
   private fun trackSelectionMetadata(format: Format): TrackSelectionMetadata? {
-    val externalUri = format.id?.takeIf { it.startsWith("external:") }?.removePrefix("external:")
+    val identity = NativeMergedTrackCodec.parseFormatId(format.id)
+    val externalAudioUri = NativeMergedTrackCodec
+      .externalAudioIndex(format.id, externalAudioUris.size)
+      ?.let(externalAudioUris::getOrNull)
+      ?.toString()
+    val externalUri = externalAudioUri
+      ?: identity.unmergedId?.takeIf { it.startsWith("external:") }?.removePrefix("external:")
       ?: format.label?.takeIf { it.startsWith("external:") }?.removePrefix("external:")
     val metadata = TrackSelectionMetadata(format.language, format.label, format.codecs,
       format.sampleMimeType, format.channelCount.takeIf { it > 0 }, externalUri)
@@ -2014,6 +2071,7 @@ class NativeMedia3Engine internal constructor(
     player.volume = 1f
     setSubtitlePresentationVisible(true)
     pendingExternalSelectionId = null
+    externalAudioUris = emptyList()
     selectedNativeSubtitleSelection = null
     desiredAudioSelection = null
     desiredSubtitleSelection = null
@@ -2105,14 +2163,10 @@ class NativeMedia3Engine internal constructor(
     sdrEffectsInitAttempted = false
     sdrEffectsInitAttemptedItemKey = null
     val taggedMediaItem = tagMediaItemForNextPlayback(mediaItem)
-    if (shouldBypassNativeReadCache(mediaUri.toString())) {
-      player.setMediaSource(
-        localMediaSourceFactory.createMediaSource(taggedMediaItem),
-        startPositionMs.coerceAtLeast(0L),
-      )
-    } else {
-      player.setMediaItem(taggedMediaItem, startPositionMs.coerceAtLeast(0L))
-    }
+    player.setMediaSource(
+      buildPlaybackMediaSource(taggedMediaItem),
+      startPositionMs.coerceAtLeast(0L),
+    )
     // The PlayerView is attached once during Activity creation. Preparing immediately here is
     // required for local HDR files; deferring this through View.post can leave Media3 in BUFFERING
     // without ever starting the local data pipeline on Xiaomi devices.
@@ -2307,7 +2361,7 @@ class NativeMedia3Engine internal constructor(
     overridePlayWhenReady: Boolean? = null,
   ): Boolean {
     val currentItem = player.currentMediaItem ?: return false
-    val mediaUri = currentItem.localConfiguration?.uri ?: return false
+    if (currentItem.localConfiguration?.uri == null) return false
     val resumeMs = NativeSeekBoundsPolicy.clampRecoveryResumePositionMs(targetPositionMs, knownDurationMs())
     val targetPlayWhenReady = overridePlayWhenReady ?: player.playWhenReady
     val trackSelectionParameters = player.trackSelectionParameters
@@ -2320,11 +2374,7 @@ class NativeMedia3Engine internal constructor(
 
     player.stop()
     val taggedItem = tagMediaItemForNextPlayback(currentItem)
-    if (shouldBypassNativeReadCache(mediaUri.toString())) {
-      player.setMediaSource(localMediaSourceFactory.createMediaSource(taggedItem), resumeMs)
-    } else {
-      player.setMediaItem(taggedItem, resumeMs)
-    }
+    player.setMediaSource(buildPlaybackMediaSource(taggedItem), resumeMs)
     player.trackSelectionParameters = trackSelectionParameters
     player.playbackParameters = playbackParameters
     player.volume = volume
@@ -2701,12 +2751,20 @@ class NativeMedia3Engine internal constructor(
         if (group.type != type) return@mapIndexedNotNull null
         (0 until group.length).mapNotNull { trackIndex ->
           val format = group.getTrackFormat(trackIndex)
-          val externalUri = format.id
+          val identity = NativeMergedTrackCodec.parseFormatId(format.id)
+          val externalAudioUri = if (type == C.TRACK_TYPE_AUDIO) {
+            NativeMergedTrackCodec.externalAudioIndex(format.id, externalAudioUris.size)
+              ?.let(externalAudioUris::getOrNull)
+          } else {
+            null
+          }
+          val externalSubtitleUri = identity.unmergedId
             ?.takeIf { it.startsWith("external:") }
             ?.removePrefix("external:")
             ?: format.label
               ?.takeIf { it.startsWith("external:") }
               ?.removePrefix("external:")
+          val externalUri = externalAudioUri?.toString() ?: externalSubtitleUri
           val isExternal = externalUri != null
           NativeTrack(
             groupIndex = groupIndex,
@@ -2718,7 +2776,7 @@ class NativeMedia3Engine internal constructor(
               format.label ?: format.language ?: "$fallback ${trackIndex + 1}"
             },
             language = format.language,
-            formatId = externalUri?.let { "external:$it" } ?: format.id,
+            formatId = externalUri?.let { "external:$it" } ?: identity.unmergedId ?: format.id,
             external = isExternal,
             sampleMimeType = format.sampleMimeType,
             codecs = format.codecs,
@@ -2727,7 +2785,7 @@ class NativeMedia3Engine internal constructor(
             isForced = format.selectionFlags and C.SELECTION_FLAG_FORCED != 0,
             // Media3 format ids for Matroska/MP4 streams carry the absolute stream index
             // (AssMatroskaExtractor formats them); translation maps this to mpv's ff-index.
-            streamIndex = format.id?.toIntOrNull(),
+            streamIndex = identity.unmergedId?.toIntOrNull(),
             hearingImpaired = format.roleFlags and C.ROLE_FLAG_DESCRIBES_MUSIC_AND_SOUND != 0,
             selected = if (type == C.TRACK_TYPE_TEXT && selectedNativeSubtitleKey == (groupIndex to trackIndex)) {
               true

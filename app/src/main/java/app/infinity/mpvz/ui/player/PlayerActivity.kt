@@ -1422,6 +1422,9 @@ class PlayerActivity :
   override fun nativeAddSubtitle(uri: Uri, select: Boolean): Boolean =
     nativeEngineOrNull()?.addExternalSubtitle(uri, select) == true
 
+  override fun nativeAddAudio(uri: Uri): Boolean =
+    nativeEngineOrNull()?.addExternalAudio(uri) == true
+
   override fun nativeSetDynamicCrop(enabled: Boolean) {
     nativeEngineOrNull()?.setDynamicCrop(enabled)
     if (isVideoAmbientPresentationActive) updateVideoAmbientPlayerBounds()

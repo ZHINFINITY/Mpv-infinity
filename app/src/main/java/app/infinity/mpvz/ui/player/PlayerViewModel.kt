@@ -771,7 +771,8 @@ class PlayerViewModel(
         title = track.label,
         lang = track.language,
         selected = track.selected,
-        external = false,
+        external = track.external,
+        externalFilename = track.formatId?.removePrefix("external:")?.takeIf { track.external },
         codec = track.sampleMimeType,
         codecDesc = track.codecs,
         demuxChannelCount = track.channelCount.takeIf { it > 0 }?.toLong(),
@@ -3889,13 +3890,22 @@ class PlayerViewModel(
           }
         }
 
+        val title = getFileNameFromUri(uri)?.substringBeforeLast(".")?.ifBlank { null }
+
+        if (activePlaybackEngine.value == PlaybackEngineMode.NATIVE) {
+          val attached = withContext(Dispatchers.Main) {
+            hostOrNull?.nativeAddAudio(uri) == true
+          }
+          if (!attached) throw Exception("Native audio engine is not ready")
+          withContext(Dispatchers.Main) { showToast("Audio track added") }
+          return@launch
+        }
+
         val path =
           uri.resolveUri(appContext)
             ?: return@launch withContext(Dispatchers.Main) {
               showToast("Failed to load audio file: Invalid URI")
             }
-
-        val title = getFileNameFromUri(uri)?.substringBeforeLast(".")?.ifBlank { null }
 
         withContext(Dispatchers.Main) {
           if (title != null) {
