@@ -909,8 +909,10 @@ class NativeMedia3Engine internal constructor(
           // The picked file prepared but exposes no audio track; remove it and restore playback.
           pendingExternalAudioUri = null
           pendingExternalAudioMediaItemUri = null
-          val savedPositionMs = pendingExternalAudioPositionMs
-          val savedPlayWhenReady = pendingExternalAudioPlayWhenReady
+          // Capture the current playback intent and position at rollback time, so a pause or
+          // seek made while the file was loading is not undone by reverting to the add-time values.
+          val rollbackPlayWhenReady = player.playWhenReady
+          val rollbackPositionMs = player.currentPosition.coerceAtLeast(0L)
           pendingExternalAudioPositionMs = 0L
           pendingExternalAudioPlayWhenReady = false
           externalAudioUris = externalAudioUris.filter { it != pending }
@@ -921,10 +923,10 @@ class NativeMedia3Engine internal constructor(
             val tagged = tagMediaItemForNextPlayback(current)
             player.setMediaSource(
               buildPlaybackMediaSource(tagged),
-              savedPositionMs.coerceAtLeast(0L),
+              rollbackPositionMs,
             )
             player.prepare()
-            player.playWhenReady = savedPlayWhenReady
+            player.playWhenReady = rollbackPlayWhenReady
             publishSnapshot()
           }
           onExternalAudioFailed?.invoke(pending)
