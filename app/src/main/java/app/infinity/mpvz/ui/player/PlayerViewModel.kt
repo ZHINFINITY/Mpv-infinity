@@ -373,6 +373,9 @@ class PlayerViewModel(
   // Per-cue fallback translation (used when whole-track extraction cannot handle a format).
   private val _embeddedTranslatedSubtitle = MutableStateFlow<String?>(null)
   val embeddedTranslatedSubtitle: StateFlow<String?> = _embeddedTranslatedSubtitle.asStateFlow()
+  // Active native cue text, used to size the subtitle reposition outline.
+  private val _nativeSubtitleCueText = MutableStateFlow("")
+  val nativeSubtitleCueText: StateFlow<String> = _nativeSubtitleCueText.asStateFlow()
   private var embeddedCueTranslationJob: Job? = null
   private var embeddedTranslationRequestId = 0L
   private var embeddedTranslationBackoffUntil = 0L
@@ -4136,6 +4139,7 @@ class PlayerViewModel(
 
   fun translateEmbeddedSubtitleCue(rawCue: String, native: Boolean = false) {
     val cue = rawCue.trim()
+    if (native) _nativeSubtitleCueText.value = cue
     if (cue.isBlank()) {
       if (aiPreferences.playerSubtitleTranslationEnabled.get()) clearEmbeddedSubtitleTranslationCue(native)
       else resetEmbeddedSubtitleTranslation()

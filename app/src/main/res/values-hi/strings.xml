@@ -288,7 +288,7 @@
   <string name="pref_gesture_use_single_tap_for_center_title">बीच के जेस्चर के लिए सिंगल टैप इस्तेमाल करें</string>
   <string name="pref_gesture_use_single_tap_for_center_summary">बीच में जेस्चर (जैसे प्ले/पॉज) के लिए डबल टैप की बजाय सिंगल टैप इस्तेमाल करें।</string>
   <string name="pref_gesture_center_vertical_subtitle_position_title">होल्ड और ड्रैग से सबटाइटल हिलते हैं</string>
-  <string name="pref_gesture_center_vertical_subtitle_position_summary">बीच में होल्ड करें, फिर सबटाइटल की पोजीशन बदलने के लिए ऊपर या नीचे खींचें</string>
+  <string name="pref_gesture_center_vertical_subtitle_position_summary">सबटाइटल को होल्ड करें, फिर उसे स्थानांतरित करने के लिए ऊपर या नीचे खींचें। गति होल्ड के लिए कहीं और होल्ड करें, अगर सक्षम है</string>
   <string name="pref_gesture_view_title">व्यू</string>
   <string name="pref_gesture_double_tap_custom_info">आप input.conf में इन की-कोड्स का इस्तेमाल करके इन जेस्चरों पर कस्टम एक्शन बांध सकते हैं:\n\nबाएं: MBTN_LEFT_DBL\nबीच: MBTN_MID_DBL\nदाएं: MBTN_RIGHT_DBL</string>
   <string name="pref_gesture_media_title">मीडिया कंट्रोल्स</string>

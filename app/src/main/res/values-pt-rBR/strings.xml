@@ -288,7 +288,7 @@
   <string name="pref_gesture_use_single_tap_for_center_title">Usar toque único para o gesto central</string>
   <string name="pref_gesture_use_single_tap_for_center_summary">Usar um único toque no centro para gestos (como reproduzir/pausar) em vez de um toque duplo.</string>
   <string name="pref_gesture_center_vertical_subtitle_position_title">Manter e arrastar move as legendas</string>
-  <string name="pref_gesture_center_vertical_subtitle_position_summary">Mantenha pressionado no centro e arraste para cima ou para baixo para mover a posição das legendas</string>
+  <string name="pref_gesture_center_vertical_subtitle_position_summary">Segure sobre uma legenda e arraste para cima ou para baixo para movê-la. Segure em outro lugar para manter a velocidade, se ativado</string>
   <string name="pref_gesture_view_title">Visualização</string>
   <string name="pref_gesture_double_tap_custom_info">Você pode vincular ações personalizadas a estes gestos no input.conf usando os seguintes códigos de tecla:
 

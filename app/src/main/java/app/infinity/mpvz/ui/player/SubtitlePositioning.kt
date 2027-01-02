@@ -14,7 +14,6 @@ import app.infinity.mpvz.preferences.preference.Preference
 import app.infinity.mpvz.ui.player.controls.components.panels.SubtitlesBorderStyle
 import app.infinity.mpvz.utils.media.FontFamilyName
 import org.koin.core.context.GlobalContext
-import kotlin.math.roundToInt
 
 private const val MIN_SUBTITLE_POSITION = 0
 private const val MAX_SUBTITLE_POSITION = 150
@@ -77,25 +76,19 @@ private fun runtimeMarginX(): Float {
   return if (lastRuntimeMarginX.isNaN()) 25f else lastRuntimeMarginX
 }
 
-internal fun getSubtitleHitboxBounds(
+private fun estimateSubtitleHeightPx(
   screenWidth: Float,
   screenHeight: Float,
-  lane: SubtitleLane = SubtitleLane.Primary,
-): Pair<Float, Float> {
-  val isSecondary = lane == SubtitleLane.Secondary
-  // The shipped libmpv (f5bcfb195) scales each lane separately; fall back to the shared scale if a
-  // runtime lacks the secondary property. Touch path, so never wait on the core lock.
-  val subScale = runtimeSubScale(lane)
-  val fontSize = runtimeFontSize()
-  val scaleMultiplier = subScale.coerceIn(0.4f, 3.0f)
-
+  fontSize: Float,
+  scaleMultiplier: Float,
+  subText: String,
+  subMarginX: Float,
+): Float {
   // Estimate per-line height in screen pixels.
   // sub-font-size is in "arbitrary" units scaled relative to screen height (720 reference).
   val lineHeightPx = (fontSize / 720f) * screenHeight * scaleMultiplier * 1.3f
 
   // Estimate how many lines the subtitle actually occupies
-  val subTextProperty = if (isSecondary) "secondary-sub-text" else "sub-text"
-  val subText = PlaybackSession.getPropertyStringNow(subTextProperty) ?: ""
   val estimatedLines =
     if (subText.isNotEmpty()) {
       // Count explicit newlines first
@@ -105,7 +98,6 @@ internal fun getSubtitleHitboxBounds(
       // Subtitles typically use ~80% of screen width (sub-margin-x on each side)
       // mpv has no per-lane margin property: `sub-margin-x` models both lanes, and it is only an
       // option, so read it as one. Probing a secondary margin property failed on every call.
-      val subMarginX = runtimeMarginX()
       val availableWidth = screenWidth * (1f - 2f * subMarginX / screenWidth.coerceAtLeast(1f))
 
       // Estimate character width: roughly fontSize * scale * 0.55 (typical char width ratio)
@@ -124,10 +116,28 @@ internal fun getSubtitleHitboxBounds(
       2
     }
 
+  return lineHeightPx * estimatedLines
+}
+
+internal fun getSubtitleHitboxBounds(
+  screenWidth: Float,
+  screenHeight: Float,
+  lane: SubtitleLane = SubtitleLane.Primary,
+): Pair<Float, Float> {
+  val isSecondary = lane == SubtitleLane.Secondary
+  // The shipped libmpv (f5bcfb195) scales each lane separately; fall back to the shared scale if a
+  // runtime lacks the secondary property. Touch path, so never wait on the core lock.
+  val subScale = runtimeSubScale(lane)
+  val fontSize = runtimeFontSize()
+  val scaleMultiplier = subScale.coerceIn(0.4f, 3.0f)
+  val subTextProperty = if (isSecondary) "secondary-sub-text" else "sub-text"
+  val subText = PlaybackSession.getPropertyStringNow(subTextProperty) ?: ""
+  val estimatedSubtitleHeight =
+    estimateSubtitleHeightPx(screenWidth, screenHeight, fontSize, scaleMultiplier, subText, runtimeMarginX())
+
   // Subtitle text grows upward from the sub-pos anchor point (bottom-anchored primary
   // subs). Secondary subs are top-anchored in mpv, so their text grows downward; give
   // the secondary lane a symmetric hitbox so touches above and below the anchor both hit.
-  val estimatedSubtitleHeight = lineHeightPx * estimatedLines
   val lowerBound: Float
   val upperBound: Float
   if (isSecondary) {
@@ -180,6 +190,71 @@ internal fun getSubtitleHorizontalHitboxBounds(
   return estimateSubtitleHorizontalHitboxBounds(text, fontSize, scale, screenWidth, screenHeight, marginX)
 }
 
+internal data class SubtitleOutlineBounds(
+  val left: Float,
+  val top: Float,
+  val right: Float,
+  val bottom: Float,
+)
+
+/**
+ * Bounds of the visible subtitle text for the reposition outline.
+ *
+ * Primary text grows upward from its anchor; the secondary lane is top-anchored and grows downward.
+ * The box is clamped to the screen so the outline stays visible near the edges. Native playback
+ * passes its active cue text so the outline is not sized from MPV state.
+ */
+internal fun getSubtitleOutlineBounds(
+  screenWidth: Float,
+  screenHeight: Float,
+  lane: SubtitleLane,
+  anchorY: Float,
+  nativeCueText: String? = null,
+): SubtitleOutlineBounds {
+  val useNativeMetrics = nativeCueText != null
+  val isSecondary = lane == SubtitleLane.Secondary
+  val scaleMultiplier =
+    (if (useNativeMetrics) nativeSubtitleScale(lane) else runtimeSubScale(lane)).coerceIn(0.4f, 3.0f)
+  val fontSize = if (useNativeMetrics) subtitlesPreferences.fontSize.get().toFloat() else runtimeFontSize()
+  val text =
+    if (useNativeMetrics) {
+      nativeCueText.orEmpty()
+    } else {
+      PlaybackSession.getPropertyStringNow(if (isSecondary) "secondary-sub-text" else "sub-text").orEmpty()
+    }
+  val marginX = if (useNativeMetrics) 25f else runtimeMarginX()
+  val textHeight = estimateSubtitleHeightPx(screenWidth, screenHeight, fontSize, scaleMultiplier, text, marginX)
+  val verticalPadding = 10f * scaleMultiplier
+  val (left, right) =
+    if (useNativeMetrics) {
+      estimateSubtitleHorizontalHitboxBounds(text, fontSize, scaleMultiplier, screenWidth, screenHeight, marginX)
+    } else {
+      getSubtitleHorizontalHitboxBounds(screenWidth, screenHeight, lane)
+    }
+  val top: Float
+  val bottom: Float
+  if (isSecondary) {
+    top = anchorY - verticalPadding
+    bottom = anchorY + textHeight + verticalPadding
+  } else {
+    top = anchorY - textHeight - verticalPadding
+    bottom = anchorY + verticalPadding
+  }
+  return SubtitleOutlineBounds(
+    left = left.coerceIn(0f, screenWidth),
+    top = top.coerceIn(0f, screenHeight),
+    right = right.coerceIn(0f, screenWidth),
+    bottom = bottom.coerceIn(0f, screenHeight),
+  )
+}
+
+private fun nativeSubtitleScale(lane: SubtitleLane): Float =
+  if (lane == SubtitleLane.Secondary) {
+    subtitlesPreferences.secondarySubScale.get().takeIf { it > 0f } ?: subtitlesPreferences.subScale.get()
+  } else {
+    subtitlesPreferences.subScale.get()
+  }
+
 internal fun isWithinSubtitleTouchBounds(
   touchX: Float,
   touchY: Float,
@@ -204,13 +279,20 @@ internal fun resolveSubtitleLaneForTouch(
     else -> null
   }
 
+private const val SECONDARY_SUBTITLE_TOP_POSITION_PORTRAIT = 10
+private const val SECONDARY_SUBTITLE_TOP_POSITION_LANDSCAPE = 15
+
+/**
+ * Default position of the secondary subtitle lane, in percent of the screen height.
+ *
+ * The secondary lane sits at the top of the screen, like other players, so it stays separate from
+ * the primary lane by default. Landscape screens get a slightly larger top margin to clear the top
+ * edge and system bars.
+ */
 fun calculateSecondarySubtitlePosition(
-  primaryPosition: Int,
   screenWidth: Float? = null,
   screenHeight: Float? = null,
 ): Int {
-  val primary = clampSubtitlePosition(primaryPosition)
-
   // The settings card recomputes this on every recomposition while a slider moves, so the osd
   // size is read without waiting for the core lock: a busy lock falls back to the display metrics.
   val width =
@@ -228,22 +310,13 @@ fun calculateSecondarySubtitlePosition(
         .resources.displayMetrics.heightPixels
         .toFloat()
 
-  // Calculate the hitbox of the primary subtitle
-  val (_, upperBound) = getSubtitleHitboxBounds(width, height)
-
-  // Convert the hitbox height (pixels) to a percentage of the screen/OSD height
-  val offsetPercent = (upperBound / height) * 100f
-
-  // Dynamic offset, clamped to a reasonable range
-  val offset = offsetPercent.roundToInt().coerceIn(8, 50)
-
-  val abovePrimary = primary - offset
-
-  return if (abovePrimary >= MIN_SUBTITLE_POSITION) {
-    abovePrimary
-  } else {
-    (primary + offset).coerceIn(MIN_SUBTITLE_POSITION, MAX_SUBTITLE_POSITION)
-  }
+  val topPosition =
+    if (width > height) {
+      SECONDARY_SUBTITLE_TOP_POSITION_LANDSCAPE
+    } else {
+      SECONDARY_SUBTITLE_TOP_POSITION_PORTRAIT
+    }
+  return clampSubtitlePosition(topPosition)
 }
 
 internal fun resolveSecondarySubtitlePosition(
@@ -617,7 +690,7 @@ fun applySubtitlePositionsNow(
         .resources.displayMetrics.heightPixels
         .toFloat()
 
-  val automaticPosition = calculateSecondarySubtitlePosition(primary, width, height)
+  val automaticPosition = calculateSecondarySubtitlePosition(width, height)
   val manualPosition = subtitlesPreferences.secondarySubPos.get()
   writeSubtitlePosition(
     "secondary-sub-pos",

@@ -288,7 +288,7 @@
   <string name="pref_gesture_use_single_tap_for_center_title">Utiliser un appui simple pour le geste central</string>
   <string name="pref_gesture_use_single_tap_for_center_summary">Utiliser un seul appui au centre pour les gestes (comme lecture/pause) au lieu d’un double appui.</string>
   <string name="pref_gesture_center_vertical_subtitle_position_title">Maintenir et faire glisser déplace les sous-titres</string>
-  <string name="pref_gesture_center_vertical_subtitle_position_summary">Maintenez au centre, puis faites glisser vers le haut ou le bas pour déplacer les sous-titres</string>
+  <string name="pref_gesture_center_vertical_subtitle_position_summary">Maintenez un sous-titre, puis faites glisser vers le haut ou le bas pour le déplacer. Maintenez ailleurs pour utiliser le maintien de vitesse, s\'il est activé</string>
   <string name="pref_gesture_view_title">Vue</string>
   <string name="pref_gesture_double_tap_custom_info">Vous pouvez associer des actions personnalisées à ces gestes dans input.conf avec les codes de touche suivants :
 

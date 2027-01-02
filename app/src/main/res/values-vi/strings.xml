@@ -288,7 +288,7 @@
   <string name="pref_gesture_use_single_tap_for_center_title">Sử dụng một lần nhấn cho cử chỉ ở giữa</string>
   <string name="pref_gesture_use_single_tap_for_center_summary">Sử dụng một lần nhấn ở giữa để thực hiện các cử chỉ (như phát/tạm dừng) thay vì nhấn đúp.</string>
   <string name="pref_gesture_center_vertical_subtitle_position_title">Giữ và kéo di chuyển phụ đề</string>
-  <string name="pref_gesture_center_vertical_subtitle_position_summary">Giữ ở giữa rồi kéo lên hoặc xuống để di chuyển vị trí phụ đề</string>
+  <string name="pref_gesture_center_vertical_subtitle_position_summary">Giữ trên phụ đề rồi kéo lên hoặc xuống để di chuyển. Giữ ở nơi khác để giữ tốc độ, nếu được bật</string>
   <string name="pref_gesture_view_title">Xem</string>
   <string name="pref_gesture_double_tap_custom_info">Bạn có thể liên kết các hành động tùy chỉnh với những cử chỉ này trong input.conf bằng cách sử dụng các mã khóa sau:\n\nTrái: MBTN_LEFT_DBL\nCenter: MBTN_MID_DBL\nPhải: MBTN_RIGHT_DBL</string>
   <string name="pref_gesture_media_title">Điều khiển phương tiện</string>

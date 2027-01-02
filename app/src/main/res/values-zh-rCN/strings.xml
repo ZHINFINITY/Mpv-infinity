@@ -288,7 +288,7 @@
   <string name="pref_gesture_use_single_tap_for_center_title">中间手势使用单击</string>
   <string name="pref_gesture_use_single_tap_for_center_summary">中间区域的手势（如播放/暂停）使用单击，而不是双击。</string>
   <string name="pref_gesture_center_vertical_subtitle_position_title">长按并拖动可移动字幕</string>
-  <string name="pref_gesture_center_vertical_subtitle_position_summary">长按中间区域，然后向上或向下拖动以移动字幕位置</string>
+  <string name="pref_gesture_center_vertical_subtitle_position_summary">长按字幕后向上或向下拖动即可移动。长按其他位置可保持倍速（若已启用）</string>
   <string name="pref_gesture_view_title">视图</string>
   <string name="pref_gesture_double_tap_custom_info">可在 input.conf 中使用以下按键代码为这些手势绑定自定义操作：
 

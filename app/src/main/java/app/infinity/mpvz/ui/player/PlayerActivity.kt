@@ -3622,7 +3622,7 @@ class PlayerActivity :
     val baseSubPos = subtitlesPreferences.subPos.get()
     val baseSecondarySubPos =
       resolveSecondarySubtitlePosition(
-        calculateSecondarySubtitlePosition(baseSubPos, w, h),
+        calculateSecondarySubtitlePosition(w, h),
         subtitlesPreferences.secondarySubPos.get(),
       )
 
