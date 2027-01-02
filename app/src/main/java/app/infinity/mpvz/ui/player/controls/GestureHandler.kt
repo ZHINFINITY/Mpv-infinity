@@ -101,6 +101,7 @@ import app.infinity.mpvz.ui.player.resolveSubtitleLaneForTouch
 import app.infinity.mpvz.ui.theme.AppMotion
 import app.infinity.mpvz.ui.theme.playerRippleConfiguration
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import org.koin.compose.koinInject
@@ -1561,6 +1562,8 @@ fun GestureHandler(
     SubtitleRepositionOutline(
       outlineState = subtitleOutlineState,
       viewportSizeState = viewportSizeState,
+      nativeSubtitleCueText = viewModel.nativeSubtitleCueText,
+      isNativeEngineActive = viewModel::isNativeEngineActive,
       anchorY = { lane, position, width, height -> getSubtitleScreenY(position, width, height, lane) },
     )
   }
@@ -1575,16 +1578,26 @@ private data class SubtitleOutlineState(
 private fun SubtitleRepositionOutline(
   outlineState: State<SubtitleOutlineState?>,
   viewportSizeState: State<IntSize>,
+  nativeSubtitleCueText: StateFlow<String>,
+  isNativeEngineActive: () -> Boolean,
   anchorY: (SubtitleLane, Int, Float, Float) -> Float,
 ) {
   val outline = outlineState.value
   val viewport = viewportSizeState.value
   if (outline == null || viewport.width <= 0 || viewport.height <= 0) return
+  val nativeCueText by nativeSubtitleCueText.collectAsState()
   val width = viewport.width.toFloat()
   val height = viewport.height.toFloat()
   Canvas(modifier = Modifier.fillMaxSize()) {
     val anchor = anchorY(outline.lane, outline.position, width, height)
-    val bounds = getSubtitleOutlineBounds(width, height, outline.lane, anchor)
+    val bounds =
+      getSubtitleOutlineBounds(
+        screenWidth = width,
+        screenHeight = height,
+        lane = outline.lane,
+        anchorY = anchor,
+        nativeCueText = nativeCueText.takeIf { isNativeEngineActive() },
+      )
     val topLeft = Offset(bounds.left, bounds.top)
     val size = Size(bounds.right - bounds.left, bounds.bottom - bounds.top)
     if (size.width <= 0f || size.height <= 0f) return@Canvas

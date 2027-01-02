@@ -81,15 +81,14 @@ private fun estimateSubtitleHeightPx(
   screenHeight: Float,
   fontSize: Float,
   scaleMultiplier: Float,
-  isSecondary: Boolean,
+  subText: String,
+  subMarginX: Float,
 ): Float {
   // Estimate per-line height in screen pixels.
   // sub-font-size is in "arbitrary" units scaled relative to screen height (720 reference).
   val lineHeightPx = (fontSize / 720f) * screenHeight * scaleMultiplier * 1.3f
 
   // Estimate how many lines the subtitle actually occupies
-  val subTextProperty = if (isSecondary) "secondary-sub-text" else "sub-text"
-  val subText = PlaybackSession.getPropertyStringNow(subTextProperty) ?: ""
   val estimatedLines =
     if (subText.isNotEmpty()) {
       // Count explicit newlines first
@@ -99,7 +98,6 @@ private fun estimateSubtitleHeightPx(
       // Subtitles typically use ~80% of screen width (sub-margin-x on each side)
       // mpv has no per-lane margin property: `sub-margin-x` models both lanes, and it is only an
       // option, so read it as one. Probing a secondary margin property failed on every call.
-      val subMarginX = runtimeMarginX()
       val availableWidth = screenWidth * (1f - 2f * subMarginX / screenWidth.coerceAtLeast(1f))
 
       // Estimate character width: roughly fontSize * scale * 0.55 (typical char width ratio)
@@ -132,8 +130,9 @@ internal fun getSubtitleHitboxBounds(
   val subScale = runtimeSubScale(lane)
   val fontSize = runtimeFontSize()
   val scaleMultiplier = subScale.coerceIn(0.4f, 3.0f)
+  val subText = PlaybackSession.getPropertyStringNow(if (isSecondary) "secondary-sub-text" else "sub-text") ?: ""
   val estimatedSubtitleHeight =
-    estimateSubtitleHeightPx(screenWidth, screenHeight, fontSize, scaleMultiplier, isSecondary)
+    estimateSubtitleHeightPx(screenWidth, screenHeight, fontSize, scaleMultiplier, subText, runtimeMarginX())
 
   // Subtitle text grows upward from the sub-pos anchor point (bottom-anchored primary
   // subs). Secondary subs are top-anchored in mpv, so their text grows downward; give
@@ -201,28 +200,39 @@ internal data class SubtitleOutlineBounds(
  * Bounds of the visible subtitle text for the reposition outline.
  *
  * Primary text grows upward from its anchor; the secondary lane is top-anchored and grows downward.
- * The box is clamped to the screen so the outline stays visible near the edges.
+ * The box is clamped to the screen so the outline stays visible near the edges. Native playback
+ * passes its active cue text so the outline is not sized from MPV state.
  */
 internal fun getSubtitleOutlineBounds(
   screenWidth: Float,
   screenHeight: Float,
   lane: SubtitleLane,
   anchorY: Float,
+  nativeCueText: String? = null,
 ): SubtitleOutlineBounds {
-  val scaleMultiplier = runtimeSubScale(lane).coerceIn(0.4f, 3.0f)
-  val textHeight =
-    estimateSubtitleHeightPx(
-      screenWidth = screenWidth,
-      screenHeight = screenHeight,
-      fontSize = runtimeFontSize(),
-      scaleMultiplier = scaleMultiplier,
-      isSecondary = lane == SubtitleLane.Secondary,
-    )
+  val useNativeMetrics = nativeCueText != null
+  val isSecondary = lane == SubtitleLane.Secondary
+  val scaleMultiplier =
+    (if (useNativeMetrics) nativeSubtitleScale(lane) else runtimeSubScale(lane)).coerceIn(0.4f, 3.0f)
+  val fontSize = if (useNativeMetrics) subtitlesPreferences.fontSize.get().toFloat() else runtimeFontSize()
+  val text =
+    if (useNativeMetrics) {
+      nativeCueText.orEmpty()
+    } else {
+      PlaybackSession.getPropertyStringNow(if (isSecondary) "secondary-sub-text" else "sub-text").orEmpty()
+    }
+  val marginX = if (useNativeMetrics) 25f else runtimeMarginX()
+  val textHeight = estimateSubtitleHeightPx(screenWidth, screenHeight, fontSize, scaleMultiplier, text, marginX)
   val verticalPadding = 10f * scaleMultiplier
-  val (left, right) = getSubtitleHorizontalHitboxBounds(screenWidth, screenHeight, lane)
+  val (left, right) =
+    if (useNativeMetrics) {
+      estimateSubtitleHorizontalHitboxBounds(text, fontSize, scaleMultiplier, screenWidth, screenHeight, marginX)
+    } else {
+      getSubtitleHorizontalHitboxBounds(screenWidth, screenHeight, lane)
+    }
   val top: Float
   val bottom: Float
-  if (lane == SubtitleLane.Secondary) {
+  if (isSecondary) {
     top = anchorY - verticalPadding
     bottom = anchorY + textHeight + verticalPadding
   } else {
@@ -236,6 +246,13 @@ internal fun getSubtitleOutlineBounds(
     bottom = bottom.coerceIn(0f, screenHeight),
   )
 }
+
+private fun nativeSubtitleScale(lane: SubtitleLane): Float =
+  if (lane == SubtitleLane.Secondary) {
+    subtitlesPreferences.secondarySubScale.get().takeIf { it > 0f } ?: subtitlesPreferences.subScale.get()
+  } else {
+    subtitlesPreferences.subScale.get()
+  }
 
 internal fun isWithinSubtitleTouchBounds(
   touchX: Float,
