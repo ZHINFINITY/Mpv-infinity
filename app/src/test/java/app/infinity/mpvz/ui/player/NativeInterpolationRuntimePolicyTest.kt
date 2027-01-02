@@ -352,7 +352,7 @@ class NativeInterpolationRuntimePolicyTest {
     val playerCreation = engine.indexOf("private val player =")
     assertTrue(activity.contains("enableMedia3Flow = decoderPreferences.mpvFlowFrameInterpolation.get()"))
     assertTrue(sinkCreation >= 0 && sinkCreation < playerCreation)
-    assertTrue(engine.contains("      enableMedia3Flow,\n      ::publishFlowDiagnostics,"))
+    assertTrue(engine.contains("      enableMedia3Flow,\n    ) { diagnostics ->\n      engineRef.get()?.publishFlowDiagnostics(diagnostics)\n    }"))
     assertTrue(renderers.contains("Media3FlowVideoSink.supportsFormat(format, flowSink.isInterpolationEnabled())"))
   }
 }

@@ -7679,10 +7679,7 @@ class PlayerActivity :
 
   private fun finishAtEofIfRequested() {
     isAdvancingAtEof = false
-    val inMiniOrBackground =
-      isInBackgroundPlayback ||
-        miniPlayerHandoffRequested ||
-        !lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)
+    val inMiniOrBackground = isInBackgroundPlayback || miniPlayerHandoffRequested
     if (inMiniOrBackground) {
       runCatching {
         nativeEngineOrNull()?.restoreAttachedPlayerView()

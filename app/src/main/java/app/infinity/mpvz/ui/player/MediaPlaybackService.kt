@@ -2547,9 +2547,6 @@ class MediaPlaybackService :
     serviceScope.launch(Dispatchers.IO) {
       val bitmap = extractVideoNotificationThumbnail(uri)
       if (bitmap == null) {
-        withContext(Dispatchers.Main) {
-          if (lastNativeThumbnailUri == uri) lastNativeThumbnailUri = null
-        }
         return@launch
       }
       withContext(Dispatchers.Main) {

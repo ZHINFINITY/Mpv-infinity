@@ -1386,22 +1386,25 @@ private fun MiniPlayerGlassWavySeekbar(
             var latestFrac = (down.position.x / size.width.toFloat()).coerceIn(0f, 1f)
             scrubFraction = latestFrac
             var pointerId = down.id
-            while (true) {
-              val event = awaitPointerEvent()
-              val change = event.changes.firstOrNull { it.id == pointerId }
-                ?: event.changes.firstOrNull()
-                ?: break
-              pointerId = change.id
-              if (!change.pressed) {
+            try {
+              while (true) {
+                val event = awaitPointerEvent()
+                val change = event.changes.firstOrNull { it.id == pointerId }
+                  ?: event.changes.firstOrNull()
+                  ?: break
+                pointerId = change.id
+                if (!change.pressed) {
+                  change.consume()
+                  pendingSeekFraction = latestFrac
+                  onSeekToFraction(latestFrac)
+                  break
+                }
                 change.consume()
-                pendingSeekFraction = latestFrac
-                onSeekToFraction(latestFrac)
-                scrubFraction = null
-                break
+                latestFrac = (change.position.x / size.width.toFloat()).coerceIn(0f, 1f)
+                scrubFraction = latestFrac
               }
-              change.consume()
-              latestFrac = (change.position.x / size.width.toFloat()).coerceIn(0f, 1f)
-              scrubFraction = latestFrac
+            } finally {
+              scrubFraction = null
             }
           }
         }

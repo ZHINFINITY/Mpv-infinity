@@ -2299,7 +2299,8 @@ private fun SlimSeekbar(
       } else {
         0f
       }
-    val solidPlayedPx = if (knobMorph > 0.005f) (playedPx - funnelW).coerceAtLeast(0f) else playedPx
+    val showSlimGlassFunnel = glassEnabled && knobMorph > 0.005f
+    val solidPlayedPx = if (showSlimGlassFunnel) (playedPx - funnelW).coerceAtLeast(0f) else playedPx
 
     drawSeekbarTrackSegments(
       segments = segments,
@@ -2310,12 +2311,12 @@ private fun SlimSeekbar(
       playedColor = playedColor,
       bufferedColor = primaryColor.copy(alpha = 0.55f),
       unplayedColor = unplayedColor,
-      skipStartPx = if (knobMorph > 0.005f) solidPlayedPx else -1f,
-      skipEndPx = if (knobMorph > 0.005f) playedPx else -1f,
+      skipStartPx = if (showSlimGlassFunnel) solidPlayedPx else -1f,
+      skipEndPx = if (showSlimGlassFunnel) playedPx else -1f,
     )
 
     if (playedPx > 0f) {
-      if (knobMorph > 0.005f) {
+      if (showSlimGlassFunnel) {
         drawSlimGlassFunnelTip(
           playedPx = playedPx,
           totalWidth = totalWidth,
